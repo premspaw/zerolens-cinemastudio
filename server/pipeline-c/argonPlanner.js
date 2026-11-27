@@ -15,6 +15,7 @@ import {
   getLanguageSpeakingPace,
   normalizePipelineCTemplateId,
   parseUserTimestampsFromText,
+  resolveCollageSemanticColorField,
   splitAudioTranscriptIntoClips,
   validatePipelineCPlan,
 } from './pipelineCContract.js';
@@ -51,10 +52,15 @@ const loadSkillContent = (relativeSkillPath) => {
 };
 
 const PRODUCT_AD_SKILL_PROMPT = loadSkillContent('.agents/skills/product-ad-commercial-director/SKILL.md');
+const COLLAGE_BROLL_SKILL_PROMPT = [
+  loadSkillContent('.agents/skills/zerolens-collage-broll/SKILL.md'),
+  loadSkillContent('.agents/skills/zerolens-collage-broll/references/editorial-craft-and-timing.md'),
+].filter(Boolean).join('\n\n');
 
 // Pipeline C owns this registry. Other pipelines may use different templates and prompts.
 export const PIPELINE_C_TEMPLATES = Object.freeze({
   zack3d: Object.freeze({ id: 'zack3d', name: 'Zack D 3D', style: 'curiosity-led educational explainer; stylized expressive 3D, tactile clay/plastic materials, warm key light, contrasting rim light, macro depth of field, accurate cutaways when relevant' }),
+  collageBroll: Object.freeze({ id: 'collageBroll', name: 'Collage B-Roll', style: PIPELINE_C_PROMPTS.templates.collageBroll.style, settings: PIPELINE_C_PROMPTS.templates.collageBroll.settings, skill: '.agents/skills/zerolens-collage-broll/SKILL.md' }),
   microDrama: Object.freeze({ id: 'microDrama', name: 'Micro Drama', style: 'character-led cinematic short with a clear want, obstacle, rising stakes, turning point and visible payoff; grounded photoreal human appearance, natural skin texture and tone, restrained emotionally specific acting, physically correct anatomy, stable faces/wardrobe/locations, motivated camera and lighting' }),
   productAd: Object.freeze({ id: 'productAd', name: 'Product Ad', style: PIPELINE_C_PROMPTS.templates.productAd.style, settings: PIPELINE_C_PROMPTS.templates.productAd.settings, skill: '.agents/skills/product-ad-commercial-director/SKILL.md' }),
 });
@@ -69,7 +75,7 @@ export const PIPELINE_C_NULL_TEMPLATE = Object.freeze({
 export const PIPELINE_C_ARGON_SYSTEM_PROMPT = PIPELINE_C_PROMPTS.baseSystemPrompt.join('\n\n');
 export const getPipelineCArgonSystemPrompt = (templateId, { contentSource = 'brief', isStoryboardMode = false, includeCineDirector = false } = {}) => {
   const normalized = normalizePipelineCTemplateId(templateId);
-  const cineBlock = (includeCineDirector || normalized === 'microDrama' || contentSource === 'storyboard' || isStoryboardMode)
+  const cineBlock = normalized !== 'collageBroll' && (includeCineDirector || normalized === 'microDrama' || contentSource === 'storyboard' || isStoryboardMode)
     ? buildCineDirectorOmniSkillPrompt({
         templateId: normalized,
         contentSource,
@@ -86,6 +92,7 @@ export const getPipelineCArgonSystemPrompt = (templateId, { contentSource = 'bri
     ...PIPELINE_C_PROMPTS.baseSystemPrompt,
     ...(PIPELINE_C_PROMPTS.templates[normalized]?.systemPrompt || []),
     ...(normalized === 'productAd' && PRODUCT_AD_SKILL_PROMPT ? [PRODUCT_AD_SKILL_PROMPT] : []),
+    ...(normalized === 'collageBroll' && COLLAGE_BROLL_SKILL_PROMPT ? [`=== AUTHORITATIVE SKILL SET: ZEROLENS COLLAGE B-ROLL ===\n${COLLAGE_BROLL_SKILL_PROMPT}`] : []),
     ...(cineBlock ? [cineBlock] : []),
   ].join('\n\n');
 };
@@ -189,7 +196,7 @@ const PIPELINE_C_PLAN_SCHEMA = {
     props: { type: 'ARRAY', items: { type: 'OBJECT', required: ['propId', 'description', 'referenceIds'], properties: { propId: { type: 'STRING' }, description: { type: 'STRING' }, referenceIds: { type: 'ARRAY', items: { type: 'STRING' } } } } },
     references: { type: 'ARRAY', items: { type: 'OBJECT', required: ['referenceId', 'kind', 'description', 'sourceAssetIds'], properties: { referenceId: { type: 'STRING' }, kind: { type: 'STRING' }, description: { type: 'STRING' }, sourceAssetIds: { type: 'ARRAY', items: { type: 'STRING' } } } } },
     clips: { type: 'ARRAY', items: { type: 'OBJECT', required: ['clipIndex', 'startSec', 'durationSec', 'referenceIds', 'openingState', 'endingState', 'openingAudio', 'endingAudio', 'handoff'], properties: { clipIndex: { type: 'INTEGER' }, startSec: { type: 'NUMBER' }, durationSec: { type: 'NUMBER' }, referenceIds: { type: 'ARRAY', maxItems: '4', items: { type: 'STRING' } }, openingState: { type: 'STRING' }, endingState: { type: 'STRING' }, openingAudio: { type: 'STRING' }, endingAudio: { type: 'STRING' }, handoff: { type: 'OBJECT', required: ['type', 'match', 'nextAction', 'audio'], properties: { type: { type: 'STRING', enum: ['continuation', 'intentional_cut'] }, match: { type: 'STRING' }, nextAction: { type: 'STRING' }, audio: { type: 'STRING' } } } } } },
-    beats: { type: 'ARRAY', items: { type: 'OBJECT', required: ['beatId', 'storySceneId', 'locationIds', 'characterIds', 'clipIndex', 'globalStartSec', 'globalEndSec', 'startSec', 'endSec', 'label', 'visual', 'camera', 'spokenLines', 'ambience', 'sfxCues', 'openingState', 'endingState'], properties: { beatId: { type: 'INTEGER' }, storySceneId: { type: 'STRING' }, locationIds: { type: 'ARRAY', items: { type: 'STRING' } }, characterIds: { type: 'ARRAY', items: { type: 'STRING' } }, clipIndex: { type: 'INTEGER' }, globalStartSec: { type: 'NUMBER' }, globalEndSec: { type: 'NUMBER' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' }, label: { type: 'STRING' }, visual: { type: 'STRING' }, camera: { type: 'STRING' }, spokenLines: { type: 'ARRAY', items: { type: 'OBJECT', required: ['speakerId', 'text', 'delivery', 'startSec', 'endSec'], properties: { speakerId: { type: 'STRING' }, text: { type: 'STRING' }, delivery: { type: 'STRING' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' } } } }, ambience: { type: 'STRING' }, sfxCues: { type: 'ARRAY', items: { type: 'OBJECT', required: ['description', 'visibleTrigger', 'startSec', 'endSec'], properties: { description: { type: 'STRING' }, visibleTrigger: { type: 'STRING' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' } } } }, openingState: { type: 'STRING' }, endingState: { type: 'STRING' } } } },
+    beats: { type: 'ARRAY', items: { type: 'OBJECT', required: ['beatId', 'storySceneId', 'locationIds', 'characterIds', 'clipIndex', 'globalStartSec', 'globalEndSec', 'startSec', 'endSec', 'label', 'visual', 'camera', 'spokenLines', 'ambience', 'sfxCues', 'openingState', 'endingState'], properties: { beatId: { type: 'INTEGER' }, storySceneId: { type: 'STRING' }, locationIds: { type: 'ARRAY', items: { type: 'STRING' } }, characterIds: { type: 'ARRAY', items: { type: 'STRING' } }, clipIndex: { type: 'INTEGER' }, globalStartSec: { type: 'NUMBER' }, globalEndSec: { type: 'NUMBER' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' }, label: { type: 'STRING' }, visual: { type: 'STRING' }, camera: { type: 'STRING' }, backgroundHex: { type: 'STRING' }, colorFieldName: { type: 'STRING' }, accentColors: { type: 'ARRAY', items: { type: 'STRING' } }, metaphor: { type: 'STRING' }, cutoutElements: { type: 'ARRAY', items: { type: 'STRING' } }, assemblyOrder: { type: 'STRING' }, spokenLines: { type: 'ARRAY', items: { type: 'OBJECT', required: ['speakerId', 'text', 'delivery', 'startSec', 'endSec'], properties: { speakerId: { type: 'STRING' }, text: { type: 'STRING' }, delivery: { type: 'STRING' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' } } } }, ambience: { type: 'STRING' }, sfxCues: { type: 'ARRAY', items: { type: 'OBJECT', required: ['description', 'visibleTrigger', 'startSec', 'endSec'], properties: { description: { type: 'STRING' }, visibleTrigger: { type: 'STRING' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' } } } }, openingState: { type: 'STRING' }, endingState: { type: 'STRING' } } } },
   },
 };
 
@@ -358,10 +365,14 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
           durationSec: classified.audio.durationSec || effectiveDuration,
           nova3Only: true,
         });
-        if (Array.isArray(transcribed?.words) && transcribed.words.length > 0) {
+      if (Array.isArray(transcribed?.words) && transcribed.words.length > 0) {
+          const splitOpts = normalizedTemplateId === 'collageBroll'
+            ? { maxClipSec: 5, minClipSec: 3, boundaryTailSec: 0.4 }
+            : undefined;
           const splitResult = splitAudioTranscriptIntoClips(
             transcribed.words,
-            classified.audio.durationSec || effectiveDuration
+            classified.audio.durationSec || effectiveDuration,
+            splitOpts
           );
           audioSegments = splitResult.audioSegments;
           effectiveDuration = splitResult.totalDurationSec;
@@ -432,9 +443,11 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     ? 'Micro Drama Agent'
     : normalizedTemplateId === 'productAd'
       ? 'Product Ad Agent'
-      : normalizedTemplateId === 'zack3d'
-        ? 'Zack D 3D Agent'
-        : 'Custom Creative Director Agent';
+      : normalizedTemplateId === 'collageBroll'
+        ? 'Collage B-Roll Agent'
+        : normalizedTemplateId === 'zack3d'
+          ? 'Zack D 3D Agent'
+          : 'Custom Creative Director Agent';
   if (agentMode) {
     onAgentProgress?.({
       activeAgent: 'ZeroLens AI Showrunner',
@@ -526,7 +539,9 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     dynamicBeatPacing: true,
     beatDurationRule: userTimestampCues.hasExplicitTimestamps
       ? 'Explicit userTimestampCues were provided by the user. Honor the user\'s timestamp windows and scene transitions faithfully across the beats (splitting only at 15s clip boundaries when required) so beats are contiguous and sum exactly to clip.durationSec.'
-      : 'Dynamically decide variable beat durations between 1s and 4s (1s, 2s, 3s, or 4s MAX — NEVER exceed 4 seconds per beat) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be 1s–4s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.',
+      : normalizedTemplateId === 'collageBroll'
+        ? 'Choose crisp editorial paper-collage B-roll beat durations between 3s and 5s per beat (fitting wholly inside each clip and summing exactly to clip.durationSec) so each beat has ~0.35s empty color field, ~2.2s stop-motion cutout assembly, and ~1.0s final hold.'
+        : 'Dynamically decide variable beat durations between 1s and 4s (1s, 2s, 3s, or 4s MAX — NEVER exceed 4 seconds per beat) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be 1s–4s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.',
     suggestedBaselineBeats: schedule.beats,
     references,
     attachedVisualInspectionCount: resolvedRefParts.length,
@@ -765,8 +780,8 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       clipRawBeats = clipRawBeats.slice(0, maxBeatsInClip);
     }
 
-    // Compute AI-chosen raw durations (1s, 2s, 3s, or 4s MAX — never > 4s) and normalize to clip.durationSec.
-    const MAX_BEAT_SEC = 4;
+    // Compute AI-chosen raw durations (1s..5s for collageBroll, 1s..4s otherwise) and normalize to clip.durationSec.
+    const MAX_BEAT_SEC = normalizedTemplateId === 'collageBroll' ? 5 : 4;
     const rawDurs = clipRawBeats.map((b) => {
       const localSpan = Number(b.endSec) - Number(b.startSec);
       const globalSpan = Number(b.globalEndSec) - Number(b.globalStartSec);
@@ -835,6 +850,43 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       const globalEndSec = clip.startSec + endSec;
       const beatId = runningBeatId++;
       normalizedTimingSchedule.push({ beatId, clipIndex: clip.clipIndex, globalStartSec, globalEndSec, startSec, endSec });
+      const rawVisual = String(source.visual || source.text || `Cinematic shot continuing ${String(input || 'the story').slice(0, 160)}`).trim();
+      const collageSemantic = normalizedTemplateId === 'collageBroll'
+        ? resolveCollageSemanticColorField(
+            [
+              source.backgroundHex,
+              source.colorFieldName,
+              source.metaphor,
+              rawVisual,
+              (source.spokenLines || []).map((l) => l?.text || '').join(' '),
+              audioSegments.find((s) => Number(s.clipIndex) === Number(clip.clipIndex))?.transcript || '',
+            ].filter(Boolean).join(' '),
+            beatId - 1
+          )
+        : null;
+      const resolvedBgHex = collageSemantic
+        ? (String(source.backgroundHex || '').trim().match(/^#[0-9a-fA-F]{6}$/)?.[0]?.toUpperCase() || collageSemantic.hex)
+        : undefined;
+      const resolvedColorName = collageSemantic
+        ? String(source.colorFieldName || collageSemantic.colorName).trim()
+        : undefined;
+      const resolvedAccents = collageSemantic
+        ? (Array.isArray(source.accentColors) && source.accentColors.length
+            ? source.accentColors.map((c) => String(c || '').trim()).filter(Boolean)
+            : collageSemantic.accents)
+        : undefined;
+      const resolvedCutoutElements = collageSemantic && Array.isArray(source.cutoutElements)
+        ? source.cutoutElements.map((el) => String(el || '').trim()).filter(Boolean).slice(0, 6)
+        : undefined;
+      const resolvedMetaphor = collageSemantic
+        ? String(source.metaphor || rawVisual).trim()
+        : undefined;
+      const resolvedAssemblyOrder = collageSemantic
+        ? String(
+            source.assemblyOrder ||
+            '1. Base paper structure slides in cleanly -> 2. B&W halftone hero cutout snaps into center -> 3. Colored cardstock accent connector hinges into place -> 4. Final focal piece lifts and locks crisp onto the paper field, then hold steady.'
+          ).trim()
+        : undefined;
       normalizedBeats.push({
         ...source,
         beatId,
@@ -845,15 +897,35 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         endSec,
         storySceneId: String(source.storySceneId || `scene-${beatId}`),
         label: String(source.label || `BEAT ${beatId}`),
-        visual: String(source.visual || source.text || `Cinematic shot continuing ${String(input || 'the story').slice(0, 160)}`).trim(),
-        camera: String(source.camera || source.cameraMove || 'Smooth cinematic push-in').trim(),
+        visual: rawVisual,
+        camera: normalizedTemplateId === 'collageBroll'
+          ? String(source.camera || source.cameraMove || 'Locked-off 90-degree overhead tabletop poster frame; zero camera movement, zero zoom').trim()
+          : String(source.camera || source.cameraMove || 'Smooth cinematic push-in').trim(),
+        ...(collageSemantic ? {
+          backgroundHex: resolvedBgHex,
+          colorFieldName: resolvedColorName,
+          accentColors: resolvedAccents,
+          metaphor: resolvedMetaphor,
+          ...(resolvedCutoutElements?.length ? { cutoutElements: resolvedCutoutElements } : {}),
+          assemblyOrder: resolvedAssemblyOrder,
+        } : {}),
         locationIds: Array.isArray(source.locationIds) ? source.locationIds : [],
         characterIds: Array.isArray(source.characterIds) ? source.characterIds : [],
         spokenLines: Array.isArray(source.spokenLines) ? source.spokenLines : [],
-        ambience: String(source.ambience || 'Natural room tone and scene ambience').trim(),
+        ambience: String(source.ambience || (normalizedTemplateId === 'collageBroll' ? 'Quiet dry tabletop studio air' : 'Natural room tone and scene ambience')).trim(),
         sfxCues: Array.isArray(source.sfxCues) ? source.sfxCues : [],
-        openingState: String(source.openingState || 'Clean opening composition continuing the scene.').trim(),
-        endingState: String(source.endingState || 'Clear terminal pose ready for the next beat.').trim(),
+        openingState: String(
+          source.openingState ||
+          (collageSemantic
+            ? `Pure flat uniform ${resolvedColorName} (${resolvedBgHex}) uncoated paper field, 100% empty frame.`
+            : 'Clean opening composition continuing the scene.')
+        ).trim(),
+        endingState: String(
+          source.endingState ||
+          (collageSemantic
+            ? `Completed editorial paper-collage tableau holding steady on flat ${resolvedBgHex} paper field.`
+            : 'Clear terminal pose ready for the next beat.')
+        ).trim(),
       });
       localCursor = endSec;
     }
@@ -956,7 +1028,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   const skipsPresetKeyframes = Boolean(agentMode)
     || classified.contentSource === 'storyboard'
     || Boolean(userOverrides?.storyboardMode)
-    || (normalizedTemplateId !== 'zack3d' && normalizedTemplateId !== 'productAd');
+    || (normalizedTemplateId !== 'zack3d' && normalizedTemplateId !== 'productAd' && normalizedTemplateId !== 'collageBroll');
   plan.clips.forEach((clip) => {
     clip.referenceIds = enforceClipReferenceBudget(clip, plan, 4, {
       templateId: normalizedTemplateId,

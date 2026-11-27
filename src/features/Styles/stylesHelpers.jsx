@@ -5,6 +5,7 @@ import {
   Icon3DFlame,
   Icon3DMute,
   Icon3DPlay,
+  Icon3DScissors,
   Icon3DScript,
   Icon3DSoundWave,
   Icon3DSparkles,
@@ -101,9 +102,10 @@ export const userFacingAssetBadge = (badge = '') => {
   if (value.includes('continuity frame')) return 'Scene continuation';
   if (value.includes('location reference')) return 'Place guide';
   if (value.includes('character sheet')) return 'Cast guide';
+  if (value.includes('collage still')) return 'Collage frame';
   if (value.includes('keyframe')) return 'Scene image';
   if (value.includes('nano banana') || value === 'nano banana') return 'Visual guide';
-  if (value.includes('omni flash') || value.includes('omni audio')) return 'Video with sound';
+  if (value.includes('omni flash') || value.includes('omni audio') || value.includes('collage assembly')) return 'Video clip';
   if (value === 'uploaded') return 'Uploaded';
   if (value.startsWith('saved')) return 'Saved';
   return badge || 'Asset';
@@ -111,9 +113,70 @@ export const userFacingAssetBadge = (badge = '') => {
 export const userFacingStoryError = (message) => /r2|cloudflare|bucket|s3|endpoint|http \d+|api server|vertex ai|gemini|nano banana|omni flash|ffmpeg/i.test(String(message || ''))
   ? 'Could not save or open this story. Check your connection and retry.'
   : message || 'Could not save or open this story. Please retry.';
+
+export const COLLAGE_COLOR_FIELDS = [
+  { id: 'urgency', colorName: 'Burnt Orange', hex: '#D9532F', accents: ['#F5EBD6', '#1E7A7A'], match: /time|burn|manual|labor|urgent|urgency|rush|friction|overwhelm|bottleneck|stress|delay|slow|waste|grind|chaos|panic/i },
+  { id: 'friction_red', colorName: 'Editorial Red', hex: '#C83E2B', accents: ['#F5EBD6', '#E0A82E'], match: /danger|stop|broken|error|fail|crash|bleed|loss|costly|risk|alarm|trap/i },
+  { id: 'tools', colorName: 'Mustard Yellow', hex: '#E0A82E', accents: ['#F5EBD6', '#C83E2B'], match: /tool|warning|leak|repeat|repetition|mechanical|busywork|copy|paste|loop|gear|clutter|noise/i },
+  { id: 'clarity', colorName: 'Deep Forest Green', hex: '#1F4E3D', accents: ['#F5EBD6', '#E0A82E'], match: /cognition|taste|reset|clarity|clear|calm|insight|think|focus|mind|fresh|solve|grow|peace/i },
+  { id: 'standards', colorName: 'Deep Purple', hex: '#3B265E', accents: ['#F5EBD6', '#E0A82E'], match: /standard|rule|memory|architecture|distill|structure|principle|law|system|craft|foundation|blueprint/i },
+  { id: 'execution', colorName: 'Teal Blue-Green', hex: '#1E7A7A', accents: ['#F5EBD6', '#D9532F'], match: /judgment|collaborat|automat|execut|flow|ship|build|agent|orchestrat|align|sync|together|launch/i },
+];
+
+export const resolveCollageColorFieldForBeat = (beat = {}, index = 0) => {
+  const rawHex = String(beat?.backgroundHex || '').trim().match(/^#[0-9a-fA-F]{6}$/)?.[0]?.toUpperCase();
+  if (rawHex) {
+    const known = COLLAGE_COLOR_FIELDS.find((c) => c.hex === rawHex);
+    return {
+      hex: rawHex,
+      colorName: String(beat?.colorFieldName || known?.colorName || 'Flat Uncoated Paper').trim(),
+      accents: Array.isArray(beat?.accentColors) && beat.accentColors.length ? beat.accentColors : (known?.accents || ['#F5EBD6', '#1E7A7A']),
+    };
+  }
+  const combined = [beat?.colorFieldName, beat?.metaphor, beat?.text, beat?.visual, beat?.narration, beat?.dialogue].filter(Boolean).join(' ');
+  const matched = COLLAGE_COLOR_FIELDS.find((c) => c.match.test(combined)) || COLLAGE_COLOR_FIELDS[Math.abs(Number(index) || 0) % COLLAGE_COLOR_FIELDS.length];
+  return {
+    hex: matched.hex,
+    colorName: String(beat?.colorFieldName || matched.colorName).trim(),
+    accents: Array.isArray(beat?.accentColors) && beat.accentColors.length ? beat.accentColors : matched.accents,
+  };
+};
+
+/**
+ * Synthesizes an exact flat uncoated-paper color field PNG data URL in browser `<canvas>`
+ * (1080x1920 for 9:16 or 1920x1080 for 16:9) used as `<START_FRAME>` (Image 1) for
+ * Collage B-Roll assemble-from-empty stop-motion interpolation on Gemini Omni 1.2 Flash.
+ */
+export const createFlatPaperColorFieldDataUrl = (hex = '#D9532F', aspectRatio = '9:16') => {
+  const safeHex = /^#[0-9a-fA-F]{6}$/.test(String(hex || '').trim()) ? String(hex).trim().toUpperCase() : '#D9532F';
+  if (typeof document === 'undefined') return '';
+  const width = aspectRatio === '16:9' ? 1920 : 1080;
+  const height = aspectRatio === '16:9' ? 1080 : 1920;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  ctx.fillStyle = safeHex;
+  ctx.fillRect(0, 0, width, height);
+  // Subtle deterministic uncoated paper fiber tooth (2% micro-speckle so stock feels tactile, never noisy)
+  let seed = parseInt(safeHex.slice(1), 16) || 1337;
+  const specks = 900;
+  for (let i = 0; i < specks; i += 1) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const x = seed % width;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const y = seed % height;
+    ctx.fillStyle = (i & 1) === 0 ? 'rgba(245, 235, 214, 0.025)' : 'rgba(20, 18, 16, 0.02)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  return canvas.toDataURL('image/png');
+};
+
 export const TEMPLATES = [
   { id: null, name: 'No Template', subtitle: 'Custom prompt, style & script', icon: <Icon3DScript className="w-4 h-4" />, settings: {} },
   { id: 'zack3d', name: 'Zack D 3D', subtitle: 'Curiosity-led 3D explainer', icon: <Icon3DSparkles className="w-4 h-4" />, settings: { storyForm: 'visual question, cause and effect, result', visualStyle: 'expressive stylized 3D, tactile clay/plastic, warm key light, contrasting rim light, macro depth of field', continuity: 'stable character proportions, materials, props, lighting and miniature world' } },
+  { id: 'collageBroll', name: 'Collage B-Roll', subtitle: 'Halftone paper-collage B-roll', icon: <Icon3DScissors className="w-4 h-4" />, settings: { storyForm: 'one sharp concrete physical visual metaphor per 3-5s beat, assembling piece-by-piece from an empty semantic paper color field and holding the completed tableau', visualStyle: 'flat bold uncoated-paper color field (#D9532F, #C83E2B, #E0A82E, #1F4E3D, #3B265E, #1E7A7A), black-and-white halftone photographic cut-outs + 1-2 colored cardstock accents, crisp scissor-cut edges, warm-cream (#F5EBD6) keylines, soft physical tabletop drop shadows', camera: 'locked-off 90-degree overhead tabletop poster frame; zero zoom, zero pan, zero 3D camera orbit, zero crossfades', continuity: 'consistent editorial halftone paper-collage craft across all beats while varying flat background hex per emotional beat; zero text, letters, numbers, logos, or UI' } },
   { id: 'microDrama', name: 'Micro Drama', subtitle: 'Character-driven short story', icon: <Icon3DClapper className="w-4 h-4" />, settings: { storyForm: 'character want, behavior-driven obstacle, rising stakes, turning point, visible consequence', visualStyle: 'grounded photoreal cinematic performance, natural human skin tone and fine skin texture, motivated photographic lighting, no glossy or airbrushed look', performance: 'specific facial expression, gaze, posture and gesture matched to each dialogue line; restrained natural acting and evolving reactions', continuity: 'stable face, anatomy, hands, wardrobe, props, location geography, lighting and screen direction; no morphing, flicker, duplicate limbs or unmotivated cuts' } },
   { id: 'productAd', name: 'Product Ad', subtitle: 'Character-led cinematic product spot', icon: <Icon3DFlame className="w-4 h-4" />, settings: { storyForm: 'audience-relevant question or pain-point hook, character-led product use, visible benefit or demonstration, truthful payoff, concise brand/offer/CTA when supplied', visualStyle: 'cinematic photoreal product commercial with natural human skin tone and texture, tactile product detail, motivated photographic lighting, premium but believable finish', performance: 'characters behave naturally in a specific use situation; dialogue is conversational, benefit-led and never an invented testimonial', camera: 'cinematic vertical commercial coverage with product reveal, motivated over-the-shoulder or POV use, tactile product inserts, human reaction shots and composed hero shot', continuity: 'preserve exact product shape, packaging, label, colors, logo, character identity, wardrobe, location and product handling across every shot' } },
 ];

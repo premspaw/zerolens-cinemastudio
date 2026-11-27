@@ -6,9 +6,30 @@ import { OMNI_12_REALITY_PHYSICS_LOCK_LINE } from './cineDirectorSkill.js';
 
 export const MAX_CLIP_DURATION_SEC = 15;
 export const MAX_REFS_PER_CLIP = 4;
-export const KNOWN_PIPELINE_C_TEMPLATES = Object.freeze(['zack3d', 'microDrama', 'productAd']);
+export const KNOWN_PIPELINE_C_TEMPLATES = Object.freeze(['zack3d', 'collageBroll', 'microDrama', 'productAd']);
 export const DEFAULT_VERBATIM_WER_THRESHOLD = 0.10;
 export const MAX_VERBATIM_CLIP_RETRIES = 2;
+
+export const COLLAGE_SEMANTIC_COLOR_FIELDS = Object.freeze([
+  { id: 'urgency', colorName: 'Burnt Orange', hex: '#D9532F', accents: ['#F5EBD6', '#1E7A7A'], match: /time|burn|manual|labor|urgent|urgency|rush|friction|overwhelm|bottleneck|stress|delay|slow|waste|grind|chaos|panic/i },
+  { id: 'friction_red', colorName: 'Editorial Red', hex: '#C83E2B', accents: ['#F5EBD6', '#E0A82E'], match: /danger|stop|broken|error|fail|crash|bleed|loss|costly|risk|alarm|trap/i },
+  { id: 'tools', colorName: 'Mustard Yellow', hex: '#E0A82E', accents: ['#F5EBD6', '#C83E2B'], match: /tool|warning|leak|repeat|repetition|mechanical|busywork|copy|paste|loop|gear|clutter|noise/i },
+  { id: 'clarity', colorName: 'Deep Forest Green', hex: '#1F4E3D', accents: ['#F5EBD6', '#E0A82E'], match: /cognition|taste|reset|clarity|clear|calm|insight|think|focus|mind|fresh|solve|grow|peace/i },
+  { id: 'standards', colorName: 'Deep Purple', hex: '#3B265E', accents: ['#F5EBD6', '#E0A82E'], match: /standard|rule|memory|architecture|distill|structure|principle|law|system|craft|foundation|blueprint/i },
+  { id: 'execution', colorName: 'Teal Blue-Green', hex: '#1E7A7A', accents: ['#F5EBD6', '#D9532F'], match: /judgment|collaborat|automat|execut|flow|ship|build|agent|orchestrat|align|sync|together|launch/i },
+]);
+
+export function resolveCollageSemanticColorField(text = '', fallbackIndex = 0) {
+  const source = String(text || '');
+  const explicitHex = source.match(/#(D9532F|C83E2B|E0A82E|1F4E3D|3B265E|1E7A7A)\b/i)?.[0]?.toUpperCase();
+  if (explicitHex) {
+    const byHex = COLLAGE_SEMANTIC_COLOR_FIELDS.find((item) => item.hex === explicitHex);
+    if (byHex) return byHex;
+  }
+  const matched = COLLAGE_SEMANTIC_COLOR_FIELDS.find((item) => item.match.test(source));
+  if (matched) return matched;
+  return COLLAGE_SEMANTIC_COLOR_FIELDS[Math.abs(Number(fallbackIndex) || 0) % COLLAGE_SEMANTIC_COLOR_FIELDS.length];
+}
 
 /**
  * Normalizes a Pipeline C templateId.
@@ -451,7 +472,7 @@ export function resolvePipelineCInputMatrix({
   const rawVoiceMode = String(explicitVoiceMode || '').trim().toLowerCase();
   const voiceMode = ['native', 'tts'].includes(rawVoiceMode)
     ? rawVoiceMode
-    : (normalizedTemplateId === 'productAd' && contentSource === 'script' ? 'tts' : 'native');
+    : ((normalizedTemplateId === 'productAd' || normalizedTemplateId === 'collageBroll') && contentSource === 'script' ? 'tts' : 'native');
 
   return {
     valid: true,
@@ -1012,12 +1033,15 @@ export function compileClipPromptFromPlan({
   aspectRatio = '9:16',
   totalClips = 1,
 } = {}) {
+  const isCollageBroll = plan?.templateId === 'collageBroll';
   const styleBlock = formatStyleBibleVerbatim(plan.styleBible);
   const audioBlock = formatAudioBibleVerbatim(plan.audioBible, clip);
-  const castBlock = (plan.characters || [])
-    .map((c) => `${c.name} (${c.characterId}): ${c.appearance}${c.wardrobe ? `; Wardrobe: ${c.wardrobe}` : ''}`)
-    .join(' | ');
-  const beatLines = clipBeats.map((beat) => {
+  const castBlock = isCollageBroll
+    ? ''
+    : (plan.characters || [])
+        .map((c) => `${c.name} (${c.characterId}): ${c.appearance}${c.wardrobe ? `; Wardrobe: ${c.wardrobe}` : ''}`)
+        .join(' | ');
+  const beatLines = clipBeats.map((beat, idx) => {
     const start = Number(beat.startSec ?? 0);
     const end = Number(beat.endSec ?? start + 3);
     const speech = audioRole === 'voice'
@@ -1028,8 +1052,18 @@ export function compileClipPromptFromPlan({
     const sfx = soundEffectsEnabled && Array.isArray(beat.sfxCues) && beat.sfxCues.length
       ? `SFX: ${beat.sfxCues.map((s) => `[${s.startSec}-${s.endSec}s] ${s.description} (trigger: ${s.visibleTrigger})`).join('; ')}`
       : '';
-    return `[${start}-${end}s] ${beat.label || `Beat ${beat.beatId}`}: ${beat.visual} | Camera: ${beat.camera}${speech ? ` | Speech: ${speech}` : ''}${beat.ambience ? ` | Ambience: ${beat.ambience}` : ''}${sfx ? ` | ${sfx}` : ''}`;
+    const colorCue = isCollageBroll && beat.backgroundHex
+      ? ` | Color Field: ${beat.colorFieldName || 'Flat Paper'} (${beat.backgroundHex}) + cardstock accents ${(beat.accentColors || ['#F5EBD6']).join(', ')}`
+      : '';
+    const assemblyCue = isCollageBroll && beat.assemblyOrder
+      ? ` | Stop-Motion Assembly: ${beat.assemblyOrder}`
+      : '';
+    return `[${start}-${end}s] ${beat.label || `Beat ${beat.beatId ?? idx + 1}`}: ${beat.visual}${colorCue}${assemblyCue} | Camera: ${beat.camera}${speech ? ` | Speech: ${speech}` : ''}${beat.ambience ? ` | Ambience: ${beat.ambience}` : ''}${sfx ? ` | ${sfx}` : ''}`;
   });
+
+  const physicsOrCraftLock = isCollageBroll
+    ? `[TACTILE PAPER-COLLAGE STOP-MOTION LOCK]\nLocked-off 90-degree overhead tabletop poster camera with zero zoom, zero pan, zero 3D orbit, and zero scene cuts inside a beat. Assemble rigid B&W halftone photographic cutouts and flat colored cardstock pieces sequentially onto the flat uncoated paper color field with crisp Warm-Cream (#F5EBD6) scissor-cut keylines and soft physical drop shadows, then hold the completed composition cleanly. Strictly NO typography, NO readable letters, NO numerals, NO logos, NO watermarks, NO UI cards, NO real hands, and NO glossy 3D.`
+    : `[REAL-WORLD PHYSICS & ANATOMY LOCK]\n${OMNI_12_REALITY_PHYSICS_LOCK_LINE}`;
 
   const rawCompiled = [
     styleBlock,
@@ -1038,9 +1072,9 @@ export function compileClipPromptFromPlan({
     `[CLIP ${clip?.clipIndex || 1} OF ${totalClips} · ${clip?.durationSec || 15}s · ${aspectRatio === '16:9' ? '16:9 widescreen' : '9:16 vertical'}]`,
     clip?.openingState ? `Opening State: ${clip.openingState}` : '',
     clip?.endingState ? `Ending State: ${clip.endingState}` : '',
-    '[TIMED BEATS — CAUSE -> PHYSICAL CONTACT -> SOUND -> REACTION]',
+    isCollageBroll ? '[TIMED COLLAGE ASSEMBLY BEATS — EMPTY PAPER FIELD -> SEQUENTIAL CUTOUT SNAP-IN -> HOLD]' : '[TIMED BEATS — CAUSE -> PHYSICAL CONTACT -> SOUND -> REACTION]',
     ...beatLines,
-    `[REAL-WORLD PHYSICS & ANATOMY LOCK]\n${OMNI_12_REALITY_PHYSICS_LOCK_LINE}`,
+    physicsOrCraftLock,
   ].filter(Boolean).join('\n\n');
 
   // Pre-flight safety lint rewrites trigger words toward safe emotion-only phrasing

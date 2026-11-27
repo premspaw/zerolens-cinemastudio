@@ -10,6 +10,8 @@ import {
   getTemplateById,
   isCustomTemplate,
   isLiveActionTemplate,
+  resolveCollageColorFieldForBeat,
+  createFlatPaperColorFieldDataUrl,
   buildClientClipIdempotencyKey,
   rewordPromptForSafetyClient,
   computeStoryVoiceSeed,
@@ -194,10 +196,12 @@ export function createStylesProductionActions(ctxRef) {
             ? 'ZeroLens AI Showrunner & Micro Drama Agent are running...'
             : activeTemplate === 'productAd'
               ? 'ZeroLens AI Showrunner & Product Ad Agent are running...'
-              : activeTemplate === 'zack3d'
-                ? 'ZeroLens AI Showrunner & Zack D 3D Agent are running...'
-                : 'ZeroLens AI Showrunner & Custom Creative Director are running...')
-          : (options.productPhotoFile ? 'Analyzing your product photo & planning the video...' : 'Planning your story and scene timing...')
+              : activeTemplate === 'collageBroll'
+                ? 'ZeroLens AI Showrunner & Collage B-Roll Agent are running...'
+                : activeTemplate === 'zack3d'
+                  ? 'ZeroLens AI Showrunner & Zack D 3D Agent are running...'
+                  : 'ZeroLens AI Showrunner & Custom Creative Director are running...')
+          : (options.productPhotoFile ? 'Analyzing your product photo & planning the video...' : activeTemplate === 'collageBroll' ? 'Gate 1: Planning visual metaphors, color fields & stop-motion order...' : 'Planning your story and scene timing...')
       );
       if (options.productPhotoFile) {
         const uploadedProductUrl = await uploadReferenceImage(options.productPhotoFile, {
@@ -246,9 +250,23 @@ export function createStylesProductionActions(ctxRef) {
           sourceAssetIds: [String(asset.id)],
         })),
       ];
+      // Upload voiceover audio BEFORE planning so Pipeline C transcribes & cuts beats to exact spoken word timestamps!
+      let earlyVoiceReference = options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl || (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.assetRole === 'voice-reference' && (asset.url?.startsWith('data:audio/') || /^https:\/\//i.test(asset.url || '')))?.url || null;
+      if (options.voiceoverFile) {
+        const isVideoVoice = String(options.voiceoverFile.type || '').startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(String(options.voiceoverFile.name || ''));
+        if (options.voiceoverFile.size > (isVideoVoice ? 80 : 20) * 1024 * 1024) throw new Error(isVideoVoice ? 'Voice reference video must be 80 MB or smaller.' : 'Voice reference audio must be 20 MB or smaller.');
+        const savedWorkspace = readWorkspace();
+        if (!earlyVoiceReference || savedWorkspace.voiceReferenceFileName !== options.voiceoverFile.name) {
+          updateWorkspace({ status: 'planning', stageMessage: 'Uploading & transcribing your voiceover audio for beat-by-beat visual sync...' });
+          earlyVoiceReference = await uploadReferenceImage(options.voiceoverFile, { storyId, assetRole: 'voice-reference', assetTitle: `Voice reference - ${options.voiceoverFile.name}` });
+          addAsset({ kind: 'Audio', title: `Voice reference - ${options.voiceoverFile.name}`, url: earlyVoiceReference, badge: 'UPLOADED', assetRole: 'voice-reference' });
+          updateWorkspace({ voiceReferenceUrl: earlyVoiceReference, voiceReferenceFileName: options.voiceoverFile.name });
+        }
+      }
+
       // TTS Voice Mode: synthesize full script once, transcribe & split into <=15s deterministic slices
-      const effectiveVoiceMode = options.voiceMode || voiceMode || 'native';
-      let ttsAudioPayload = options.audio || null;
+      const effectiveVoiceMode = options.voiceMode || voiceMode || (activeTemplate === 'collageBroll' && (options.contentSource === 'script' || options.inputType === 'verbatim_script') ? 'tts' : 'native');
+      let ttsAudioPayload = options.audio || (earlyVoiceReference ? { role: 'voice', url: earlyVoiceReference } : null);
       const shouldSynthesizeTtsOnce = !options.plan
         && effectiveVoiceMode === 'tts'
         && options.voiceEnabled !== false
@@ -344,7 +362,8 @@ export function createStylesProductionActions(ctxRef) {
         const localSpan = Number(scene.endSec) - Number(scene.startSec);
         const globalSpan = Number(scene.globalEndSec) - Number(scene.globalStartSec);
         const beatDuration = localSpan > 0 ? localSpan : globalSpan > 0 ? globalSpan : (Number(durations[index]) || 3);
-        return { id: index + 1, storySceneId: scene.storySceneId, locationIds: scene.locationIds || [], characterIds: scene.characterIds || [], spokenLines: scene.spokenLines || [], sceneNumber: activeTemplate === 'microDrama' ? (validDramaGrouping ? Number(scene.sceneNumber) : Math.floor(index * fallbackDramaGroupCount / plan.scenes.length) + 1) : (Number(scene.sceneNumber) || index + 1), text: scene.visual, narration: scene.narration || '', dialogue: scene.dialogue || '', audio: scene.audio || '', cameraMove: scene.cameraMove || 'slow cinematic push-in', label: scene.label || `BEAT ${index + 1}`, duration: beatDuration, sourceDuration: beatDuration };
+        const collageMeta = activeTemplate === 'collageBroll' ? resolveCollageColorFieldForBeat(scene, index) : null;
+        return { id: index + 1, storySceneId: scene.storySceneId, locationIds: scene.locationIds || [], characterIds: scene.characterIds || [], spokenLines: scene.spokenLines || [], sceneNumber: activeTemplate === 'microDrama' ? (validDramaGrouping ? Number(scene.sceneNumber) : Math.floor(index * fallbackDramaGroupCount / plan.scenes.length) + 1) : (Number(scene.sceneNumber) || index + 1), text: scene.visual, narration: scene.narration || '', dialogue: scene.dialogue || '', audio: scene.audio || '', cameraMove: scene.cameraMove || (activeTemplate === 'collageBroll' ? 'Locked-off 90-degree overhead tabletop poster frame; zero camera movement, zero zoom' : 'slow cinematic push-in'), label: scene.label || `BEAT ${index + 1}`, duration: beatDuration, sourceDuration: beatDuration, ...(collageMeta ? { backgroundHex: collageMeta.hex, colorFieldName: collageMeta.colorName, accentColors: collageMeta.accents, metaphor: scene.metaphor || scene.visual || '', cutoutElements: Array.isArray(scene.cutoutElements) ? scene.cutoutElements : [], assemblyOrder: scene.assemblyOrder || '' } : {}) };
       });
       durations = beats.map((beat) => beat.duration);
       const reusableByName = new Map((workspaceAtPlanning.reusableCharacters || []).map((saved) => [String(saved.character?.name || '').trim().toLocaleLowerCase(), saved]).filter(([name]) => name));
@@ -411,7 +430,7 @@ export function createStylesProductionActions(ctxRef) {
       const locationReferences = new Map();
       let character = null;
 
-      if (isAgentMode) {
+      if (isAgentMode || activeTemplate === 'collageBroll') {
         for (const locAsset of locationUploadedAssets) {
           if (locAsset.locationId) locationReferences.set(String(locAsset.locationId), locAsset.url);
         }
@@ -456,7 +475,7 @@ export function createStylesProductionActions(ctxRef) {
         }
       }
 
-      if (options.stopAfterReferences) {
+      if (options.stopAfterReferences && activeTemplate !== 'collageBroll') {
         const isVerbatimScript = options.inputType === 'verbatim_script';
         const sourceScript = isVerbatimScript ? plannerInput : plan.voiceover || '';
         const manualDraft = { topic, script: sourceScript, sourceScript, inputType: isVerbatimScript ? 'verbatim_script' : 'topic_or_brief', storyArc: plan.storyArc || '', plan, modelUsed, storyId, templateId: activeTemplate, totalDuration: total, durations, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, visualNotes: '', referenceUrls: uploadedImageReferences, stage: 'references_ready' };
@@ -470,22 +489,29 @@ export function createStylesProductionActions(ctxRef) {
         .map((prop) => `${prop.name || prop.propId}: ${prop.description}`)
         .filter(Boolean)
         .join('; ');
-      // Keyframe policy (Cine-Director Section 5b):
-      // ONLY Zack D 3D ('zack3d') and Product Ad ('productAd') in non-Agent/non-Storyboard flows use per-beat keyframes.
-      // Storyboard Mode, Imported Storyboards, Micro Drama ('microDrama'), Custom ('none'/null), and Agent Mode
-      // NEVER generate per-beat keyframes — they use Reference-to-Video (character + location sheets) for natural emotional scene flow!
+      // Keyframe policy (Cine-Director Section 5b + Collage B-Roll Gate 2):
+      // - Collage B-Roll ('collageBroll') ALWAYS generates completed Gate 2 editorial collage still frames (<END_FRAME>) per beat across Auto, Agent, and 3-Gate Storyboard modes!
+      // - Zack D 3D ('zack3d') and Product Ad ('productAd') generate per-beat keyframes in non-Agent/non-Storyboard flows.
+      // - Micro Drama ('microDrama') and Custom ('none'/null) use Reference-to-Video (character + location sheets).
       const isStoryboardFlow = Boolean(
         options.userOverrides?.storyboardMode ||
         options.inputType === 'storyboard_import' ||
         options.contentSource === 'storyboard' ||
         plan.inputClassification?.contentSource === 'storyboard'
       );
-      const usesPresetKeyframes = (activeTemplate === 'zack3d' || activeTemplate === 'productAd') && !isAgentMode && !isStoryboardFlow;
+      const usesPresetKeyframes = activeTemplate === 'collageBroll' || ((activeTemplate === 'zack3d' || activeTemplate === 'productAd') && !isAgentMode && !isStoryboardFlow);
       const skipKeyframes = !usesPresetKeyframes;
       if (skipKeyframes) {
         beats.forEach((beat) => frames.push({ beat, image: null }));
       } else {
-        setStage('keyframes', activeTemplate === 'productAd' ? 'Creating commercial keyframes for each scene...' : 'Preparing the visual guide for each scene...');
+        setStage(
+          'keyframes',
+          activeTemplate === 'collageBroll'
+            ? 'Gate 2: Creating editorial halftone paper-collage still frames for each beat...'
+            : activeTemplate === 'productAd'
+              ? 'Creating commercial keyframes for each scene...'
+              : 'Preparing the visual guide for each scene...'
+        );
         // Generate keyframes in parallel batches of 3 so dynamic AI beat counts (1s/2s/3s/4s+) stay fast.
         const keyframeResults = new Array(beats.length);
         const KEYFRAME_CONCURRENCY = 3;
@@ -493,30 +519,44 @@ export function createStylesProductionActions(ctxRef) {
           throwIfStopped();
           const beat = beats[beatIdx];
           const isProductAd = activeTemplate === 'productAd';
+          const isCollageBroll = activeTemplate === 'collageBroll';
+          const collageField = isCollageBroll ? resolveCollageColorFieldForBeat(beat, beatIdx) : null;
           const beatCharacters = (beat.characterIds || []).length
             ? characters.filter((item) => beat.characterIds.includes(item.id))
             : characters;
-          const baseImagePrompt = isAgentMode
-            ? `Create the opening keyframe for beat ${beat.id} (${beat.label}) in ${activeAspectRatio} for "${topic}". Visual style: ${agentVisualStyle}. ${plan.agentBrief?.productSummary ? `Product/Brand Knowledge: ${plan.agentBrief.productSummary}. ` : ''}Action & composition: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}${beatCharacters.length ? `Characters: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}. ` : ''}World: ${locationBible}. ${plan.agentBrief?.continuityRules ? `Continuity: ${plan.agentBrief.continuityRules}. ` : ''}Preserve exact design, shape, colors, and character identity from the attached references. Clean frame with zero text or watermark.`
-            : isCustomMode
-              ? `Create the opening keyframe for beat ${beat.id} (${beat.label}) in ${activeAspectRatio} for "${topic}". Strictly follow this visual style bible: ${customStyleSummary}. ${plan.styleBible?.forbiddenLooks ? `Forbidden looks: ${plan.styleBible.forbiddenLooks}. ` : ''}Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Key props: ${productBible}. ` : ''}${beatCharacters.length ? `Characters: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}. ` : ''}World: ${locationBible}. Preserve exact character, prop, and world continuity from the attached references. This is the opening composition of the shot. No text or watermark.`
-              : isProductAd
-                ? `Create the commercial product keyframe for beat ${beat.id} (${beat.label}) of a vertical 9:16 commercial about ${topic}. Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, logo, and proportions from the attached product and cast references. ${beatCharacters.length ? `Show only the characters needed: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Focus cleanly on the product.'} World: ${locationBible}. High-craft commercial photography, sculpted key and rim lighting, crisp macro surface detail, cinematic depth of field, clean silhouette. This is the opening composition of the shot. No text or watermark.`
-                : `Create the Zack D Films-style 3D keyframe for beat ${beat.id} of a vertical 9:16 educational explainer about ${topic}. Visual action: ${beat.text}. Show only the characters needed: ${characters.map((character) => `${character.name} (${character.description})`).join('; ')}. Preserve exact design and proportions from the attached cast sheet. World: ${locationBible}. Polished stylized 3D, expressive digital character, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field, clean silhouette. Make internal anatomy/mechanical cross-sections accurate and readable when relevant. This is the opening composition of the shot. No text or watermark.`;
-          const imagePrompt = !isProductAd && !isAgentMode && productReferenceAssets.length > 0
+          const baseImagePrompt = isCollageBroll
+            ? [
+                'Use case: editorial-broll',
+                `Asset type: final still frame for a ${activeAspectRatio} assemble-from-empty B-roll clip`,
+                `Primary request: Create a finished editorial paper-collage image expressing ${beat.metaphor || beat.text}.`,
+                `Scene/backdrop: perfectly flat ${collageField.colorName} paper field ${collageField.hex} with subtle uncoated paper fiber.`,
+                `Style/medium: premium editorial stop-motion paper collage; black-and-white halftone photographic cut-outs mixed with selective ${collageField.accents.join(', ')} colored cardstock.`,
+                `Composition/framing: ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'} locked poster frame; central subject within the middle 70 percent; generous clean color-field negative space; 3-6 large separable paper groups${Array.isArray(beat.cutoutElements) && beat.cutoutElements.length ? ` (${beat.cutoutElements.join('; ')})` : ''} for later assemble-from-empty animation.`,
+                'Materials/textures: visible printed halftone dots, crisp machine-cut edges, thin warm-cream paper keylines (#F5EBD6), soft low-opacity physical drop shadows from a single top-left tabletop light.',
+                `Constraints: Clear single visual metaphor readable in under 1 second.${options.visualNotes ? ` Extra user direction: ${options.visualNotes}.` : ''}`,
+                'Avoid: no typography, no readable letters, no words, no numerals, no logos, no watermark, no UI, no subtitles, no real human hands, no glossy 3D, no photoreal environment, no clutter.',
+              ].join('\n')
+            : isAgentMode
+              ? `Create the opening keyframe for beat ${beat.id} (${beat.label}) in ${activeAspectRatio} for "${topic}". Visual style: ${agentVisualStyle}. ${plan.agentBrief?.productSummary ? `Product/Brand Knowledge: ${plan.agentBrief.productSummary}. ` : ''}Action & composition: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}${beatCharacters.length ? `Characters: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}. ` : ''}World: ${locationBible}. ${plan.agentBrief?.continuityRules ? `Continuity: ${plan.agentBrief.continuityRules}. ` : ''}Preserve exact design, shape, colors, and character identity from the attached references. Clean frame with zero text or watermark.`
+              : isCustomMode
+                ? `Create the opening keyframe for beat ${beat.id} (${beat.label}) in ${activeAspectRatio} for "${topic}". Strictly follow this visual style bible: ${customStyleSummary}. ${plan.styleBible?.forbiddenLooks ? `Forbidden looks: ${plan.styleBible.forbiddenLooks}. ` : ''}Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Key props: ${productBible}. ` : ''}${beatCharacters.length ? `Characters: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}. ` : ''}World: ${locationBible}. Preserve exact character, prop, and world continuity from the attached references. This is the opening composition of the shot. No text or watermark.`
+                : isProductAd
+                  ? `Create the commercial product keyframe for beat ${beat.id} (${beat.label}) of a vertical 9:16 commercial about ${topic}. Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, logo, and proportions from the attached product and cast references. ${beatCharacters.length ? `Show only the characters needed: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Focus cleanly on the product.'} World: ${locationBible}. High-craft commercial photography, sculpted key and rim lighting, crisp macro surface detail, cinematic depth of field, clean silhouette. This is the opening composition of the shot. No text or watermark.`
+                  : `Create the Zack D Films-style 3D keyframe for beat ${beat.id} of a vertical 9:16 educational explainer about ${topic}. Visual action: ${beat.text}. Show only the characters needed: ${characters.map((character) => `${character.name} (${character.description})`).join('; ')}. Preserve exact design and proportions from the attached cast sheet. World: ${locationBible}. Polished stylized 3D, expressive digital character, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field, clean silhouette. Make internal anatomy/mechanical cross-sections accurate and readable when relevant. This is the opening composition of the shot. No text or watermark.`;
+          const imagePrompt = !isCollageBroll && !isProductAd && !isAgentMode && productReferenceAssets.length > 0
             ? `${baseImagePrompt} ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, label, and logo from the attached product reference image.`
             : baseImagePrompt;
-          const existingKeyframe = options.resume ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Images' && Number(asset.beatId) === Number(beat.id) && (asset.assetRole === 'keyframe' || String(asset.badge || '').includes('KEYFRAME'))) : null;
+          const existingKeyframe = (options.resume || options.reuseReferences) ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Images' && Number(asset.beatId) === Number(beat.id) && (asset.assetRole === 'keyframe' || String(asset.badge || '').includes('KEYFRAME') || String(asset.badge || '').includes('COLLAGE STILL'))) : null;
           const currentAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
-          const locationImageRefs = [...new Set((beat.locationIds || []).map((locationId) => currentAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
+          const locationImageRefs = isCollageBroll ? [] : [...new Set((beat.locationIds || []).map((locationId) => currentAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
             || currentAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload')
             || currentAssets.find((asset) => asset.referenceType === 'location' && asset.referenceTarget === 'auto' && asset.assetRole === 'reference-upload')).filter(Boolean).map((asset) => asset.url))];
           const productImageRefs = (isProductAd || isAgentMode || productReferenceAssets.length > 0) ? productReferenceAssets.map((asset) => asset.url) : [];
           const styleImageRefs = styleUploadedAssets.map((asset) => asset.url).slice(0, 1);
-          const imageReferences = [...new Set([...(lockContinuity ? [character] : []), ...locationImageRefs, ...productImageRefs, ...styleImageRefs].filter(Boolean))];
+          const imageReferences = [...new Set([...(!isCollageBroll && lockContinuity ? [character] : []), ...locationImageRefs, ...productImageRefs, ...styleImageRefs].filter(Boolean))];
           const image = existingKeyframe?.url || await imageRequest(imagePrompt, imageReferences, { assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id });
           keyframeResults[beatIdx] = { beat, image };
-          if (!existingKeyframe) addAsset({ kind: 'Images', title: `Beat ${beat.id} - ${beat.label}`, url: image, prompt: imagePrompt, beatId: beat.id, assetRole: 'keyframe', badge: isProductAd ? 'COMMERCIAL KEYFRAME' : 'KEYFRAME' });
+          if (!existingKeyframe) addAsset({ kind: 'Images', title: `Beat ${beat.id} - ${beat.label}`, url: image, prompt: imagePrompt, beatId: beat.id, assetRole: 'keyframe', badge: isCollageBroll ? 'COLLAGE STILL · GATE 2' : isProductAd ? 'COMMERCIAL KEYFRAME' : 'KEYFRAME' });
         };
         for (let start = 0; start < beats.length; start += KEYFRAME_CONCURRENCY) {
           const batchIndices = [];
@@ -528,7 +568,17 @@ export function createStylesProductionActions(ctxRef) {
         keyframeResults.forEach((item) => { if (item) frames.push(item); });
       }
 
-      let voiceReference = options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl || (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.assetRole === 'voice-reference' && (asset.url?.startsWith('data:audio/') || /^https:\/\//i.test(asset.url || '')))?.url || null;
+      if (options.stopAfterReferences && activeTemplate === 'collageBroll') {
+        const isVerbatimScript = options.inputType === 'verbatim_script';
+        const sourceScript = isVerbatimScript ? plannerInput : plan.voiceover || '';
+        const manualDraft = { topic, script: sourceScript, sourceScript, inputType: isVerbatimScript ? 'verbatim_script' : 'topic_or_brief', storyArc: plan.storyArc || '', plan, modelUsed, storyId, templateId: activeTemplate, totalDuration: total, durations, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, visualNotes: options.visualNotes || '', referenceUrls: uploadedImageReferences, stage: 'references_ready' };
+        updateWorkspace({ status: 'draft', stageMessage: `Gate 2 ready: ${frames.filter((f) => f.image).length} editorial paper-collage still frames created. Review each still frame below, then click Gate 3 to assemble stop-motion B-roll.`, manualDraft, pendingProduction: null, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, plan, durations, totalDuration: total, beats, script: manualDraft.script, storyArc: manualDraft.storyArc, characters, locationBible });
+        setBoardTab('Workflow');
+        void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch(() => {});
+        return;
+      }
+
+      let voiceReference = earlyVoiceReference || options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl || (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.assetRole === 'voice-reference' && (asset.url?.startsWith('data:audio/') || /^https:\/\//i.test(asset.url || '')))?.url || null;
       if (options.voiceoverFile) {
         const isVideoVoice = String(options.voiceoverFile.type || '').startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(String(options.voiceoverFile.name || ''));
         if (options.voiceoverFile.size > (isVideoVoice ? 80 : 20) * 1024 * 1024) throw new Error(isVideoVoice ? 'Voice reference video must be 80 MB or smaller.' : 'Voice reference audio must be 20 MB or smaller.');
@@ -540,16 +590,26 @@ export function createStylesProductionActions(ctxRef) {
         }
       }
       const effectiveVoiceEnabled = options.voiceEnabled !== false || Boolean(voiceReference);
+      const isExternalVoiceTrack = plan.inputClassification?.audioRole === 'voice' || Boolean(ttsAudioPayload?.role === 'voice' && ttsAudioPayload?.url) || Boolean(voiceReference);
       const segments = [];
-      let segment = { frames: [], duration: 0 };
-      for (const frame of frames) {
-        if (segment.duration && segment.duration + frame.beat.duration > 15) { segments.push(segment); segment = { frames: [], duration: 0 }; }
-        segment.frames.push(frame);
-        segment.duration += frame.beat.duration;
+      if (activeTemplate === 'collageBroll') {
+        // Collage B-Roll assembles each 3-5s beat cleanly from its own flat semantic #HEX <START_FRAME>
+        // into its completed Gate 2 collage <END_FRAME> via Gemini Omni 1.2 Flash FLF2V!
+        for (const frame of frames) {
+          const clampedDur = Math.max(3, Math.min(10, Math.round(Number(frame.beat.duration) || 4)));
+          segments.push({ frames: [frame], duration: clampedDur });
+        }
+      } else {
+        let segment = { frames: [], duration: 0 };
+        for (const frame of frames) {
+          if (segment.duration && segment.duration + frame.beat.duration > 15) { segments.push(segment); segment = { frames: [], duration: 0 }; }
+          segment.frames.push(frame);
+          segment.duration += frame.beat.duration;
+        }
+        if (segment.frames.length) segments.push(segment);
       }
-      if (segment.frames.length) segments.push(segment);
 
-      setStage('motion', `Creating ${segments.length === 1 ? 'your video' : `${segments.length} video sections`}...`);
+      setStage('motion', activeTemplate === 'collageBroll' ? `Gate 3: Assembling ${segments.length} stop-motion paper-collage B-roll clip${segments.length === 1 ? '' : 's'}...` : `Creating ${segments.length === 1 ? 'your video' : `${segments.length} video sections`}...`);
       const clips = new Array(segments.length);
       for (let index = 0; index < segments.length; index += 1) {
         throwIfStopped();
@@ -597,7 +657,9 @@ export function createStylesProductionActions(ctxRef) {
               ? `Grounded photoreal vertical micro-drama via Reference-to-Video (no per-beat keyframes), never glossy or airbrushed. Natural skin tones with fine visible skin texture, realistic hair and fabric, and motivated photographic lighting. Use the character sheet(s) for cast identity/wardrobe and location plate(s) for room geography only (never copy reference framing). Build genuine emotional flow and contrast across the scene: stillness before movement, subtle intake of breath, jaw or brow micro-expressions, held eye contact, natural conversational pauses, and evolving reactions between speaker and listener — never flat default acting. Follow every beat's dialogue delivery with matching mouth sync, posture, and gesture while non-speaking characters hold natural silent reactions. Preserve rigid skeletal anatomy, two arms/hands and five articulated fingers per hand while walking, turning, or spinning, planted heel-to-toe footsteps with zero foot-sliding, true 9.8 m/s² gravity, and rigid Euclidean walls/buildings with zero perspective warping or morphing.`
               : activeTemplate === 'productAd'
                 ? `Vertical 9:16 commercial product film. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve the approved product design, shape, materials, colors, logo, cast, and world continuity. Play the beats as a smooth, continuous camera progression from keyframe to keyframe (smooth zoom-in, zoom-out, push-in, pull-back, dolly pan, or orbital camera movement between compositions—never flash wipes or abrupt transition jumps) with sculpted commercial lighting and macro depth of field.`
-                : `Zack D Films vertical 3D educational explainer. Preserve the approved stylized clay/plastic character and world design. Play the beats as a fast, curiosity-driven visual explanation with expressive animation, accurate internal cutaways where relevant, vibrant rim-lit 3D, macro depth of field and clean transitions.`;
+                : activeTemplate === 'collageBroll'
+                  ? `Editorial halftone paper-collage stop-motion B-roll assembly (${activeAspectRatio}). Open on the pure flat uncoated paper color field (<START_FRAME>) and assemble the 3-6 B&W halftone photographic cutouts and colored cardstock accents sequentially with crisp stop-motion timing into the exact completed collage (<END_FRAME>), then hold steady. Zero camera movement, zero zoom, zero text, zero numbers, zero logos.`
+                  : `Zack D Films vertical 3D educational explainer. Preserve the approved stylized clay/plastic character and world design. Play the beats as a fast, curiosity-driven visual explanation with expressive animation, accurate internal cutaways where relevant, vibrant rim-lit 3D, macro depth of field and clean transitions.`;
         const omniReferences = [];
         const currentStoryAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
         const usedCharacterIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.characterIds || []))];
@@ -656,9 +718,10 @@ export function createStylesProductionActions(ctxRef) {
           });
         }
         // Always capture the exact last frame of the preceding 15s clip across Auto, Manual, and Agent modes
-        // so Clip N+1 starts seamlessly from Clip N's ending frame with zero jump or gap.
+        // so Clip N+1 starts seamlessly from Clip N's ending frame with zero jump or gap (except Collage B-Roll,
+        // where each beat intentionally opens on its own pure flat semantic #HEX color field).
         let continuationFrame = null;
-        if (index > 0 && clips[index - 1]) {
+        if (activeTemplate !== 'collageBroll' && index > 0 && clips[index - 1]) {
           updateWorkspace({ stageMessage: `Capturing last frame of section ${index} for seamless continuation into section ${index + 1}...` });
           try {
             const frameResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-ending-frame'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ videoUrl: clips[index - 1], storyId, clipIndex: index }) });
@@ -676,11 +739,18 @@ export function createStylesProductionActions(ctxRef) {
         if (useLastFrameContinuation && leadFrame?.image && !omniReferences.some((r) => r.url === leadFrame.image)) {
           omniReferences.push({ url: leadFrame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'target composition for next beat' });
         }
+        const isCollageClip = activeTemplate === 'collageBroll' && Boolean(leadFrame?.image);
+        const collageBeatColor = isCollageClip ? resolveCollageColorFieldForBeat(leadFrame.beat, index) : null;
+        const collageFirstFrameDataUrl = isCollageClip ? createFlatPaperColorFieldDataUrl(collageBeatColor.hex, activeAspectRatio) : '';
+        const collageLastFrameUrl = isCollageClip ? leadFrame.image : undefined;
+        const collageGenerateAudio = !isExternalVoiceTrack && Boolean(effectiveVoiceEnabled && ((leadFrame?.beat?.spokenLines || []).length > 0 || options.soundEffectsEnabled !== false));
+        const shouldGenerateClipAudio = activeTemplate === 'collageBroll' ? collageGenerateAudio : !isExternalVoiceTrack;
+
         // Hard reference budget: Omni Flash accepts at most 4 visual reference inputs total.
         // Count the opening image (continuationFrame or leadFrame keyframe) INSIDE the <=4 budget!
-        const useOpeningKeyframe = !usesRefToVideoFlow && !useLastFrameContinuation && Boolean(leadFrame?.image);
-        const hasPrimaryImageSlot = useLastFrameContinuation || useOpeningKeyframe;
-        const maxSideRefs = hasPrimaryImageSlot ? 3 : 4;
+        const useOpeningKeyframe = !isCollageClip && !usesRefToVideoFlow && !useLastFrameContinuation && Boolean(leadFrame?.image);
+        const hasPrimaryImageSlot = isCollageClip || useLastFrameContinuation || useOpeningKeyframe;
+        const maxSideRefs = isCollageClip ? 0 : (hasPrimaryImageSlot ? 3 : 4);
         // Template-aware priority ordering:
         // - productAd: product -> character -> location (ending frame holds the primary image slot)
         // - usesRefToVideoFlow (Storyboard / Micro Drama / Custom / Agent — skip keyframes): character sheet guaranteed first -> product -> location -> style
@@ -726,14 +796,29 @@ export function createStylesProductionActions(ctxRef) {
                 ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.'
                 : 'Begin directly as a cinematic live-action shot. Use attached cast, location and product sheets only as visual identity/set/product references; never frame them as a lineup, location board, or opening frame.';
         const compiledClipPrompt = !isAgentMode ? plan.clips?.[index]?.compiledPrompt : '';
-        const baseMotionPrompt = compiledClipPrompt
-          ? `${compiledClipPrompt}\n${cappedReferenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`
-          : `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${cappedReferenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`;
-        const task = useLastFrameContinuation || useOpeningKeyframe
-          ? 'image_to_video'
-          : usesRefToVideoFlow
-            ? (cappedOmniReferences.length ? 'reference_to_video' : 'text_to_video')
-            : 'image_to_video';
+        const collageAssemblySequence = isCollageClip
+          ? (leadFrame.beat.assemblyOrder
+            || (Array.isArray(leadFrame.beat.cutoutElements) && leadFrame.beat.cutoutElements.length
+              ? `Slide and snap these cutout groups sequentially into place: ${leadFrame.beat.cutoutElements.join(' -> ')}`
+              : `Assemble ${leadFrame.beat.metaphor || leadFrame.beat.text} piece by piece from base structure to hero B&W halftone subject and colored cardstock accents`))
+          : '';
+        const collageSpokenCue = isCollageClip && shouldGenerateClipAudio && (leadFrame.beat.spokenLines || []).length > 0
+          ? ` Speak the exact line once in ${voiceDirection} (seed=${storyVoiceSeed}): ${(leadFrame.beat.spokenLines || []).map((l) => `"${l.text}"`).join(' ')} with subtle dry paper-slide and cardstock-snap foley only; no music.`
+          : isCollageClip && shouldGenerateClipAudio
+            ? ' Subtle dry tactile paper-slide and cardstock-snap foley synced to each cutout placement only; no speech, no music.'
+            : ' No sound, no speech, no music.';
+        const baseMotionPrompt = isCollageClip
+          ? `Paper-collage stop-motion assembly, using <START_FRAME> as the exact empty first frame and <END_FRAME> as the exact completed last frame. In one continuous locked-off ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'} shot, open on the empty flat ${collageBeatColor.colorName} (${collageBeatColor.hex}) paper field. Assemble the scene piece by piece with crisp physical stop-motion timing: ${collageAssemblySequence}. End by holding the supplied completed composition in <END_FRAME> steadily for the final second. Preserve the exact ${activeAspectRatio} framing, ${collageBeatColor.hex} color field, ${collageBeatColor.accents.join(', ')} colored cardstock accents, uncoated paper grain, B&W halftone dots, thin warm-cream (#F5EBD6) keylines, crisp cut edges and soft physical drop shadows. Restrained tactile 2D paper craft only. Single continuous shot, no scene cuts, no camera movement, no zoom, no morphing, no new objects, no text, no letters, no numbers, no logos, no watermark, no UI.${collageSpokenCue}`
+          : compiledClipPrompt
+            ? `${compiledClipPrompt}\n${cappedReferenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`
+            : `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${cappedReferenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`;
+        const task = isCollageClip
+          ? 'reference_to_video'
+          : useLastFrameContinuation || useOpeningKeyframe
+            ? 'image_to_video'
+            : usesRefToVideoFlow
+              ? (cappedOmniReferences.length ? 'reference_to_video' : 'text_to_video')
+              : 'image_to_video';
 
         // Per-clip R2 idempotency checkpoint: if this exact clip already succeeded in a prior run, resume without re-billing
         const clipIdempotencyKey = buildClientClipIdempotencyKey(storyId, index + 1, baseMotionPrompt);
@@ -784,7 +869,8 @@ export function createStylesProductionActions(ctxRef) {
               body: JSON.stringify({
                 model: 'gemini-omni-1.2-flash',
                 task,
-                image: useLastFrameContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined,
+                image: isCollageClip ? (collageFirstFrameDataUrl || collageLastFrameUrl) : (useLastFrameContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined),
+                ...(isCollageClip && collageFirstFrameDataUrl && collageLastFrameUrl ? { lastFrameImage: collageLastFrameUrl } : {}),
                 voice: selectedVoiceId,
                 voiceName: googlePrebuiltVoice,
                 seed: storyVoiceSeed,
@@ -795,12 +881,12 @@ export function createStylesProductionActions(ctxRef) {
                 duration: segmentPlan.duration,
                 aspectRatio: activeAspectRatio,
                 resolution: activeResolution,
-                generateAudio: true,
+                generateAudio: shouldGenerateClipAudio,
                 storyId,
                 assetRole: 'omni-segment',
                 assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`,
                 clipIndex: index + 1,
-                finalCut: segments.length === 1,
+                finalCut: segments.length === 1 && !isExternalVoiceTrack,
                 beatIds: segmentFrames.map((item) => item.beat.id),
                 nodeId: `pipeline_c_${activeTemplate || 'custom'}_${Date.now()}_${index}`,
               }),
@@ -1083,20 +1169,32 @@ export function createStylesProductionActions(ctxRef) {
       const beatCastAssets = (beat.characterIds || []).map((characterId) => storyAssets.find((asset) => String(asset.characterId) === String(characterId) && asset.assetRole === 'character-sheet')).filter(Boolean);
       if (!beatCastAssets.length && castAsset) beatCastAssets.push(castAsset);
       const beatKeyframe = storyAssets.find((asset) => asset.kind === 'Images' && asset.beatId === beat.id);
-      const usesRecreateKeyframe = activeTemplate === 'zack3d';
+      const usesRecreateKeyframe = activeTemplate === 'zack3d' || activeTemplate === 'collageBroll';
       const usesRefToVideoRecreate = !usesRecreateKeyframe;
+      const collageRecreateField = activeTemplate === 'collageBroll' ? resolveCollageColorFieldForBeat(beat, (Number(beat.id) || 1) - 1) : null;
       let keyframe = null;
       if (usesRecreateKeyframe) {
-        const imagePrompt = `Recreate the Zack D 3D opening keyframe for beat ${beat.id}. Existing visual: ${beat.text}. Required change from the user: ${changeRequest}. Apply this change only to this beat; preserve unrelated story details. Maintain the curiosity-led educational explainer style: polished expressive stylized 3D, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field. Cast: ${characters.map((item) => `${item.name}: ${item.description}`).join('; ')}. Preserve exact design and world continuity from the cast reference${beatKeyframe ? ' and approved scene keyframe' : ''}. Include accurate internal cutaway only when relevant. No text or watermark.`;
+        const imagePrompt = activeTemplate === 'collageBroll'
+          ? [
+              'Use case: editorial-broll',
+              `Asset type: final still frame for a ${current.aspectRatio || videoAspectRatio || '9:16'} assemble-from-empty B-roll clip`,
+              `Primary request: Recreate the finished editorial paper-collage image for beat ${beat.id} expressing ${beat.metaphor || beat.text}. Required change from the user: ${changeRequest}.`,
+              `Scene/backdrop: perfectly flat ${collageRecreateField.colorName} paper field ${collageRecreateField.hex} with subtle uncoated paper fiber.`,
+              `Style/medium: premium editorial stop-motion paper collage; black-and-white halftone photographic cut-outs mixed with selective ${collageRecreateField.accents.join(', ')} colored cardstock.`,
+              `Composition/framing: ${(current.aspectRatio || videoAspectRatio || '9:16') === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'} locked poster frame; central subject within the middle 70 percent; generous clean color-field negative space; 3-6 large separable paper groups.`,
+              'Materials/textures: visible printed halftone dots, crisp machine-cut edges, thin warm-cream paper keylines (#F5EBD6), soft low-opacity physical drop shadows.',
+              'Avoid: no typography, no readable letters, no words, no numerals, no logos, no watermark, no UI, no subtitles, no real human hands, no glossy 3D, no photoreal environment, no clutter.',
+            ].join('\n')
+          : `Recreate the Zack D 3D opening keyframe for beat ${beat.id}. Existing visual: ${beat.text}. Required change from the user: ${changeRequest}. Apply this change only to this beat; preserve unrelated story details. Maintain the curiosity-led educational explainer style: polished expressive stylized 3D, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field. Cast: ${characters.map((item) => `${item.name}: ${item.description}`).join('; ')}. Preserve exact design and world continuity from the cast reference${beatKeyframe ? ' and approved scene keyframe' : ''}. Include accurate internal cutaway only when relevant. No text or watermark.`;
         const { data: { session } = {} } = await supabase.auth.getSession();
         const beatLocationAssets = (beat.locationIds || []).map((locationId) => storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
           || storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload')
           || storyAssets.find((asset) => asset.referenceType === 'location' && asset.referenceTarget === 'auto' && asset.assetRole === 'reference-upload')).filter(Boolean);
-        const imageResponse = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: imagePrompt, aspect_ratio: current.aspectRatio || videoAspectRatio || '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: current.activeStoryId, userId: session?.user?.id, assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id, referenceImages: [...(continuityLocked ? beatCastAssets.map((asset) => asset.url) : []), ...beatLocationAssets.map((asset) => asset.url), ...(beatKeyframe ? [beatKeyframe.url] : [])] }) });
+        const imageResponse = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: imagePrompt, aspect_ratio: current.aspectRatio || videoAspectRatio || '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: current.activeStoryId, userId: session?.user?.id, assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id, referenceImages: activeTemplate === 'collageBroll' ? [] : [...(continuityLocked ? beatCastAssets.map((asset) => asset.url) : []), ...beatLocationAssets.map((asset) => asset.url), ...(beatKeyframe ? [beatKeyframe.url] : [])] }) });
         const imageData = await imageResponse.json().catch(() => ({}));
         keyframe = imageData.url || imageData.imageUrl;
         if (!imageResponse.ok || !keyframe) throw new Error(imageData.error || 'Could not recreate this scene keyframe.');
-        addBeatAsset({ kind: 'Images', title: `Beat ${beat.id} - ${beat.label}`, url: keyframe, prompt: imagePrompt, beatId: beat.id, assetRole: 'keyframe', badge: 'KEYFRAME · UPDATED' });
+        addBeatAsset({ kind: 'Images', title: `Beat ${beat.id} - ${beat.label}`, url: keyframe, prompt: imagePrompt, beatId: beat.id, assetRole: 'keyframe', badge: activeTemplate === 'collageBroll' ? 'COLLAGE STILL · UPDATED' : 'KEYFRAME · UPDATED' });
       }
       const lineDirections = (beat.spokenLines || []).map((line) => `${line.speakerId} says "${line.text}" with ${line.delivery || 'natural, emotionally truthful delivery'}`).join('; ');
       const timeline = `${beat.label}: ${beat.text}. Camera: ${beat.cameraMove || 'motivated cinematic framing'}. ${lineDirections} ${beat.narration ? `Narration: ${beat.narration}.` : ''} ${beat.dialogue ? `Dialogue: ${beat.dialogue}.` : ''} ${beat.audio || ''}`;
@@ -1142,18 +1240,26 @@ export function createStylesProductionActions(ctxRef) {
           }
         }
       }
-      const motionPrompt = usesRefToVideoRecreate
-        ? `${visualDirection}\nRecreate only scene ${beat.sceneNumber || beat.id}, beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while retaining all other story facts.\nAct the line delivery precisely through face, eyes, posture and gesture; allow believable anticipation and evolving emotional reaction. Use attached character and location reference sheets strictly as identity and set geography references; do not show the sheets as an opening frame. ${continuationFrame ? 'Continue from the supplied actual frame of the preceding beat, preserving blocking, prop ownership, eyelines, emotion, wardrobe, and light. Do not repeat prior action or dialogue.' : 'Stage a fresh cinematic shot using the locked cast and location references.'}\nNatural real-time speed obeying 9.8 m/s² Earth gravity, rigid skeletal anatomy while walking, turning, or spinning, planted footsteps, and rigid unwarped building architecture. [Audio: ${speechDirection}]\nGenerate exactly ${segmentDuration} seconds in ${(current.aspectRatio || videoAspectRatio || '9:16') === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Do not add captions, text or watermark.`
-        : `${visualDirection}\nRecreate beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while preserving the rest of the storyboard.\n[Audio: ${speechDirection}]\nAnimate from the supplied opening keyframe, preserve cast and location references, and generate exactly ${segmentDuration} seconds in ${(current.aspectRatio || videoAspectRatio || '9:16') === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Do not add captions, text or watermark.`;
+      const isCollageRecreate = activeTemplate === 'collageBroll' && Boolean(keyframe);
+      const collageRecreateStartFrame = isCollageRecreate ? createFlatPaperColorFieldDataUrl(collageRecreateField.hex, current.aspectRatio || videoAspectRatio || '9:16') : '';
+      const hasSavedVoiceRef = Boolean(current.voiceReferenceUrl || storyAssets.some((a) => a.assetRole === 'voice-reference'));
+      const recreateGenerateAudio = isCollageRecreate ? (!hasSavedVoiceRef && current.voiceEnabled !== false) : true;
+      const motionPrompt = isCollageRecreate
+        ? `Paper-collage stop-motion assembly, using <START_FRAME> as the exact empty first frame and <END_FRAME> as the exact completed last frame. In one continuous locked-off ${(current.aspectRatio || videoAspectRatio || '9:16') === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'} shot, open on the empty flat ${collageRecreateField.colorName} (${collageRecreateField.hex}) paper field. Assemble the scene piece by piece with crisp physical stop-motion timing (${beat.assemblyOrder || beat.text}; user change: ${changeRequest}). End by holding the supplied completed composition in <END_FRAME> steadily. Preserve ${collageRecreateField.hex} color field, colored cardstock accents, uncoated paper grain, B&W halftone dots, warm-cream (#F5EBD6) keylines, crisp cut edges and soft shadows. Single continuous shot, no scene cuts, no camera movement, no zoom, no morphing, no text, no letters, no numbers, no logos, no watermark, no UI.`
+        : usesRefToVideoRecreate
+          ? `${visualDirection}\nRecreate only scene ${beat.sceneNumber || beat.id}, beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while retaining all other story facts.\nAct the line delivery precisely through face, eyes, posture and gesture; allow believable anticipation and evolving emotional reaction. Use attached character and location reference sheets strictly as identity and set geography references; do not show the sheets as an opening frame. ${continuationFrame ? 'Continue from the supplied actual frame of the preceding beat, preserving blocking, prop ownership, eyelines, emotion, wardrobe, and light. Do not repeat prior action or dialogue.' : 'Stage a fresh cinematic shot using the locked cast and location references.'}\nNatural real-time speed obeying 9.8 m/s² Earth gravity, rigid skeletal anatomy while walking, turning, or spinning, planted footsteps, and rigid unwarped building architecture. [Audio: ${speechDirection}]\nGenerate exactly ${segmentDuration} seconds in ${(current.aspectRatio || videoAspectRatio || '9:16') === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Do not add captions, text or watermark.`
+          : `${visualDirection}\nRecreate beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while preserving the rest of the storyboard.\n[Audio: ${speechDirection}]\nAnimate from the supplied opening keyframe, preserve cast and location references, and generate exactly ${segmentDuration} seconds in ${(current.aspectRatio || videoAspectRatio || '9:16') === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Do not add captions, text or watermark.`;
       const recreateVoiceSeed = computeStoryVoiceSeed(current.activeStoryId, selectedRecreateVoiceId);
-      const finalMotionPrompt = current.voiceEnabled !== false
+      const finalMotionPrompt = current.voiceEnabled !== false && !hasSavedVoiceRef && !isCollageRecreate
         ? `${motionPrompt}\n[Voice continuity] Lock vocal identity, timbre, pitch range, accent, and cadence to Google Gemini prebuilt voice "${recreateGoogleVoice}" (seed: ${recreateVoiceSeed}) following the selected ${voiceDirection} direction. Generate this scene's speech and effects natively.`
         : motionPrompt;
       const dramaReferences = usesRefToVideoRecreate ? dramaRefs.slice(0, continuationFrame ? 3 : 4) : [];
-      const recreateTask = usesRefToVideoRecreate
-        ? (dramaReferences.length ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
-        : 'image_to_video';
-      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: usesRefToVideoRecreate ? continuationFrame : keyframe, voice: selectedRecreateVoiceId, voiceName: recreateGoogleVoice, seed: recreateVoiceSeed, ref_images: usesRefToVideoRecreate ? dramaReferences : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : [], multiReferenceMode: usesRefToVideoRecreate ? dramaReferences.length > 0 : Boolean(beatCastAssets.length && continuityLocked), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: segmentDuration, aspectRatio: current.aspectRatio || videoAspectRatio || '9:16', resolution: current.resolution || videoResolution || '720p', generateAudio: true, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate || 'custom'}_segment_${beat.id}_${Date.now()}` }) });
+      const recreateTask = isCollageRecreate
+        ? 'reference_to_video'
+        : usesRefToVideoRecreate
+          ? (dramaReferences.length ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
+          : 'image_to_video';
+      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: isCollageRecreate ? (collageRecreateStartFrame || keyframe) : (usesRefToVideoRecreate ? continuationFrame : keyframe), ...(isCollageRecreate && collageRecreateStartFrame ? { lastFrameImage: keyframe } : {}), voice: selectedRecreateVoiceId, voiceName: recreateGoogleVoice, seed: recreateVoiceSeed, ref_images: isCollageRecreate ? [] : (usesRefToVideoRecreate ? dramaReferences : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : []), multiReferenceMode: isCollageRecreate ? false : (usesRefToVideoRecreate ? dramaReferences.length > 0 : Boolean(beatCastAssets.length && continuityLocked)), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: Math.max(3, segmentDuration), aspectRatio: current.aspectRatio || videoAspectRatio || '9:16', resolution: current.resolution || videoResolution || '720p', generateAudio: recreateGenerateAudio, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate || 'custom'}_segment_${beat.id}_${Date.now()}` }) });
       const videoData = await videoResponse.json().catch(() => ({}));
       const videoUrl = videoData.videoUrl || videoData.url || videoData.urls?.[0];
       if (!videoResponse.ok || !videoUrl) throw new Error(videoData.error || 'Could not recreate this scene motion.');

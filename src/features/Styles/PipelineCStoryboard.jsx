@@ -82,18 +82,20 @@ export default function PipelineCStoryboard({
   const agentTrace = Array.isArray(workspace.agentTrace) ? workspace.agentTrace : [];
   const agentClips = Array.isArray(workspace.plan?.clips) ? workspace.plan.clips.filter((clip) => Boolean(clip?.omniFlashPrompt)) : [];
   const showAgentBrain = Boolean(workspace.agentMode || workspace.agentBrief || agentTrace.length > 0 || agentClips.length > 0);
-  const activeTemplate = workspace.templateName || (currentTemplateId === 'microDrama' ? 'Micro Drama' : currentTemplateId === 'productAd' ? 'Product Ad' : currentTemplateId === 'zack3d' ? 'Zack D 3D' : 'No Template');
+  const activeTemplate = workspace.templateName || (currentTemplateId === 'microDrama' ? 'Micro Drama' : currentTemplateId === 'productAd' ? 'Product Ad' : currentTemplateId === 'collageBroll' ? 'Collage B-Roll' : currentTemplateId === 'zack3d' ? 'Zack D 3D' : 'No Template');
   const locations = Array.isArray(workspace.plan?.locations) && workspace.plan.locations.length
     ? workspace.plan.locations
     : [{ locationId: 'location-1', name: 'Primary location', description: workspace.locationBible || 'Describe this location’s layout, materials, lighting, and defining landmarks.' }];
-  const usesKeyframes = (currentTemplateId === 'zack3d' || currentTemplateId === 'productAd')
+  const usesKeyframes = currentTemplateId === 'collageBroll' || ((currentTemplateId === 'zack3d' || currentTemplateId === 'productAd')
     && !workspace.agentMode
-    && workspace.plan?.inputClassification?.contentSource !== 'storyboard';
-  const activeStages = workspace.agentMode
-    ? STAGES.filter(([key]) => key !== 'character' && key !== 'keyframes')
-    : !usesKeyframes
-      ? STAGES.filter(([key]) => key !== 'keyframes')
-      : STAGES;
+    && workspace.plan?.inputClassification?.contentSource !== 'storyboard');
+  const activeStages = currentTemplateId === 'collageBroll'
+    ? STAGES.filter(([key]) => key !== 'character')
+    : workspace.agentMode
+      ? STAGES.filter(([key]) => key !== 'character' && key !== 'keyframes')
+      : !usesKeyframes
+        ? STAGES.filter(([key]) => key !== 'keyframes')
+        : STAGES;
   const stageKey = workspace.pipelineStage || workspace.status;
   const matchingStageIndex = activeStages.findIndex(([key]) => key === stageKey);
   const stageIndex = matchingStageIndex < 0 && busy ? 0 : matchingStageIndex;
@@ -342,14 +344,17 @@ export default function PipelineCStoryboard({
               ? 'Micro Drama Agent'
               : currentTemplateId === 'productAd'
                 ? 'Product Ad Agent'
-                : currentTemplateId === 'zack3d'
-                  ? 'Zack D 3D Agent'
-                  : 'Custom Director Agent';
+                : currentTemplateId === 'collageBroll'
+                  ? 'Collage B-Roll Agent'
+                  : currentTemplateId === 'zack3d'
+                    ? 'Zack D 3D Agent'
+                    : 'Custom Director Agent';
             const cleanAgentName = (rawName) => {
               const s = String(rawName || '').trim();
               if (/showrunner/i.test(s)) return 'ZeroLens AI Showrunner';
               if (/micro.?drama/i.test(s)) return 'Micro Drama Agent';
               if (/product.?ad/i.test(s)) return 'Product Ad Agent';
+              if (/collage/i.test(s)) return 'Collage B-Roll Agent';
               if (/zack|3d/i.test(s)) return 'Zack D 3D Agent';
               if (/creative.?director|formatter|omni/i.test(s)) return subAgentLabel;
               return s.replace(/\s*\((?:Cloud Agent Engine|Local Fallback)\)/gi, '').trim() || subAgentLabel;

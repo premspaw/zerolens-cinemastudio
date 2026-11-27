@@ -503,3 +503,91 @@ test('Cine-Director Omni 1.2 Flash skill loads for microDrama & storyboard with 
   const lintOverDuration = lintOmniFlash12Prompt('Twenty second shot.', { durationSec: 20, mode: 'generate' });
   assert.equal(lintOverDuration.ok, false);
 });
+
+test('Collage B-Roll (collageBroll) loads zerolens-collage-broll skill, maps emotions to Semantic Color Fields, defaults script to TTS, and compiles tactile stop-motion prompts', () => {
+  assert.equal(normalizePipelineCTemplateId('collageBroll', { warnOnUnknown: true }), 'collageBroll');
+
+  const collagePrompt = getPipelineCArgonSystemPrompt('collageBroll', { contentSource: 'audio', isStoryboardMode: true });
+  assert.match(collagePrompt, /COLLAGE B-ROLL — SELECTED TEMPLATE ADDENDUM/);
+  assert.match(collagePrompt, /AUTHORITATIVE SKILL SET: ZEROLENS COLLAGE B-ROLL/);
+  assert.match(collagePrompt, /#D9532F/);
+  assert.match(collagePrompt, /#1F4E3D/);
+  assert.match(collagePrompt, /#1E7A7A/);
+  assert.doesNotMatch(collagePrompt, /AUTHORITATIVE SKILL SET: CINE-DIRECTOR/);
+
+  // Script input on collageBroll defaults cleanly to deterministic TTS voice slicing
+  const scriptClassified = classifyPipelineCInput({
+    input: 'Most teams burn hours copying tasks by hand. Systems with memory execute automatically.',
+    inputType: 'verbatim_script',
+    templateId: 'collageBroll',
+  });
+  assert.equal(scriptClassified.valid, true);
+  assert.equal(scriptClassified.contentSource, 'script');
+  assert.equal(scriptClassified.voiceMode, 'tts');
+
+  // Voice audio input on collageBroll locks contentSource to audio
+  const audioClassified = classifyPipelineCInput({
+    input: 'Editorial b-roll for founder voiceover',
+    templateId: 'collageBroll',
+    audio: { role: 'voice', url: 'https://cdn.zerolens.in/founder-vo.mp3', durationSec: 12 },
+  });
+  assert.equal(audioClassified.valid, true);
+  assert.equal(audioClassified.contentSource, 'audio');
+  assert.equal(audioClassified.audio.role, 'voice');
+
+  // Compiled clip prompt includes Color Field hex, Stop-Motion Assembly sequence, and Tactile Paper-Collage Lock
+  const compiled = compileClipPromptFromPlan({
+    clip: {
+      clipIndex: 1,
+      durationSec: 4,
+      openingState: 'Pure flat uniform Burnt Orange (#D9532F) uncoated paper field, 100% empty frame.',
+      endingState: 'Completed editorial paper-collage tableau holding steady on flat #D9532F paper field.',
+    },
+    clipBeats: [
+      {
+        beatId: 1,
+        startSec: 0,
+        endSec: 4,
+        label: 'Time Burn',
+        visual: 'Oversized B&W halftone stopwatch snagged on cardstock gears.',
+        camera: 'Locked-off 90-degree overhead poster frame; zero camera movement, zero zoom',
+        backgroundHex: '#D9532F',
+        colorFieldName: 'Burnt Orange',
+        accentColors: ['#F5EBD6', '#1E7A7A'],
+        assemblyOrder: '1. Brass gear base slides in -> 2. Halftone stopwatch snaps onto center -> 3. Cream ribbon locks, hold.',
+        spokenLines: [],
+        ambience: 'Quiet dry tabletop studio air',
+        sfxCues: [],
+      },
+    ],
+    plan: {
+      templateId: 'collageBroll',
+      styleBible: {
+        look: 'Editorial halftone paper collage',
+        lensRange: 'Overhead flat copy stand',
+        cameraLanguage: 'Locked 90-degree poster plane',
+        lighting: 'Single top-left tabletop light with soft multiply paper drop shadows',
+        colorGrade: 'Matte spot-ink cardstock and newsprint halftone',
+        paletteHex: ['#D9532F', '#F5EBD6', '#1E7A7A'],
+        textureGrain: 'Fine uncoated paper fiber',
+        productionDesignRules: '3-6 separable cutouts in middle 70%',
+        forbiddenLooks: 'No typography, no readable letters, no numerals, no logos, no UI',
+      },
+      audioBible: {
+        voice: { age: 'adult', accent: 'en', pitch: 'mid', wpm: 144, warmth: 'warm' },
+        roomTone: 'Silent B-roll under external voiceover',
+        ambienceBed: 'None',
+        musicPolicy: 'Supplied external voice track is authoritative; no generated speech or music.',
+      },
+      characters: [],
+    },
+    audioRole: 'voice',
+    soundEffectsEnabled: false,
+    aspectRatio: '9:16',
+    totalClips: 3,
+  });
+  assert.match(compiled, /#D9532F/);
+  assert.match(compiled, /Stop-Motion Assembly:/);
+  assert.match(compiled, /\[TACTILE PAPER-COLLAGE STOP-MOTION LOCK\]/);
+  assert.doesNotMatch(compiled, /\[CAST LOCK/);
+});

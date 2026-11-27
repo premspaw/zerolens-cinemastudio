@@ -996,21 +996,14 @@ export default function createRouter(deps) {
             }
 
             // Enforce Google Gemini Omni Flash 1.2 as the active model per official Gemini cookbook
-            // Legacy 1.1 identifiers from older clients are transparently routed to 1.2.
-            let modelName = 'gemini-omni-1.2-flash';
-            if (req.body.model === 'gemini-omni-flash-preview') {
-                modelName = 'gemini-omni-flash-preview';
-            } else if (req.body.model === 'gemini-omni-1.2-flash' || req.body.model === 'gemini-omni-1.2-flash-preview' || req.body.model === 'gemini-omni-1.1-flash' || req.body.model === 'gemini-omni-1.1-flash-preview' || req.body.model === 'omni-flash' || req.body.model === 'omni-flash-1.2' || req.body.model === 'omni-flash-1.1' || req.body.model === 'omni') {
-                modelName = 'gemini-omni-1.2-flash';
-            }
+            // Legacy 1.1 and retired preview identifiers from older clients are transparently routed to 1.2.
+            const modelName = 'gemini-omni-1.2-flash';
 
             const responseFormat = {
                 type: "video",
-                delivery: token ? "inline" : "uri"
+                delivery: token ? "inline" : "uri",
+                resolution: validResolution,
             };
-            if (req.body.resolution) {
-                responseFormat.resolution = validResolution;
-            }
 
             if (finalTaskType !== 'edit' && finalTaskType !== 'extend') {
                 responseFormat.aspect_ratio = validAspectRatio;

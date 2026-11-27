@@ -64,15 +64,15 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     downloadFeedback, hasReadyBurnedShare, hasBurnableCC,
   } = useStylesPageState({ layoutMode });
 
-  const DURATION_OPTIONS = ['10 sec', '15 sec', '20 sec', '30 sec', '35 sec', '40 sec', '45 sec', '55 sec', '60 sec'];
+  const DURATION_OPTIONS = ['5 sec', '10 sec', '15 sec', '20 sec', '30 sec', '35 sec', '40 sec', '45 sec', '55 sec', '60 sec'];
   const RATIO_OPTIONS = [
     { id: '9:16', label: '9:16 Vertical', sub: 'Reels & Shorts' },
     { id: '16:9', label: '16:9 Wide', sub: 'YouTube & Desktop' },
   ];
   const RESOLUTION_OPTIONS = [
-    { id: '360p', label: '360p Draft', sub: 'Fastest preview' },
-    { id: '720p', label: '720p HD', sub: 'Recommended' },
-    { id: '1080p', label: '1080p Full HD', sub: 'Highest detail' },
+    { id: '360p', label: '360p Draft', sub: 'Fast low-cost (~3⚡/s)' },
+    { id: '720p', label: '720p HD', sub: 'Recommended (9⚡/s)' },
+    { id: '1080p', label: '1080p Full HD', sub: 'Highest detail (14⚡/s)' },
   ];
   const [durationMenuOpen, setDurationMenuOpen] = React.useState(false);
   const [durationMenuPos, setDurationMenuPos] = React.useState({ left: 12, bottom: 80 });
@@ -1122,7 +1122,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 </div>
               ) : null
             }
-            inputPlaceholder={workspace.manualDraft ? 'Ask AI to revise the storyboard, shots, dialogue, or visual vibe...' : manualScriptText.trim() ? `${manualImportMode === 'script' ? 'Script' : 'Storyboard'} attached, describe any extra lighting, lens, or mood notes...` : activeStudioMode === 'manual' ? 'Storyboard Mode: Upload product or character image, or describe your idea to generate a storyboard first...' : selectedTemplate === null ? 'No template selected, describe your story, visual style, and optional timestamps (e.g. 0-3s wide shot)...' : agentMode ? 'Agent Mode ON: Upload a product image, paste a brand URL, or describe your ad or story...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe your product ad...' : selectedTemplate === 'microDrama' ? 'Describe your micro drama story...' : 'Describe your Zack D 3D explainer...'}
+            inputPlaceholder={workspace.manualDraft ? 'Ask AI to revise the storyboard, shots, dialogue, or visual vibe...' : manualScriptText.trim() ? `${manualImportMode === 'script' ? 'Script' : 'Storyboard'} attached, describe any extra lighting, lens, or mood notes...` : activeStudioMode === 'manual' ? (selectedTemplate === 'collageBroll' ? '3-Gate Collage Storyboard: Upload voiceover audio, paste lines, or describe a situation to approve metaphors & stills first...' : 'Storyboard Mode: Upload product or character image, or describe your idea to generate a storyboard first...') : selectedTemplate === null ? 'No template selected, describe your story, visual style, and optional timestamps (e.g. 0-3s wide shot)...' : selectedTemplate === 'collageBroll' ? 'Upload voiceover audio, paste script lines, or describe a situation for halftone paper-collage B-roll...' : agentMode ? 'Agent Mode ON: Upload a product image, paste a brand URL, or describe your ad or story...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe your product ad...' : selectedTemplate === 'microDrama' ? 'Describe your micro drama story...' : 'Describe your Zack D 3D explainer...'}
             hideModeSwitch
             hideTimingPill
             hideFormatPill
@@ -1140,7 +1140,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             setEngine={setZ3dEngine}
             format="clay3d"
             setFormat={() => {}}
-            currentFormat={{label:getTemplateById(selectedTemplate).name,shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : selectedTemplate === 'zack3d' ? 'Z3D' : 'CUSTOM',swatch:"#D2FF58"}}
+            currentFormat={{label:getTemplateById(selectedTemplate).name,shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : selectedTemplate === 'collageBroll' ? 'COLLAGE' : selectedTemplate === 'zack3d' ? 'Z3D' : 'CUSTOM',swatch:"#D2FF58"}}
             timing="auto"
             setTiming={() => {}}
             voice={z3dVoice}
@@ -1455,7 +1455,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             handleSend={() => {
               const rawText = (embedded ? z3dInput : prompt).trim();
               const attachedScript = manualScriptText.trim();
-              const topic = rawText || (attachedScript ? (manualScriptFileName.replace(/\.(txt|md|fountain)$/i, '').replace(/[_-]+/g, ' ').trim() || 'User supplied script') : '') || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : '');
+              const voiceFallbackTopic = z3dVoiceoverFile
+                ? ((z3dVoiceoverName || z3dVoiceoverFile.name || 'Voiceover B-Roll').replace(/\.[a-z0-9]{1,8}$/i, '').replace(/[_-]+/g, ' ').trim() || 'Voiceover B-Roll')
+                : '';
+              const topic = rawText || (attachedScript ? (manualScriptFileName.replace(/\.(txt|md|fountain)$/i, '').replace(/[_-]+/g, ' ').trim() || 'User supplied script') : '') || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : '') || voiceFallbackTopic;
               if (!topic || busyRef.current) return;
               const attachedPhoto = productPhotoFile;
               if (embedded) setZ3dInput(""); else setPrompt("");

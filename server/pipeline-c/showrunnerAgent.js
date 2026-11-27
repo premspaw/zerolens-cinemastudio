@@ -507,9 +507,11 @@ export async function gatherAgentProductKnowledge({
     || (templateId === 'zack3d' && !resolvedRefParts.length && !/\b(ad|commercial|product|brand|bottle|serum|shoe|watch|cream|drink|perfume|skincare|shop|buy)\b/i.test(rawInput));
   const defaultVisualStyleDirection = !templateId
     ? 'Derive visual style, lighting, lens, color grade, and cinematography 100% from the user\'s prompt and attached references without imposing any preset template.'
-    : wantsStylized3D
-      ? 'Expressive stylized 3D commercial animation with tactile materials, sculpted key and rim lighting, and cinematic macro depth of field.'
-      : 'Cinematic photoreal commercial advertisement tailored to the product/brand, with sculpted commercial lighting, natural human skin texture, and exact product fidelity.';
+    : templateId === 'collageBroll'
+      ? 'Editorial halftone paper-collage stop-motion B-roll: flat bold semantic uncoated-paper color fields (#D9532F, #C83E2B, #E0A82E, #1F4E3D, #3B265E, #1E7A7A), black-and-white AM halftone photographic cut-outs with warm-cream (#F5EBD6) scissor-cut keylines, selective cardstock accents, soft physical tabletop drop shadows, locked-off 90-degree overhead assemble-from-empty timing, and zero text/letters/numbers/logos/UI.'
+      : wantsStylized3D
+        ? 'Expressive stylized 3D commercial animation with tactile materials, sculpted key and rim lighting, and cinematic macro depth of field.'
+        : 'Cinematic photoreal commercial advertisement tailored to the product/brand, with sculpted commercial lighting, natural human skin texture, and exact product fidelity.';
 
   const fallbackBrief = {
     productSummary: resolvedRefParts.length
@@ -780,6 +782,36 @@ export function formatOmniFlash12Prompt({
   const styleDesc = plan.styleBible?.look
     ? `${plan.styleBible.look}; ${plan.styleBible.lensRange || ''}; ${plan.styleBible.lighting || ''}; ${plan.styleBible.colorGrade || ''}`
     : `Cinematic shallow depth of field, motivated key and rim lighting, consistent color temperature (${templateId || 'custom'})`;
+
+  if (templateId === 'collageBroll') {
+    const collageTimeline = beats.length
+      ? beats
+          .map((b) => {
+            const start = Number(b.startSec ?? 0).toFixed(1).replace(/\.0$/, '');
+            const end = Number(b.endSec ?? clip?.durationSec ?? 5).toFixed(1).replace(/\.0$/, '');
+            const hex = b.backgroundHex || '#D9532F';
+            const colorLabel = b.colorFieldName || 'Flat Uncoated Paper';
+            const assembly = b.assemblyOrder || 'Piece-by-piece stop-motion slide-in and snap-into-place assembly, then hold steady.';
+            return `- [${start}s–${end}s] (${b.label || `BEAT ${b.beatId}`} · ${colorLabel} ${hex}): ${b.visual} | Assembly: ${assembly}`;
+          })
+          .join('\n')
+      : `- [0s–${clip?.durationSec || 5}s]: Assemble 3-6 B&W halftone and colored cardstock cutouts onto the flat uncoated paper field for ${topic}, then hold steady.`;
+    return [
+      '[EDITORIAL PAPER-COLLAGE STOP-MOTION ASSEMBLY]',
+      '- Camera & Plane: Locked-off 90-degree overhead tabletop poster frame; zero zoom, zero pan, zero 3D camera orbit, zero scene cuts inside a beat.',
+      '- Medium & Craft: Flat bold semantic uncoated-paper color field with subtle paper fiber tooth; black-and-white halftone photographic cut-outs with visible printed halftone dots, crisp scissor-cut edges, thin warm-cream (#F5EBD6) keylines, 1-2 colored cardstock accents, and soft physical tabletop drop shadows.',
+      '',
+      '[TIMED STOP-MOTION ASSEMBLY BEATS]',
+      collageTimeline,
+      '',
+      '[CONTINUITY & FRAME ANCHORS]',
+      `- Opening frame state: ${openingState}`,
+      `- Ending frame state: ${endingState}`,
+      '',
+      '[HARD NEGATIVE CONSTRAINTS]',
+      '- Restrained tactile 2D paper craft only. Strictly NO typography, NO readable letters, NO words, NO numerals, NO logos, NO watermark, NO UI overlays, NO subtitles, NO real human hands entering frame, NO glossy 3D, NO photorealistic environments, NO morphing.',
+    ].join('\n');
+  }
 
   return [
     '[SHOT & CINEMATOGRAPHY]',

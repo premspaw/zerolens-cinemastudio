@@ -330,7 +330,8 @@ export function StoryboardStudioReview({
     slotInputRefs.current[slotKey]?.click();
   };
 
-  const keyframesReady = generatedAssets.filter((a) => a.assetRole === 'keyframe' || String(a.badge || '').includes('KEYFRAME'));
+  const keyframesReady = generatedAssets.filter((a) => a.assetRole === 'keyframe' || String(a.badge || '').includes('KEYFRAME') || String(a.badge || '').includes('COLLAGE STILL'));
+  const isCollageTemplate = manualDraft?.templateId === 'collageBroll';
   const referencesBuilt = manualDraft?.stage === 'references_ready' || keyframesReady.length > 0;
 
   return (
@@ -759,9 +760,20 @@ export function StoryboardStudioReview({
                     <span className="font-mono text-[10px] font-bold text-[#D5FF40] tabular-nums">
                       #{String(beatId).padStart(2, '0')} · {beat.label || `Scene ${beatId}`}
                     </span>
-                    <span className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-[#949EBA] tabular-nums">
-                      {startSec.toFixed(0)}s–{endSec.toFixed(0)}s ({dur}s)
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {beat.backgroundHex && (
+                        <span
+                          title={`${beat.colorFieldName || 'Color Field'} (${beat.backgroundHex})`}
+                          className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-black/40 px-1.5 py-0.5 font-mono text-[9.5px] text-white/85"
+                        >
+                          <span style={{ backgroundColor: beat.backgroundHex }} className="size-2.5 rounded-full border border-white/25" />
+                          <span>{beat.colorFieldName || beat.backgroundHex}</span>
+                        </span>
+                      )}
+                      <span className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-[#949EBA] tabular-nums">
+                        {startSec.toFixed(0)}s–{endSec.toFixed(0)}s ({dur}s)
+                      </span>
+                    </div>
                   </div>
 
                   {keyframeImg?.url && (
@@ -855,20 +867,24 @@ export function StoryboardStudioReview({
         </div>
       </div>
 
-      {/* Bottom Action Bar — Reference-to-Video Default (Zero Keyframes) */}
+      {/* Bottom Action Bar — Reference-to-Video Default (or Gate 2 Collage Still Preview for Collage B-Roll) */}
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#222736] bg-[#0B0D13] px-4 py-3 sm:px-5">
         <label className="inline-flex items-center gap-2 text-xs text-white/80 cursor-pointer select-none">
           <input
             type="checkbox"
-            checked={previewFramesFirst}
+            checked={isCollageTemplate ? (previewFramesFirst || !referencesBuilt) : previewFramesFirst}
             onChange={(e) => setPreviewFramesFirst(e.target.checked)}
             className="size-4 rounded accent-[#D5FF40] cursor-pointer"
           />
-          <span>Preview Cast &amp; Location Reference Sheets Before Video (No Keyframes)</span>
+          <span>
+            {isCollageTemplate
+              ? 'Gate 2: Generate & Review Completed Collage Stills Before Video Assembly'
+              : 'Preview Cast & Location Reference Sheets Before Video (No Keyframes)'}
+          </span>
         </label>
 
         <div className="ml-auto flex items-center gap-2">
-          {previewFramesFirst && (!referencesBuilt || scriptChanged || needsReferenceRefresh) ? (
+          {(isCollageTemplate ? (previewFramesFirst || !referencesBuilt) : previewFramesFirst) && (!referencesBuilt || scriptChanged || needsReferenceRefresh) ? (
             <button
               type="button"
               disabled={busy}
@@ -876,7 +892,11 @@ export function StoryboardStudioReview({
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#D5FF40] px-5 text-xs font-bold text-[#0A0B0E] shadow-[0_0_20px_rgba(213,255,64,0.18)] transition hover:bg-[#c5ef35] cursor-pointer disabled:opacity-40"
             >
               <Icon3DClapper className="size-4" />
-              <span>{referencesBuilt ? 'Rebuild Cast & Location Sheets' : 'Prepare Cast & Location Sheets'}</span>
+              <span>
+                {isCollageTemplate
+                  ? (referencesBuilt ? 'Rebuild Gate 2 Collage Stills' : 'Gate 2: Generate Collage Stills')
+                  : (referencesBuilt ? 'Rebuild Cast & Location Sheets' : 'Prepare Cast & Location Sheets')}
+              </span>
             </button>
           ) : (
             <button
@@ -886,7 +906,7 @@ export function StoryboardStudioReview({
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#D5FF40] px-5 text-xs font-bold text-[#0A0B0E] shadow-[0_0_20px_rgba(213,255,64,0.22)] transition hover:bg-[#c5ef35] cursor-pointer disabled:opacity-40"
             >
               <Icon3DPlay className="size-4" />
-              <span>Create Complete Video</span>
+              <span>{isCollageTemplate ? 'Gate 3: Assemble Collage B-Roll Video' : 'Create Complete Video'}</span>
             </button>
           )}
         </div>
