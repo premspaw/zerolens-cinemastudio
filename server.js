@@ -1787,6 +1787,36 @@ app.get('/.well-known/openai-apps-challenge', (req, res) => {
     res.send('ft2QfXJHHo2eTq7c4RbGnsTyHNZpEkQ3vCTpU_IEr1A');
 });
 
+// Shared SPA HTML renderer so '/' and all app tabs receive route SEO meta, runtime env,
+// and route-scoped preloads (landing hero poster is preloaded only on '/').
+function sendSpaIndexHtml(res, routePath) {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    const indexPath = path.join(__dirname, 'dist', 'index.html');
+    if (!fs.existsSync(indexPath)) {
+        return res.status(404).send('Application build not found. Please run npm run build.');
+    }
+    try {
+        if (NOINDEX_ROUTES.has(routePath)) {
+            res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+        let html = fs.readFileSync(indexPath, 'utf8');
+        html = injectRouteSeoMeta(html, routePath);
+        const envScript = `<script>window.__ENV__=${JSON.stringify({
+            VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
+            VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '',
+            VITE_API_URL: process.env.VITE_API_URL || '',
+            VITE_MOBILE_RECORD_ORIGIN: process.env.VITE_MOBILE_RECORD_ORIGIN || (process.env.NODE_ENV === 'production' ? APP_ORIGIN : '')
+        })};</script>`;
+        html = html.replace('</head>', `${envScript}</head>`);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.send(html);
+    } catch (e) {
+        return res.sendFile(indexPath);
+    }
+}
+
+app.get(['/', '/index.html'], (req, res) => sendSpaIndexHtml(res, '/'));
+
 // Production static serving. Apply cache policy at the FIRST static handler.
 app.use(express.static(path.join(__dirname, 'dist'), staticAssetOptions(path.join(__dirname, 'dist'))));
 
@@ -2091,9 +2121,11 @@ app.use('/api', (req, res) => {
 app.get(/^\/(?!api).*/, (req, res) => {
     const routePath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
 
-    // If request is for a missing static asset in /assets/, return 404 instead of index.html to prevent MIME type HTML errors
+    // If request is for a missing static asset in /assets/, return plain-text 404 (not text/html)
+    // so stale tabs never trigger strict MIME-type stylesheet/script errors and never cache the 404.
     if (req.path.startsWith('/assets/') && routePath !== '/assets') {
-        return res.status(404).send('Asset not found');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.status(404).type('text/plain; charset=utf-8').send('Asset not found');
     }
 
     // Only known client-side app routes should receive the SPA shell. Returning the
@@ -2111,30 +2143,7 @@ app.get(/^\/(?!api).*/, (req, res) => {
         return res.send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | ZeroLens</title></head><body><main><h1>Page not found</h1><p>The page you requested does not exist.</p><p><a href="/">Go to ZeroLens home</a></p></main></body></html>');
     }
     
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    const indexPath = path.join(__dirname, 'dist', 'index.html');
-    if (!fs.existsSync(indexPath)) {
-        return res.status(404).send('Application build not found. Please run npm run build.');
-    }
-    
-    try {
-        if (NOINDEX_ROUTES.has(routePath)) {
-            res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-        }
-        let html = fs.readFileSync(indexPath, 'utf8');
-        html = injectRouteSeoMeta(html, routePath);
-        const envScript = `<script>window.__ENV__=${JSON.stringify({
-            VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
-            VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '',
-            VITE_API_URL: process.env.VITE_API_URL || '',
-            VITE_MOBILE_RECORD_ORIGIN: process.env.VITE_MOBILE_RECORD_ORIGIN || (process.env.NODE_ENV === 'production' ? APP_ORIGIN : '')
-        })};</script>`;
-        html = html.replace('</head>', `${envScript}</head>`);
-        res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return res.send(html);
-    } catch (e) {
-        return res.sendFile(indexPath);
-    }
+    return sendSpaIndexHtml(res, routePath);
 });
 
 // Global Express error handler — cleanly swallows client-aborted uploads/fetches

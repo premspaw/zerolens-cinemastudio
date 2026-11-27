@@ -10,6 +10,12 @@ export const LazyVideo = memo(function LazyVideo({ src, aspect, onOpenLightbox }
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [forceProxy, setForceProxy] = useState(false);
+
+  useEffect(() => {
+    setForceProxy(false);
+    setHasError(false);
+  }, [src]);
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -85,10 +91,22 @@ export const LazyVideo = memo(function LazyVideo({ src, aspect, onOpenLightbox }
     setIsBuffering(false);
   }, []);
 
-  const videoUrl = src ? resolveUrl(src) : '';
+  const videoUrl = src ? resolveUrl(src, forceProxy ? { proxy: true } : {}) : '';
   // Keep video mounted once loaded (never destroy DOM node on offscreen scroll)
   const shouldRenderVideo = (inView || hasLoaded) && !!videoUrl;
   const videoSrc = shouldRenderVideo ? `${videoUrl}#t=0.001` : undefined;
+
+  const handleVideoError = useCallback(() => {
+    // Recover from Chrome ERR_CACHE_OPERATION_NOT_SUPPORTED on direct CDN 206 range responses
+    // by retrying once through /api/proxy-image (which sends Cache-Control: no-store).
+    if (!forceProxy && src && typeof src === 'string' && src.startsWith('http') && !videoUrl.includes('/api/proxy-image')) {
+      setForceProxy(true);
+      setIsBuffering(false);
+      return;
+    }
+    setHasError(true);
+    setIsBuffering(false);
+  }, [forceProxy, src, videoUrl]);
 
   return (
     <div
@@ -110,7 +128,7 @@ export const LazyVideo = memo(function LazyVideo({ src, aspect, onOpenLightbox }
           onCanPlay={() => setIsBuffering(false)}
           onPlaying={() => { setIsPlaying(true); setIsBuffering(false); }}
           onPause={() => setIsPlaying(false)}
-          onError={() => { setHasError(true); setIsBuffering(false); }}
+          onError={handleVideoError}
           className="w-full h-full object-cover transition-opacity duration-300"
           style={{ opacity: 1 }}
         />

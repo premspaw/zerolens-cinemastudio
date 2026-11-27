@@ -11,10 +11,15 @@ const __dirname = path.dirname(__filename);
 
 function getServiceAccountKey() {
     const keyPaths = [
+        process.env.GOOGLE_APPLICATION_CREDENTIALS,
+        path.join(__dirname, '..', 'zerolensai-sa.json'),
+        path.join(process.cwd(), 'zerolensai-sa.json'),
+        path.join(__dirname, '..', 'new-zerolens-api.json'),
+        path.join(process.cwd(), 'new-zerolens-api.json'),
         path.join(__dirname, '..', 'project-c0b5ea74-5ba2-4e68-8ab.json'),
         path.join(__dirname, '..', 'freeeapi-499012-fd14302639c7.json'),
         path.join(process.cwd(), 'project-c0b5ea74-5ba2-4e68-8ab.json')
-    ];
+    ].filter(Boolean);
     for (const p of keyPaths) {
         if (fs.existsSync(p)) return p;
     }

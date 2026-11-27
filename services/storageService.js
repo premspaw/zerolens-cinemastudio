@@ -221,7 +221,8 @@ export const uploadToGCS = async (data, fileName, contentType = 'image/png', tar
             Body:          buffer,
             ContentType:   contentType,
             ContentLength: buffer.length,   // ← critical: prevents chunked encoding that breaks range requests
-            CacheControl:  'public, max-age=31536000',
+            // Videos MUST use no-store to prevent Chrome ERR_CACHE_OPERATION_NOT_SUPPORTED on 206 sparse range cache
+            CacheControl:  isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000',
             // For video: signal range-request support so CDN can forward Accept-Ranges correctly
             ...(isVideo ? {
                 Metadata: {
@@ -299,7 +300,7 @@ export const uploadToR2 = async (data, fileName, contentType = 'application/octe
             Body: buffer,
             ContentType: contentType,
             ...(Number.isFinite(contentLength) ? { ContentLength: contentLength } : {}),
-            CacheControl: 'public, max-age=31536000',
+            CacheControl: isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000',
             ...(isVideo ? { Metadata: { 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' } } : {}),
         }));
     } catch (error) {
@@ -329,7 +330,7 @@ export const uploadFileToR2 = async (filePath, fileName, contentType = 'applicat
                 Body: stream,
                 ContentType: contentType,
                 ContentLength: fileSize,
-                CacheControl: 'public, max-age=31536000',
+                CacheControl: isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000',
                 ...(isVideo ? { Metadata: { 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' } } : {}),
             }));
             return toPublicUrl(fileName, R2_BUCKET);

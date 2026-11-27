@@ -19,12 +19,17 @@ const DEFAULT_ALLOWED_HOSTS = [
     'amazonaws.com',
     'higgsfield.ai',
     'aiquickdraw.com',
+    'redpandaai.co',
     'kie.ai',
     'fal.media',
     'fal.run',
     'replicate.delivery',
     'cloudinary.com',
-    'blob.core.windows.net'
+    'blob.core.windows.net',
+    'freesound.org',
+    'klingai.com',
+    'volces.com',
+    'volccdn.com'
 ];
 const MAX_REDIRECTS = 3;
 const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;

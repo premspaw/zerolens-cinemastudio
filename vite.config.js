@@ -56,8 +56,9 @@ function mediapipeWasmPlugin() {
 
 /**
  * Converts Vite's emitted main CSS <link rel="stylesheet"> into a non-blocking
- * preload-and-swap tag with a <noscript> fallback to eliminate render-blocking CSS
- * on the critical path (Lighthouse LCP/FCP optimization).
+ * print-to-all stylesheet with a <noscript> fallback and stale-deploy reload
+ * recovery. Avoids rel="preload" so Chrome never logs unused-preload warnings
+ * across tabs or when a stale hashed asset 404s after a new deployment.
  */
 function deferMainCssPlugin() {
   return {
@@ -68,7 +69,8 @@ function deferMainCssPlugin() {
         /<link\s+rel="stylesheet"\s+(crossorigin\s+)?href="(\/assets\/[^"]+\.css)"\s*\/?>/gi,
         (_match, crossoriginAttr, href) => {
           const co = crossoriginAttr ? 'crossorigin ' : '';
-          return `<link rel="preload" as="style" ${co}href="${href}" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" ${co}href="${href}"></noscript>`;
+          const onErr = `var t=Number(sessionStorage.getItem('chunk_reload_time')||0);if(Date.now()-t>5000){sessionStorage.setItem('chunk_reload_time',String(Date.now()));location.reload();}`;
+          return `<link rel="stylesheet" ${co}href="${href}" media="print" onload="this.onload=null;this.media='all'" onerror="${onErr}"><noscript><link rel="stylesheet" ${co}href="${href}"></noscript>`;
         }
       );
     },

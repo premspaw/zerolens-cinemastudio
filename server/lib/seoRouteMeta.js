@@ -297,6 +297,14 @@ export function injectRouteSeoMeta(html, routePath) {
     .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${safeAttrTitle}" />`)
     .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`);
 
+  // Only preload the landing-page hero poster on '/' so studio/app tabs never fetch an unused preload
+  if (routePath === '/' && !out.includes('/media/landing/gallery-0-poster.webp')) {
+    out = out.replace(
+      '</head>',
+      `<link rel="preload" as="image" href="/media/landing/gallery-0-poster.webp" type="image/webp" fetchpriority="high" /></head>`
+    );
+  }
+
   // Inject route-specific BreadcrumbList JSON-LD for sub-routes
   if (routePath !== '/') {
     const breadcrumbLd = JSON.stringify({

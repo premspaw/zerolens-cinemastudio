@@ -58,7 +58,7 @@ export default function createRouter(deps) {
         try {
             const token = typeof getVertexToken === 'function' ? await getVertexToken() : null;
             if (token) {
-                const projectId = VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+                const projectId = VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'zerolensai';
                 const locations = [...new Set([process.env.VERTEX_TTS_LOCATION || 'global', 'global', 'us-central1'])];
                 let lastError = null;
                 for (const location of locations) {

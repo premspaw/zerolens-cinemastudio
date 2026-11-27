@@ -94,12 +94,13 @@ export const GEMINI_TTS_FALLBACK_MODEL = process.env.GEMINI_TTS_FALLBACK_MODEL |
 // AI Studio API-key endpoint is kept only as a last-resort fallback.
 export const VERTEX_TTS_LOCATION = process.env.VERTEX_TTS_LOCATION || 'global';
 export const VERTEX_TTS_PROJECT =
-  process.env.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+  process.env.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'zerolensai';
 
 function resolveVertexKeyFile() {
   const candidates = [
     process.env.GOOGLE_APPLICATION_CREDENTIALS,
     process.env.VERTEX_KEY_FILE,
+    path.join(process.cwd(), 'zerolensai-sa.json'),
     path.join(process.cwd(), 'new-zerolens-api.json'),
     path.join(process.cwd(), 'server', 'config', 'vertexKey.json'),
     path.join(process.cwd(), 'server', 'config', 'new-zerolens-api.json'),
