@@ -33,12 +33,14 @@ export function PropModePanel({
 }) {
   return (
     <div className="space-y-4 font-sans">
-      {/* 1. Prop Reference */}
+      {/* 1. Prop Reference (Optional) */}
       <section className="space-y-1.5">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-white flex items-center gap-1.5">
             <ImageSquare weight="duotone" className="size-4 text-[#D5FF40]" />
-            <span>Prop Reference</span>
+            <span>
+              Prop Reference <span className="text-[#8E95A8] font-normal">(Optional)</span>
+            </span>
           </span>
           <button
             type="button"
@@ -51,7 +53,7 @@ export function PropModePanel({
         </div>
 
         {propRefPreview ? (
-          <div className="relative w-full h-28 rounded-2xl border border-[#D5FF40]/60 bg-[#07090D] overflow-hidden shadow-[0_6px_18px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.18)]">
+          <div className="relative w-full h-24 rounded-2xl border border-[#D5FF40]/60 bg-[#07090D] overflow-hidden shadow-[0_6px_18px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.18)]">
             <img
               src={propRefPreview}
               alt="Prop Reference"
@@ -82,8 +84,8 @@ export function PropModePanel({
             </div>
           </div>
         ) : (
-          <label className="w-full rounded-2xl bg-gradient-to-b from-[#171B26] to-[#0E1119] hover:from-[#1D2230] hover:to-[#121621] border border-white/[0.09] hover:border-[#D5FF40]/55 shadow-[0_4px_0_#06080C,0_10px_22px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[1px] active:shadow-[0_2px_0_#06080C] flex items-center gap-3 p-3.5 cursor-pointer transition-all group">
-            <div className="size-9 rounded-xl bg-[#090B10] border border-[#D5FF40]/30 shadow-[inset_0_2px_4px_rgba(0,0,0,0.8)] text-[#D5FF40] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+          <label className="w-full rounded-2xl bg-gradient-to-b from-[#171B26] to-[#0E1119] hover:from-[#1D2230] hover:to-[#121621] border border-white/[0.09] hover:border-[#D5FF40]/55 shadow-[0_4px_0_#06080C,0_10px_22px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[1px] active:shadow-[0_2px_0_#06080C] flex items-center gap-3 p-3 cursor-pointer transition-all group">
+            <div className="size-8 rounded-xl bg-[#090B10] border border-[#D5FF40]/30 shadow-[inset_0_2px_4px_rgba(0,0,0,0.8)] text-[#D5FF40] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
               <UploadSimple weight="bold" className="size-4" />
             </div>
             <div className="min-w-0">
@@ -91,7 +93,7 @@ export function PropModePanel({
                 Upload Prop Sketch or Photo
               </span>
               <span className="text-[11px] text-[#8E95A8] block truncate">
-                Guide object silhouette, materials, and details
+                Optional — or generate directly from prompt below
               </span>
             </div>
             <input
@@ -104,22 +106,22 @@ export function PropModePanel({
         )}
       </section>
 
-      {/* 2. Finish & Preset */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-white/[0.06]">
-        <div className="space-y-1.5">
+      {/* 2. Single-Line Finish & Preset */}
+      <section className="grid grid-cols-2 gap-2 pt-1 border-t border-white/[0.06]">
+        <div className="space-y-1 min-w-0">
           <label
             htmlFor="prop-style-select"
-            className="text-xs font-bold text-white flex items-center gap-1.5"
+            className="text-[11px] font-bold text-white flex items-center gap-1 truncate"
           >
-            <PaintBrushBroad weight="duotone" className="size-3.5 text-[#D5FF40]" />
-            <span>Finish & Style</span>
+            <PaintBrushBroad weight="duotone" className="size-3.5 text-[#D5FF40] shrink-0" />
+            <span className="truncate">Finish & Style</span>
           </label>
           <div className="relative">
             <select
               id="prop-style-select"
               value={propStyle}
               onChange={(e) => setPropStyle(e.target.value)}
-              className="w-full bg-[#07090D] border border-white/[0.09] hover:border-white/20 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-3 py-2.5 pr-8 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors"
+              className="w-full bg-[#07090D] border border-white/[0.09] hover:border-white/20 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-2.5 py-2 pr-7 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors truncate"
             >
               {PROP_STYLES.map((style) => (
                 <option key={style.id} value={style.id} className="bg-[#12141C] text-white">
@@ -134,13 +136,13 @@ export function PropModePanel({
           </div>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-1 min-w-0">
           <label
             htmlFor="prop-preset-select"
-            className="text-xs font-bold text-white flex items-center gap-1.5"
+            className="text-[11px] font-bold text-white flex items-center gap-1 truncate"
           >
-            <Cube weight="duotone" className="size-3.5 text-[#D5FF40]" />
-            <span>Prop Preset</span>
+            <Cube weight="duotone" className="size-3.5 text-[#D5FF40] shrink-0" />
+            <span className="truncate">Prop Preset</span>
           </label>
           <div className="relative">
             <select
@@ -162,7 +164,7 @@ export function PropModePanel({
                   }
                 }
               }}
-              className="w-full bg-[#07090D] border border-white/[0.09] hover:border-white/20 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-3 py-2.5 pr-8 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors"
+              className="w-full bg-[#07090D] border border-white/[0.09] hover:border-white/20 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-2.5 py-2 pr-7 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors truncate"
             >
               <option value="" className="bg-[#12141C] text-[#9CA3AF]">
                 Custom Prop
@@ -181,7 +183,7 @@ export function PropModePanel({
         </div>
       </section>
 
-      {/* 3. Prop Description */}
+      {/* 3. Expanded Prop Prompt Description */}
       <section className="space-y-1.5 pt-1 border-t border-white/[0.06]">
         <div className="flex items-center justify-between">
           <label
@@ -189,7 +191,7 @@ export function PropModePanel({
             className="text-xs font-bold text-white flex items-center gap-1.5"
           >
             <Sparkle weight="duotone" className="size-3.5 text-[#D5FF40]" />
-            <span>Prop Description</span>
+            <span>Prop Prompt Description</span>
           </label>
           {propDesc && (
             <button
@@ -213,17 +215,17 @@ export function PropModePanel({
             setPropDesc(e.target.value);
             if (selectedPropPreset) setSelectedPropPreset('');
           }}
-          placeholder="Describe object form, surface finish, engravings, and wear"
-          rows={3}
-          className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)] rounded-xl p-3 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors resize-none leading-relaxed text-pretty"
+          placeholder="Describe object form, surface finish, engravings & wear — or paste any prop prompt from ChatGPT, Gemini, or Claude..."
+          rows={6}
+          className="w-full min-h-[148px] sm:min-h-[160px] bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)] rounded-xl p-3 text-xs sm:text-[13px] text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors resize-y leading-relaxed text-pretty"
         />
       </section>
 
-      {/* 4. Name & Material */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div className="space-y-1.5">
-          <label htmlFor="prop-name-input" className="text-xs font-bold text-white">
-            Prop Name
+      {/* 4. Single-Line Name & Material */}
+      <section className="grid grid-cols-2 gap-2">
+        <div className="space-y-1 min-w-0">
+          <label htmlFor="prop-name-input" className="text-[11px] font-bold text-white truncate block">
+            Prop Name <span className="text-[#8E95A8] font-normal">(Optional)</span>
           </label>
           <input
             id="prop-name-input"
@@ -231,13 +233,13 @@ export function PropModePanel({
             value={propName}
             onChange={(e) => setPropName(e.target.value)}
             placeholder="Vintage 35mm Camera"
-            className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-3 py-2 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors"
+            className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-2.5 py-2 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors"
           />
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="prop-material-input" className="text-xs font-bold text-white">
-            Material
+        <div className="space-y-1 min-w-0">
+          <label htmlFor="prop-material-input" className="text-[11px] font-bold text-white truncate block">
+            Material <span className="text-[#8E95A8] font-normal">(Optional)</span>
           </label>
           <input
             id="prop-material-input"
@@ -245,13 +247,13 @@ export function PropModePanel({
             value={propMaterial}
             onChange={(e) => setPropMaterial(e.target.value)}
             placeholder="Brushed Aluminum"
-            className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-3 py-2 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors"
+            className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-2.5 py-2 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors"
           />
         </div>
       </section>
 
       {/* Studio Isolation Info */}
-      <div className="p-3 rounded-2xl bg-gradient-to-b from-[#151924] to-[#0E1119] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center gap-2.5 text-xs">
+      <div className="p-2.5 rounded-2xl bg-gradient-to-b from-[#151924] to-[#0E1119] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center gap-2.5 text-xs">
         <ShieldCheck weight="fill" className="size-4 text-[#D5FF40] shrink-0" />
         <p className="text-[#9CA3AF] leading-snug text-pretty">
           Isolated neutral backdrop with zero hands or text for clean prop cutouts.

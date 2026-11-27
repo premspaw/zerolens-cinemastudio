@@ -245,8 +245,6 @@ export function AvatarEngineBar({
           'w-full py-3 px-4 rounded-xl text-sm font-extrabold transition-all flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
           studio.generating || isUploading
             ? 'bg-[#161924] border border-white/[0.08] text-[#6B7280] cursor-not-allowed'
-            : activeMode === 'character' && !hasUploadedPhoto
-            ? 'bg-gradient-to-b from-[#1D2333] to-[#131722] hover:from-[#242B3E] hover:to-[#171C29] text-white border border-white/[0.14] shadow-[0_4px_0_#06080C,inset_0_1px_0_rgba(255,255,255,0.12)] active:translate-y-[2px] active:shadow-[0_2px_0_#06080C] cursor-pointer'
             : 'bg-gradient-to-b from-[#E5FF73] via-[#D5FF40] to-[#BCE826] hover:brightness-105 text-[#090B0F] border-t border-white/65 shadow-[0_4px_0_#6E8B10,0_12px_28px_rgba(213,255,64,0.28)] active:translate-y-[2px] active:shadow-[0_2px_0_#6E8B10] cursor-pointer'
         )}
       >
@@ -268,32 +266,15 @@ export function AvatarEngineBar({
           </>
         ) : (
           <>
-            <Sparkle
-              weight="fill"
-              className={cn(
-                'size-4',
-                activeMode === 'character' && !hasUploadedPhoto
-                  ? 'text-[#D5FF40]'
-                  : 'text-[#090B0F]'
-              )}
-            />
+            <Sparkle weight="fill" className="size-4 text-[#090B0F]" />
             <span>
               {activeMode === 'character'
-                ? hasUploadedPhoto
-                  ? 'Generate Character Sheet'
-                  : 'Upload Front Photo to Generate'
+                ? 'Generate Character Sheet'
                 : activeMode === 'location'
                 ? 'Generate Location Plate'
                 : 'Generate Studio Prop'}
             </span>
-            <span
-              className={cn(
-                'px-2 py-0.5 rounded-md text-xs font-bold tabular-nums',
-                activeMode === 'character' && !hasUploadedPhoto
-                  ? 'bg-white/10 text-white'
-                  : 'bg-black/15 text-[#090B0F]'
-              )}
-            >
+            <span className="px-2 py-0.5 rounded-md text-xs font-bold tabular-nums bg-black/15 text-[#090B0F]">
               {requiredCredits} cr
             </span>
           </>

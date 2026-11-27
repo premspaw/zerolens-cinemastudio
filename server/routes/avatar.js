@@ -120,9 +120,6 @@ export default function createRouter(deps) {
 
             const seedreamRefs = [refImageUrl, leftProfileRefUrl, rightProfileRefUrl, wardrobeRefUrl, propRefUrl]
                 .filter((u) => u && !['null', 'undefined', 'none'].includes(String(u).trim().toLowerCase()));
-            if (isSeedream && seedreamRefs.length === 0) {
-                return res.status(400).json({ error: 'Seedream 5.0 Pro edits reference images. Add at least one reference image or choose another model.' });
-            }
 
             const isFreeTier = Boolean(req.body.isFreeTier && isBanana2 && !isBananaPro);
             if (isFreeTier) {
@@ -183,20 +180,9 @@ export default function createRouter(deps) {
             let r2Url = '';
 
             if (isSeedream) {
-                const hfCredentials = process.env.HF_CREDENTIALS || process.env.HF_KEY;
-                if (!hfCredentials) {
-                    throw new Error('Higgsfield credentials (HF_CREDENTIALS / HF_KEY) are not configured on the server.');
-                }
-
-                const { config: hfConfig, higgsfield } = await import('@higgsfield/client/v2');
-                hfConfig({
-                    credentials: hfCredentials,
-                    baseURL: 'https://api.higgsfield.ai',
-                });
-
                 const publicRefs = [];
                 for (const src of seedreamRefs.slice(0, 10)) {
-                    if (/^https?:\/\//i.test(src)) {
+                    if (/^https?:\/\//i.test(src) && !/localhost|127\.0\.0\.1/i.test(src)) {
                         publicRefs.push(src);
                         continue;
                     }
@@ -206,33 +192,118 @@ export default function createRouter(deps) {
                     publicRefs.push(await storageService.uploadToGCS(resolved.buffer, refKey, 'image/png'));
                 }
 
-                if (publicRefs.length === 0) {
-                    throw new Error('Seedream 5.0 Pro requires at least one valid reference image.');
+                const kieAllowedRatios = ['1:1', '4:3', '3:4', '16:9', '9:16', '2:3', '3:2', '21:9'];
+                const hfAllowedRatios = ['auto', '1:1', '4:3', '16:9', '3:2', '21:9', '3:4', '9:16', '2:3'];
+                const targetKieRatio = kieAllowedRatios.includes(aspectRatio) ? aspectRatio : '16:9';
+                const targetHfRatio = hfAllowedRatios.includes(aspectRatio) ? aspectRatio : '16:9';
+                const cleanSeedreamPrompt = String(prompt || '').trim().slice(0, 4900);
+                if (cleanSeedreamPrompt.length < 4) {
+                    throw new Error('Please enter a prompt description (at least 4 characters) for Seedream 5.0 Pro.');
                 }
 
-                const allowedRatios = ['auto', '1:1', '4:3', '16:9', '3:2', '21:9', '3:4', '9:16', '2:3'];
-                const targetRatio = allowedRatios.includes(aspectRatio) ? aspectRatio : '16:9';
+                const kieApiKey = (process.env.KIE_API_KEY || process.env.KLING_API_KEY || '').trim();
+                const hfCredentials = (process.env.HF_CREDENTIALS || process.env.HF_KEY || '').trim();
+                if (!kieApiKey && !hfCredentials) {
+                    throw new Error('Seedream 5.0 Pro credentials (KIE_API_KEY or HF_CREDENTIALS) are not configured on the server.');
+                }
 
-                console.log(`[Avatar Board] Calling Higgsfield Seedream 5.0 Pro with ${publicRefs.length} reference(s) (${targetRatio}, 2k)...`);
-                const hfResult = await higgsfield.subscribe('bytedance/seedream/v5.0/pro/edit', {
-                    input: {
-                        prompt,
-                        image_urls: publicRefs,
-                        resolution: '2k',
-                        aspect_ratio: targetRatio,
-                    },
-                    withPolling: true,
-                });
+                let outUrl = '';
+                let lastSeedreamErr = null;
 
-                const outUrl =
-                    hfResult?.images?.[0]?.url ||
-                    (typeof hfResult?.images?.[0] === 'string' ? hfResult.images[0] : '') ||
-                    hfResult?.result?.images?.[0]?.url ||
-                    hfResult?.data?.images?.[0]?.url ||
-                    '';
+                // 1. Primary: KIE Seedream 5.0 Pro (supports both text-to-image and multi-reference image-to-image at 2K)
+                if (kieApiKey) {
+                    try {
+                        const kieModel = publicRefs.length > 0
+                            ? 'seedream/5-pro-image-to-image'
+                            : 'seedream/5-pro-text-to-image';
+                        const kieInput = {
+                            prompt: cleanSeedreamPrompt,
+                            aspect_ratio: targetKieRatio,
+                            quality: 'high',
+                            output_format: 'png',
+                            nsfw_checker: false,
+                            ...(publicRefs.length > 0 ? { image_urls: publicRefs } : {}),
+                        };
+                        console.log(`[Avatar Board] Calling KIE ${kieModel} (refs: ${publicRefs.length}, ratio: ${targetKieRatio}, 2K)...`);
+                        const createResp = await fetch('https://api.kie.ai/api/v1/jobs/createTask', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                Authorization: `Bearer ${kieApiKey}`,
+                            },
+                            body: JSON.stringify({ model: kieModel, input: kieInput }),
+                        });
+                        const createData = await createResp.json().catch(() => ({}));
+                        const taskId = createData?.data?.taskId;
+                        if (createData?.code !== 200 || !taskId) {
+                            throw new Error(createData?.msg || `KIE Seedream 5.0 Pro createTask failed (code=${createData?.code || createResp.status})`);
+                        }
+
+                        const pollDeadline = Date.now() + 180_000;
+                        while (Date.now() < pollDeadline) {
+                            await new Promise((r) => setTimeout(r, 2000));
+                            const pollResp = await fetch(`https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, {
+                                headers: { Authorization: `Bearer ${kieApiKey}` },
+                            });
+                            const pollData = await pollResp.json().catch(() => ({}));
+                            const taskState = pollData?.data?.state;
+                            if (taskState === 'success') {
+                                const parsedResult = JSON.parse(pollData?.data?.resultJson || '{}');
+                                outUrl = parsedResult?.resultUrls?.[0] || '';
+                                break;
+                            }
+                            if (taskState === 'fail') {
+                                throw new Error(pollData?.data?.failMsg || 'Seedream 5.0 Pro task failed on KIE.');
+                            }
+                        }
+                        if (!outUrl) {
+                            throw new Error('Seedream 5.0 Pro generation timed out on KIE.');
+                        }
+                    } catch (kieErr) {
+                        lastSeedreamErr = kieErr;
+                        console.warn('[Avatar Board] KIE Seedream 5.0 Pro failed, trying Higgsfield fallback:', kieErr.message);
+                    }
+                }
+
+                // 2. Fallback: Higgsfield Seedream 5.0 Pro (supports both edit and text-to-image)
+                if (!outUrl && hfCredentials) {
+                    try {
+                        const { config: hfConfig, higgsfield } = await import('@higgsfield/client/v2');
+                        hfConfig({
+                            credentials: hfCredentials,
+                            baseURL: 'https://api.higgsfield.ai',
+                        });
+                        const hfEndpoint = publicRefs.length > 0
+                            ? 'bytedance/seedream/v5.0/pro/edit'
+                            : 'bytedance/seedream/v5.0/pro/text-to-image';
+                        const hfInput = {
+                            prompt: cleanSeedreamPrompt,
+                            resolution: '2k',
+                            aspect_ratio: targetHfRatio,
+                            ...(publicRefs.length > 0 ? { image_urls: publicRefs } : {}),
+                        };
+                        console.log(`[Avatar Board] Calling Higgsfield ${hfEndpoint} (refs: ${publicRefs.length}, ratio: ${targetHfRatio}, 2k)...`);
+                        const hfResult = await higgsfield.subscribe(hfEndpoint, {
+                            input: hfInput,
+                            withPolling: true,
+                        });
+                        if (hfResult?.status === 'failed' || hfResult?.status === 'nsfw') {
+                            throw new Error(hfResult?.error || `Higgsfield Seedream 5.0 Pro returned status: ${hfResult.status}`);
+                        }
+                        outUrl =
+                            hfResult?.images?.[0]?.url ||
+                            (typeof hfResult?.images?.[0] === 'string' ? hfResult.images[0] : '') ||
+                            hfResult?.result?.images?.[0]?.url ||
+                            hfResult?.data?.images?.[0]?.url ||
+                            '';
+                    } catch (hfErr) {
+                        lastSeedreamErr = hfErr;
+                        console.error('[Avatar Board] Higgsfield Seedream 5.0 Pro fallback failed:', hfErr.message);
+                    }
+                }
+
                 if (!outUrl) {
-                    console.error('[Avatar Board] Seedream 5.0 Pro unexpected response:', JSON.stringify(hfResult).slice(0, 400));
-                    throw new Error('Seedream 5.0 Pro returned no image.');
+                    throw new Error(lastSeedreamErr?.message || 'Seedream 5.0 Pro returned no image.');
                 }
 
                 const sdResp = await fetch(outUrl);

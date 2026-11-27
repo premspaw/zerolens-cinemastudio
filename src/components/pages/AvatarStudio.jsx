@@ -69,6 +69,8 @@ export default function AvatarStudio() {
             {state.activeMode === 'character' && (
               <CharacterModePanel
                 studio={state.studio}
+                characterSubjectType={state.characterSubjectType}
+                setCharacterSubjectType={state.setCharacterSubjectType}
                 characterName={state.characterName}
                 setCharacterName={state.setCharacterName}
                 characterAge={state.characterAge}
@@ -124,7 +126,7 @@ export default function AvatarStudio() {
             )}
           </div>
 
-          {/* Sticky Bottom Model Selector (3 Active + 2 Upcoming Slots) & Generate CTA */}
+          {/* Sticky Bottom Model Selector & Generate CTA */}
           <AvatarEngineBar
             isAdmin={state.isAdmin}
             freeImagesRemaining={state.freeImagesRemaining}
@@ -175,6 +177,7 @@ export default function AvatarStudio() {
             error={state.studio.error}
             downloadImage={state.studio.downloadImage}
             saveToProjectBox={state.saveGeneratedToProjectBox}
+            getNextDefaultSaveName={state.getNextDefaultSaveName}
             savingToProjectBox={state.savingToProjectBox}
             savedToProjectBoxOk={state.savedToProjectBoxOk}
             activeProjectTitle={state.activeCloudProject?.title || ''}
@@ -194,20 +197,26 @@ export default function AvatarStudio() {
         isOpen={state.isGalleryOpen}
         onClose={() => state.setIsGalleryOpen(false)}
         gallery={state.studio.gallery}
-        onSaveToProjectBox={(item) => {
+        getNextDefaultSaveName={state.getNextDefaultSaveName}
+        onSaveToProjectBox={(item, customName, explicitCat) => {
           const cat =
-            item.type === 'LOCATION'
+            explicitCat ||
+            (item.type === 'LOCATION'
               ? 'location'
               : item.type === 'OBJECT'
               ? 'prop'
-              : 'character_sheet';
+              : 'character_sheet');
+          const fallbackName = state.getNextDefaultSaveName(cat);
           state.saveGeneratedToProjectBox(
             item.output_url,
-            item.character_name || 'Studio Reference',
+            (customName && customName.trim()) || fallbackName,
             cat
           );
         }}
         onSelect={(item) => {
+          if (item.type === 'LOCATION') state.setActiveMode('location');
+          else if (item.type === 'OBJECT') state.setActiveMode('prop');
+          else state.setActiveMode('character');
           state.studio.setGeneratedImage(item.output_url);
           state.studio.setActivePrompt(item.prompt);
           state.setIsGalleryOpen(false);

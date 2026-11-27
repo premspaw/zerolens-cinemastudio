@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X } from 'lucide-react';
+import { X, FolderPlus, Check, CheckCircle2, Loader2 } from 'lucide-react';
 import { InpaintEditor } from '../common/InpaintEditor';
 import { resolveUrl } from '../../config/apiConfig';
 import { useTurntableState } from './turntable/hooks/useTurntableState';
@@ -17,6 +17,7 @@ export default function HolographicTurntable({
   error,
   downloadImage,
   saveToProjectBox,
+  getNextDefaultSaveName,
   savingToProjectBox = false,
   savedToProjectBoxOk = false,
   activeProjectTitle = '',
@@ -58,12 +59,58 @@ export default function HolographicTurntable({
     gallery,
   });
 
+  const [inspectedCategory, setInspectedCategory] = useState(null);
+  const [modalShowSavePrompt, setModalShowSavePrompt] = useState(false);
+  const [modalSaveName, setModalSaveName] = useState('');
+
+  useEffect(() => {
+    if (generating) {
+      setInspectedCategory(null);
+    }
+  }, [generating]);
+
+  useEffect(() => {
+    setModalShowSavePrompt(false);
+    setModalSaveName('');
+  }, [generatedImage, isExpanded]);
+
+  const effectiveCategory =
+    inspectedCategory ||
+    (activeMode === 'location'
+      ? 'location'
+      : activeMode === 'prop'
+      ? 'prop'
+      : 'character_sheet');
+
+  const defaultSaveName =
+    getNextDefaultSaveName?.(effectiveCategory) ||
+    (effectiveCategory === 'location'
+      ? 'Location 1'
+      : effectiveCategory === 'prop'
+      ? 'Prop 1'
+      : 'Character 1');
+
   const handleSelectCard = (char) => {
     if (char.image) {
+      const arch = String(char.archetype || '').toUpperCase();
+      const cat =
+        arch === 'LOCATION'
+          ? 'location'
+          : arch === 'OBJECT' || arch === 'PROP'
+          ? 'prop'
+          : 'character_sheet';
+      setInspectedCategory(cat);
       setGeneratedImage(char.image);
       if (char.prompt && setActivePrompt) setActivePrompt(char.prompt);
     }
   };
+
+  const modalFieldLabel =
+    effectiveCategory === 'location'
+      ? 'Location Name (Optional)'
+      : effectiveCategory === 'prop'
+      ? 'Prop Name (Optional)'
+      : 'Character Name (Optional)';
 
   return (
     <div className="flex-1 flex flex-col rounded-3xl overflow-hidden relative min-h-[500px] bg-gradient-to-b from-[#111520] via-[#0B0E15] to-[#06080D] border border-white/[0.1] shadow-[0_24px_70px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)] select-none font-sans">
@@ -76,7 +123,6 @@ export default function HolographicTurntable({
       >
         {/* 3D Perspective Studio Floor Grid + Overhead Rim Spotlight */}
         <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
-          {/* Overhead Studio Key Light */}
           <div
             className="absolute -top-28 left-1/2 -translate-x-1/2 w-[680px] h-[300px] rounded-full opacity-75"
             style={{
@@ -85,7 +131,6 @@ export default function HolographicTurntable({
             }}
           />
 
-          {/* 3D Horizon Plane */}
           <div
             className="absolute inset-x-[-25%] bottom-[-32%] h-[72%] opacity-[0.16]"
             style={{
@@ -98,7 +143,6 @@ export default function HolographicTurntable({
             }}
           />
 
-          {/* 3D Turntable Pedestal Ring on Floor */}
           <div
             className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[420px] sm:w-[560px] h-[96px] rounded-full border border-[#D5FF40]/20 shadow-[0_0_50px_rgba(213,255,64,0.08),inset_0_0_30px_rgba(213,255,64,0.08)]"
             style={{ transform: 'rotateX(72deg)' }}
@@ -108,7 +152,10 @@ export default function HolographicTurntable({
         {/* Top Stage Controls */}
         <TurntableTopControls
           generatedImage={generatedImage}
-          onBackToStage={() => setGeneratedImage('')}
+          onBackToStage={() => {
+            setInspectedCategory(null);
+            setGeneratedImage('');
+          }}
           stageView={stageView}
           setStageView={setStageView}
           cardCount={activeOrbitCards.length}
@@ -123,11 +170,13 @@ export default function HolographicTurntable({
           />
         )}
 
-        {/* STATE 2: Finished Generated Asset on 3D Pedestal */}
+        {/* STATE 2: Finished / Inspected Asset on 3D Pedestal */}
         {!generating && generatedImage && (
           <TurntableGeneratedView
             generatedImage={generatedImage}
             activeMode={activeMode}
+            effectiveCategory={effectiveCategory}
+            defaultSaveName={defaultSaveName}
             tilt={tilt}
             setIsExpanded={setIsExpanded}
             setInpaintOpen={setInpaintOpen}
@@ -177,13 +226,13 @@ export default function HolographicTurntable({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setIsExpanded(false)}
-            className="fixed inset-0 z-50 bg-black/95 backdrop-blur-2xl flex items-center justify-center p-6 lg:p-12 overflow-hidden"
+            className="fixed inset-0 z-50 bg-black/95 backdrop-blur-2xl flex flex-col items-center justify-center p-4 sm:p-8 gap-4 overflow-hidden select-auto"
           >
             <button
               type="button"
               onClick={() => setIsExpanded(false)}
               aria-label="Close fullscreen preview"
-              className="absolute top-6 right-6 size-10 rounded-xl bg-white/10 hover:bg-[#D5FF40] text-white hover:text-[#090B0F] flex items-center justify-center transition-colors z-50 border border-white/20 shadow-2xl cursor-pointer"
+              className="absolute top-5 right-5 size-10 rounded-xl bg-white/10 hover:bg-[#D5FF40] text-white hover:text-[#090B0F] flex items-center justify-center transition-colors z-50 border border-white/20 shadow-2xl cursor-pointer"
               title="Close Fullscreen"
             >
               <X className="size-5" />
@@ -191,13 +240,88 @@ export default function HolographicTurntable({
 
             <div
               onClick={(e) => e.stopPropagation()}
-              className="relative max-w-7xl max-h-full flex items-center justify-center"
+              className="relative max-w-7xl flex-1 min-h-0 flex items-center justify-center"
             >
               <img
                 src={resolveUrl(generatedImage)}
                 alt="Full resolution generated asset"
-                className="max-w-full max-h-[85dvh] w-auto h-auto object-contain rounded-2xl border border-white/20 shadow-[0_0_100px_rgba(213,255,64,0.15)]"
+                className="max-w-full max-h-[78dvh] w-auto h-auto object-contain rounded-2xl border border-white/20 shadow-[0_0_100px_rgba(213,255,64,0.15)]"
               />
+            </div>
+
+            {/* Bottom Save-to-Project Bar inside Fullscreen Inspect */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl flex flex-col items-center gap-2 z-50"
+            >
+              {modalShowSavePrompt && !savedToProjectBoxOk ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const chosen = modalSaveName.trim() || defaultSaveName;
+                    saveToProjectBox?.(generatedImage, chosen, effectiveCategory);
+                    setModalShowSavePrompt(false);
+                  }}
+                  className="w-full rounded-2xl border border-[#D5FF40]/50 bg-[#0E121B]/95 p-2.5 flex flex-col sm:flex-row sm:items-center gap-2 shadow-2xl"
+                >
+                  <label className="text-[11px] font-bold text-[#D5FF40] shrink-0 px-1">
+                    {modalFieldLabel}:
+                  </label>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={modalSaveName}
+                    onChange={(e) => setModalSaveName(e.target.value)}
+                    placeholder={`Default: ${defaultSaveName}`}
+                    className="flex-1 min-w-0 bg-[#07090D] border border-white/[0.14] rounded-xl px-3 py-1.5 text-xs text-white placeholder:text-[#7E8596] focus:outline-none focus:border-[#D5FF40]"
+                  />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="submit"
+                      disabled={savingToProjectBox}
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl bg-gradient-to-b from-[#E5FF73] to-[#C8F135] px-3.5 py-1.5 text-xs font-extrabold text-[#090B0F] cursor-pointer"
+                    >
+                      {savingToProjectBox ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Check className="size-3.5" />
+                      )}
+                      <span>Save</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalShowSavePrompt(false)}
+                      className="size-8 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  disabled={savingToProjectBox || savedToProjectBoxOk}
+                  onClick={() => setModalShowSavePrompt(true)}
+                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                    savedToProjectBoxOk
+                      ? 'bg-emerald-500/20 border border-emerald-400/50 text-[#00FF87]'
+                      : 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] hover:brightness-105 text-[#090B0F] shadow-[0_3px_0_#6E8B10]'
+                  }`}
+                >
+                  {savedToProjectBoxOk ? (
+                    <CheckCircle2 className="size-4" />
+                  ) : (
+                    <FolderPlus className="size-4" />
+                  )}
+                  <span>
+                    {savedToProjectBoxOk
+                      ? `Saved in ${activeProjectTitle || 'Project'}`
+                      : activeProjectTitle
+                      ? `Save to ${activeProjectTitle}`
+                      : 'Save to Project'}
+                  </span>
+                </button>
+              )}
             </div>
           </motion.div>
         )}

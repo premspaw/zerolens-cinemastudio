@@ -196,6 +196,12 @@ anime, cartoon, illustration, CGI, stylized face, beauty filter, different face,
  * @param {object} boardMeta - Metadata parameters dynamically captured from the client UI
  */
 export function buildBoardPrompt(boardType, additionalContext = '', model = 'gpt2', boardMeta = {}) {
+    if (boardType === 'CUSTOM' || boardMeta?.rawPrompt) {
+        return (additionalContext && additionalContext.trim().length > 0)
+            ? additionalContext.trim()
+            : 'High-resolution cinematic reference sheet on a clean studio background, 8K photorealistic detail, consistent subject identity across views.';
+    }
+
     const basePrompt = BOARDS[boardType] || BOARDS.CHARACTER;
     let compiledPrompt = basePrompt;
 
@@ -252,6 +258,11 @@ STRICT NEGATIVE/EXCLUSIONS: Absolutely NO people, NO characters, NO humans, NO p
             poseMetadata
         );
     } else if (boardType === 'CHARACTER') {
+        if (boardMeta?.subjectType === 'animal') {
+            return (additionalContext && additionalContext.trim().length > 0)
+                ? additionalContext.trim()
+                : `High-resolution 3-panel creature/animal turnaround reference sheet on a clean seamless light gray studio background. Left panel: detailed close-up head portrait. Center panel: full-body front view. Right panel: full-body side/back view. Identical anatomy, fur/scales/feathers, markings, and proportions across all panels. 8K photorealistic studio lighting, no watermarks, no extra clutter.`;
+        }
         const name = boardMeta.name || 'Character';
         const age = boardMeta.age || '';
         const gender = boardMeta.gender || '';
