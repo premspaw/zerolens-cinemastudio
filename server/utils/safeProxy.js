@@ -5,7 +5,27 @@ import net from 'node:net';
 import http from 'node:http';
 import https from 'node:https';
 
-const DEFAULT_ALLOWED_HOSTS = ['zerolens.in', 'cdn.zerolens.in', 'storage.googleapis.com', 'googleusercontent.com', 'supabase.co', 'supabase.in', 'r2.dev', 'r2.cloudflarestorage.com', 'cloudflarestorage.com'];
+const DEFAULT_ALLOWED_HOSTS = [
+    'zerolens.in',
+    'cdn.zerolens.in',
+    'storage.googleapis.com',
+    'googleusercontent.com',
+    'supabase.co',
+    'supabase.in',
+    'r2.dev',
+    'r2.cloudflarestorage.com',
+    'cloudflarestorage.com',
+    'cloudfront.net',
+    'amazonaws.com',
+    'higgsfield.ai',
+    'aiquickdraw.com',
+    'kie.ai',
+    'fal.media',
+    'fal.run',
+    'replicate.delivery',
+    'cloudinary.com',
+    'blob.core.windows.net'
+];
 const MAX_REDIRECTS = 3;
 const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 const badIpv4 = new net.BlockList();
