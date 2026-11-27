@@ -1,10 +1,11 @@
 // server/routes/magi2Routes.js
-// Express routes for Higgsfield MAGI-2 (sand/magi-2/reference-to-video)
+// Express routes for KIE MAGI-2 (magi-2/reference-to-video via api.kie.ai)
 // Backed by magi2Queue (BullMQ + Redis, concurrency: 1) with automatic R2 URL staging & Shorts credit accounting.
 
 import express from 'express';
 import crypto from 'crypto';
 import { magi2Queue } from '../queues/magi2Queue.js';
+import { createUtilityAuth } from '../utils/utilityAuth.js';
 
 const ALLOWED_ASPECT_RATIOS = new Set(['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']);
 const MAGI2_SHORTS_PER_SEC = 10; // $0.08/sec wholesale @ ₹96/USD + margin
@@ -67,6 +68,7 @@ async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, 
 export default function createMagi2Router(deps = {}) {
   const router = express.Router();
   const {
+    requireAuth,
     consumeCredits,
     refundCredits,
     resolveToPublicUrl,
@@ -74,6 +76,7 @@ export default function createMagi2Router(deps = {}) {
     uploadVideoToSupabase,
     storageService,
   } = deps;
+  const authGuard = typeof requireAuth === 'function' ? createUtilityAuth(requireAuth) : (_req, _res, next) => next();
 
   magi2Queue.attachDeps({
     refundCredits,
@@ -92,9 +95,12 @@ export default function createMagi2Router(deps = {}) {
   });
 
   // Submit MAGI-2 Reference-to-Video job into BullMQ/Redis FIFO queue (concurrency: 1)
-  router.post('/generate', async (req, res) => {
+  router.post('/generate', authGuard, async (req, res) => {
     let deductedCost = 0;
-    const userId = req.body?.userId || req.user?.id || null;
+    const userId = req.utilityUser?.id || req.user?.id || null;
+    if (!userId && typeof requireAuth === 'function') {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
 
     try {
       const {
@@ -114,15 +120,14 @@ export default function createMagi2Router(deps = {}) {
         projectId = 'default',
       } = req.body || {};
 
-      const hfCreds =
-        req.headers['x-hf-key'] ||
-        process.env.HF_CREDENTIALS ||
-        process.env.HF_KEY ||
+      const kieApiKey =
+        req.headers['x-kie-key'] ||
+        process.env.KIE_API_KEY ||
         '';
 
-      if (!String(hfCreds).trim()) {
+      if (!String(kieApiKey).trim()) {
         return res.status(503).json({
-          error: 'MAGI-2 credentials (HF_CREDENTIALS / HF_KEY) are not configured on the server yet.',
+          error: 'MAGI-2 KIE credentials (KIE_API_KEY) are not configured on the server yet.',
         });
       }
 
@@ -161,18 +166,20 @@ export default function createMagi2Router(deps = {}) {
       }
 
       const trimmedPrompt = String(prompt || '').trim().slice(0, 15000);
+      // KIE magi-2/reference-to-video requires non-empty prompt (minLength: 1)
+      const effectivePrompt = trimmedPrompt || 'Cinematic 1080p video faithfully guided by the attached reference media with natural motion and synchronized sound.';
 
-      // Build strict Higgsfield MAGI-2 payload (additionalProperties: false)
+      // Build strict KIE MAGI-2 Reference-to-Video input payload
       const payload = {
+        prompt: effectivePrompt,
         duration: parsedDuration,
         resolution: '1080p',
         aspect_ratio: resolvedAspect,
         generate_audio: resolvedAudio,
       };
-      if (trimmedPrompt.length > 0) payload.prompt = trimmedPrompt;
-      if (stagedImages.length > 0) payload.image_urls = stagedImages;
-      if (stagedVideos.length > 0) payload.video_urls = stagedVideos;
-      if (stagedAudios.length > 0) payload.audio_urls = stagedAudios;
+      if (stagedImages.length > 0) payload.reference_image_urls = stagedImages;
+      if (stagedVideos.length > 0) payload.reference_video_urls = stagedVideos;
+      if (stagedAudios.length > 0) payload.reference_audio_urls = stagedAudios;
       if (seed !== undefined && seed !== null && String(seed).trim() !== '') {
         const parsedSeed = Math.floor(Number(seed));
         if (Number.isFinite(parsedSeed) && parsedSeed >= 0 && parsedSeed <= 4294967295) {
@@ -206,7 +213,7 @@ export default function createMagi2Router(deps = {}) {
         projectId,
         payload,
         creditCost: deductedCost,
-        hfCredentials: hfCreds,
+        kieApiKey: String(kieApiKey).trim(),
       });
 
       return res.json({
@@ -231,12 +238,12 @@ export default function createMagi2Router(deps = {}) {
     }
   });
 
-  // Poll MAGI-2 job status
-  router.get('/status/:jobId', async (req, res) => {
+  // Poll MAGI-2 job status (owner-scoped)
+  router.get('/status/:jobId', authGuard, async (req, res) => {
     try {
       const { jobId } = req.params;
       const job = await magi2Queue.getJob(jobId);
-      if (!job) {
+      if (!job || (req.utilityUser?.id && job.userId && job.userId !== req.utilityUser.id)) {
         return res.status(404).json({ error: 'MAGI-2 job not found or expired.' });
       }
       return res.json({
@@ -257,9 +264,13 @@ export default function createMagi2Router(deps = {}) {
     }
   });
 
-  // Cancel MAGI-2 job
-  router.post('/cancel/:jobId', async (req, res) => {
+  // Cancel MAGI-2 job (owner-scoped)
+  router.post('/cancel/:jobId', authGuard, async (req, res) => {
     try {
+      const job = await magi2Queue.getJob(req.params.jobId);
+      if (!job || (req.utilityUser?.id && job.userId && job.userId !== req.utilityUser.id)) {
+        return res.status(404).json({ error: 'MAGI-2 job not found.' });
+      }
       const result = await magi2Queue.cancelJob(req.params.jobId);
       if (!result.found) return res.status(404).json({ error: 'MAGI-2 job not found.' });
       return res.json({ success: true, status: result.status });

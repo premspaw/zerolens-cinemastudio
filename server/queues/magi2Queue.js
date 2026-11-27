@@ -1,14 +1,14 @@
 // server/queues/magi2Queue.js
-// BullMQ + Redis FIFO queue (strict concurrency: 1) for Higgsfield MAGI-2 (sand/magi-2/reference-to-video).
-// Higgsfield allows 1 concurrent generation per account across all MAGI-2 modes — this queue guarantees
-// requests execute sequentially without concurrency rejections, with automatic in-memory FIFO fallback
-// when Redis is disabled or unavailable.
+// BullMQ + Redis FIFO queue (strict concurrency: 1) for KIE MAGI-2 (magi-2/reference-to-video).
+// Executes requests sequentially with automatic in-memory FIFO fallback when Redis is disabled or unavailable.
 
 import { resolveRedisUrl, isRedisReachable, createBullRedisConnection } from '../lib/redisConfig.js';
 
-const HIGGSFIELD_MAGI2_ENDPOINT = 'https://api.higgsfield.ai/sand/magi-2/reference-to-video';
+const KIE_CREATE_TASK_ENDPOINT = 'https://api.kie.ai/api/v1/jobs/createTask';
+const KIE_RECORD_INFO_ENDPOINT = 'https://api.kie.ai/api/v1/jobs/recordInfo';
+const KIE_MAGI2_MODEL = 'magi-2/reference-to-video';
 const MAGI2_QUEUE_NAME = 'magi2-video-jobs';
-const POLL_INTERVAL_MS = 8000; // Gentle 8s polling interval so we never hammer Higgsfield
+const POLL_INTERVAL_MS = 8000; // Gentle 8s polling interval
 const MAX_POLL_DURATION_MS = 30 * 60 * 1000; // 30 min ceiling for queued / 30s 1080p renders
 const MAX_CONSECUTIVE_POLL_ERRORS = 10; // Tolerate transient network/5xx/429 hiccups
 const JOB_TTL_MS = 4 * 60 * 60 * 1000; // retain completed/failed state for 4h
@@ -17,8 +17,8 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function getHfCredentials(override) {
-  const raw = override || process.env.HF_CREDENTIALS || process.env.HF_KEY || '';
+function getKieApiKey(override) {
+  const raw = override || process.env.KIE_API_KEY || '';
   return String(raw).trim();
 }
 
@@ -208,7 +208,9 @@ export class Magi2JobQueue {
       concurrency: 1,
       waiting,
       active,
-      configured: Boolean(getHfCredentials()),
+      configured: Boolean(getKieApiKey()),
+      provider: 'kie',
+      model: KIE_MAGI2_MODEL,
     };
   }
 
@@ -218,7 +220,7 @@ export class Magi2JobQueue {
     projectId = 'default',
     payload,
     creditCost = 0,
-    hfCredentials = '',
+    kieApiKey = '',
   }) {
     await this._initPromise;
     this._pruneOldJobs();
@@ -230,7 +232,7 @@ export class Magi2JobQueue {
       projectId,
       payload,
       creditCost,
-      hfCredentials: getHfCredentials(hfCredentials),
+      kieApiKey: getKieApiKey(kieApiKey),
       status: 'queued',
       requestId: null,
       statusUrl: null,
@@ -302,10 +304,10 @@ export class Magi2JobQueue {
     record.updatedAt = Date.now();
     await this._syncRecordToRedis(record);
 
-    const creds = getHfCredentials(record.hfCredentials);
-    if (!creds) {
+    const apiKey = getKieApiKey(record.kieApiKey);
+    if (!apiKey) {
       record.status = 'failed';
-      record.error = 'Higgsfield credentials (HF_CREDENTIALS / HF_KEY) are not configured on the server.';
+      record.error = 'KIE API key (KIE_API_KEY) is not configured on the server.';
       record.updatedAt = Date.now();
       await this._refundIfNeeded(record, 'magi2_missing_credentials');
       await this._syncRecordToRedis(record);
@@ -314,57 +316,51 @@ export class Magi2JobQueue {
     }
 
     try {
-      // 1. Submit to Higgsfield MAGI-2 Reference-to-Video
-      const submitRes = await fetch(HIGGSFIELD_MAGI2_ENDPOINT, {
+      // 1. Submit to KIE MAGI-2 Reference-to-Video (/api/v1/jobs/createTask)
+      const kieBody = {
+        model: KIE_MAGI2_MODEL,
+        input: record.payload,
+      };
+      const submitRes = await fetch(KIE_CREATE_TASK_ENDPOINT, {
         method: 'POST',
         headers: {
-          'Authorization': `Key ${creds}`,
+          'Authorization': `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(record.payload),
+        body: JSON.stringify(kieBody),
       });
 
       const submitText = await submitRes.text();
       let submitJson = null;
       try { submitJson = JSON.parse(submitText); } catch (_) {}
 
-      if (!submitRes.ok) {
-        const rawErr = submitJson?.error || submitJson?.detail || submitJson?.message || `Higgsfield MAGI-2 submit error (${submitRes.status})`;
+      const kieCode = submitJson?.code;
+      if (!submitRes.ok || (kieCode !== undefined && kieCode !== 200)) {
+        const rawErr = submitJson?.msg || submitJson?.error || submitJson?.message || `KIE MAGI-2 submit error (HTTP ${submitRes.status}, code ${kieCode ?? 'n/a'})`;
         const errStr = typeof rawErr === 'string' ? rawErr : JSON.stringify(rawErr);
-        console.error(`[MAGI2-QUEUE] Submit failed (${submitRes.status}) for job ${jobId}:`, errStr, '| payload summary:', {
+        console.error(`[MAGI2-QUEUE] KIE submit failed (HTTP ${submitRes.status}, code ${kieCode}) for job ${jobId}:`, errStr, '| payload summary:', {
           duration: record.payload?.duration,
           aspect_ratio: record.payload?.aspect_ratio,
-          images: record.payload?.image_urls?.length || 0,
-          videos: record.payload?.video_urls?.length || 0,
-          audios: record.payload?.audio_urls?.length || 0,
+          images: record.payload?.reference_image_urls?.length || 0,
+          videos: record.payload?.reference_video_urls?.length || 0,
+          audios: record.payload?.reference_audio_urls?.length || 0,
         });
-        if (/model_unavailable/i.test(errStr)) {
-          throw new Error('MAGI-2 is temporarily unavailable on Higgsfield (model_unavailable). Your credits have been refunded — please try again shortly or switch to Seedance 2.5.');
-        }
         throw new Error(errStr);
       }
 
-      const requestId = submitJson?.request_id || submitJson?.id || null;
-      const statusUrl = submitJson?.status_url || (requestId ? `https://api.higgsfield.ai/requests/${requestId}/status` : null);
-      const cancelUrl = submitJson?.cancel_url || (requestId ? `https://api.higgsfield.ai/requests/${requestId}/cancel` : null);
+      const taskId = submitJson?.data?.taskId || submitJson?.taskId || null;
+      if (!taskId) {
+        throw new Error('KIE MAGI-2 did not return a taskId.');
+      }
 
-      record.requestId = requestId;
+      const statusUrl = `${KIE_RECORD_INFO_ENDPOINT}?taskId=${encodeURIComponent(taskId)}`;
+      record.requestId = taskId;
       record.statusUrl = statusUrl;
-      record.cancelUrl = cancelUrl;
+      record.cancelUrl = null;
       record.updatedAt = Date.now();
       await this._syncRecordToRedis(record);
 
-      // Handle synchronous completion if returned directly
-      if (submitJson?.status === 'completed' && submitJson?.video?.url) {
-        await this._finalizeSuccess(record, submitJson.video.url);
-        return;
-      }
-
-      if (!statusUrl) {
-        throw new Error('Higgsfield MAGI-2 did not return a request_id or status_url.');
-      }
-
-      // 2. Poll patiently until terminal status (8s interval, up to 30m, tolerant of transient hiccups)
+      // 2. Poll KIE recordInfo patiently until terminal state (8s interval, up to 30m)
       const deadline = Date.now() + MAX_POLL_DURATION_MS;
       let consecutiveErrors = 0;
       while (Date.now() < deadline) {
@@ -376,11 +372,11 @@ export class Magi2JobQueue {
         try {
           pollRes = await fetch(statusUrl, {
             method: 'GET',
-            headers: { 'Authorization': `Key ${creds}` },
+            headers: { 'Authorization': `Bearer ${apiKey}` },
           });
         } catch (netErr) {
           consecutiveErrors += 1;
-          console.warn(`[MAGI2-QUEUE] Transient poll network error (${consecutiveErrors}/${MAX_CONSECUTIVE_POLL_ERRORS}):`, netErr?.message || netErr);
+          console.warn(`[MAGI2-QUEUE] Transient KIE poll network error (${consecutiveErrors}/${MAX_CONSECUTIVE_POLL_ERRORS}):`, netErr?.message || netErr);
           if (consecutiveErrors >= MAX_CONSECUTIVE_POLL_ERRORS) {
             throw new Error(`MAGI-2 status polling failed after ${MAX_CONSECUTIVE_POLL_ERRORS} network errors.`);
           }
@@ -396,26 +392,46 @@ export class Magi2JobQueue {
             }
           }
           const errTxt = await pollRes.text().catch(() => '');
-          throw new Error(`MAGI-2 status check failed (${pollRes.status}): ${errTxt.slice(0, 180)}`);
+          throw new Error(`KIE MAGI-2 status check failed (${pollRes.status}): ${errTxt.slice(0, 180)}`);
+        }
+
+        const pollJson = await pollRes.json().catch(() => null);
+        if (!pollJson || (pollJson.code !== undefined && pollJson.code !== 200)) {
+          consecutiveErrors += 1;
+          if (consecutiveErrors < MAX_CONSECUTIVE_POLL_ERRORS) continue;
+          throw new Error(pollJson?.msg || 'KIE MAGI-2 status query returned an error.');
         }
 
         consecutiveErrors = 0;
-        const pollJson = await pollRes.json();
-        const st = String(pollJson?.status || '').toLowerCase();
+        const data = pollJson.data || {};
+        const st = String(data.state || data.status || '').toLowerCase();
 
-        if (st === 'completed') {
-          const rawVideoUrl = pollJson?.video?.url || pollJson?.url || pollJson?.output?.video?.url;
-          if (!rawVideoUrl) throw new Error('MAGI-2 completed without a video URL.');
+        if (st === 'success' || st === 'completed') {
+          let resultObj = null;
+          if (typeof data.resultJson === 'string' && data.resultJson.trim()) {
+            try { resultObj = JSON.parse(data.resultJson); } catch (_) {}
+          } else if (data.resultJson && typeof data.resultJson === 'object') {
+            resultObj = data.resultJson;
+          }
+          const rawVideoUrl =
+            (Array.isArray(resultObj?.resultUrls) && resultObj.resultUrls[0]) ||
+            resultObj?.videoUrl ||
+            resultObj?.url ||
+            data.videoUrl ||
+            data.url ||
+            null;
+          if (!rawVideoUrl) throw new Error('KIE MAGI-2 completed without a video URL.');
           await this._finalizeSuccess(record, rawVideoUrl);
           return;
         }
 
-        if (st === 'failed' || st === 'nsfw' || st === 'canceled') {
+        if (st === 'fail' || st === 'failed' || st === 'nsfw' || st === 'canceled') {
           const failMsg = st === 'nsfw'
             ? 'Blocked by safety filter (NSFW).'
             : st === 'canceled'
             ? 'Generation was canceled.'
-            : (pollJson?.error || 'MAGI-2 generation failed.');
+            : (data.failMsg || data.error || pollJson.msg || 'KIE MAGI-2 generation failed.');
+          console.error(`[MAGI2-QUEUE] KIE job ${jobId} (taskId=${taskId}) failed:`, failMsg);
           record.status = st === 'canceled' ? 'canceled' : 'failed';
           record.error = failMsg;
           record.updatedAt = Date.now();
@@ -425,7 +441,7 @@ export class Magi2JobQueue {
         }
       }
 
-      throw new Error('MAGI-2 generation timed out while waiting for Higgsfield.');
+      throw new Error('MAGI-2 generation timed out while waiting for KIE.');
     } catch (err) {
       if (record.canceled || record.status === 'canceled') return;
       console.error(`[MAGI2-QUEUE] Execution error for job ${jobId}:`, err?.message || err);
@@ -505,14 +521,14 @@ export class Magi2JobQueue {
       } catch (_) {}
     }
 
-    // Cancel upstream on Higgsfield if already submitted
+    // KIE unified tasks do not expose a cancel URL; local cancellation stops polling and refunds credits.
     if (record.cancelUrl) {
       try {
-        const creds = getHfCredentials(record.hfCredentials);
-        if (creds) {
+        const apiKey = getKieApiKey(record.kieApiKey);
+        if (apiKey) {
           await fetch(record.cancelUrl, {
             method: 'POST',
-            headers: { 'Authorization': `Key ${creds}` },
+            headers: { 'Authorization': `Bearer ${apiKey}` },
           });
         }
       } catch (_) {}
