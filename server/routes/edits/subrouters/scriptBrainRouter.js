@@ -35,7 +35,6 @@ export function createScriptBrainRouter(ctx, trainingStore) {
     }
     try {
       const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
-      const legacyArgonModel = process.env.ARGON_MODEL || 'gemini-4-argon';
       const gemRes = await callGeminiModel({
         deps,
         systemInstruction: sysPrompt,
@@ -43,7 +42,7 @@ export function createScriptBrainRouter(ctx, trainingStore) {
         jsonMode: true,
         temperature: options.temperature ?? 0.75,
         maxOutputTokens: maxTokens,
-        preferredModels: [...new Set([process.env.SCRIPT_MODEL || primaryModel, primaryModel, 'gemini-3.8-flash', legacyArgonModel].filter(Boolean))],
+        preferredModels: [...new Set([process.env.SCRIPT_MODEL || primaryModel, primaryModel, 'gemini-4-neon', 'gemini-3.8-flash'].filter(Boolean))],
       });
       if (gemRes?.text) return gemRes.text;
     } catch (_) {}

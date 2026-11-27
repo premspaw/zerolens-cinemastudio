@@ -1,11 +1,12 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useUGC } from '../context/UGCContext';
 import { motion } from 'motion/react';
-import { Play, Video, Download, Wand2, Plus, Film, Clock, AlertCircle, X, RotateCcw, CheckCircle2, Layers, ArrowRight, Sparkles, Zap } from 'lucide-react';
+import { Play, Video, Download, Wand2, Plus, Film, Clock, AlertCircle, X, RotateCcw, CheckCircle2, Layers, ArrowRight, Sparkles, Zap, Loader2, Check } from 'lucide-react';
 import { resolveUrl } from '../../../config/apiConfig';
 import { PremiumGeneratingBackdrop } from '../../../components/common/PremiumGeneratingScene';
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore } from '../../../store';
+import { hasFreeVideoAvailable } from '../../../utils/freeTierTracker';
 import type { GalleryItem } from '../context/UGCContext';
 
 // Resolve a numeric timestamp from a gallery item
@@ -89,6 +90,7 @@ interface GalleryGridProps {
 }
 
 export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealtor, realtorUrl }: GalleryGridProps) {
+  const ugc = useUGC();
   const {
     gallery,
     setGallery,
@@ -116,10 +118,24 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
     setShowTemplates,
     showToast,
     setMobileTab,
-  } = useUGC();
+    isMobile,
+    isAnalyzing,
+    isGeneratingScript,
+    currentUserId,
+    isAdmin,
+    onboardingStep,
+    startOnboardingGuide,
+  } = ugc;
+  const {
+    isGlobalAdmin,
+    userProfile,
+    landingTrialStatus,
+    setLandingTrialStatus,
+  } = ugc as any;
   const { shorts } = useShorts();
   const storeShorts = useAppStore((s: any) => s.userShorts);
   const userCredits = shorts ?? storeShorts ?? 0;
+  const isFreeVideo = !isAdmin && !isGlobalAdmin && hasFreeVideoAvailable(currentUserId, userProfile);
 
   const isGeneratingImg = isGeneratingImage || thIsGeneratingImg || isGeneratingMontageImg || isRegeneratingImage;
   const imageMsg = isRegeneratingImage
@@ -175,7 +191,42 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
         ) : (
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#8E95A8]">Preview Stage</span>
         )}
+
+        {/* Single-header inline status pills (Desktop) */}
+        {!isMobile && (
+          <div className="flex items-center gap-2 min-w-0">
+            {isFreeVideo && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-medium shrink-0">
+                1 Free Sample Video Active
+              </span>
+            )}
+            {isAnalyzing && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-900 border border-white/[0.08] shrink-0">
+                <Loader2 className="size-3 animate-spin text-neutral-400" />
+                <span className="text-[11px] font-medium text-neutral-300">Scanning</span>
+              </span>
+            )}
+            {isGeneratingScript && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-900 border border-white/[0.08] shrink-0">
+                <Loader2 className="size-3 animate-spin text-neutral-400" />
+                <span className="text-[11px] font-medium text-neutral-300">Writing Script</span>
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="ml-auto flex items-center gap-2 shrink-0">
+          {!onboardingStep && (
+            <button
+              type="button"
+              onClick={startOnboardingGuide}
+              title="Start step-by-step UGC Studio guide"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border border-white/[0.1] bg-white/[0.04] hover:border-[#D5FF40]/45 hover:text-[#D5FF40] text-neutral-300 transition-colors cursor-pointer shrink-0"
+            >
+              <Sparkles className="size-3 text-[#D5FF40]" />
+              <span>Step Guide</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowTemplates(true)}
@@ -196,8 +247,66 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
         </div>
       </div>
 
+      {/* Desktop Guided Sample Trial Banner (only when actively running a landing trial) */}
+      {!isMobile && landingTrialStatus && (
+        <div className="px-3.5 py-2 border-b border-white/[0.07] bg-[#0A0D14]/90 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c8f135]/35 bg-gradient-to-r from-[#18200D] via-[#121610] to-[#0E1117] px-3 py-1.5 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              {landingTrialStatus.active ? (
+                <Loader2 className="size-3.5 shrink-0 animate-spin text-[#c8f135]" />
+              ) : (
+                <Sparkles className="size-3.5 shrink-0 text-[#c8f135]" />
+              )}
+              <span className="font-semibold text-[#e6ff8a] truncate">
+                {landingTrialStatus.message}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 ml-auto">
+              {[
+                { n: 1, label: '1. Scan' },
+                { n: 2, label: '2. Script' },
+                { n: 3, label: '3. Free Video' },
+              ].map((item) => {
+                const done = landingTrialStatus.step > item.n;
+                const current = landingTrialStatus.step === item.n;
+                return (
+                  <span
+                    key={item.n}
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                      done
+                        ? 'bg-[#c8f135]/20 text-[#c8f135] border border-[#c8f135]/35'
+                        : current
+                          ? 'bg-[#c8f135] text-black'
+                          : 'bg-white/[0.05] text-neutral-400 border border-white/[0.08]'
+                    }`}
+                  >
+                    {done && <Check className="size-2.5" />}
+                    <span>{item.label}</span>
+                  </span>
+                );
+              })}
+              {!landingTrialStatus.active && (
+                <button
+                  type="button"
+                  onClick={() => setLandingTrialStatus?.(null)}
+                  aria-label="Dismiss sample status"
+                  className="ml-1 rounded-full p-0.5 text-neutral-400 hover:text-white cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Grid / 3D Preview Stage */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar bg-[#06080C] relative" style={{ paddingBottom: '210px', minHeight: 0 }}>
+      <div
+        className={`flex-1 overflow-y-auto custom-scrollbar bg-[#06080C] relative transition-all duration-500 ease-out ${
+          onboardingStep ? 'opacity-40 blur-[2px]' : ''
+        }`}
+        style={{ paddingBottom: '210px', minHeight: 0 }}
+      >
         {(isGeneratingVideo || isGeneratingImg) && realItems.length === 0 && loadingItems.length === 0 && failedItems.length === 0 ? (
           <div className="w-full h-full flex items-center justify-center p-4 min-h-[340px]">
             <div className="relative w-full max-w-[260px] aspect-[9/16] rounded-3xl border border-[#D5FF40]/45 overflow-hidden shadow-[0_16px_48px_rgba(213,255,64,0.16)] flex flex-col justify-between p-4">

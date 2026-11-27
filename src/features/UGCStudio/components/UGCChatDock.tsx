@@ -18,6 +18,7 @@ import { useUGC } from '../context/UGCContext';
 
 export function UGCChatDock() {
   const {
+    onboardingStep,
     activeTab,
     isMobile,
     aspectRatio,
@@ -83,6 +84,12 @@ export function UGCChatDock() {
   const isMultiRef = videoOutputMode === 'multi-ref';
   const isPreparingVideo = isGeneratingScript || isGeneratingAudio || isGeneratingSplitPrompt || isGeneratingGeneralPrompt;
   const [mobileSettingsOpen, setMobileSettingsOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (isMobile && onboardingStep === 3) {
+      setMobileSettingsOpen(true);
+    }
+  }, [isMobile, onboardingStep]);
 
   const handlePasteToScript = async () => {
     try {
@@ -342,22 +349,37 @@ export function UGCChatDock() {
     return null;
   }
 
+  const isDimmedByOnboarding = onboardingStep === 1 || onboardingStep === 2;
+  const isHighlightedByOnboarding = onboardingStep === 3 || onboardingStep === 4;
+
   return (
     <div
       className={
         isMobile
-          ? 'relative w-full z-10 p-0'
-          : `absolute left-1/2 -translate-x-1/2 z-20 px-3 sm:px-4 pb-4 transition-[width,bottom] duration-150 ease-out ${isSidebarOpen ? 'w-[min(100%,59rem)]' : 'w-[min(100%,67rem)]'}`
+          ? `relative w-full z-10 p-0 transition-all duration-500 ease-out ${
+              isDimmedByOnboarding ? 'opacity-40 blur-[1.5px] hover:opacity-90 hover:blur-0' : ''
+            }`
+          : `absolute left-1/2 -translate-x-1/2 z-30 px-3 sm:px-4 pb-4 transition-all duration-500 ease-out ${
+              isSidebarOpen ? 'w-[min(100%,59rem)]' : 'w-[min(100%,67rem)]'
+            } ${isDimmedByOnboarding ? 'opacity-40 blur-[1.5px] hover:opacity-90 hover:blur-0' : ''}`
       }
       style={!isMobile && keyboardViewport.open ? { bottom: `${keyboardViewport.bottomInset}px` } : !isMobile ? { bottom: 0 } : undefined}
     >
       <motion.div
         initial={isMobile ? false : { y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        className={`bg-gradient-to-b from-[#141926]/95 to-[#0B0E16]/95 backdrop-blur-2xl transition-colors overflow-visible ${
+        className={`bg-gradient-to-b from-[#141926]/95 to-[#0B0E16]/95 backdrop-blur-2xl transition-all duration-500 overflow-visible ${
           isMobile
-            ? 'border-t border-white/[0.12] rounded-t-2xl rounded-b-none'
-            : 'border border-white/[0.12] shadow-[0_24px_70px_rgba(0,0,0,0.85),0_0_32px_rgba(213,255,64,0.07),inset_0_1px_0_rgba(255,255,255,0.14)] rounded-3xl'
+            ? `border-t rounded-t-2xl rounded-b-none ${
+                isHighlightedByOnboarding
+                  ? 'border-[#c8f135]/75 ring-1 ring-[#c8f135]/60 shadow-[0_-8px_28px_rgba(200,241,53,0.18)]'
+                  : 'border-white/[0.12]'
+              }`
+            : `border rounded-3xl ${
+                isHighlightedByOnboarding
+                  ? 'border-[#c8f135]/75 ring-2 ring-[#c8f135]/65 shadow-[0_24px_70px_rgba(0,0,0,0.88),0_0_32px_rgba(200,241,53,0.22),inset_0_1px_0_rgba(255,255,255,0.18)]'
+                  : 'border-white/[0.12] shadow-[0_24px_70px_rgba(0,0,0,0.85),0_0_32px_rgba(213,255,64,0.07),inset_0_1px_0_rgba(255,255,255,0.14)]'
+              }`
         }`}
       >
         {/* Tab switcher: Script | Video */}
@@ -425,7 +447,9 @@ export function UGCChatDock() {
           {/* Script-tab dropdowns (always visible on desktop; collapsible on mobile) */}
           {chatTab === 'script' && !isChatCollapsed && (!isMobile || mobileSettingsOpen) && (
             <div className="ml-0 md:ml-auto flex flex-wrap md:flex-nowrap items-center gap-1.5 px-2.5 py-2 md:px-3 md:py-0.5 border-t border-white/[0.06] md:border-t-0">
-              <Dropdown label="" value={language} options={LANGUAGES} onChange={setLanguage} direction="up" menuWidth={170} className="min-w-[82px] md:w-[86px] shrink-0" />
+              <div className={onboardingStep === 3 ? 'rounded-xl ring-1 ring-[#c8f135]/75 shadow-[0_0_14px_rgba(200,241,53,0.2)]' : ''}>
+                <Dropdown label="" value={language} options={LANGUAGES} onChange={setLanguage} direction="up" menuWidth={170} className="min-w-[82px] md:w-[86px] shrink-0" />
+              </div>
               <Dropdown label="" value={voice} options={VOICES} onChange={setVoice} direction="up" menuWidth={150} className="min-w-[78px] md:w-[80px] shrink-0" />
 
               <div className="flex items-center rounded-xl border border-white/[0.09] bg-[#06080C] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)] p-0.5 shrink-0">

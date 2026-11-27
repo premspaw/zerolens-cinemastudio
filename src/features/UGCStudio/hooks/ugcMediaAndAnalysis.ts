@@ -64,7 +64,7 @@ import { useUGCGallery } from './useUGCGallery';
 export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<UGCInternalCtx>) {
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>, type: 'character' | 'product' | 'location' | 'generated' | 'podcastHost1' | 'podcastHost2' | 'podcastProduct') => {
     const {
-      setCharacterImg, setProductImg, setLocationImg, setPodcastHost1Img, setPodcastHost2Img, setPodcastProductImg, setProductAnalysis, setProductDetails, productAnalysisPromiseRef, setLocationDetails, locationAnalysisPromiseRef, setScenes, activeSceneIndex, setGeneratedImg, setMontageOptions, addToGallery, analyzeLocation,
+      setCharacterImg, setProductImg, setLocationImg, setPodcastHost1Img, setPodcastHost2Img, setPodcastProductImg, setProductAnalysis, setProductScanError, setProductDetails, productAnalysisPromiseRef, setLocationDetails, locationAnalysisPromiseRef, setScenes, activeSceneIndex, setGeneratedImg, setMontageOptions, addToGallery, analyzeLocation, analyzeProduct,
     } = ctxRef.current;
     const file = e.target.files?.[0];
     if (!file) return;
@@ -77,13 +77,22 @@ export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<
     }
     else if (type === 'podcastHost1') setPodcastHost1Img({ url, file });
     else if (type === 'podcastHost2') setPodcastHost2Img({ url, file });
-    else if (type === 'podcastProduct') setPodcastProductImg({ url, file });
+    else if (type === 'podcastProduct') {
+      setPodcastProductImg({ url, file });
+      setProductAnalysis(null);
+      setProductScanError?.(null);
+      setProductDetails('');
+      productAnalysisPromiseRef.current = null;
+      void analyzeProduct({ url, file });
+    }
     else if (type === 'product') {
       setProductImg({ url, file });
       setProductAnalysis(null);
+      setProductScanError?.(null);
       setProductDetails('');
       setMontageOptions([]);
       productAnalysisPromiseRef.current = null;
+      void analyzeProduct({ url, file });
     } else {
       setGeneratedImg(url);
       setScenes((prev: Scene[]) => prev.map((s: Scene, i: number) => i === activeSceneIndex ? { ...s, image: url } : s));
@@ -332,7 +341,7 @@ export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<
 
   const runProductAnalysis = async (uploadedProduct?: { url?: string; file?: File }) => {
     const {
-      currentUserId, activeTab, getAI, productImg, thProductImg, podcastProductImg, setProductTags, setProductAnalysis, setProductDetails, script, showToast, setIsAnalyzing, analyzeProduct,
+      currentUserId, activeTab, getAI, getApiKey, productImg, thProductImg, podcastProductImg, setProductTags, setProductAnalysis, setProductScanError, setProductDetails, script, showToast, setIsAnalyzing, analyzeProduct,
     } = ctxRef.current;
     // An upload-triggered scan must analyze that exact file. Only manual scans
     // should select the product asset for the currently active studio tab.
@@ -348,6 +357,7 @@ export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<
     if (!targetImg) return null;
 
     setIsAnalyzing(true);
+    setProductScanError?.(null);
     try {
       const imageSource = targetImg.file || targetImg.url;
       if (!imageSource) throw new Error('Product image data is missing. Please upload the product image again.');
@@ -380,9 +390,17 @@ Return a detailed JSON with:
           required: ['productName', 'description', 'keyBenefits', 'targetAudience', 'useCases', 'tags'],
         },
       };
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      try {
+        const { data: { session } = {} as any } = await supabase.auth.getSession();
+        if (session?.access_token) {
+          headers['Authorization'] = `Bearer ${session.access_token}`;
+        }
+      } catch {}
+
       const response = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           parts: [imagePart, { text: productPrompt }],
           model: 'gemini-3.8-flash',
@@ -393,16 +411,18 @@ Return a detailed JSON with:
       });
 
       let data: any;
-      if (response.status === 401 || response.status === 403) {
+      if ((response.status === 401 || response.status === 403) && getApiKey?.()) {
         const direct = await getAI().models.generateContent({
-          model: 'gemini-3.8-flash',
+          model: 'gemini-2.5-flash',
           contents: [{ role: 'user', parts: [imagePart, { text: productPrompt }] }],
           config: generationConfig as any,
         });
         data = { text: direct.text };
       } else if (!response.ok) {
         // Try to parse a clean error message from the JSON body
-        let userMsg = `Analysis failed (${response.status})`;
+        let userMsg = response.status === 401
+          ? 'Please sign in to scan your product image.'
+          : `Product scan failed (${response.status})`;
         try {
           const errJson = await response.json();
           if (errJson?.error) userMsg = errJson.error;
@@ -419,6 +439,7 @@ Return a detailed JSON with:
 
       if (result.tags) setProductTags([...new Set(result.tags as string[])]);
       setProductAnalysis(result);
+      setProductScanError?.(null);
 
       // Build a rich, comprehensive product context string for the script generator
       if (result.description) {
@@ -432,9 +453,11 @@ Return a detailed JSON with:
       }
       return result;
     } catch (e: any) {
-      const msg = e instanceof Error ? e.message : JSON.stringify(e);
-      console.error('[analyzeProduct]', msg);
-      showToast(msg.length > 140 ? msg.slice(0, 137) + '…' : msg, 'error');
+      const rawMsg = e instanceof Error ? e.message : JSON.stringify(e);
+      const cleanMsg = sanitizeUserErrorMessage(rawMsg) || 'Product scan failed. Please tap Retry.';
+      console.error('[analyzeProduct]', rawMsg);
+      setProductScanError?.(cleanMsg);
+      showToast(cleanMsg.length > 140 ? cleanMsg.slice(0, 137) + '…' : cleanMsg, 'error');
       return null;
     } finally {
       setIsAnalyzing(false);
@@ -757,13 +780,20 @@ Return a detailed JSON with:
 
     const durationKey = trainingMap[duration];
 
-    // Find matching training documents from knowledge base
-    const relevantTraining = knowledgeBase.filter(kb =>
-      kb.name.includes('Universal') || (!!durationKey && kb.name.includes(durationKey))
+    // Include ALL user-uploaded script skills/examples, prioritizing duration-specific ones first
+    const durationRegex = /\b(8-Second|15Second|16Second|24Second|30Second|34Second|45Second|60Second)\b/i;
+    const prioritized = knowledgeBase.filter(kb =>
+      (!!durationKey && kb.name.includes(durationKey)) ||
+      kb.name.includes('Universal') ||
+      !durationRegex.test(kb.name)
     );
+    const selected = prioritized.length > 0 ? prioritized : knowledgeBase;
 
-    // Combine their content
-    return relevantTraining.map(kb => kb.content).join('\n\n');
+    // Combine their content (bounded so prompt stays crisp and fast)
+    return selected
+      .map(kb => `[SCRIPT SKILL: ${kb.name}]\n${kb.content}`)
+      .join('\n\n')
+      .slice(0, 12000);
   };
 
   const handleVoiceSampleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {

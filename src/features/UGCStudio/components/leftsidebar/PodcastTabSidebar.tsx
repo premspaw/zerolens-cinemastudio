@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Volume2, User, Package, X, Upload, Wand2, Loader2, FileText, Search } from 'lucide-react';
+import { Volume2, User, Package, X, Upload, Wand2, Loader2, FileText, Search, AlertCircle, RotateCcw } from 'lucide-react';
 import { useUGC } from '../../context/UGCContext';
 import { VOICES } from '../../constants/sceneTemplates';
 import { resolveUrl } from '../../../../config/apiConfig';
@@ -44,7 +44,10 @@ export function PodcastTabSidebar() {
     setPodcastDirectorNote,
     analyzeProduct,
     isAnalyzing,
-    productAnalysis
+    productAnalysis,
+    setProductAnalysis,
+    productScanError,
+    setProductScanError,
   } = useUGC();
 
   return (
@@ -57,7 +60,7 @@ export function PodcastTabSidebar() {
         {[
           { label: 'Host 1', value: podcastHost1Img, target: 'podcastHost1' as const, icon: User, voiceVal: host1Voice, setVoice: setHost1Voice, clearFn: () => setPodcastHost1Img(null) },
           { label: 'Host 2', value: podcastHost2Img, target: 'podcastHost2' as const, icon: User, voiceVal: host2Voice, setVoice: setHost2Voice, clearFn: () => setPodcastHost2Img(null) },
-          { label: 'Product', value: podcastProductImg, target: 'podcastProduct' as const, icon: Package, voiceVal: null, setVoice: null, clearFn: () => setPodcastProductImg(null) },
+          { label: 'Product', value: podcastProductImg, target: 'podcastProduct' as const, icon: Package, voiceVal: null, setVoice: null, clearFn: () => { setPodcastProductImg(null); setProductAnalysis(null); setProductScanError(null); } },
         ].map(({ label, value, target, icon: Icon, voiceVal, setVoice, clearFn }) => (
           <div className="space-y-1" key={target}>
             <div className="relative group h-20 sm:h-24 bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
@@ -305,13 +308,26 @@ export function PodcastTabSidebar() {
           onClick={() => void analyzeProduct()}
           disabled={isAnalyzing || !podcastProductImg}
           className={`w-full py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
-            isAnalyzing ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed' :
+            isAnalyzing ? 'bg-neutral-800 text-neutral-300 cursor-not-allowed' :
             !podcastProductImg ? 'bg-neutral-900 text-neutral-600 cursor-not-allowed border border-white/[0.05]' :
+            productScanError ? 'bg-rose-500/15 border border-rose-400/40 text-rose-200 hover:bg-rose-500/25' :
             'bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#c8f135] hover:bg-[#c8f135] hover:text-black'
           }`}
         >
-          {isAnalyzing ? <><Loader2 className="size-3.5 animate-spin" /> Scanning</> : <><Search className="size-3.5" /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>}
+          {isAnalyzing ? (
+            <><Loader2 className="size-3.5 animate-spin text-[#c8f135]" /> Scanning Product...</>
+          ) : productScanError ? (
+            <><RotateCcw className="size-3.5" /> Retry Product Scan</>
+          ) : (
+            <><Search className="size-3.5" /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>
+          )}
         </button>
+        {productScanError && !isAnalyzing && (
+          <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200">
+            <AlertCircle className="size-3.5 text-rose-400 shrink-0 mt-0.5" />
+            <span className="leading-snug">{productScanError}</span>
+          </div>
+        )}
         {productAnalysis && (
           <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
             {productAnalysis.productName && <p className="text-xs font-semibold text-white leading-tight">{productAnalysis.productName}</p>}

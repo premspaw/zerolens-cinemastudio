@@ -997,7 +997,7 @@ ${userPromptHint ? `\nUSER'S NEW TARGET TOPIC / NOTES:\n"${userPromptHint.slice(
         temperature: 0.2,
         maxOutputTokens: 2048,
         thinkingLevel: 'low',
-        preferredModels: [primaryModel, process.env.ARGON_MODEL || 'gemini-4-argon'],
+        preferredModels: [primaryModel, 'gemini-4-neon', 'gemini-3.8-flash'],
         timeoutMs: 45000,
       });
 

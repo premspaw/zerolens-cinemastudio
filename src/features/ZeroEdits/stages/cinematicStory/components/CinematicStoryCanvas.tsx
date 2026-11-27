@@ -29,7 +29,10 @@ export const CinematicStoryCanvas: React.FC<CinematicStoryCanvasProps> = ({
   return (
     <div
       onClick={onTogglePlay}
-      className="relative w-full aspect-[9/16] rounded-[24px] overflow-hidden shadow-[0_24px_50px_rgba(0,0,0,0.48)] border-2 border-[#2A2E3D] bg-[#0C0C0E] cursor-pointer group"
+      className="relative mx-auto aspect-[9/16] rounded-[24px] overflow-hidden shadow-[0_24px_50px_rgba(0,0,0,0.48)] border-2 border-[#2A2E3D] bg-[#0C0C0E] cursor-pointer group"
+      style={{
+        width: "min(100%, calc(var(--preview-video-max-h, calc(100dvh - 210px)) * 9 / 16))",
+      }}
     >
       <div
         className={

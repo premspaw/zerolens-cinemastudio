@@ -10,9 +10,10 @@ import { PodcastTabSidebar } from './leftsidebar/PodcastTabSidebar';
 import { DefaultUgcSidebar } from './leftsidebar/DefaultUgcSidebar';
 import { SidebarBottomBar } from './leftsidebar/SidebarBottomBar';
 import { UGCChatDock } from './UGCChatDock';
+import { UGCOnboardingGuide } from './UGCOnboardingGuide';
 
 export default function LeftSidebar() {
-  const { isSidebarOpen, setIsSidebarOpen, activeTab } = useUGC();
+  const { isSidebarOpen, setIsSidebarOpen, activeTab, onboardingStep } = useUGC();
 
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
 
@@ -67,6 +68,11 @@ export default function LeftSidebar() {
         {/* Mobile Chat/Script/Video Dock pinned flush above MobileNav (and above soft keyboard when typing) */}
         {isMobile && (
           <div className="shrink-0 bg-neutral-950">
+            {(onboardingStep === 3 || onboardingStep === 4) && (
+              <div className="px-1.5 pb-1.5 pt-1">
+                <UGCOnboardingGuide inlineMobile />
+              </div>
+            )}
             <UGCChatDock />
           </div>
         )}

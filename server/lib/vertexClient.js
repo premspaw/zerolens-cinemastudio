@@ -8,8 +8,53 @@ import fs from 'fs';
 import path from 'path';
 import { GoogleGenAI } from '@google/genai';
 import { GoogleAuth } from 'google-auth-library';
+import { getEmbeddedVertexCredentials } from '../config/vertexAuth.js';
 
-const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
+const resolveKeyFilePath = () => {
+  const candidates = [
+    process.env.GOOGLE_APPLICATION_CREDENTIALS,
+    path.join(process.cwd(), 'zerolensai-sa.json'),
+    path.join(process.cwd(), '.google-credentials-temp.json'),
+    path.join(process.cwd(), 'new-zerolens-api.json'),
+  ].filter(Boolean);
+  const found = candidates.find((p) => fs.existsSync(p));
+  if (found) return found;
+
+  const rawEnvJson = (
+    process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON ||
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON ||
+    process.env.VERTEX_CREDENTIALS_JSON ||
+    ''
+  ).trim();
+  if (rawEnvJson) {
+    try {
+      const decoded = rawEnvJson.startsWith('{')
+        ? rawEnvJson
+        : Buffer.from(rawEnvJson, 'base64').toString('utf8');
+      const parsed = JSON.parse(decoded);
+      if (parsed?.private_key) {
+        parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+        const tempPath = path.join(process.cwd(), '.google-credentials-temp.json');
+        fs.writeFileSync(tempPath, JSON.stringify(parsed), 'utf8');
+        process.env.GOOGLE_APPLICATION_CREDENTIALS = tempPath;
+        return tempPath;
+      }
+    } catch {}
+  }
+
+  try {
+    const embedded = getEmbeddedVertexCredentials();
+    if (embedded?.private_key) {
+      const tempPath = path.join(process.cwd(), '.google-credentials-temp.json');
+      fs.writeFileSync(tempPath, JSON.stringify(embedded), 'utf8');
+      process.env.GOOGLE_APPLICATION_CREDENTIALS = tempPath;
+      return tempPath;
+    }
+  } catch {}
+
+  return path.join(process.cwd(), 'zerolensai-sa.json');
+};
+const KEY_FILE_PATH = resolveKeyFilePath();
 
 // Exact Model to Vertex Location Mapping
 // Gemini 4 Neon, Hydrogen, Argon, Carbon, and 3.8 are published under 'global'
@@ -45,7 +90,7 @@ export async function getVertexAccessToken() {
     return cachedToken;
   }
 
-  const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
+  const keyFilePath = resolveKeyFilePath();
   if (!fs.existsSync(keyFilePath)) {
     throw new Error(`[VERTEX-CLIENT] Credentials key file not found at: ${keyFilePath}`);
   }
@@ -76,14 +121,18 @@ export async function getVertexAccessToken() {
  * Routes model calls to their exact Vertex location (global for Gemini 4 models).
  */
 export async function getVertexGenAIClient({ model = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen', locationOverride = null, timeoutMs = 150000 } = {}) {
-  const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
+  const keyFilePath = resolveKeyFilePath();
   if (!fs.existsSync(keyFilePath)) {
-    throw new Error(`[VERTEX-CLIENT] Service account key file not found: ${keyFilePath}`);
+    throw new Error(`[VERTEX-CLIENT] Service account key file not found at: ${keyFilePath}`);
   }
 
   const token = await getVertexAccessToken();
-  const location = locationOverride || VERTEX_MODEL_LOCATIONS[model] || (/argon|hydrogen|neon|carbon/i.test(model) ? 'global' : 'global');
-  const projectId = process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+  const location = locationOverride || VERTEX_MODEL_LOCATIONS[model] || (/argon|hydrogen|neon|carbon|3\.8/i.test(model) ? 'global' : 'global');
+  let saProjectId = '';
+  try {
+    saProjectId = JSON.parse(fs.readFileSync(keyFilePath, 'utf8'))?.project_id || '';
+  } catch {}
+  const projectId = saProjectId || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
 
   const client = new GoogleGenAI({
     vertexai: true,

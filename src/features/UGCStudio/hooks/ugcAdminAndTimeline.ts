@@ -190,7 +190,7 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
 
   const handleAdminLogin = async () => {
     const {
-      showToast, setIsAdmin, setShowAdminLogin, setUserShorts, adminPassword, setAdminPassword,
+      currentUserId, showToast, setIsAdmin, setShowAdminLogin, adminPassword, setAdminPassword,
     } = ctxRef.current;
     if (!adminPassword) return;
     try {
@@ -203,8 +203,10 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
         setIsAdmin(true);
         setShowAdminLogin(false);
         setAdminPassword('');
-        setUserShorts(15000);
-        showToast('Admin mode ON — 15,000 credits loaded', 'success');
+        if (currentUserId && currentUserId !== 'local_user') {
+          void useAppStore.getState().fetchBalance(currentUserId);
+        }
+        showToast('Admin mode ON', 'success');
       } else {
         alert('Invalid password');
       }
@@ -213,43 +215,65 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
     }
   };
 
-  const trainAgent = async () => {
+  const trainAgent = async (overrideEntries?: KnowledgeBaseEntry[]) => {
     const {
-      currentUserId, setTrainedStrategy, setIsTraining, knowledgeBase,
+      currentUserId, setTrainedStrategy, setIsTraining, knowledgeBase, showToast,
     } = ctxRef.current;
-    if (knowledgeBase.length === 0) return;
+    const entries = Array.isArray(overrideEntries) && overrideEntries.length > 0 ? overrideEntries : knowledgeBase;
+    if (entries.length === 0) {
+      showToast('Upload at least one TXT, MD, or PDF script skill file first.', 'info');
+      return;
+    }
 
     setIsTraining(true);
     try {
-      const allContent = knowledgeBase.map((kb: KnowledgeBaseEntry) => kb.content).join('\n\n---\n\n');
+      const allContent = entries
+        .map((kb: KnowledgeBaseEntry) => `=== FILE: ${kb.name} ===\n${kb.content}`)
+        .join('\n\n---\n\n')
+        .slice(0, 32000);
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      try {
+        const { data: { session } = {} as any } = await supabase.auth.getSession();
+        if (session?.access_token) {
+          headers['Authorization'] = `Bearer ${session.access_token}`;
+        }
+      } catch {}
 
       const resp = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           model: 'gemini-3.8-flash',
           userId: currentUserId,
           parts: [{
-            text: `Analyze the following viral UGC scripts and documents. 
-        Extract a "Viral Strategy" that includes:
-        1. Common Hook Patterns
-        2. Pacing and Timing Secrets
-        3. Emotional Triggers used
-        4. Call to Action (CTA) variations that convert.
-        
-        SCRIPTS TO ANALYZE:
-        ${allContent}
-        
-        Return a concise, high-impact "Viral Strategy" that can be used to guide future script generation.`
+            text: `You are an expert UGC Script Strategist. Carefully learn and adopt the writing skill, style, frameworks, and rules from the uploaded script documents below.
+
+Extract an actionable "Viral DNA Strategy" playbook that future script generation MUST strictly adopt:
+1. Hook Patterns & Opening Formulas (exact style, length, and curiosity triggers)
+2. Pacing, Structure & Beat Flow (how scenes transition from hook -> value/demo -> payoff)
+3. Tone, Voice & Language Style (sentence cadence, vocabulary, colloquialisms, dos/don'ts)
+4. Emotional Triggers & Proof Angles (pain points, social proof, contrast, objection handling)
+5. Call to Action (CTA) Formulas that convert
+
+UPLOADED SCRIPT SKILLS & EXAMPLES:
+${allContent}
+
+Return a crisp, high-impact, structured playbook (under 350 words) so the script writer immediately mirrors these exact skills.`
           }]
         })
       });
 
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(data.error || 'Training failed');
-      setTrainedStrategy(data.text || '');
-    } catch (error) {
+      if (!resp.ok) throw new Error(data.error || `Strategy build failed (${resp.status})`);
+      const strategyText = String(data.text || '').trim();
+      if (!strategyText) throw new Error('AI returned an empty strategy. Please retry.');
+      setTrainedStrategy(strategyText);
+      showToast('Viral DNA Strategy learned! Future scripts will now follow your uploaded style.', 'success');
+    } catch (error: any) {
       console.error('Training failed:', error);
+      const msg = sanitizeUserErrorMessage(error?.message || 'Failed to build Viral DNA strategy. Please retry.');
+      showToast(msg, 'error');
     } finally {
       setIsTraining(false);
     }
@@ -261,9 +285,16 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
     } = ctxRef.current;
     setIsTestingApi(true);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      try {
+        const { data: { session } = {} as any } = await supabase.auth.getSession();
+        if (session?.access_token) {
+          headers['Authorization'] = `Bearer ${session.access_token}`;
+        }
+      } catch {}
       const resp = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           model: 'gemini-3.8-flash',
           userId: currentUserId,
@@ -287,7 +318,7 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
 
   const handleKBUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const {
-      showToast, setKnowledgeBase, setIsUploadingKB,
+      showToast, knowledgeBase, setKnowledgeBase, setIsUploadingKB,
     } = ctxRef.current;
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -300,7 +331,7 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
       const file = files[i];
       try {
         let text = '';
-        if (file.type === 'application/pdf') {
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
           const arrayBuffer = await file.arrayBuffer();
           const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
           let fullText = '';
@@ -316,25 +347,33 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
 
         if (text.trim()) {
           newEntries.push({
-            id: Math.random().toString(36).substring(7),
+            id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             name: file.name,
-            content: text
+            content: text.trim()
           });
+        } else {
+          hasError = true;
+          showToast(`${file.name} appears empty or unreadable.`, 'error');
         }
       } catch (err) {
         hasError = true;
         console.error(`Failed to parse ${file.name}`, err);
-        alert(`Failed to parse ${file.name}. Please check console for details.`);
+        showToast(`Failed to read ${file.name}. Try TXT, MD, or text-based PDF.`, 'error');
       }
-    }
-
-    if (newEntries.length > 0) {
-      setKnowledgeBase((prev: KnowledgeBaseEntry[]) => [...prev, ...newEntries]);
-      if (!hasError) showToast(`${newEntries.length} document(s) loaded successfully into Viral DNA!`, 'success');
     }
 
     setIsUploadingKB(false);
     e.target.value = '';
+
+    if (newEntries.length > 0) {
+      const merged = [...knowledgeBase, ...newEntries];
+      setKnowledgeBase(merged);
+      if (!hasError) {
+        showToast(`${newEntries.length} script skill file(s) added — learning Viral DNA now...`, 'info');
+      }
+      // Automatically learn & build strategy from uploaded script skills
+      void trainAgent(merged);
+    }
   };
 
   const removeKBEntry = (id: string) => {

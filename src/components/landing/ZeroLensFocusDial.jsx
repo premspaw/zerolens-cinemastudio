@@ -330,7 +330,7 @@ export default function ZeroLensFocusDial({
       <div
         ref={desktopBarrelRef}
         tabIndex={0}
-        role="listbox"
+        role="region"
         aria-label="ZeroLens optical category dial. Scroll or use arrow keys to rotate studio lens."
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
@@ -344,15 +344,15 @@ export default function ZeroLensFocusDial({
         className="hidden lg:flex relative z-20 h-[calc(100dvh-205px)] min-h-[540px] max-h-[760px] w-[212px] xl:w-[232px] shrink-0 flex-col justify-between select-none focus-visible:outline-none"
       >
         {/* Minimal bare top optical readout + rotate-up chevron */}
-        <div className="relative z-20 flex items-center justify-between pr-3 pt-1">
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45 tabular-nums">
+        <div className="relative z-20 flex items-center justify-between pr-2 pt-1">
+          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-white/75 tabular-nums">
             ZeroLens · <span className="text-[#D5FF40]">{activeCategory.focal}</span>
           </span>
           <button
             type="button"
             onClick={() => rotateBy(-1)}
             aria-label="Rotate lens up"
-            className="grid size-6 place-items-center text-white/40 transition hover:text-[#D5FF40] cursor-pointer"
+            className="grid size-8 place-items-center rounded-md text-white/70 transition hover:text-[#D5FF40] cursor-pointer"
           >
             <ChevronUp className="size-4" />
           </button>
@@ -440,6 +440,8 @@ export default function ZeroLensFocusDial({
 
           {/* RIGHT DRUM: Infinite 3D Curved Rotating Category Stops (Main Title Locked Pixel-Exact to Pointer Arrow) */}
           <div
+            role="listbox"
+            aria-label="ZeroLens studio categories"
             className="relative h-full flex-1 overflow-hidden pl-2.5 pr-2"
             style={{ perspective: '540px' }}
           >
@@ -448,22 +450,25 @@ export default function ZeroLensFocusDial({
               const cat = categories[mod(slotStep, count)];
               const isActive = offset === 0;
               const absOff = Math.abs(offset);
+              const isPeripheral = absOff >= 2;
 
               const yPos =
                 offset === 0
                   ? 0
-                  : Math.sign(offset) * (absOff === 1 ? STOP_PITCH : absOff === 2 ? 162 : 230);
+                  : Math.sign(offset) * (absOff === 1 ? STOP_PITCH : absOff === 2 ? 168 : 244);
               const rotateX = -offset * 16;
               const scale = isActive ? 1 : absOff === 1 ? 0.93 : absOff === 2 ? 0.85 : 0.76;
-              const opacity = isActive ? 1 : absOff === 1 ? 0.54 : absOff === 2 ? 0.25 : 0.07;
+              const opacity = isActive ? 1 : absOff === 1 ? 0.82 : absOff === 2 ? 0.25 : 0.07;
               const xShift = isActive ? 3 : absOff === 1 ? 0 : -4;
 
               return (
                 <motion.button
                   key={slotStep}
                   type="button"
-                  role="option"
-                  aria-selected={isActive}
+                  role={isPeripheral ? undefined : 'option'}
+                  aria-selected={isPeripheral ? undefined : isActive}
+                  aria-hidden={isPeripheral ? true : undefined}
+                  tabIndex={isPeripheral ? -1 : 0}
                   initial={false}
                   animate={{
                     y: yPos,
@@ -490,7 +495,10 @@ export default function ZeroLensFocusDial({
                     transformOrigin: 'left center',
                     transformStyle: 'preserve-3d',
                   }}
-                  className="group grid grid-rows-[22px_26px_22px] items-center text-left cursor-pointer focus-visible:outline-none"
+                  className={cn(
+                    'group grid grid-rows-[22px_26px_22px] items-center text-left focus-visible:outline-none',
+                    isPeripheral ? 'pointer-events-none' : 'cursor-pointer'
+                  )}
                 >
                   {/* Top Row (22px): Tall, Bold Engraved Cinema Focal Length (18mm · f/1.4) */}
                   <div className="flex items-baseline gap-2 self-end pb-0.5">
@@ -499,7 +507,7 @@ export default function ZeroLensFocusDial({
                         'font-mono font-bold leading-none tracking-[0.1em] tabular-nums transition-all',
                         isActive
                           ? 'text-[14px] text-[#D5FF40] drop-shadow-[0_0_10px_rgba(213,255,64,0.35)]'
-                          : 'text-[11.5px] text-white/55 group-hover:text-white/85'
+                          : 'text-[11.5px] text-white/80 group-hover:text-white'
                       )}
                     >
                       {cat.focal}
@@ -507,7 +515,7 @@ export default function ZeroLensFocusDial({
                     <span
                       className={cn(
                         'font-mono text-[9.5px] leading-none tabular-nums',
-                        isActive ? 'text-white/65' : 'text-white/28'
+                        isActive ? 'text-white/80' : 'text-white/70'
                       )}
                     >
                       {cat.aperture}
@@ -518,7 +526,7 @@ export default function ZeroLensFocusDial({
                   <div
                     className={cn(
                       'flex items-center gap-1.5 text-[15px] font-bold leading-none tracking-[-0.02em] transition-colors',
-                      isActive ? 'text-white' : 'text-white/75 group-hover:text-white'
+                      isActive ? 'text-white' : 'text-white/90 group-hover:text-white'
                     )}
                     style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
                   >
@@ -537,7 +545,7 @@ export default function ZeroLensFocusDial({
                   <span
                     className={cn(
                       'self-start truncate pt-0.5 text-[10.5px] leading-tight',
-                      isActive ? 'text-white/60' : 'text-white/35'
+                      isActive ? 'text-white/80' : 'text-white/75'
                     )}
                   >
                     {cat.shortDesc}
@@ -549,15 +557,15 @@ export default function ZeroLensFocusDial({
         </div>
 
         {/* Minimal bare bottom scroll cue + rotate-down chevron */}
-        <div className="relative z-20 flex items-center justify-between pr-3 pb-1">
-          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35 tabular-nums">
+        <div className="relative z-20 flex items-center justify-between pr-2 pb-1">
+          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/70 tabular-nums">
             Scroll · {String(mod(rotationStep, count) + 1).padStart(2, '0')}/{String(count).padStart(2, '0')}
           </span>
           <button
             type="button"
             onClick={() => rotateBy(1)}
             aria-label="Rotate lens down"
-            className="grid size-6 place-items-center text-white/40 transition hover:text-[#D5FF40] cursor-pointer"
+            className="grid size-8 place-items-center rounded-md text-white/70 transition hover:text-[#D5FF40] cursor-pointer"
           >
             <ChevronDown className="size-4" />
           </button>

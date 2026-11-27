@@ -290,7 +290,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                         <h1 className="text-[18px] font-black text-metallic tracking-tighter uppercase italic leading-none whitespace-nowrap">
                             ZEROLENS
                         </h1>
-                        <p className="text-[7.5px] text-white/25 font-semibold mt-0.5 tracking-wide whitespace-nowrap">Direct without a camera.</p>
+                        <p className="text-[7.5px] text-zinc-400 font-semibold mt-0.5 tracking-wide whitespace-nowrap">Direct without a camera.</p>
                     </div>
                 </button>
             </div>
@@ -407,7 +407,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                                             {isAdmin ? 'Admin' : (userProfile?.tier || 'Free')}
                                         </span>
                                     </div>
-                                    <span className="text-[9px] text-zinc-500 truncate">
+                                    <span className="text-[9px] text-zinc-400 truncate">
                                         Settings &amp; Billing
                                     </span>
                                 </div>
@@ -426,7 +426,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                         <button
                             type="button"
                             onClick={toggleCollapse}
-                            className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[10px] text-zinc-500 hover:text-white hover:bg-white/[0.04] rounded-lg transition-colors cursor-pointer"
+                            className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[10px] text-zinc-400 hover:text-white hover:bg-white/[0.04] rounded-lg transition-colors cursor-pointer"
                         >
                             <CaretLeft weight="bold" className="w-3.5 h-3.5" />
                             <span className="font-semibold uppercase tracking-wider">Collapse</span>

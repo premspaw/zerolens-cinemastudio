@@ -7,7 +7,8 @@ export default function AdminLoginModal() {
   const showAdminLogin = useAppStore(state => state.showAdminLogin);
   const setShowAdminLogin = useAppStore(state => state.setShowAdminLogin);
   const setIsAdmin = useAppStore(state => state.setIsAdmin);
-  const setUserShorts = useAppStore(state => state.setUserShorts);
+  const fetchBalance = useAppStore(state => state.fetchBalance);
+  const userProfile = useAppStore(state => state.userProfile);
 
   const [adminPassword, setAdminPassword] = useState('');
 
@@ -23,8 +24,10 @@ export default function AdminLoginModal() {
         setIsAdmin(true);
         setShowAdminLogin(false);
         setAdminPassword('');
-        setUserShorts(15000);
-        alert('Admin mode ON — 15,000 credits loaded');
+        if (userProfile?.id) {
+          void fetchBalance(userProfile.id);
+        }
+        alert('Admin mode ON');
       } else {
         alert('Invalid password');
       }

@@ -119,7 +119,11 @@ export async function getSharedVertexToken(deps = {}, forceRefresh = false) {
     cachedVertexAuth = null;
   }
   const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.GOOGLE_APPLICATION_CREDENTIALS_J || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
-  const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(process.cwd(), 'new-zerolens-api.json');
+  const keyPath = [
+    process.env.GOOGLE_APPLICATION_CREDENTIALS,
+    path.join(process.cwd(), 'zerolensai-sa.json'),
+    path.join(process.cwd(), 'new-zerolens-api.json'),
+  ].filter(Boolean).find((p) => fs.existsSync(p)) || path.join(process.cwd(), 'zerolensai-sa.json');
   try {
     if (!cachedVertexAuth) {
       if (rawJson) {
@@ -166,10 +170,10 @@ export const AVAILABLE_BRAINS = {
   },
   argon: {
     id: 'argon',
-    label: 'Gemini 4 Argon (Legacy Fallback)',
-    models: ['gemini-4-argon'],
+    label: 'Gemini 4 Hydrogen (Migrated from Argon)',
+    models: ['gemini-4-hydrogen', 'gemini-4-neon'],
     provider: 'vertex-gemini',
-    description: 'Vertex AI Gemini 4 Argon legacy fallback brain',
+    description: 'Routes legacy Argon requests directly to Vertex AI Gemini 4 Hydrogen / Neon',
   },
   gemini: {
     id: 'gemini',
@@ -200,7 +204,7 @@ export function normalizeBrainKey(input = '') {
   if (raw === 'hydrogen' || raw === 'gemini-4-hydrogen') return 'hydrogen';
   if (raw === 'spark' || raw === 'meta' || raw === 'muse') return 'hydrogen';
   if (raw === 'openai' || raw === 'codex' || raw === 'gpt' || raw === 'gpt-5.4' || raw === 'ultra') return 'codex';
-  if (raw === 'argon' || raw === 'gemini-4-argon') return 'argon';
+  if (raw === 'argon' || raw === 'gemini-4-argon') return 'hydrogen';
   if (raw === 'gemini' || raw === 'google' || raw === 'very_smart') return 'gemini';
   if (raw === 'claude' || raw === 'anthropic' || raw === 'sonnet' || raw === 'claude-sonnet-5') return 'claude';
   return raw || 'neon';
@@ -348,22 +352,35 @@ export async function callGeminiModel({
 
   let lastErr = null;
 
-  // 1. Try Vertex AI FIRST (uses new-zerolens-api service account with Gemini 4 Hydrogen/Neon & legacy fallbacks)
+  // 1. Try Vertex AI FIRST (uses zerolensai-sa.json / new Vertex service account with Gemini 4 Hydrogen/Neon & 3.8 Flash)
   try {
     const token = await getSharedVertexToken(deps);
     if (token) {
-      const projectId = deps.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+      let saProjectId = '';
+      try {
+        const saPath = [
+          process.env.GOOGLE_APPLICATION_CREDENTIALS,
+          path.join(process.cwd(), 'zerolensai-sa.json'),
+          path.join(process.cwd(), 'new-zerolens-api.json'),
+        ].filter(Boolean).find((p) => fs.existsSync(p));
+        if (saPath) saProjectId = JSON.parse(fs.readFileSync(saPath, 'utf8'))?.project_id || '';
+      } catch {}
+      const projectId = deps.VERTEX_PROJECT_ID || saProjectId || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
       const defaultRegion = deps.VERTEX_REGION || process.env.GOOGLE_VERTEX_REGION || 'us-central1';
-      for (const modelId of preferredModels) {
+      // Remap any legacy gemini-4-argon callers directly onto gemini-4-hydrogen
+      const normalizedModels = [...new Set(
+        preferredModels.map((m) => (String(m || '').trim().toLowerCase() === 'gemini-4-argon' ? 'gemini-4-hydrogen' : m)).filter(Boolean)
+      )];
+      for (const modelId of normalizedModels) {
         const forbiddenUntil = VERTEX_FORBIDDEN_MODELS.get(modelId) || 0;
         if (forbiddenUntil > Date.now() && preferredModels.length > 1) {
           continue;
         }
         try {
-          // Gemini 4 Neon, Hydrogen, Carbon, and Argon are published under global.
-          const region = /neon|hydrogen|carbon|argon/i.test(modelId) ? 'global' : defaultRegion;
+          // Gemini 4 Neon, Hydrogen, Carbon, Argon, and 3.8 are published under global.
+          const region = /neon|hydrogen|carbon|argon|3\.8/i.test(modelId) ? 'global' : defaultRegion;
           const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
-          const apiVersion = enableGoogleSearch || enableUrlContext || canAttachFunctionTools || /hydrogen|neon/i.test(modelId) ? 'v1beta1' : 'v1';
+          const apiVersion = enableGoogleSearch || enableUrlContext || canAttachFunctionTools || /hydrogen|neon|3\.8/i.test(modelId) ? 'v1beta1' : 'v1';
           const url = `https://${host}/${apiVersion}/projects/${projectId}/locations/${region}/publishers/google/models/${modelId}:generateContent`;
           let authHeaders = { Authorization: `Bearer ${token}` };
 
@@ -916,8 +933,8 @@ export async function callUnifiedDirectorLLM({
     ...(inlineMedia || []),
   ];
 
-  const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-neon';
-  const legacyArgonModel = process.env.ARGON_MODEL || 'gemini-4-argon';
+  const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
+  const flashFallbackModel = 'gemini-3.8-flash';
   const coderModel = process.env.CODER_MODEL || 'gemini-4-neon';
   const hydrogenModel = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
 
@@ -936,22 +953,20 @@ export async function callUnifiedDirectorLLM({
 
   const geminiModels = (() => {
     if (modelOverride && typeof modelOverride === 'string') {
-      return [...new Set([modelOverride.trim(), coderModel, primaryModel, legacyArgonModel].filter(Boolean))];
+      const cleaned = modelOverride.trim() === 'gemini-4-argon' ? hydrogenModel : modelOverride.trim();
+      return [...new Set([cleaned, hydrogenModel, coderModel, flashFallbackModel].filter(Boolean))];
     }
     if (isPipelineACodegen) {
       if (hydrogenOnly) {
         return [hydrogenModel];
       }
       if (effectiveEngine === 'hydrogen' && allowEngineOverride) {
-        return [...new Set([hydrogenModel, coderModel, legacyArgonModel].filter(Boolean))];
+        return [...new Set([hydrogenModel, coderModel, flashFallbackModel].filter(Boolean))];
       }
-      return [...new Set([coderModel, hydrogenModel, legacyArgonModel].filter(Boolean))];
+      return [...new Set([coderModel, hydrogenModel, flashFallbackModel].filter(Boolean))];
     }
-    // Brain / Director / Router roles default to PRIMARY_MODEL (gemini-4-neon), keeping Hydrogen & Argon as fallbacks
-    if (effectiveEngine === 'hydrogen' && allowEngineOverride) {
-      return [...new Set([hydrogenModel, coderModel, legacyArgonModel].filter(Boolean))];
-    }
-    return [...new Set([primaryModel, hydrogenModel, legacyArgonModel].filter(Boolean))];
+    // Brain / Director / Writer roles default to Hydrogen, falling back to Neon -> Gemini 3.8 Flash (never legacy Argon)
+    return [...new Set([hydrogenModel, primaryModel, coderModel, flashFallbackModel].filter(Boolean))];
   })();
 
   // Default to `medium` thinking for codegen; only escalate to `high` on explicit retry; never use `xhigh`.

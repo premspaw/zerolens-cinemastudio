@@ -1,5 +1,5 @@
 import React from "react";
-import { Play, Pause, ImageDown, Trash2, Film, Clock, ChevronUp, Loader2 } from "lucide-react";
+import { Play, Pause, ImageDown, Trash2, Film, Clock, ChevronDown, Loader2 } from "lucide-react";
 import PreviewCard from "../stages/PreviewCard";
 import { useGalleryShareFile } from "../utils/mobileGallerySave";
 import {
@@ -115,7 +115,8 @@ export default function StudioMobilePreviewGalleryTab({
   onSoundTrackGenerated,
   onVideoFinalized,
 }: StudioMobilePreviewGalleryTabProps) {
-  const [historyOpen, setHistoryOpen] = React.useState(false);
+  const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const historySectionRef = React.useRef<HTMLDivElement | null>(null);
 
   const messageHasPreview = React.useCallback((m: ChatMessageItem | null | undefined) => {
     if (!m) return false;
@@ -239,256 +240,270 @@ export default function StudioMobilePreviewGalleryTab({
   };
 
   return (
-    <div className="lg:hidden flex-1 min-h-0 flex flex-col bg-[#08090D] overflow-hidden px-3 pt-2.5 pb-3 gap-2.5 relative">
-      {/* Compact Back to Chat & Edit Header */}
-      <div className="flex items-center justify-between gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onSwitchToChatTab}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer"
-        >
-          <span>← Chat &amp; Edit</span>
-        </button>
-        <span className="truncate font-mono text-[10.5px] text-white/55">
-          {activeTitle}
-        </span>
-      </div>
-
-      {/* 1. VIDEO PREVIEW STAGE */}
-      <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[#222736] bg-[#0B0D13] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.65)]">
-        <div
-          className={`relative w-full mx-auto flex-1 min-h-0 rounded-xl overflow-y-auto overflow-x-hidden border border-[#1E2330] bg-[#050608] flex flex-col items-center justify-start p-2 ${
-            (effectiveMessage?.aspectRatio || aspectRatio) === "16:9"
-              ? "aspect-video my-auto flex-none max-h-full"
-              : ""
-          }`}
-        >
-          {hasActivePreview ? (
-            <div className="w-full my-auto flex items-center justify-center">
-              <PreviewCard
-                aspectRatio={effectiveMessage?.aspectRatio || aspectRatio}
-                beats={effectiveBeats}
-                activeBeat={activeBeat}
-                onSelectBeat={(idx) => {
-                  setActiveBeat(idx);
-                  setIsPlaying(true);
-                }}
-                isPlaying={isPlaying}
-                onTogglePlay={() => setIsPlaying((p) => !p)}
-                format={
-                  effectiveMessage?.format && effectiveMessage.format !== "auto"
-                    ? effectiveMessage.format
-                    : format === "auto"
-                    ? "procedural"
-                    : format
-                }
-                voice={effectiveMessage?.voice || voice}
-                timing={effectiveMessage?.timing || timing}
-                theme={
-                  effectiveMessage?.theme ||
-                  (effectiveMessage?.format &&
-                  effectiveMessage.format !== "auto" &&
-                  TEMPLATES[effectiveMessage.format]
-                    ? TEMPLATES[effectiveMessage.format]
-                    : currentTheme || TEMPLATES.procedural)
-                }
-                isGenerating={
-                  isGenerating ||
-                  isGeneratingCode ||
-                  effectiveMessage?.generationStatus === "storyboarding" ||
-                  effectiveMessage?.generationStatus === "rendering"
-                }
-                generatingStep={generatingStep}
-                sparkCode={effectiveSparkCode}
-                storyboard={effectiveStoryboard}
-                topic={
-                  effectiveMessage?.topic ||
-                  effectiveMessage?.text ||
-                  input ||
-                  "Studio Reel"
-                }
-                errorMessage={sparkError}
-                onRetry={handleRetrySpark}
-                onReady={() => handlePreviewReady(effectiveSparkCode)}
-                onError={handlePreviewError}
-                voiceTracks={effectiveMessage?.voiceTracks}
-                videoUrl={effectiveMessage?.videoUrl}
-                finalDownloadUrl={effectiveMessage?.finalDownloadUrl}
-                renderedVideoUrl={effectiveMessage?.renderedVideoUrl}
-                onVideoFinalized={onVideoFinalized}
-                editPlan={effectiveMessage?.editPlan}
-                audioStory={effectiveMessage?.audioStory}
-                proceduralStory={effectiveMessage?.proceduralStory}
-                onExportMP4={() => setIsExportModalOpen(true)}
-                galleryClips={galleryClips}
-                soundEffectsUrl={soundEffectsEnabled ? effectiveMessage?.soundEffectsTrack?.url : undefined}
-                soundEffectsEnabled={soundEffectsEnabled}
-                onRecreateScene={
-                  effectiveMessage
-                    ? (sceneIdx: number, instruction: string, visualStyle?: string) =>
-                        handleRecreateSingleScene(
-                          effectiveMessage,
-                          sceneIdx,
-                          instruction,
-                          undefined,
-                          undefined,
-                          visualStyle || "auto"
-                        )
-                    : undefined
-                }
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center text-center px-4 py-8">
-              <div className="w-11 h-11 rounded-2xl bg-[#14161D] border border-[#2A2E3D] flex items-center justify-center mb-2.5 text-[#D5FF40]">
-                <Film size={20} />
-              </div>
-              <p className="text-xs font-bold text-white">No video selected</p>
-              <button
-                type="button"
-                onClick={onSwitchToChatTab}
-                className="mt-3 px-4 py-1.5 rounded-full bg-[#D5FF40] text-[#0A0B0E] text-[11px] font-bold cursor-pointer"
-              >
-                Create in Chat
-              </button>
-            </div>
+    <div
+      ref={scrollContainerRef}
+      className="lg:hidden flex-1 min-h-0 flex flex-col bg-[#08090D] overflow-y-auto overflow-x-hidden overscroll-contain custom-scrollbar relative"
+    >
+      {/* FIRST VIEW (100% of visible screen): Complete Video Preview + Action Bar in One Clear Sight */}
+      <div
+        className="h-full min-h-full shrink-0 flex flex-col px-2.5 pt-2 pb-2 gap-2"
+        style={
+          {
+            "--preview-video-max-h": "calc(100dvh - 268px)",
+          } as React.CSSProperties
+        }
+      >
+        {/* Compact Back to Chat & Edit Header */}
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onSwitchToChatTab}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer"
+          >
+            <span>← Chat &amp; Edit</span>
+          </button>
+          <span className="truncate font-mono text-[10.5px] text-white/55 flex-1 text-right">
+            {activeTitle}
+          </span>
+          {validReels.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                historySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+              className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#222736] bg-[#10131C] text-[10px] font-mono text-[#A8B1C7] active:scale-95 transition cursor-pointer"
+              title="Jump to History"
+            >
+              <Clock size={11} className="text-[#D5FF40]" />
+              <span>{validReels.length}</span>
+              <ChevronDown size={11} />
+            </button>
           )}
         </div>
 
-        {/* 2. DOWNLOAD BAR */}
-        {hasActivePreview && (
-          <div className="mt-2.5 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setIsPlaying((p) => !p)}
-              className="h-10 px-4 rounded-xl bg-[#141722] border border-[#262B3D] text-white text-xs font-bold inline-flex items-center gap-2 active:scale-95 transition cursor-pointer shrink-0"
-            >
-              {isPlaying ? (
-                <Pause size={13} />
-              ) : (
-                <Play size={13} className="fill-current" />
-              )}
-              <span>{isPlaying ? "Pause" : "Play"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSaveToGalleryClick}
-              disabled={isGenerating || isGeneratingCode || directGalleryShare.isSharing}
-              className="h-10 flex-1 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(213,255,64,0.28)] active:scale-[0.98] transition cursor-pointer disabled:opacity-40"
-            >
-              {directGalleryShare.isSharing ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <ImageDown size={14} />
-              )}
-              <span>
-                {directGalleryShare.isSharing ? "Opening Gallery..." : "Save to Gallery"}
-              </span>
-            </button>
-          </div>
-        )}
-        {directGalleryShare.feedback && (
-          <p className="mt-1.5 text-center text-[10.5px] text-[#D5FF40]">
-            {directGalleryShare.feedback}
-          </p>
-        )}
-      </div>
-
-      {/* 3. HISTORY DROP-UP */}
-      {historyOpen && (
-        <>
+        {/* 1. VIDEO PREVIEW STAGE — Fits complete video in one clear sight with zero internal scrolling */}
+        <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[#222736] bg-[#0B0D13] p-2 shadow-[0_16px_40px_rgba(0,0,0,0.65)]">
           <div
-            className="fixed inset-0 z-20 bg-black/40"
-            onClick={() => setHistoryOpen(false)}
-          />
-          <div className="absolute inset-x-3 bottom-[56px] z-30 max-h-[55vh] overflow-y-auto custom-scrollbar rounded-2xl border border-[#262B3D] bg-[#0B0D13]/95 backdrop-blur-xl p-3 shadow-[0_-16px_40px_rgba(0,0,0,0.75)]">
-            {validReels.length === 0 ? (
-              <p className="text-[11px] text-[#647087] py-4 text-center">
-                No reels in history yet.
-              </p>
+            className={`relative w-full mx-auto flex-1 min-h-0 rounded-xl overflow-hidden border border-[#1E2330] bg-[#050608] flex flex-col items-center justify-center p-1.5 ${
+              (effectiveMessage?.aspectRatio || aspectRatio) === "16:9"
+                ? "aspect-video my-auto flex-none max-h-full"
+                : ""
+            }`}
+          >
+            {hasActivePreview ? (
+              <div className="w-full flex items-center justify-center">
+                <PreviewCard
+                  aspectRatio={effectiveMessage?.aspectRatio || aspectRatio}
+                  beats={effectiveBeats}
+                  activeBeat={activeBeat}
+                  onSelectBeat={(idx) => {
+                    setActiveBeat(idx);
+                    setIsPlaying(true);
+                  }}
+                  isPlaying={isPlaying}
+                  onTogglePlay={() => setIsPlaying((p) => !p)}
+                  format={
+                    effectiveMessage?.format && effectiveMessage.format !== "auto"
+                      ? effectiveMessage.format
+                      : format === "auto"
+                      ? "procedural"
+                      : format
+                  }
+                  voice={effectiveMessage?.voice || voice}
+                  timing={effectiveMessage?.timing || timing}
+                  theme={
+                    effectiveMessage?.theme ||
+                    (effectiveMessage?.format &&
+                    effectiveMessage.format !== "auto" &&
+                    TEMPLATES[effectiveMessage.format]
+                      ? TEMPLATES[effectiveMessage.format]
+                      : currentTheme || TEMPLATES.procedural)
+                  }
+                  isGenerating={
+                    isGenerating ||
+                    isGeneratingCode ||
+                    effectiveMessage?.generationStatus === "storyboarding" ||
+                    effectiveMessage?.generationStatus === "rendering"
+                  }
+                  generatingStep={generatingStep}
+                  sparkCode={effectiveSparkCode}
+                  storyboard={effectiveStoryboard}
+                  topic={
+                    effectiveMessage?.topic ||
+                    effectiveMessage?.text ||
+                    input ||
+                    "Studio Reel"
+                  }
+                  errorMessage={sparkError}
+                  onRetry={handleRetrySpark}
+                  onReady={() => handlePreviewReady(effectiveSparkCode)}
+                  onError={handlePreviewError}
+                  voiceTracks={effectiveMessage?.voiceTracks}
+                  videoUrl={effectiveMessage?.videoUrl}
+                  finalDownloadUrl={effectiveMessage?.finalDownloadUrl}
+                  renderedVideoUrl={effectiveMessage?.renderedVideoUrl}
+                  onVideoFinalized={onVideoFinalized}
+                  editPlan={effectiveMessage?.editPlan}
+                  audioStory={effectiveMessage?.audioStory}
+                  proceduralStory={effectiveMessage?.proceduralStory}
+                  onExportMP4={() => setIsExportModalOpen(true)}
+                  galleryClips={galleryClips}
+                  soundEffectsUrl={soundEffectsEnabled ? effectiveMessage?.soundEffectsTrack?.url : undefined}
+                  soundEffectsEnabled={soundEffectsEnabled}
+                  onRecreateScene={
+                    effectiveMessage
+                      ? (sceneIdx: number, instruction: string, visualStyle?: string) =>
+                          handleRecreateSingleScene(
+                            effectiveMessage,
+                            sceneIdx,
+                            instruction,
+                            undefined,
+                            undefined,
+                            visualStyle || "auto"
+                          )
+                      : undefined
+                  }
+                />
+              </div>
             ) : (
-              <div className="space-y-1.5">
-                {validReels.map((reel) => {
-                  const isSelected = effectiveMessage?.id === reel.id;
-                  const title = formatShortReelTitle(reel);
-                  return (
-                    <div
-                      key={reel.id}
-                      onClick={() => {
-                        onSelectHistoryItem(reel.id);
-                        setIsPlaying(true);
-                        setHistoryOpen(false);
-                      }}
-                      className={`flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl border transition cursor-pointer ${
-                        isSelected
-                          ? "bg-[#D5FF40]/12 border-[#D5FF40]"
-                          : "bg-[#12151F] border-[#1F2433] hover:border-[#2E354B]"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className={`w-7 h-7 rounded-lg grid place-items-center shrink-0 ${
-                            isSelected
-                              ? "bg-[#D5FF40] text-[#0A0B0E]"
-                              : "bg-[#0A0B0E] text-[#C0C2B8] border border-[#262B3D]"
-                          }`}
-                        >
-                          <Play size={11} className="fill-current ml-0.5" />
-                        </span>
-                        <p
-                          className={`text-xs font-semibold truncate ${
-                            isSelected ? "text-[#D5FF40]" : "text-white"
-                          }`}
-                        >
-                          {title}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteHistoryItem(reel.id);
-                        }}
-                        className="p-1.5 text-[#647087] hover:text-rose-400 rounded-lg shrink-0 cursor-pointer"
-                        title="Delete reel"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  );
-                })}
+              <div className="flex flex-col items-center justify-center text-center px-4 py-8">
+                <div className="w-11 h-11 rounded-2xl bg-[#14161D] border border-[#2A2E3D] flex items-center justify-center mb-2.5 text-[#D5FF40]">
+                  <Film size={20} />
+                </div>
+                <p className="text-xs font-bold text-white">No video selected</p>
+                <button
+                  type="button"
+                  onClick={onSwitchToChatTab}
+                  className="mt-3 px-4 py-1.5 rounded-full bg-[#D5FF40] text-[#0A0B0E] text-[11px] font-bold cursor-pointer"
+                >
+                  Create in Chat
+                </button>
               </div>
             )}
           </div>
-        </>
-      )}
 
-      <button
-        type="button"
-        onClick={() => setHistoryOpen((prev) => !prev)}
-        aria-expanded={historyOpen}
-        className="shrink-0 relative z-30 flex items-center justify-between rounded-2xl border border-[#222736] bg-[#0B0D13] px-3.5 py-2.5 text-left transition hover:border-[#2E354B] cursor-pointer"
-      >
-        <div className="flex items-center gap-2 text-[#949EBA]">
-          <Clock size={13} className="text-[#D5FF40]" />
-          <span className="mono text-[10px] font-bold uppercase tracking-wider text-white">
-            History
-          </span>
-          {validReels.length > 0 && (
-            <span className="mono text-[10px] px-1.5 py-0.5 rounded-md bg-white/[0.06] text-[#8E97B0]">
-              {validReels.length}
-            </span>
+          {/* 2. DOWNLOAD BAR */}
+          {hasActivePreview && (
+            <div className="mt-2 flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                className="h-9 px-3.5 rounded-xl bg-[#141722] border border-[#262B3D] text-white text-xs font-bold inline-flex items-center gap-2 active:scale-95 transition cursor-pointer shrink-0"
+              >
+                {isPlaying ? (
+                  <Pause size={13} />
+                ) : (
+                  <Play size={13} className="fill-current" />
+                )}
+                <span>{isPlaying ? "Pause" : "Play"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSaveToGalleryClick}
+                disabled={isGenerating || isGeneratingCode || directGalleryShare.isSharing}
+                className="h-9 flex-1 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(213,255,64,0.28)] active:scale-[0.98] transition cursor-pointer disabled:opacity-40"
+              >
+                {directGalleryShare.isSharing ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <ImageDown size={14} />
+                )}
+                <span>
+                  {directGalleryShare.isSharing ? "Opening Gallery..." : "Save to Gallery"}
+                </span>
+              </button>
+            </div>
+          )}
+          {directGalleryShare.feedback && (
+            <p className="mt-1 text-center text-[10.5px] text-[#D5FF40] shrink-0">
+              {directGalleryShare.feedback}
+            </p>
           )}
         </div>
-        <ChevronUp
-          size={15}
-          className={`text-[#8E97B0] transition-transform duration-200 ${
-            historyOpen ? "rotate-180 text-[#D5FF40]" : ""
-          }`}
-        />
-      </button>
+      </div>
+
+      {/* 3. HISTORY SECTION — Pushed cleanly below the first-view video stage */}
+      <div
+        ref={historySectionRef}
+        className="shrink-0 px-2.5 pt-2 pb-5"
+      >
+        <div className="rounded-2xl border border-[#222736] bg-[#0B0D13] p-3">
+          <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-center gap-2 text-[#949EBA]">
+              <Clock size={13} className="text-[#D5FF40]" />
+              <span className="mono text-[10.5px] font-bold uppercase tracking-wider text-white">
+                History
+              </span>
+              {validReels.length > 0 && (
+                <span className="mono text-[10px] px-1.5 py-0.5 rounded-md bg-white/[0.06] text-[#8E97B0]">
+                  {validReels.length}
+                </span>
+              )}
+            </div>
+            <span className="mono text-[9.5px] text-[#647087]">Tap to preview</span>
+          </div>
+
+          {validReels.length === 0 ? (
+            <p className="text-[11px] text-[#647087] py-4 text-center">
+              No reels in history yet.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {validReels.map((reel) => {
+                const isSelected = effectiveMessage?.id === reel.id;
+                const title = formatShortReelTitle(reel);
+                return (
+                  <div
+                    key={reel.id}
+                    onClick={() => {
+                      onSelectHistoryItem(reel.id);
+                      setIsPlaying(true);
+                      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className={`flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl border transition cursor-pointer ${
+                      isSelected
+                        ? "bg-[#D5FF40]/12 border-[#D5FF40]"
+                        : "bg-[#12151F] border-[#1F2433] hover:border-[#2E354B]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-7 h-7 rounded-lg grid place-items-center shrink-0 ${
+                          isSelected
+                            ? "bg-[#D5FF40] text-[#0A0B0E]"
+                            : "bg-[#0A0B0E] text-[#C0C2B8] border border-[#262B3D]"
+                        }`}
+                      >
+                        <Play size={11} className="fill-current ml-0.5" />
+                      </span>
+                      <p
+                        className={`text-xs font-semibold truncate ${
+                          isSelected ? "text-[#D5FF40]" : "text-white"
+                        }`}
+                      >
+                        {title}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteHistoryItem(reel.id);
+                      }}
+                      className="p-1.5 text-[#647087] hover:text-rose-400 rounded-lg shrink-0 cursor-pointer"
+                      title="Delete reel"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

@@ -4,10 +4,10 @@ export const NOINDEX_ROUTES = new Set(['/auth', '/settings', '/assets', '/mobile
 
 export const SEO_ROUTE_META = {
   '/': {
-    title: 'ZeroLens | Cinematic AI Video Studio, UGC Ads & AI Reel Editor',
-    h1: 'Cinematic AI Video Studio, UGC Ads & 9:16 Reel Editor',
+    title: 'AI Cinema Studio, UGC Ads & Reel Editor | ZeroLens',
+    h1: 'AI Cinema Studio, UGC Video Ads & 9:16 Reel Editor',
     description:
-      'Create cinematic AI videos with camera controls, consistent AI characters, UGC product ads, and kinetic typography reels in one studio. Pay-as-you-go credits, no lock-in.',
+      'ZeroLens is an AI cinema studio and video generator for cinematic camera controls, UGC product ads, consistent AI characters, and 9:16 reels. Pay-as-you-go.',
     canonical: `${BASE_URL}/`,
     priority: '1.0',
     changefreq: 'daily',
@@ -20,10 +20,10 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/cinematic-studio': {
-    title: 'AI Cinema Studio & Camera Controls | ZeroLens',
-    h1: 'AI Cinema Studio with Camera Controls & Multi-Shot Direction',
+    title: 'AI Cinematic Video Generator & Camera Studio | ZeroLens',
+    h1: 'AI Cinematic Video Generator with Camera Controls',
     description:
-      'Direct cinematic AI videos with camera pans, dollies, lens control, lighting, and multi-shot film sequencing in ZeroLens Cinema Studio.',
+      'Direct cinematic AI videos with camera pans, dollies, lens control, lighting, and multi-shot film sequencing in ZeroLens AI Cinema Studio.',
     canonical: `${BASE_URL}/cinematic-studio`,
     priority: '0.9',
     changefreq: 'weekly',
@@ -34,10 +34,10 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/ugc': {
-    title: 'AI UGC Video Ad Generator & Creator Ads | ZeroLens',
-    h1: 'AI UGC Video Ad Generator for Brands & Creators',
+    title: 'AI UGC Video Generator for Brands & Ads | ZeroLens',
+    h1: 'AI UGC Video Generator for Brands & Creators',
     description:
-      'Turn a product link or photo into high-converting UGC video ads with AI creators, lip-synced voiceovers, hooks, and B-roll in minutes.',
+      'Turn a product link or photo into high-converting AI UGC video ads with AI creators, lip-synced voiceovers, hooks, and B-roll in minutes.',
     canonical: `${BASE_URL}/ugc`,
     priority: '0.9',
     changefreq: 'weekly',
@@ -48,10 +48,10 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/ads-studio': {
-    title: 'AI Product Commercial & 360° Ad Studio | ZeroLens',
+    title: 'AI Product Commercial & 360° Ad Generator | ZeroLens',
     h1: 'AI Product Commercial & 360° Turntable Ad Studio',
     description:
-      'Create studio-grade product commercials with 360° turntable spins, macro probe-lens shots, high-speed motion, and ad voiceovers.',
+      'Create studio-grade AI product commercials with 360° turntable spins, macro probe-lens shots, high-speed motion, and ad voiceovers.',
     canonical: `${BASE_URL}/ads-studio`,
     priority: '0.9',
     changefreq: 'weekly',
@@ -76,7 +76,7 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/edits': {
-    title: 'AI Reel Editor & Kinetic Typography | ZeroLens',
+    title: 'AI Reel Editor & Kinetic Captions Studio | ZeroLens',
     h1: 'AI Reel Editor with Auto Jump Cuts & Kinetic Typography',
     description:
       'Auto-edit talking-head videos into viral 9:16 reels with jump cuts, Hormozi-style kinetic captions, animated B-roll, and AI sound effects.',
@@ -90,7 +90,7 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/image': {
-    title: '4K AI Image & Editorial Product Studio | ZeroLens',
+    title: '4K AI Image & Product Photography Studio | ZeroLens',
     h1: '4K AI Image & Editorial Product Photography Studio',
     description:
       'Generate photorealistic 4K product photography, fashion editorials, and consistent brand visuals with ZeroLens AI Image Studio.',
@@ -103,7 +103,7 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/avatar-studio': {
-    title: 'AI Talking Avatar & Lip-Sync Studio | ZeroLens',
+    title: 'AI Talking Avatar & Lip-Sync Video Studio | ZeroLens',
     h1: 'AI Talking Avatar & Lip-Sync Video Studio',
     description:
       'Create lifelike talking AI avatars with studio lip-sync, natural expressions, and custom brand backgrounds for ads, courses, and reels.',
@@ -129,10 +129,10 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/ai': {
-    title: 'Multi-Model AI Video & Story Director | ZeroLens',
-    h1: 'Multi-Model AI Video & Story Director',
+    title: 'AI Storyboard & Multi-Model Video Director | ZeroLens',
+    h1: 'AI Storyboard Generator & Multi-Model Video Director',
     description:
-      'Generate text-to-video and image-to-video storyboards across top AI video models in one unified creative workspace.',
+      'Turn scripts into AI storyboards and generate text-to-video or image-to-video scenes across leading AI models in one workspace.',
     canonical: `${BASE_URL}/ai`,
     priority: '0.8',
     changefreq: 'weekly',
@@ -142,10 +142,10 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/marketing': {
-    title: 'AI Marketing, Carousels & Ad Creative Studio | ZeroLens',
-    h1: 'AI Marketing, Social Carousels & Ad Creative Studio',
+    title: 'AI Carousel Maker & Ad Creative Studio | ZeroLens',
+    h1: 'AI Carousel Maker & Social Ad Creative Studio',
     description:
-      'Produce scroll-stopping social carousels, campaign visuals, and multi-format ad creatives from a single brand brief.',
+      'Produce scroll-stopping Instagram carousels, campaign visuals, and multi-format ad creatives from a single brand brief.',
     canonical: `${BASE_URL}/marketing`,
     priority: '0.8',
     changefreq: 'weekly',
@@ -155,7 +155,7 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/templates': {
-    title: 'Viral 9:16 AI Video & Reel Templates | ZeroLens',
+    title: '9:16 AI Video & Motion Reel Templates | ZeroLens',
     h1: 'Viral 9:16 AI Video & Motion Reel Templates',
     description:
       'Render ready-made 9:16 video templates including paper-card explainers, claymation stories, anime blitz reels, and stick-figure animations.',
@@ -171,7 +171,7 @@ export const SEO_ROUTE_META = {
     title: 'AI Brand Voice, Voiceover & SFX Studio | ZeroLens',
     h1: 'AI Brand Voice, Narration & Sound Effects Studio',
     description:
-      'Create studio-grade voiceovers, cloned brand voices, and beat-synced sound effects in English and regional languages.',
+      'Create studio-grade voiceovers, cloned brand voices, and beat-synced sound effects in English and Indian regional languages.',
     canonical: `${BASE_URL}/brand-voice`,
     priority: '0.7',
     changefreq: 'weekly',
@@ -181,7 +181,7 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/script-writer': {
-    title: 'AI Viral Hook, Reel & UGC Script Writer | ZeroLens',
+    title: 'AI Hook, Reel & UGC Ad Script Writer | ZeroLens',
     h1: 'AI Viral Hook, Reel & UGC Ad Script Writer',
     description:
       'Generate high-retention 0–2s hooks, short-form reel scripts, and UGC ad copy structured for Instagram Reels, TikTok, and Shorts.',
@@ -194,7 +194,7 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/mcp-connection': {
-    title: 'ZeroLens MCP for ChatGPT & AI Agents | ZeroLens',
+    title: 'AI Video MCP for ChatGPT & AI Agents | ZeroLens',
     h1: 'ZeroLens MCP Integration for ChatGPT & AI Agents',
     description:
       'Connect ZeroLens to ChatGPT and MCP-compatible AI agents to automate cinematic video, UGC ad, and 4K image generation.',
@@ -207,15 +207,15 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/pricing': {
-    title: 'Pay-As-You-Go AI Video Credits & Pricing | ZeroLens',
-    h1: 'Pay-As-You-Go AI Video Credits & Pricing',
+    title: 'AI Video Generator Pricing & Credits India | ZeroLens',
+    h1: 'AI Video Generator Pricing — Pay-As-You-Go Credits',
     description:
-      'Flexible pay-as-you-go credits for AI cinema, UGC ads, reel editing, and 4K images on ZeroLens—no forced monthly lock-in.',
+      'Transparent AI video generator pricing in India. Pay-as-you-go credits for UGC ads, AI cinema, reel editing, and 4K images with no subscription lock-in.',
     canonical: `${BASE_URL}/pricing`,
     priority: '0.9',
     changefreq: 'weekly',
     highlights: [
-      'Transparent pay-as-you-go credit packs with instant activation',
+      'Transparent pay-as-you-go credit packs in INR and USD with instant activation',
       'Use credits across Cinema Studio, UGC Ads, Reel Editor, 4K Images, and Voice',
       'No forced recurring subscription lock-in',
     ],

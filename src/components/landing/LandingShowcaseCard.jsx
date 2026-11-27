@@ -107,11 +107,10 @@ export default function LandingShowcaseCard({
         <video
           ref={videoRef}
           src={attachSrc ? resolvedSrc : undefined}
-          poster={poster || undefined}
           muted
           loop
           playsInline
-          preload="metadata"
+          preload={shouldPlay ? 'metadata' : 'none'}
           onCanPlay={() => {
             setVideoFailed(false);
             syncPreviewPlayback(videoRef.current, shouldPlay && (!playbackGroup || slotGrantedRef.current));

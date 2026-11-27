@@ -41,6 +41,8 @@ __pycache__/
 *.log
 npm-debug.log*
 gen-lang-client-*.json
+zerolensai-sa.json
+*-sa.json
 *-api-*.json
 new-zerolens-*.json
 freeeapi-*.json

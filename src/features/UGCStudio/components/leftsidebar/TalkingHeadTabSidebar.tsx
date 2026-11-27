@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Camera, User, Package, MapPin, X, Search, Loader2, Sparkles, ChevronDown } from 'lucide-react';
+import { Camera, User, Package, MapPin, X, Search, Loader2, Sparkles, ChevronDown, AlertCircle, RotateCcw } from 'lucide-react';
 import { useUGC } from '../../context/UGCContext';
 import { resolveUrl } from '../../../../config/apiConfig';
 
@@ -16,6 +16,9 @@ export function TalkingHeadTabSidebar() {
     analyzeProduct,
     isAnalyzing,
     productAnalysis,
+    setProductAnalysis,
+    productScanError,
+    setProductScanError,
     thAnimation,
     setThAnimation
   } = useUGC();
@@ -74,7 +77,13 @@ export function TalkingHeadTabSidebar() {
               accept="image/*"
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                 const f = e.target.files?.[0];
-                if (f) setThProductImg({ file: f, url: URL.createObjectURL(f) });
+                if (f) {
+                  const url = URL.createObjectURL(f);
+                  setThProductImg({ file: f, url });
+                  setProductAnalysis(null);
+                  setProductScanError(null);
+                  void analyzeProduct({ file: f, url });
+                }
               }}
               className="absolute inset-0 opacity-0 cursor-pointer z-10"
             />
@@ -83,7 +92,13 @@ export function TalkingHeadTabSidebar() {
                 <img src={resolveUrl(thProductImg.url)} alt="Product" className="w-full h-full object-cover" />
                 <button
                   type="button"
-                  onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThProductImg(null); }}
+                  onClick={ev => {
+                    ev.stopPropagation();
+                    ev.preventDefault();
+                    setThProductImg(null);
+                    setProductAnalysis(null);
+                    setProductScanError(null);
+                  }}
                   aria-label="Remove product image"
                   className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
@@ -143,13 +158,26 @@ export function TalkingHeadTabSidebar() {
           onClick={() => void analyzeProduct()}
           disabled={isAnalyzing || !thProductImg}
           className={`w-full py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
-            isAnalyzing ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed' :
+            isAnalyzing ? 'bg-neutral-800 text-neutral-300 cursor-not-allowed' :
             !thProductImg ? 'bg-neutral-900 text-neutral-600 cursor-not-allowed border border-white/[0.05]' :
+            productScanError ? 'bg-rose-500/15 border border-rose-400/40 text-rose-200 hover:bg-rose-500/25' :
             'bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#c8f135] hover:bg-[#c8f135] hover:text-black'
           }`}
         >
-          {isAnalyzing ? <><Loader2 className="size-3.5 animate-spin" /> Scanning</> : <><Search className="size-3.5" /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>}
+          {isAnalyzing ? (
+            <><Loader2 className="size-3.5 animate-spin text-[#c8f135]" /> Scanning Product...</>
+          ) : productScanError ? (
+            <><RotateCcw className="size-3.5" /> Retry Product Scan</>
+          ) : (
+            <><Search className="size-3.5" /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>
+          )}
         </button>
+        {productScanError && !isAnalyzing && (
+          <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200">
+            <AlertCircle className="size-3.5 text-rose-400 shrink-0 mt-0.5" />
+            <span className="leading-snug">{productScanError}</span>
+          </div>
+        )}
         {productAnalysis && (
           <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
             {productAnalysis.productName && <p className="text-xs font-semibold text-white leading-tight">{productAnalysis.productName}</p>}

@@ -144,25 +144,13 @@ export default function PipelineCStoryboard({
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.08] bg-[#101113]/95 shadow-[0_18px_60px_rgba(0,0,0,.25)]">
-      <header className="shrink-0 border-b border-white/[.08] bg-[#101218]/90 px-3 py-2.5 sm:px-4">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-8 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15">
-              <Icon3DClapper className="size-4" />
+      <header className="shrink-0 border-b border-white/[.08] bg-[#101218]/90 px-3 py-1.5 sm:px-4 sm:py-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-violet-400/25 bg-violet-500/15">
+              <Icon3DClapper className="size-3.5" />
             </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-xs sm:text-[13px] font-semibold tracking-tight text-white">AI Storyboard</h1>
-                <span className="shrink-0 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-200">{activeTemplate}</span>
-                {workspace.agentMode && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#d2ff58]/40 bg-[#d2ff58]/10 px-2 py-0.5 text-[10px] font-semibold text-[#d2ff58]">
-                    <Bot size={11} />
-                    <span>Agent</span>
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 truncate text-[11px] text-white/45">{workspace.topic || 'Ready for a topic or script'}</p>
-            </div>
+            <h1 className="truncate text-xs sm:text-[13px] font-semibold tracking-tight text-white">AI Storyboard</h1>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <div className={"hidden xl:flex max-w-[200px] min-w-0 items-center gap-1.5 text-right text-[10.5px] leading-snug " + (busy ? "text-[#d2ff58]" : workspace.status === "error" ? "text-rose-200" : "text-white/45")}>
@@ -174,35 +162,10 @@ export default function PipelineCStoryboard({
                 type="button"
                 onClick={onStop}
                 title="Stop current generation"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 text-[11px] font-bold text-rose-200 transition hover:bg-rose-500/30 hover:text-white active:scale-95 cursor-pointer"
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 text-[11px] font-bold text-rose-200 transition hover:bg-rose-500/30 hover:text-white active:scale-95 cursor-pointer"
               >
                 <Square size={10} className="fill-current" />
                 <span>Stop</span>
-              </button>
-            )}
-            {!busy && onNewStory && (
-              <button
-                type="button"
-                disabled={busy || startingNewStory}
-                onClick={onNewStory}
-                title="Start a new story"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#d2ff58]/35 bg-[#d2ff58]/10 px-2.5 text-[11px] font-bold text-[#d2ff58] transition hover:border-[#d2ff58]/60 hover:bg-[#d2ff58]/20 active:scale-95 cursor-pointer disabled:opacity-40"
-              >
-                {startingNewStory ? <Loader2 size={11} className="animate-spin" /> : <FilePlus2 size={12} />}
-                <span>New</span>
-              </button>
-            )}
-            {!busy && onDeleteStory && (
-              <button
-                type="button"
-                disabled={Boolean(deletingStoryId) || (!workspace.activeStoryId && !workspace.topic && beats.length === 0 && !workspace.script)}
-                onClick={() => onDeleteStory(workspace.activeStoryId)}
-                title="Delete this storyboard"
-                aria-label="Delete this storyboard"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-[11px] font-semibold text-white/65 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200 active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-              >
-                {deletingStoryId && deletingStoryId === workspace.activeStoryId ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={12} />}
-                <span className="hidden sm:inline">Delete</span>
               </button>
             )}
             {onOpenMobilePreview && (
@@ -210,7 +173,7 @@ export default function PipelineCStoryboard({
                 type="button"
                 onClick={onOpenMobilePreview}
                 aria-label="Open Preview and Gallery"
-                className="lg:hidden inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] px-3 text-[11px] font-extrabold tracking-tight text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+                className="lg:hidden inline-flex h-7 shrink-0 items-center gap-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] px-3 text-[11px] font-extrabold tracking-tight text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
               >
                 <Film size={12} className="stroke-[2.4]" />
                 <span>Preview</span>
@@ -244,7 +207,7 @@ export default function PipelineCStoryboard({
           </div>
         )}
 
-        <div className="relative isolate mt-2.5 sm:mt-3 px-0.5 sm:px-1 pb-0.5">
+        <div className="relative isolate mt-1.5 sm:mt-2 px-0.5 sm:px-1 pb-0.5">
           <div className={"relative z-10 grid gap-1 " + (activeStages.length === 3 ? "grid-cols-3" : activeStages.length === 4 ? "grid-cols-4" : "grid-cols-5")}>
             {activeStages.map(([key, label, Icon], index) => {
               const active = busy && stageIndex === index;

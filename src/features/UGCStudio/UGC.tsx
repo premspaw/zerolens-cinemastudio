@@ -16,6 +16,7 @@ import MontageImgLightbox from './components/modals/MontageImgLightbox';
 import SceneTemplatesAside from './components/SceneTemplatesAside';
 import Toast from './components/Toast';
 import { UGCChatDock } from './components/UGCChatDock';
+import { UGCOnboardingGuide } from './components/UGCOnboardingGuide';
 
 export default function UGC() {
   const contextValue = useUGCStudio();
@@ -59,7 +60,7 @@ export default function UGC() {
         {/* Scene Templates Aside */}
         <SceneTemplatesAside />
 
-        {/* Mobile Header (Only visible when actively generating/analyzing or free video active) */}
+        {/* Mobile Status / Generating Banner (Mobile only — Desktop uses single unified header in GalleryGrid) */}
         {isMobile && <Header />}
 
         {/* Main DirectorStudio Layout */}
@@ -81,7 +82,7 @@ export default function UGC() {
               ? (hideMobileTabs || mobileTab === 'gallery' ? "flex flex-1 w-full min-h-0" : "hidden")
               : "flex-1"
           )}>
-            {!isMobile && <Header />}
+            {!isMobile && (activeTab === 'edit' || activeTab === 'home-tour') && <Header />}
 
             {activeTab === 'edit' ? (
               <div className="flex-1 min-h-0 p-3 sm:p-4 bg-neutral-950 flex flex-col">
@@ -174,6 +175,9 @@ export default function UGC() {
                 )}
               </div>
             )}
+
+            {/* Subtle Step-by-Step Guided Onboarding Coachmark (Desktop) */}
+            {!isMobile && <UGCOnboardingGuide />}
 
             {/* Floating Chatbox Overlay (Desktop only; mobile renders inline inside LeftSidebar) */}
             {!isMobile && <UGCChatDock />}

@@ -863,7 +863,7 @@ Keep each beat's fields concise so the JSON is never truncated. Return ONLY vali
           temperature: 0.4,
           maxOutputTokens: 24576,
           thinkingLevel: 'none',
-          preferredModels: [process.env.PRIMARY_MODEL || 'gemini-4-hydrogen', process.env.ARGON_MODEL || 'gemini-4-argon'],
+          preferredModels: [process.env.PRIMARY_MODEL || 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'],
           timeoutMs: 180000,
         });
         parsedRaw = extractJsonObject(repairGem?.text);

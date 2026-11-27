@@ -268,13 +268,25 @@ export default function LandingUgcQuickBar({
   const hasAnyInput = Boolean(productImg || selfieImg || locationImg || prompt.trim());
 
   const handleCycleRatio = () => {
+    if (!isSignedIn) {
+      onSubmit?.({ openStudioGuide: true });
+      return;
+    }
     setRatioIdx((prev) => (prev + 1) % RATIO_CYCLE.length);
   };
 
+  const triggerUnsignedRedirect = () => {
+    setStepHint('');
+    onSubmit?.({ openStudioGuide: true });
+  };
+
   const handleGenerateClick = () => {
+    if (!isSignedIn) {
+      triggerUnsignedRedirect();
+      return;
+    }
     if (!hasAnyInput) {
-      setStepHint('Step 1: Upload an image & optional location (or tap "Try Sample") — then sign in to generate your free sample video!');
-      productInputRef.current?.focus?.();
+      onSubmit?.({ openStudioGuide: true });
       return;
     }
     setStepHint('');
@@ -296,14 +308,12 @@ export default function LandingUgcQuickBar({
   };
 
   const guideMessage = !productImg
-    ? 'Step 1/4: Upload your product or subject image (or tap Try Sample)'
+    ? 'Step 1/4: Add creator & product to create your UGC video'
     : !locationImg
       ? 'Step 2/4: Add a location/background photo (or creator selfie) to set the scene'
       : !prompt.trim()
         ? 'Step 3/4: Add a quick style note or leave blank for auto AI script'
-        : !isSignedIn
-          ? 'Step 4/4: Ready! Sign in for your Free Trial to generate this sample video'
-          : 'Step 4/4: Ready! Click to generate your free sample video now';
+        : 'Step 4/4: Ready! Click to generate your free sample video now';
 
   const attachedThumbs = [productImg, locationImg, selfieImg].filter(Boolean);
   const shouldShow = visible || inputFocused || langMenuOpen;
@@ -378,6 +388,10 @@ export default function LandingUgcQuickBar({
                     whileHover={{ scale: 1.03 }}
                     whileTap={{ scale: 0.97 }}
                     onClick={() => {
+                      if (!isSignedIn) {
+                        triggerUnsignedRedirect();
+                        return;
+                      }
                       manualOpenAtRef.current = Date.now();
                       setMinimized(false);
                     }}
@@ -431,7 +445,7 @@ export default function LandingUgcQuickBar({
                         {!isSignedIn ? '1 Free Trial Video' : hasFreeTrial ? 'Free Trial Active' : 'Quick Create'}
                       </span>
                       <span className="truncate text-[10.5px] font-medium text-white/80">
-                        · {!isSignedIn ? `${guideMessage} — Sign in to generate sample video` : guideMessage}
+                        · {guideMessage}
                       </span>
                     </div>
 
@@ -484,7 +498,16 @@ export default function LandingUgcQuickBar({
                 {/* Top specular glass rim */}
                 <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent" />
 
-                <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
+                <div
+                  onClickCapture={(e) => {
+                    if (!isSignedIn) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      triggerUnsignedRedirect();
+                    }
+                  }}
+                  className="flex flex-col sm:flex-row sm:items-stretch gap-2"
+                >
                   {/* LEFT COLUMN: Top row numbered guided pills + Bottom row prompt input */}
                   <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
                     {/* Top Row: Numbered Step-by-Step Pills (1. Image · 2. Location · 3. Selfie · Language · Ratio · Try Sample) */}
@@ -727,10 +750,8 @@ export default function LandingUgcQuickBar({
                       }}
                       placeholder={
                         !productImg
-                          ? 'Step 1: Upload image + location above, or describe your sample video...'
-                          : !isSignedIn
-                            ? 'Add style/script direction (optional) → Sign in to generate free sample video...'
-                            : 'Add style/script direction (optional) → Press Enter to generate sample video...'
+                          ? 'Upload creator & product above, or describe your UGC video...'
+                          : 'Add style/script direction (optional) → Press Enter to generate video...'
                       }
                       className="h-9 w-full min-w-0 rounded-xl border border-white/[0.09] bg-black/40 px-3 text-[12.5px] sm:text-[13px] text-white placeholder:text-white/40 outline-none transition focus:border-[#D5FF40]/50"
                     />
@@ -741,11 +762,9 @@ export default function LandingUgcQuickBar({
                     type="button"
                     onClick={handleGenerateClick}
                     title={
-                      !isSignedIn
-                        ? 'Free Trial: Please sign in to generate your free sample video'
-                        : hasFreeTrial
-                          ? 'Generate your 1 Free Trial Sample Video'
-                          : 'Open in UGC Studio to generate video'
+                      hasFreeTrial || !isSignedIn
+                        ? 'Create your Free Sample Video in ZeroLens Studio'
+                        : 'Open in UGC Studio to generate video'
                     }
                     className="group relative inline-flex min-h-[42px] sm:self-stretch sm:min-w-[192px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#EBFF80] via-[#D5FF40] to-[#98C90E] px-4 py-1.5 sm:px-5 text-[#07090B] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.78),0_4px_0_#5D7D05,0_12px_30px_rgba(213,255,64,0.38)] transition-all duration-150 hover:brightness-105 hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.85),0_4px_0_#5D7D05,0_16px_38px_rgba(213,255,64,0.52)] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_2px_0_#5D7D05,0_6px_16px_rgba(213,255,64,0.28)] cursor-pointer"
                     style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
@@ -756,17 +775,11 @@ export default function LandingUgcQuickBar({
                       className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/45 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[340%]"
                     />
                     <span className="relative z-10 inline-flex items-center gap-1.5 text-[12.5px] sm:text-[13.5px] font-extrabold tracking-[-0.015em] leading-tight">
-                      {!isSignedIn ? (
-                        <Lock className="size-3.5 shrink-0 text-[#07090B]" strokeWidth={2.5} />
-                      ) : (
-                        <Sparkles className="size-3.5 shrink-0 text-[#07090B]" strokeWidth={2.4} />
-                      )}
+                      <Sparkles className="size-3.5 shrink-0 text-[#07090B]" strokeWidth={2.4} />
                       <span className="whitespace-nowrap">
-                        {!isSignedIn
-                          ? 'Sign In · Sample Video'
-                          : hasFreeTrial
-                            ? 'Generate Free Sample'
-                            : 'Generate Video'}
+                        {!isSignedIn || hasFreeTrial
+                          ? 'Create Free Video'
+                          : 'Generate Video'}
                       </span>
                       <ArrowRight
                         className="size-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
@@ -774,11 +787,9 @@ export default function LandingUgcQuickBar({
                       />
                     </span>
                     <span className="relative z-10 mt-0.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-[#07090B]/75">
-                      {!isSignedIn
-                        ? 'Free Trial · 1 Sample Video'
-                        : hasFreeTrial
-                          ? '1 Free Trial Video · 0₹'
-                          : 'Studio · Uses Shorts'}
+                      {!isSignedIn || hasFreeTrial
+                        ? '1 Free Trial Video · 0₹'
+                        : 'Studio · Uses Shorts'}
                     </span>
                   </button>
                 </div>

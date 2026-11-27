@@ -56,7 +56,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [adsCustomNiche, setAdsCustomNiche] = useState('');
     const [adsAudience, setAdsAudience] = useState('Gen Z Trendsetters');
     const [adsCustomAudience, setAdsCustomAudience] = useState('');
-    const [adsAspectRatio, setAdsAspectRatio] = useState('1:1');
+    const [adsAspectRatio, setAdsAspectRatio] = useState('9:16');
     const [adsBatchSize, setAdsBatchSize] = useState(1);
     const [adsEngine, setAdsEngine] = useState('gpt-image-2.6-flare');
     const [adsImages, setAdsImages] = useState([]);
@@ -292,7 +292,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         meta: { calories: '', time: '', servings: 4 }
     });
     const [quality, setQuality] = useState('auto');
-    const [imageSize, setImageSize] = useState('1024x1024');
+    const [imageSize, setImageSize] = useState('1024x1536');
     const [specialIngredients, setSpecialIngredients] = useState([]);
     const [ingredientInput, setIngredientInput] = useState('');
     const [realEstateData, setRealEstateData] = useState({

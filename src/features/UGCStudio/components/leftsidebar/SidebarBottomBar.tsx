@@ -8,6 +8,7 @@ import { useAppStore } from '../../../../store';
 
 export function SidebarBottomBar() {
   const {
+    onboardingStep,
     isMobile,
     activeTab,
     getImageCost,
@@ -44,7 +45,15 @@ export function SidebarBottomBar() {
   const [mobileImageGenOpen, setMobileImageGenOpen] = React.useState(false);
 
   return (
-    <div className={isMobile ? "rounded-2xl border border-white/[0.07] bg-neutral-900/70 overflow-hidden font-sans" : "shrink-0 border-t border-white/[0.07] bg-neutral-900/90 z-20 font-sans"}>
+    <div
+      className={`${
+        isMobile
+          ? 'rounded-2xl border border-white/[0.07] bg-neutral-900/70 overflow-hidden font-sans'
+          : 'shrink-0 border-t border-white/[0.07] bg-neutral-900/90 z-20 font-sans'
+      } transition-all duration-500 ease-out ${
+        onboardingStep ? 'opacity-40 blur-[1.5px] hover:opacity-90 hover:blur-0' : ''
+      }`}
+    >
       {isImageOptionalOnMobile && (
         <button
           type="button"

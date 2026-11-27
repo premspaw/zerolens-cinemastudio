@@ -18,6 +18,8 @@ scripts
 docs
 *.json.bak
 freeeapi-*.json
+zerolensai-sa.json
+*-sa.json
 project-*.json
 *-api-*.json
 *service-account*.json

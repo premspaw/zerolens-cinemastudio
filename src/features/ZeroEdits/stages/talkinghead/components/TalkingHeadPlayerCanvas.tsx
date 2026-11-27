@@ -237,8 +237,8 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
         ref={containerRef}
         style={{
           width: studio.compact
-            ? "min(100%, calc((100dvh - 280px) * 9 / 16))"
-            : "min(100%, calc((100dvh - 165px) * 9 / 16))",
+            ? "min(100%, calc(var(--preview-video-max-h, calc(100dvh - 280px)) * 9 / 16))"
+            : "min(100%, calc(var(--preview-video-max-h, calc(100dvh - 165px)) * 9 / 16))",
         }}
         className={`aspect-[9/16] mx-auto rounded-[20px] border-2 border-[#2A2E3D] shadow-[0_18px_50px_-22px_rgba(0,0,0,0.8)] overflow-hidden relative bg-[#0B0C10] select-none flex flex-col items-center justify-center font-['Poppins',sans-serif] ${
           isDraggingCaptions || isDraggingCutout ? "cursor-grabbing" : ""

@@ -1062,9 +1062,10 @@ export const useAppStore = create((set, get) => ({
             _profileCache[profile.id] = profile;
             _profileCacheAt[profile.id] = Date.now();
         }
+        const hasAuthoritativeBalance = profile && profile.shorts_balance !== undefined && profile.shorts_balance !== null;
         return {
             userProfile: profile,
-            userShorts: profile ? computeTotalShorts(profile) : state.userShorts
+            userShorts: hasAuthoritativeBalance ? computeTotalShorts(profile) : state.userShorts
         };
     }),
 

@@ -2,13 +2,17 @@ import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Camera, User, Package, MapPin, X, Search, Loader2, Film, Sparkles, Volume2,
-  Upload, Wand2, FileText, Video, Play, BrainCircuit, Plus, ChevronDown
+  Upload, Wand2, FileText, Video, Play, BrainCircuit, Plus, ChevronDown, AlertCircle, RotateCcw
 } from 'lucide-react';
 import { useUGC, KnowledgeBaseEntry } from '../../context/UGCContext';
 import { resolveUrl } from '../../../../config/apiConfig';
+import { UGCOnboardingGuide } from '../UGCOnboardingGuide';
 
 export function DefaultUgcSidebar() {
+  const ugc = useUGC();
   const {
+    onboardingStep,
+    startOnboardingGuide,
     isMobile,
     setMobileTab,
     gallery,
@@ -27,6 +31,9 @@ export function DefaultUgcSidebar() {
     analyzeProduct,
     isAnalyzing,
     productAnalysis,
+    setProductAnalysis,
+    productScanError,
+    setProductScanError,
     refVideoFile,
     setRefVideoFile,
     refVideoUrl,
@@ -65,7 +72,8 @@ export function DefaultUgcSidebar() {
     isTestingApi,
     isUploadingKB,
     handleKBUpload
-  } = useUGC();
+  } = ugc;
+  const { trainedStrategy, setTrainedStrategy } = ugc as any;
 
   const [toolsOpen, setToolsOpen] = React.useState(false);
   const [activeToolTab, setActiveToolTab] = React.useState<'motion' | 'voice' | 'blueprint'>('motion');
@@ -78,15 +86,33 @@ export function DefaultUgcSidebar() {
 
   const uploadedRefCount = [characterImg, productImg, locationImg].filter(Boolean).length;
   const isGalleryBusy = Boolean(isGeneratingImage || isGeneratingVideo || isGeneratingMontageImg || thIsGeneratingImg);
+  const isStep3Or4 = onboardingStep === 3 || onboardingStep === 4;
 
   return (
-    <div className="space-y-1.5 md:space-y-3 font-sans">
-      <section className="rounded-xl md:rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-2 md:p-3">
+    <div
+      className={`space-y-1.5 md:space-y-3 font-sans transition-all duration-500 ease-out ${
+        isStep3Or4 ? 'opacity-40 blur-[1.5px] hover:opacity-90 hover:blur-0' : ''
+      }`}
+    >
+      {isMobile && (onboardingStep === 1 || onboardingStep === 2) && (
+        <UGCOnboardingGuide inlineMobile />
+      )}
+      <section className="rounded-xl md:rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-2 md:p-3 transition-all duration-500">
       <div className="flex items-center justify-between w-full mb-1.5 md:mb-2 gap-2">
         <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
           <Camera className="size-3.5 text-[#c8f135]" /> Reference Assets
         </h2>
         <div className="flex items-center gap-1.5 shrink-0">
+          {isMobile && !onboardingStep && (
+            <button
+              type="button"
+              onClick={startOnboardingGuide}
+              className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-neutral-300 hover:text-[#c8f135] cursor-pointer"
+            >
+              <Sparkles className="size-2.5 text-[#c8f135]" />
+              <span>Guide</span>
+            </button>
+          )}
           <span className="text-[10px] font-medium tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-md border border-[#c8f135]/20 font-mono">
             {isMobile ? `${uploadedRefCount}/3` : getImageCost()}
           </span>
@@ -113,8 +139,16 @@ export function DefaultUgcSidebar() {
       {/* Three fixed identity/product/location references; Image 4 is scene-specific in Multi-Ref video mode. */}
       <div className="grid grid-cols-3 items-start gap-1.5 md:gap-2">
         {/* Person */}
-        <div className="space-y-1">
-          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${characterImg ? 'border border-[#c8f135]/40' : 'border border-dashed border-white/[0.15]'}`}>
+        <div
+          className={`space-y-1 rounded-xl transition-all duration-500 ease-out ${
+            onboardingStep === 1
+              ? 'ring-2 ring-[#c8f135]/85 shadow-[0_0_22px_rgba(200,241,53,0.22)] bg-[#c8f135]/[0.05] p-1 -m-1'
+              : onboardingStep === 2
+                ? 'opacity-45 blur-[1px] hover:opacity-90 hover:blur-0'
+                : ''
+          }`}
+        >
+          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${characterImg ? 'border border-[#c8f135]/40' : onboardingStep === 1 ? 'border border-[#c8f135]/70' : 'border border-dashed border-white/[0.15]'}`}>
             <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'character')} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
             {characterImg ? (
               <>
@@ -129,25 +163,44 @@ export function DefaultUgcSidebar() {
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-neutral-400 group-hover:text-[#c8f135] transition-colors">
+              <div className={`flex flex-col items-center gap-1 transition-colors ${onboardingStep === 1 ? 'text-[#c8f135]' : 'text-neutral-400 group-hover:text-[#c8f135]'}`}>
                 <User className="size-5 md:size-4" />
                 <span className="text-[11px] font-medium md:hidden">Person</span>
+                {onboardingStep === 1 && (
+                  <span className="text-[9px] font-semibold text-[#c8f135]/90 px-1 text-center leading-tight">
+                    Selfie / Gallery
+                  </span>
+                )}
               </div>
             )}
           </div>
-          <p className="hidden md:block text-[10px] text-center font-medium text-neutral-300">1. Person</p>
+          <p className={`hidden md:block text-[10px] text-center font-medium ${onboardingStep === 1 ? 'text-[#c8f135] font-semibold' : 'text-neutral-300'}`}>1. Person</p>
         </div>
 
         {/* Product */}
-        <div className="space-y-1">
-          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${productImg ? 'border border-[#c8f135]/40' : 'border border-dashed border-white/[0.15]'}`}>
+        <div
+          className={`space-y-1 rounded-xl transition-all duration-500 ease-out ${
+            onboardingStep === 2
+              ? 'ring-2 ring-[#c8f135]/85 shadow-[0_0_22px_rgba(200,241,53,0.22)] bg-[#c8f135]/[0.05] p-1 -m-1'
+              : onboardingStep === 1
+                ? 'opacity-45 blur-[1px] hover:opacity-90 hover:blur-0'
+                : ''
+          }`}
+        >
+          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${productImg ? 'border border-[#c8f135]/40' : onboardingStep === 2 ? 'border border-[#c8f135]/70' : 'border border-dashed border-white/[0.15]'}`}>
             <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'product')} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
             {productImg ? (
               <>
                 <img src={resolveUrl(productImg.url)} alt="Product" className="w-full h-full object-contain" />
                 <button
                   type="button"
-                  onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setProductImg(null); }}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    ev.preventDefault();
+                    setProductImg(null);
+                    setProductAnalysis(null);
+                    setProductScanError(null);
+                  }}
                   aria-label="Remove product image"
                   className="absolute top-1.5 right-1.5 z-20 size-5 rounded-full bg-black/85 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer touch-manipulation"
                 >
@@ -155,17 +208,28 @@ export function DefaultUgcSidebar() {
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-neutral-400 group-hover:text-[#c8f135] transition-colors">
+              <div className={`flex flex-col items-center gap-1 transition-colors ${onboardingStep === 2 ? 'text-[#c8f135]' : 'text-neutral-400 group-hover:text-[#c8f135]'}`}>
                 <Package className="size-5 md:size-4" />
                 <span className="text-[11px] font-medium md:hidden">Product</span>
+                {onboardingStep === 2 && (
+                  <span className="text-[9px] font-semibold text-[#c8f135]/90 px-1 text-center leading-tight">
+                    Upload Product
+                  </span>
+                )}
               </div>
             )}
           </div>
-          <p className="hidden md:block text-[10px] text-center font-medium text-neutral-300">2. Product</p>
+          <p className={`hidden md:block text-[10px] text-center font-medium ${onboardingStep === 2 ? 'text-[#c8f135] font-semibold' : 'text-neutral-300'}`}>2. Product</p>
         </div>
 
         {/* Stage */}
-        <div className="space-y-1">
+        <div
+          className={`space-y-1 transition-all duration-500 ease-out ${
+            onboardingStep === 1 || onboardingStep === 2
+              ? 'opacity-45 blur-[1px] hover:opacity-90 hover:blur-0'
+              : ''
+          }`}
+        >
           <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${locationImg ? 'border border-[#c8f135]/40' : 'border border-dashed border-white/[0.15]'}`}>
             <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'location')} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
             {locationImg ? (
@@ -191,20 +255,54 @@ export function DefaultUgcSidebar() {
         </div>
       </div>
 
-      {/* Mobile full-width Scan Product CTA directly under compact 3-slot grid when a product is uploaded */}
+      {/* Mobile full-width Scan Product status / error + retry CTA directly under 3-slot grid */}
       {isMobile && productImg && (
-        <button
-          type="button"
-          onClick={() => void analyzeProduct()}
-          disabled={isAnalyzing}
-          className="mt-2 w-full min-h-8 flex items-center justify-center gap-1.5 rounded-xl border border-[#c8f135]/30 bg-[#c8f135]/10 hover:bg-[#c8f135]/20 px-3 py-1.5 text-[11px] font-semibold text-[#d9ff72] disabled:opacity-50 cursor-pointer touch-manipulation active:scale-[0.99] transition-all"
-        >
-          {isAnalyzing ? <Loader2 className="size-3 animate-spin" /> : <Search className="size-3" />}
-          <span>{isAnalyzing ? 'Scanning Product...' : productAnalysis ? 'Re-Scan Product' : 'Scan Product Details'}</span>
-        </button>
+        <div className="mt-2 space-y-1.5">
+          {productScanError && !isAnalyzing && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200">
+              <AlertCircle className="size-3.5 text-rose-400 shrink-0 mt-0.5" />
+              <span className="flex-1 leading-snug">{productScanError}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => void analyzeProduct()}
+            disabled={isAnalyzing}
+            className={`w-full min-h-8 flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50 cursor-pointer touch-manipulation active:scale-[0.99] transition-all ${
+              productScanError && !isAnalyzing
+                ? 'border-rose-400/45 bg-rose-500/15 hover:bg-rose-500/25 text-rose-100'
+                : 'border-[#c8f135]/30 bg-[#c8f135]/10 hover:bg-[#c8f135]/20 text-[#d9ff72]'
+            }`}
+          >
+            {isAnalyzing ? (
+              <Loader2 className="size-3 animate-spin" />
+            ) : productScanError ? (
+              <RotateCcw className="size-3" />
+            ) : (
+              <Search className="size-3" />
+            )}
+            <span>
+              {isAnalyzing
+                ? 'Auto-Scanning Product...'
+                : productScanError
+                ? 'Retry Product Scan'
+                : productAnalysis
+                ? 'Re-Scan Product'
+                : 'Scan Product Details'}
+            </span>
+          </button>
+        </div>
       )}
       </section>
 
+      {/* Softly dim lower optional sections while guided onboarding focuses on Reference Assets */}
+      <div
+        className={`space-y-1.5 md:space-y-3 transition-all duration-500 ease-out ${
+          onboardingStep === 1 || onboardingStep === 2
+            ? 'opacity-40 blur-[1.5px] hover:opacity-90 hover:blur-0'
+            : ''
+        }`}
+      >
       {/* Product Scan section (on mobile, shows notes once scanned; button lives under Product slot) */}
       <section className={`space-y-2.5 rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-3 ${isMobile && !productAnalysis ? 'hidden' : ''}`}>
         <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
@@ -217,18 +315,29 @@ export function DefaultUgcSidebar() {
             disabled={isAnalyzing || !productImg}
             className={`w-full py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
               isAnalyzing
-                ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed'
+                ? 'bg-neutral-800 text-neutral-300 cursor-not-allowed'
                 : !productImg
                 ? 'bg-neutral-800/50 text-neutral-600 cursor-not-allowed border border-white/[0.05]'
+                : productScanError
+                ? 'bg-rose-500/15 border border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
                 : 'bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#c8f135] hover:bg-[#c8f135] hover:text-black'
             }`}
           >
             {isAnalyzing ? (
-              <><Loader2 className="size-3.5 animate-spin" /> Scanning</>
+              <><Loader2 className="size-3.5 animate-spin text-[#c8f135]" /> Scanning Product...</>
+            ) : productScanError ? (
+              <><RotateCcw className="size-3.5" /> Retry Product Scan</>
             ) : (
               <><Search className="size-3.5" /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>
             )}
           </button>
+        )}
+
+        {!isMobile && productScanError && !isAnalyzing && (
+          <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200">
+            <AlertCircle className="size-3.5 text-rose-400 shrink-0 mt-0.5" />
+            <span className="leading-snug">{productScanError}</span>
+          </div>
         )}
 
         {productAnalysis && (
@@ -621,67 +730,106 @@ export function DefaultUgcSidebar() {
         </AnimatePresence>
       </motion.div>
 
-      {/* Admin KB */}
-      {isAdmin && !isMobile && (
-        <section className="space-y-3 rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-[#c8f135] flex items-center gap-1.5">
-              <BrainCircuit className="size-3.5" /> Viral DNA Strategy
-            </h2>
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={trainAgent}
-                disabled={isTraining || knowledgeBase.length === 0}
-                className="text-[10px] font-medium px-2 py-1 rounded-lg bg-[#c8f135]/10 border border-[#c8f135]/20 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors disabled:opacity-30 cursor-pointer"
-              >
-                {isTraining ? 'Building' : 'Build Strategy'}
-              </button>
+      {/* Viral DNA Strategy — Available to all users to upload & learn script skills */}
+      <section className="space-y-2.5 rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold text-[#c8f135] flex items-center gap-1.5">
+            <BrainCircuit className="size-3.5" /> Viral DNA Strategy
+          </h2>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void trainAgent()}
+              disabled={isTraining || knowledgeBase.length === 0}
+              className="text-[10px] font-medium px-2 py-1 rounded-lg bg-[#c8f135]/10 border border-[#c8f135]/20 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors disabled:opacity-30 cursor-pointer flex items-center gap-1"
+            >
+              {isTraining && <Loader2 className="size-2.5 animate-spin" />}
+              <span>{isTraining ? 'Learning...' : trainedStrategy ? 'Rebuild' : 'Build Strategy'}</span>
+            </button>
+            {isAdmin && (
               <button
                 type="button"
                 onClick={testApiConnection}
                 disabled={isTestingApi}
-                className="text-[10px] font-medium px-2 py-1 rounded-lg bg-[#c8f135]/10 border border-[#c8f135]/20 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors disabled:opacity-30 cursor-pointer"
+                className="text-[10px] font-medium px-2 py-1 rounded-lg bg-white/[0.05] border border-white/[0.1] text-neutral-300 hover:text-white transition-colors disabled:opacity-30 cursor-pointer"
               >
                 {isTestingApi ? 'Testing' : 'Test AI'}
               </button>
-            </div>
-          </div>
-          <div className="relative group w-full py-5 bg-neutral-950 border border-dashed border-white/[0.1] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-[#c8f135]/40 transition-colors">
-            <input type="file" multiple accept=".txt,.md,.pdf" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleKBUpload(e)} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
-            {isUploadingKB ? (
-              <Loader2 className="size-4 text-[#c8f135] animate-spin" />
-            ) : (
-              <>
-                <Plus className="size-4 text-neutral-400 group-hover:text-[#c8f135] transition-colors" />
-                <span className="text-[11px] font-medium text-neutral-400 group-hover:text-white mt-1 transition-colors">
-                  Add Script Examples
-                </span>
-              </>
             )}
           </div>
-          <p className="text-[11px] text-neutral-400 leading-relaxed">
-            Add TXT, MD, or PDF examples. Build Strategy summarizes hook, pacing, emotion, and CTA patterns for future scripts in this browser.
-          </p>
-          {knowledgeBase.length > 0 && (
-            <div className="space-y-1.5 max-h-[100px] overflow-y-auto custom-scrollbar">
-              {knowledgeBase.map((kb) => (
-                <div key={kb.id} className="flex items-center justify-between px-2 py-1.5 bg-white/[0.05] rounded-lg">
-                  <span className="text-[11px] text-neutral-300 truncate font-medium">{kb.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => setKnowledgeBase((prev: KnowledgeBaseEntry[]) => prev.filter((item: KnowledgeBaseEntry) => item.id !== kb.id))}
-                    aria-label={`Remove ${kb.name}`}
-                    className="text-neutral-500 hover:text-red-400 transition-colors ml-1 shrink-0 cursor-pointer"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                </div>
-              ))}
+        </div>
+
+        <div className="relative group w-full py-4 bg-neutral-950 border border-dashed border-white/[0.12] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-[#c8f135]/45 transition-colors">
+          <input
+            type="file"
+            multiple
+            accept=".txt,.md,.pdf"
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleKBUpload(e)}
+            className="absolute inset-0 opacity-0 cursor-pointer z-10"
+          />
+          {isUploadingKB || isTraining ? (
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#c8f135]">
+              <Loader2 className="size-3.5 animate-spin" />
+              <span>{isUploadingKB ? 'Reading Script File...' : 'Learning Viral DNA...'}</span>
             </div>
+          ) : (
+            <>
+              <Plus className="size-4 text-neutral-400 group-hover:text-[#c8f135] transition-colors" />
+              <span className="text-[11px] font-medium text-neutral-300 group-hover:text-white mt-1 transition-colors">
+                Upload Script Skills (TXT, MD, PDF)
+              </span>
+            </>
           )}
-        </section>
-      )}
+        </div>
+
+        <p className="text-[11px] text-neutral-400 leading-relaxed">
+          Upload script examples or skill docs. AI automatically learns your hook, pacing, tone, and CTA patterns and applies them to every script you generate.
+        </p>
+
+        {knowledgeBase.length > 0 && (
+          <div className="space-y-1.5 max-h-[110px] overflow-y-auto custom-scrollbar">
+            {knowledgeBase.map((kb: KnowledgeBaseEntry) => (
+              <div key={kb.id} className="flex items-center justify-between px-2 py-1.5 bg-white/[0.05] rounded-lg">
+                <span className="text-[11px] text-neutral-300 truncate font-medium">{kb.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setKnowledgeBase((prev: KnowledgeBaseEntry[]) => prev.filter((item: KnowledgeBaseEntry) => item.id !== kb.id))}
+                  aria-label={`Remove ${kb.name}`}
+                  className="text-neutral-500 hover:text-red-400 transition-colors ml-1 shrink-0 cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {trainedStrategy && (
+          <div className="rounded-xl border border-[#c8f135]/25 bg-[#c8f135]/[0.05] px-2.5 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-semibold text-[#d9ff72] flex items-center gap-1">
+                <Sparkles className="size-3" /> Viral DNA Active
+              </span>
+              <button
+                type="button"
+                onClick={() => setTrainedStrategy?.('')}
+                className="text-[10px] text-neutral-400 hover:text-rose-300 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+            <details className="mt-1">
+              <summary className="cursor-pointer text-[10.5px] text-neutral-400 hover:text-white">
+                View learned script strategy
+              </summary>
+              <p className="mt-1.5 text-[10.5px] text-neutral-300 whitespace-pre-wrap leading-relaxed max-h-[140px] overflow-y-auto custom-scrollbar">
+                {trainedStrategy}
+              </p>
+            </details>
+          </div>
+        )}
+      </section>
+      </div>
     </div>
   );
 }

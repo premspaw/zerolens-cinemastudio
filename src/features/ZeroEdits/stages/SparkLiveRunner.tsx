@@ -449,7 +449,7 @@ export default function SparkLiveRunner({
             ? undefined
             : {
                 aspectRatio,
-                width: "min(100%, calc((100dvh - 210px) * 9 / 16))",
+                width: "min(100%, calc(var(--preview-video-max-h, calc(100dvh - 210px)) * 9 / 16))",
               }
         }
       >

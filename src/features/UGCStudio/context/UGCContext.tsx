@@ -102,6 +102,8 @@ export interface UGCContextType {
   setProductTags: (v: string[]) => void;
   productAnalysis: { productName?: string; description?: string; keyBenefits?: string[]; targetAudience?: string; useCases?: string[] } | null;
   setProductAnalysis: (v: any) => void;
+  productScanError: string | null;
+  setProductScanError: (v: string | null) => void;
   userPrompt: string;
   setUserPrompt: (v: string) => void;
 
@@ -337,7 +339,7 @@ export interface UGCContextType {
   getCurrentCost: (isMontage?: boolean, customDuration?: number) => number;
 
   // ── Extended States & Handlers ──────────────────────────────────────────
-  analyzeProduct: () => Promise<void>;
+  analyzeProduct: (uploadedProduct?: { url?: string; file?: File }) => Promise<any>;
   handleImageUpload: (e: React.ChangeEvent<HTMLInputElement>, type: 'character' | 'product' | 'location' | 'generated' | 'podcastHost1' | 'podcastHost2' | 'podcastProduct') => void;
   sourceVideo: { url: string; file: File } | null;
   setSourceVideo: (v: { url: string; file: File } | null) => void;
@@ -421,6 +423,12 @@ export interface UGCContextType {
   sceneContext: string;
   setSceneContext: (v: string) => void;
   resetSidebarTimer: () => void;
+
+  // ── Guided Onboarding (subtle 4-step tour) ──────────────────────────────
+  onboardingStep: 1 | 2 | 3 | 4 | null;
+  setOnboardingStep: (step: 1 | 2 | 3 | 4 | null) => void;
+  startOnboardingGuide: () => void;
+  dismissOnboardingGuide: () => void;
 }
 
 // ── Context creation ──────────────────────────────────────────────────────────

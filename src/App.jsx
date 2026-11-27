@@ -1,4 +1,5 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
+import { motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { Layout } from './components/pages/Layout';
 import { supabase } from './lib/supabase';
@@ -255,6 +256,7 @@ const IS_LOCALHOST = typeof window !== 'undefined' && (
 function App() {
   const activeTab = useAppStore(state => state.activeTab)
   const setActiveTab = useAppStore(state => state.setActiveTab)
+  const [hasVisitedEdits, setHasVisitedEdits] = useState(() => activeTab === 'edits')
   const [user, setUser] = useState(null)
   const [authChecked, setAuthChecked] = useState(false)
   const [isRecoveringPassword, setIsRecoveringPassword] = useState(false)
@@ -308,6 +310,12 @@ function App() {
       }
     }
   }, [activeTab, isAdmin, setActiveTab]);
+
+  useEffect(() => {
+    if (activeTab === 'edits') {
+      setHasVisitedEdits(true);
+    }
+  }, [activeTab]);
 
   // 1. Sync URL path -> activeTab on mount (initial load)
   const hasSyncedInitialUrlRef = React.useRef(false);
@@ -492,16 +500,26 @@ function App() {
   };
 
   const handleQuickUgc = (draft) => {
-    useAppStore.getState().setPendingLandingUgcDraft(draft);
+    const hasDraftMediaOrPrompt = Boolean(
+      draft &&
+        !draft.openStudioGuide &&
+        (draft.productDataUrl || draft.selfieDataUrl || draft.locationDataUrl || draft.prompt)
+    );
+    if (hasDraftMediaOrPrompt) {
+      useAppStore.getState().setPendingLandingUgcDraft(draft);
+    } else {
+      try {
+        sessionStorage.setItem('zerolens_start_ugc_guide', '1');
+      } catch {
+        // Ignore storage errors in private browsing
+      }
+    }
     if (user) {
       setActiveTab('ugc');
       return;
     }
-    useAppStore.getState().showToast?.(
-      'Free Trial: Please sign in to generate your free sample video!',
-      'info'
-    );
-    setShowingAuthModal(true);
+    // Directly open the full Sign In page without intermediate prompt/modal
+    setActiveTab('auth');
   };
 
   const routeAfterSignIn = async (authUser) => {
@@ -537,12 +555,18 @@ function App() {
         useAppStore.getState().setPendingLandingUgcDraft(draft);
       }
     }
-    if (draft) {
+    let wantsUgcGuide = false;
+    try {
+      wantsUgcGuide = sessionStorage.getItem('zerolens_start_ugc_guide') === '1';
+    } catch {
+      wantsUgcGuide = false;
+    }
+    if (draft || wantsUgcGuide) {
       setActiveTab('ugc');
       return;
     }
     if (activeTab === 'home' || activeTab === 'auth') {
-      setActiveTab('image');
+      setActiveTab('ugc');
     }
   };
 
@@ -620,7 +644,7 @@ function App() {
       case 'pipeline-c':
         return <StylesPage layoutMode="template-studio" />;
       case 'edits':
-        return <EditsPage />;
+        return null;
       case 'mobile-record':
         return <EditsMobileRecordPage />;
       case 'remix':
@@ -649,11 +673,34 @@ function App() {
   return (
     <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
       <div className={getContainerClass()}>
-        <StudioErrorBoundary key={activeTab}>
-          <Suspense fallback={<StudioLoader />}>
-            {renderTabContent()}
-          </Suspense>
-        </StudioErrorBoundary>
+        {/* Keep AI Reel Editor / Animator mounted once visited so in-progress video generations survive switching tabs/pages */}
+        {hasVisitedEdits && (
+          <div
+            className={activeTab === 'edits' ? 'h-full w-full' : 'hidden'}
+            aria-hidden={activeTab !== 'edits'}
+          >
+            <StudioErrorBoundary key="edits-persistent">
+              <Suspense fallback={<StudioLoader />}>
+                <EditsPage isPageVisible={activeTab === 'edits'} />
+              </Suspense>
+            </StudioErrorBoundary>
+          </div>
+        )}
+        {activeTab !== 'edits' && (
+          <motion.div
+            key={activeTab}
+            initial={activeTab === 'home' ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="h-full w-full"
+          >
+            <StudioErrorBoundary key={activeTab}>
+              <Suspense fallback={<StudioLoader />}>
+                {renderTabContent()}
+              </Suspense>
+            </StudioErrorBoundary>
+          </motion.div>
+        )}
       </div>
 
       {isRecoveringPassword && (

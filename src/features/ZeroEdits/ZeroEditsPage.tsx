@@ -28,7 +28,11 @@ import { useAppStore } from "../../store";
 import { getApiUrl } from "../../config/apiConfig";
 import { loadPhoneTakeFromCache, deletePhoneTakeFromCache } from "./lib/phoneTakeCache";
 
-export default function ZeroEditsPage() {
+export interface ZeroEditsPageProps {
+  isPageVisible?: boolean;
+}
+
+export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPageProps = {}) {
   const { recordPageActivity } = useZeeBrain();
   const studio = useZeroEditsStudio();
   const storeIsAdmin = useAppStore((s: any) => s.isAdmin);
@@ -91,7 +95,7 @@ export default function ZeroEditsPage() {
 
   // Keep mobile prompt & script boxes cleanly above the on-screen virtual keyboard (iOS Safari + Android Chrome)
   React.useEffect(() => {
-    if (typeof window === "undefined" || isDesktopViewport) {
+    if (typeof window === "undefined" || isDesktopViewport || !isPageVisible) {
       setMobileKeyboardViewport({ open: false, top: 0, height: 0 });
       return;
     }
@@ -151,7 +155,32 @@ export default function ZeroEditsPage() {
       document.removeEventListener("focusin", handleFocusIn);
       document.removeEventListener("focusout", handleFocusOut);
     };
-  }, [isDesktopViewport]);
+  }, [isDesktopViewport, isPageVisible]);
+
+  // Notify the user when a background animation/edit finishes while they are viewing another tab,
+  // and guard against accidental browser reload while a generation is actively running.
+  const wasGeneratingRef = React.useRef(false);
+  const isBusyGenerating = Boolean(studio.isGenerating || studio.isGeneratingCode);
+
+  React.useEffect(() => {
+    if (wasGeneratingRef.current && !isBusyGenerating && !isPageVisible) {
+      useAppStore.getState().showToast?.(
+        "Your animation is ready in AI Reel Editor!",
+        "success"
+      );
+    }
+    wasGeneratingRef.current = isBusyGenerating;
+  }, [isBusyGenerating, isPageVisible]);
+
+  React.useEffect(() => {
+    if (!isBusyGenerating || typeof window === "undefined") return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isBusyGenerating]);
 
   React.useEffect(() => {
     if (mobileEditTab === "preview") {
@@ -884,6 +913,7 @@ export default function ZeroEditsPage() {
                   setActiveBeat={studio.setActiveBeat}
                   isPlaying={
                     studio.isPlaying &&
+                    isPageVisible &&
                     mobileEditTab === "preview" &&
                     !studio.isCodeModalOpen &&
                     !studio.isExportModalOpen
@@ -1079,6 +1109,7 @@ export default function ZeroEditsPage() {
                 setActiveBeat={studio.setActiveBeat}
                 isPlaying={
                   studio.isPlaying &&
+                  isPageVisible &&
                   !studio.isCodeModalOpen &&
                   !studio.isExportModalOpen &&
                   !studio.isMobilePreviewOpen &&

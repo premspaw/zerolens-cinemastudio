@@ -750,7 +750,10 @@ export default function PreviewCard({
           className="relative mx-auto overflow-hidden rounded-[20px] border-2 border-[#1E2028] bg-[#0B0C10] shadow-[0_18px_50px_-22px_rgba(0,0,0,0.6)]"
           style={{
             aspectRatio: aspectRatio === "16:9" ? "16/9" : "9/16",
-            width: aspectRatio === "16:9" ? "100%" : "min(100%, calc((100dvh - 210px) * 9 / 16))",
+            width:
+              aspectRatio === "16:9"
+                ? "100%"
+                : "min(100%, calc(var(--preview-video-max-h, calc(100dvh - 210px)) * 9 / 16))",
           }}
         >
           <video
@@ -968,8 +971,12 @@ export default function PreviewCard({
 
   return (
     <div
-      className={`aspect-[9/16] w-full rounded-[22px] border-2 ${isGenerating ? "border-[#1E2028] bg-[#0B0C10]" : "border-[#2A2E3D]"} shadow-[0_18px_50px_-22px_rgba(0,0,0,0.35)] overflow-hidden relative ${textColor} ${compact ? "scale-[0.98]" : ""}`}
-      style={{ perspective: "1000px", backgroundColor: isGenerating ? "#0B0C10" : cardBg }}
+      className={`aspect-[9/16] mx-auto rounded-[22px] border-2 ${isGenerating ? "border-[#1E2028] bg-[#0B0C10]" : "border-[#2A2E3D]"} shadow-[0_18px_50px_-22px_rgba(0,0,0,0.35)] overflow-hidden relative ${textColor} ${compact ? "scale-[0.98]" : ""}`}
+      style={{
+        perspective: "1000px",
+        backgroundColor: isGenerating ? "#0B0C10" : cardBg,
+        width: "min(100%, calc(var(--preview-video-max-h, calc(100dvh - 210px)) * 9 / 16))",
+      }}
     >
       {isPaper && (
         <div

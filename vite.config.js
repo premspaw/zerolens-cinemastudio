@@ -54,9 +54,30 @@ function mediapipeWasmPlugin() {
   }
 }
 
+/**
+ * Converts Vite's emitted main CSS <link rel="stylesheet"> into a non-blocking
+ * preload-and-swap tag with a <noscript> fallback to eliminate render-blocking CSS
+ * on the critical path (Lighthouse LCP/FCP optimization).
+ */
+function deferMainCssPlugin() {
+  return {
+    name: 'defer-main-css',
+    enforce: 'post',
+    transformIndexHtml(html) {
+      return html.replace(
+        /<link\s+rel="stylesheet"\s+(crossorigin\s+)?href="(\/assets\/[^"]+\.css)"\s*\/?>/gi,
+        (_match, crossoriginAttr, href) => {
+          const co = crossoriginAttr ? 'crossorigin ' : '';
+          return `<link rel="preload" as="style" ${co}href="${href}" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" ${co}href="${href}"></noscript>`;
+        }
+      );
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), mediapipeWasmPlugin()],
+  plugins: [react(), mediapipeWasmPlugin(), deferMainCssPlugin()],
   optimizeDeps: {
     include: ['react', 'react-dom', 'react-dom/client', 'zustand'],
     exclude: ['@mediapipe/tasks-vision'],

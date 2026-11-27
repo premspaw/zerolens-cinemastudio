@@ -1,5 +1,4 @@
 import { useState, useEffect, Suspense, lazy } from 'react'
-import { motion } from 'framer-motion'
 import { Sidebar } from '../panels/Sidebar'
 import { MobileNav } from '../panels/MobileNav'
 import { useAppStore } from '../../store'
@@ -226,11 +225,7 @@ export function Layout({ children, activeTab, setActiveTab }) {
 
             <main className={`flex-1 min-h-0 relative transition-all duration-300 ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} ${hideMobileNav ? 'pb-0' : 'pb-[58px] md:pb-0'}`}>
                 <div className="absolute inset-0 bg-black -z-10 pointer-events-none" />
-                <motion.div
-                    key={activeTab}
-                    initial={activeTab === 'home' ? false : { opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.25 }}
+                <div
                     className={
                         FULL_BLEED_TABS.has(activeTab)
                             ? (activeTab === 'edits' ? "w-full min-h-full" : "w-full h-full")
@@ -238,7 +233,7 @@ export function Layout({ children, activeTab, setActiveTab }) {
                     }
                 >
                     {children}
-                </motion.div>
+                </div>
             </main>
 
             {/* Mobile Navigation (hidden while typing/keyboard open so it never covers the chat bar) */}

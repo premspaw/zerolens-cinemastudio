@@ -2648,23 +2648,25 @@ Return ONLY valid JSON.`
             if (parts && Array.isArray(parts)) {
                 console.log(`[UGC AI API] Proxying general content generation: requestedModel=${model}`);
                 
-                // Map custom model tags to a stable, supported model name
+                // Map product scan & UGC analysis onto the new Vertex AI global/regional model ladder
+                const cleanRequested = String(model || '').toLowerCase();
                 let mappedModel = 'gemini-3.8-flash';
-                if (model) {
-                    const cleanModel = String(model).toLowerCase();
-                    if (cleanModel.includes('3.8')) {
-                        mappedModel = 'gemini-3.8-flash';
-                    } else if (cleanModel.includes('3.1-pro') || cleanModel.includes('3.1')) {
-                        mappedModel = 'gemini-3.1-pro-preview';
-                    } else if (cleanModel.includes('3.5-flash') || cleanModel.includes('3.5')) {
-                        mappedModel = 'gemini-3.5-flash';
-                    } else if (cleanModel.includes('2.5-flash')) {
-                        mappedModel = 'gemini-2.5-flash';
-                    } else {
-                        mappedModel = model;
-                    }
+                if (cleanRequested.includes('4-neon')) {
+                    mappedModel = 'gemini-4-neon';
+                } else if (cleanRequested.includes('4-hydrogen')) {
+                    mappedModel = 'gemini-4-hydrogen';
+                } else if (cleanRequested.includes('3.8')) {
+                    mappedModel = 'gemini-3.8-flash';
+                } else if (cleanRequested.includes('3.1-pro') || cleanRequested.includes('3.1')) {
+                    mappedModel = 'gemini-3.1-pro-preview';
+                } else if (cleanRequested.includes('3.5-flash') || cleanRequested.includes('3.5')) {
+                    mappedModel = 'gemini-3.5-flash';
+                } else if (cleanRequested.includes('2.5-flash')) {
+                    mappedModel = 'gemini-2.5-flash';
+                } else if (model) {
+                    mappedModel = model;
                 }
-                console.log(`[UGC AI API] Mapped model to stable identifier: ${mappedModel}`);
+                console.log(`[UGC AI API] Mapped model to stable identifier: ${mappedModel} (fastProductScan=${Boolean(fastProductScan)})`);
 
                 // Format parts to ensure strict SDK structure
                 const formattedParts = parts.map(part => {
@@ -2685,17 +2687,40 @@ Return ONLY valid JSON.`
                     return part;
                 });
 
-                // Product scans use a fast vision model and should not spend
-                // time walking the general-purpose model fallback ladder.
-                const candidateModels = fastProductScan
-                    ? [mappedModel]
-                    : Array.from(new Set([
-                        mappedModel,
-                        'gemini-3.8-flash',
-                        'gemini-3.1-pro-preview',
-                        'gemini-3.5-flash',
-                        'gemini-2.5-flash'
-                    ])).filter(Boolean);
+                // Vertex AI model+location attempts (new Gemini 3.8 / 4 / 2.5 API)
+                const vertexAttempts = fastProductScan
+                    ? [
+                        { model: mappedModel, location: mappedModel.includes('2.5') ? 'us-central1' : 'global' },
+                        { model: 'gemini-3.8-flash', location: 'global' },
+                        { model: 'gemini-4-neon', location: 'global' },
+                        { model: 'gemini-2.5-flash', location: 'global' },
+                        { model: 'gemini-2.5-flash', location: 'us-central1' },
+                        { model: 'gemini-4-hydrogen', location: 'global' },
+                    ]
+                    : [
+                        { model: mappedModel, location: mappedModel.includes('2.5') ? 'us-central1' : 'global' },
+                        { model: 'gemini-3.8-flash', location: 'global' },
+                        { model: 'gemini-4-neon', location: 'global' },
+                        { model: 'gemini-2.5-flash', location: 'global' },
+                        { model: 'gemini-2.5-flash', location: 'us-central1' },
+                        { model: 'gemini-3.1-pro-preview', location: 'global' },
+                        { model: 'gemini-3.5-flash', location: 'global' },
+                    ];
+
+                // Deduplicate model+location pairs while preserving order
+                const seenVertexAttempts = new Set();
+                const uniqueVertexAttempts = vertexAttempts.filter((a) => {
+                    const key = `${a.model}@${a.location}`;
+                    if (!a.model || seenVertexAttempts.has(key)) return false;
+                    seenVertexAttempts.add(key);
+                    return true;
+                });
+
+                // Studio API fallback models (only models published on Google AI Studio)
+                const studioCandidateModels = Array.from(new Set([
+                    'gemini-2.5-flash',
+                    'gemini-2.0-flash',
+                ]));
 
                 const apiKey = await resolveGoogleApiKey(req, userId, true);
                 const studioApiKey = resolveStudioApiKey(apiKey);
@@ -2703,89 +2728,103 @@ Return ONLY valid JSON.`
                 let responseText = '';
                 let lastError = null;
 
-                // 1. Collect clients to try (Primary Vertex/Studio client first, then direct Studio fallback client)
-                const clientsToTry = [];
-                try {
-                    const primaryClient = getGeminiClient(apiKey);
-                    if (primaryClient) clientsToTry.push({ name: 'primary', client: primaryClient });
-                } catch (e) {
-                    console.warn('[UGC AI API] Primary client init failed:', e.message);
+                const extractTextFromSdk = (resObj) => {
+                    if (!resObj) return '';
+                    if (typeof resObj.text === 'string') return resObj.text;
+                    if (typeof resObj.text === 'function') return resObj.text();
+                    if (resObj.response && typeof resObj.response.text === 'function') return resObj.response.text();
+                    if (resObj.response && typeof resObj.response.text === 'string') return resObj.response.text;
+                    const partsArr = resObj.candidates?.[0]?.content?.parts;
+                    if (Array.isArray(partsArr)) {
+                        return partsArr.map((p) => p?.text || '').join('');
+                    }
+                    return '';
+                };
+
+                // 1. Primary: Vertex AI via getGeminiClient (routes global & us-central1 cleanly)
+                for (const { model: candidateModel, location: targetLocation } of uniqueVertexAttempts) {
+                    let targetClient = null;
+                    try {
+                        targetClient = getGeminiClient(apiKey, targetLocation);
+                    } catch (e) {
+                        console.warn(`[UGC AI API] Primary client init (${targetLocation}) failed:`, e.message);
+                        continue;
+                    }
+                    if (!targetClient) continue;
+
+                    try {
+                        console.log(`[UGC AI API] Attempting Vertex generation: model=${candidateModel}, location=${targetLocation}`);
+                        const payload = {
+                            model: candidateModel,
+                            contents: [{ role: 'user', parts: formattedParts }]
+                        };
+                        if (generationConfig) {
+                            payload.config = generationConfig;
+                        }
+                        const result = await targetClient.models.generateContent(payload);
+                        const txt = extractTextFromSdk(result);
+                        if (txt && txt.trim()) {
+                            responseText = txt;
+                            console.log(`[UGC AI API] ✅ Generation succeeded with Vertex model=${candidateModel} (${targetLocation})`);
+                            break;
+                        }
+                    } catch (err) {
+                        lastError = err;
+                        console.warn(`[UGC AI API] Vertex failed (${candidateModel} @ ${targetLocation}):`, err.message);
+
+                        // Retry without strict responseSchema if schema caused the rejection
+                        if (generationConfig?.responseSchema && String(err?.message || '').toLowerCase().includes('schema')) {
+                            try {
+                                const fallbackPayload = {
+                                    model: candidateModel,
+                                    contents: [{ role: 'user', parts: formattedParts }],
+                                    config: generationConfig.responseMimeType ? { responseMimeType: generationConfig.responseMimeType } : undefined,
+                                };
+                                const resFallback = await targetClient.models.generateContent(fallbackPayload);
+                                const fbText = extractTextFromSdk(resFallback);
+                                if (fbText && fbText.trim()) {
+                                    responseText = fbText;
+                                    break;
+                                }
+                            } catch (_) {}
+                        }
+                    }
                 }
 
-                if (studioApiKey) {
+                // 2. Fallback: Direct Google AI Studio SDK with Studio-supported models
+                if (!responseText && studioApiKey) {
                     try {
                         const fallbackGenAI = new GoogleGenAI({ apiKey: studioApiKey });
-                        clientsToTry.push({ name: 'fallback-studio', client: fallbackGenAI });
+                        for (const candidateModel of studioCandidateModels) {
+                            try {
+                                console.log(`[UGC AI API] Attempting AI Studio fallback: model=${candidateModel}`);
+                                const payload = {
+                                    model: candidateModel,
+                                    contents: [{ role: 'user', parts: formattedParts }]
+                                };
+                                if (generationConfig) {
+                                    payload.config = generationConfig;
+                                }
+                                const result = await fallbackGenAI.models.generateContent(payload);
+                                const txt = extractTextFromSdk(result);
+                                if (txt && txt.trim()) {
+                                    responseText = txt;
+                                    console.log(`[UGC AI API] ✅ AI Studio fallback succeeded with model=${candidateModel}`);
+                                    break;
+                                }
+                            } catch (err) {
+                                lastError = err;
+                                console.warn(`[UGC AI API] AI Studio fallback failed (${candidateModel}):`, err.message);
+                            }
+                        }
                     } catch (e) {
                         console.warn('[UGC AI API] Fallback GoogleGenAI client init failed:', e.message);
                     }
                 }
 
-                // 2. Iterate through clients and candidate models
-                for (const { name: clientName, client: targetClient } of clientsToTry) {
-                    for (const candidateModel of candidateModels) {
-                        try {
-                            console.log(`[UGC AI API] Attempting generation with client=${clientName}, model=${candidateModel}`);
-                            const payload = {
-                                model: candidateModel,
-                                contents: [{ role: 'user', parts: formattedParts }]
-                            };
-
-                            if (generationConfig) {
-                                payload.config = generationConfig;
-                            }
-
-                            const result = await targetClient.models.generateContent(payload);
-
-                            if (result.text) {
-                                responseText = result.text;
-                            } else if (typeof result.text === 'function') {
-                                responseText = result.text();
-                            } else if (result.response && typeof result.response.text === 'function') {
-                                responseText = result.response.text();
-                            } else if (result.response && result.response.text) {
-                                responseText = result.response.text;
-                            } else if (result.candidates?.[0]?.content?.parts?.[0]?.text) {
-                                responseText = result.candidates[0].content.parts[0].text;
-                            }
-
-                            if (responseText && responseText.trim()) {
-                                console.log(`[UGC AI API] ✅ Generation succeeded with client=${clientName}, model=${candidateModel}`);
-                                break;
-                            }
-                        } catch (err) {
-                            lastError = err;
-                            console.warn(`[UGC AI API] Failed with client=${clientName}, model=${candidateModel}:`, err.message);
-                            
-                            // If schema validation or strict responseSchema caused an error, retry without config schema
-                            if (generationConfig?.responseSchema && String(err?.message || '').toLowerCase().includes('schema')) {
-                                try {
-                                    console.log(`[UGC AI API] Retrying without strict schema for model=${candidateModel}`);
-                                    const fallbackPayload = {
-                                        model: candidateModel,
-                                        contents: [{ role: 'user', parts: formattedParts }]
-                                    };
-                                    const resFallback = await targetClient.models.generateContent(fallbackPayload);
-                                    let fbText = '';
-                                    if (resFallback.text) fbText = resFallback.text;
-                                    else if (typeof resFallback.text === 'function') fbText = resFallback.text();
-                                    else if (resFallback.response?.text) fbText = typeof resFallback.response.text === 'function' ? resFallback.response.text() : resFallback.response.text;
-                                    else if (resFallback.candidates?.[0]?.content?.parts?.[0]?.text) fbText = resFallback.candidates[0].content.parts[0].text;
-
-                                    if (fbText && fbText.trim()) {
-                                        responseText = fbText;
-                                        break;
-                                    }
-                                } catch (_) {}
-                            }
-                        }
-                    }
-                    if (responseText && responseText.trim()) break;
-                }
-
                 // 3. Fallback: Legacy GoogleGenerativeAI SDK if needed
-                if (!fastProductScan && !responseText && studioApiKey) {
-                    for (const candidateModel of candidateModels) {
+                if (!responseText && studioApiKey) {
+                    for (const candidateModel of studioCandidateModels) {
                         try {
                             console.log(`[UGC AI API] Attempting legacy GoogleGenerativeAI with model=${candidateModel}`);
                             const genAI = new GoogleGenerativeAI(studioApiKey);
@@ -2808,7 +2847,7 @@ Return ONLY valid JSON.`
                 }
 
                 // 4. Fallback: OpenAI Vision/Text if Google models fail
-                if (!fastProductScan && !responseText && (process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY)) {
+                if (!responseText && (process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY)) {
                     try {
                         console.log('[UGC AI API] Google models failed. Falling back to OpenAI (gpt-4o-mini)...');
                         const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY });

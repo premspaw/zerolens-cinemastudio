@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Check, ChevronDown, ChevronUp, Clock, Download, Film, FolderOpen, ImageDown, ImagePlus, LayoutGrid, Loader2, Maximize2, MessageSquare, Monitor, Pause, Play, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Trash2, Volume2, X } from 'lucide-react';
+import { Bot, Check, ChevronDown, ChevronUp, Clock, Download, FilePlus2, Film, FolderOpen, ImageDown, ImagePlus, LayoutGrid, Loader2, Maximize2, MessageSquare, Monitor, Pause, Play, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Trash2, Volume2, X } from 'lucide-react';
 import {
   Icon3DClapper,
   Icon3DMute,
@@ -986,8 +986,34 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 </div>
               </div>
 
-              {/* Right Group: Director Mode Selector (unified mobile + desktop) */}
-              <div className="relative shrink-0" data-dropup-menu="mode">
+              {/* Right Group: New + Delete + Director Mode Selector (unified mobile + desktop) */}
+              <div className="flex shrink-0 items-center gap-1.5">
+                {!busy && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy || startingNewStory}
+                      onClick={startNewStory}
+                      title="Start a new story"
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-[#d2ff58]/30 bg-[#d2ff58]/[0.08] px-2.5 text-[11px] font-semibold text-[#d2ff58] transition hover:border-[#d2ff58]/60 hover:bg-[#d2ff58]/[0.16] active:scale-95 cursor-pointer disabled:opacity-40"
+                    >
+                      {startingNewStory ? <Loader2 size={11} className="animate-spin" /> : <FilePlus2 size={12} />}
+                      <span className="hidden sm:inline">New</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(deletingStoryId) || (!workspace.activeStoryId && !workspace.topic && beats.length === 0 && !workspace.script)}
+                      onClick={() => deleteStory(workspace.activeStoryId)}
+                      title="Delete this storyboard"
+                      aria-label="Delete this storyboard"
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-white/[0.1] bg-white/[0.03] px-2.5 text-[11px] font-medium text-white/65 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200 active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                    >
+                      {deletingStoryId && deletingStoryId === workspace.activeStoryId ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={12} />}
+                      <span className="hidden sm:inline">Delete</span>
+                    </button>
+                  </>
+                )}
+                <div className="relative shrink-0" data-dropup-menu="mode">
                 <button
                   type="button"
                   disabled={busy}
@@ -1057,6 +1083,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                     </div>
                   </div>
                 )}
+                </div>
               </div>
             </div>
           )}

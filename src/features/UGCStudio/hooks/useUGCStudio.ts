@@ -182,6 +182,7 @@ export function useUGCStudio() {
 
   const [productTags, setProductTags] = useState<string[]>([]);
   const [productAnalysis, setProductAnalysis] = useState<{ productName?: string; description?: string; keyBenefits?: string[]; targetAudience?: string; useCases?: string[] } | null>(null);
+  const [productScanError, setProductScanError] = useState<string | null>(null);
   const [productDetails, setProductDetails] = useState('');
   const productAnalysisPromiseRef = useRef<Promise<any> | null>(null);
   const [locationDetails, setLocationDetails] = useState('');
@@ -409,12 +410,12 @@ export function useUGCStudio() {
   const setUserShorts = useAppStore(state => state.setUserShorts);
   const [adminPassword, setAdminPassword] = useState('');
 
-  const [freeVideoActive, setFreeVideoActive] = useState(() => hasFreeVideoAvailable(currentUserId, userProfile));
+  const [freeVideoActive, setFreeVideoActive] = useState(() => hasFreeVideoAvailable(currentUserId, userProfile as any));
   const [freeImagesLeft, setFreeImagesLeft] = useState(() => getFreeImagesRemaining(currentUserId));
 
   useEffect(() => {
     const handleUpdate = () => {
-      setFreeVideoActive(hasFreeVideoAvailable(currentUserId, userProfile));
+      setFreeVideoActive(hasFreeVideoAvailable(currentUserId, userProfile as any));
       setFreeImagesLeft(getFreeImagesRemaining(currentUserId));
     };
     handleUpdate();
@@ -447,12 +448,6 @@ export function useUGCStudio() {
     }, 600);
     return () => clearTimeout(timer);
   }, [trainedStrategy]);
-
-  useEffect(() => {
-    if ((userProfile as any)?.email === 'premspaw@gmail.com') {
-      setUserShorts(15000);
-    }
-  }, [userProfile]);
 
 
   const [sceneContext, setSceneContext] = useState('Studio (Default)');
@@ -500,6 +495,112 @@ export function useUGCStudio() {
   const [showVideoMontageOptions, setShowVideoMontageOptions] = useState(false);
   const [showLiveGuide, setShowLiveGuide] = useState(false);
   const [showPromptDropdown, setShowPromptDropdown] = useState(false);
+  const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4 | null>(null);
+  const onboardingStartedRef = useRef<string | null>(null);
+
+  const dismissOnboardingGuide = React.useCallback(() => {
+    setOnboardingStep(null);
+    try {
+      sessionStorage.removeItem('zerolens_start_ugc_guide');
+      if (currentUserId && currentUserId !== 'local_user') {
+        localStorage.setItem(`zerolens_ugc_guide_done_${currentUserId}`, '1');
+      } else {
+        localStorage.setItem('zerolens_ugc_guide_done_guest', '1');
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }, [currentUserId]);
+
+  const startOnboardingGuide = React.useCallback(() => {
+    setActiveTab('ugc');
+    setIsSidebarOpen(true);
+    setIsChatCollapsed(false);
+    setChatTab('script');
+    setMobileTab('controls');
+    setOnboardingStep(characterImg ? (productImg ? (script.trim() ? 4 : 3) : 2) : 1);
+    if (characterImg && productImg && script.trim()) {
+      setChatTab('video');
+    }
+  }, [characterImg, productImg, script]);
+
+  // Auto-start subtle guided onboarding after sign-in from Landing chat bar or first visit to empty UGC Studio
+  useEffect(() => {
+    if (pendingLandingUgcDraft || landingTrialStatus?.active) return;
+    let requestedFromLanding = false;
+    let alreadyCompleted = false;
+    try {
+      requestedFromLanding = sessionStorage.getItem('zerolens_start_ugc_guide') === '1';
+      const doneKey =
+        currentUserId && currentUserId !== 'local_user'
+          ? `zerolens_ugc_guide_done_${currentUserId}`
+          : 'zerolens_ugc_guide_done_guest';
+      alreadyCompleted = localStorage.getItem(doneKey) === '1';
+    } catch {
+      requestedFromLanding = false;
+    }
+
+    const shouldAutoStart =
+      requestedFromLanding ||
+      (currentUserId !== 'local_user' &&
+        !alreadyCompleted &&
+        rawGallery.length === 0 &&
+        !characterImg &&
+        !productImg);
+
+    if (!shouldAutoStart) return;
+    const triggerKey = `${currentUserId}:${requestedFromLanding ? 'landing' : 'first'}`;
+    if (onboardingStartedRef.current === triggerKey) return;
+    onboardingStartedRef.current = triggerKey;
+
+    try {
+      sessionStorage.removeItem('zerolens_start_ugc_guide');
+    } catch {
+      // Ignore storage errors
+    }
+
+    const timer = setTimeout(() => {
+      setActiveTab('ugc');
+      setIsSidebarOpen(true);
+      setIsChatCollapsed(false);
+      setChatTab('script');
+      setMobileTab('controls');
+      setOnboardingStep(1);
+    }, 320);
+
+    return () => clearTimeout(timer);
+  }, [currentUserId, pendingLandingUgcDraft, landingTrialStatus?.active, rawGallery.length, characterImg, productImg]);
+
+  // Smooth, unhurried auto-advance as user completes each step
+  useEffect(() => {
+    if (!onboardingStep) return;
+    if (activeTab !== 'ugc') {
+      setOnboardingStep(null);
+      return;
+    }
+    if (onboardingStep === 1 && characterImg) {
+      const t = setTimeout(() => setOnboardingStep(2), 450);
+      return () => clearTimeout(t);
+    }
+    if (onboardingStep === 2 && productImg) {
+      const t = setTimeout(() => {
+        setChatTab('script');
+        setIsChatCollapsed(false);
+        setOnboardingStep(3);
+      }, 500);
+      return () => clearTimeout(t);
+    }
+    if (onboardingStep === 3 && chatTab === 'video') {
+      setOnboardingStep(4);
+      return;
+    }
+    if (onboardingStep === 3 && script.trim().length >= 12) {
+      const t = setTimeout(() => {
+        setOnboardingStep(4);
+      }, 650);
+      return () => clearTimeout(t);
+    }
+  }, [onboardingStep, activeTab, characterImg, productImg, chatTab, script]);
 
   const handleScriptModelChange = (model: 'omni' = 'omni') => {
     setScriptModel('omni');
@@ -745,6 +846,8 @@ export function useUGCStudio() {
     setProductTags,
     productAnalysis,
     setProductAnalysis,
+    productScanError,
+    setProductScanError,
     productDetails,
     setProductDetails,
     productAnalysisPromiseRef,
@@ -1308,6 +1411,8 @@ export function useUGCStudio() {
     setProductTags,
     productAnalysis,
     setProductAnalysis,
+    productScanError,
+    setProductScanError,
     userPrompt,
     setUserPrompt,
     script,
@@ -1601,7 +1706,11 @@ export function useUGCStudio() {
     handleDeleteTemplate,
     sceneContext,
     setSceneContext,
-    resetSidebarTimer
+    resetSidebarTimer,
+    onboardingStep,
+    setOnboardingStep,
+    startOnboardingGuide,
+    dismissOnboardingGuide
   };
 
   return {

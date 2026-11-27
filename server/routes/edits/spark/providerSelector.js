@@ -328,7 +328,7 @@ Return ONLY valid TSX starting with "import React from 'react';" and exporting "
           deps,
           systemInstruction: SPARK_1_3_MASTER_SYSTEM_PROMPT,
           userPrompt,
-          preferredModels: ['gemini-4-argon', 'gemini-3.8-flash'],
+          preferredModels: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'],
           temperature: 0.65,
           maxOutputTokens: 16384,
           thinkingLevel: 'low',

@@ -89,7 +89,12 @@ export default function CinematicStoryStage({
           isFullscreen ? "fixed inset-0 z-50 max-w-none bg-[#0C0C0E] p-4" : ""
         }`}
       >
-        <div className="relative w-full aspect-[9/16] rounded-[22px] overflow-hidden border-2 border-[#2A2E3D] bg-black shadow-2xl">
+        <div
+          className="relative mx-auto aspect-[9/16] rounded-[22px] overflow-hidden border-2 border-[#2A2E3D] bg-black shadow-2xl"
+          style={{
+            width: "min(100%, calc(var(--preview-video-max-h, calc(100dvh - 210px)) * 9 / 16))",
+          }}
+        >
           <video
             key={resolvedVideoUrl}
             src={resolvedVideoUrl}

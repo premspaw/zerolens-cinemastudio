@@ -224,7 +224,7 @@ export function MarketingGeneratorSidebar({ studio }) {
         )}>
           <div className="flex items-center gap-1.5">
             <div
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-neutral-900 border border-white/[0.09] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums shrink-0"
+              className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-neutral-900 border border-white/[0.09] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums shrink-0"
               title="Available Shorts Credits"
             >
               <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
@@ -661,15 +661,40 @@ export function MarketingGeneratorSidebar({ studio }) {
                   </span>
                 )}
               </div>
-              <DropUpSelect
-                value={marketingCampaignType}
-                onChange={val => (handleCampaignTypeChange ? handleCampaignTypeChange(val) : setMarketingCampaignType(val))}
-                options={MARKETING_CAMPAIGN_TYPES}
-                accentColor="lime"
-                menuTitle="Campaign Format"
-                minMenuWidth={280}
-                triggerClassName="bg-neutral-950/85 border-white/[0.09] hover:border-white/20"
-              />
+              <div className="flex items-stretch gap-2">
+                <div className={cn("min-w-0", isSkillBackedCampaign && !activeCampaignSlashCmd ? "w-[68%] flex-1" : "w-full")}>
+                  <DropUpSelect
+                    value={marketingCampaignType}
+                    onChange={val => (handleCampaignTypeChange ? handleCampaignTypeChange(val) : setMarketingCampaignType(val))}
+                    options={MARKETING_CAMPAIGN_TYPES}
+                    accentColor="lime"
+                    menuTitle="Campaign Format"
+                    minMenuWidth={280}
+                    triggerClassName="bg-neutral-950/85 border-white/[0.09] hover:border-white/20"
+                  />
+                </div>
+                {isSkillBackedCampaign && !activeCampaignSlashCmd && (
+                  <button
+                    type="button"
+                    disabled={isPlanningCampaign || isGenerating}
+                    onClick={() => handlePlanCampaign()}
+                    className={cn(
+                      "w-[32%] min-w-[104px] shrink-0 px-2.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation",
+                      isPlanningCampaign
+                        ? "bg-cyan-500/20 text-cyan-200 border-cyan-400/40 cursor-wait"
+                        : "bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/40"
+                    )}
+                    title="Scan uploaded images and direct structured per-slide prompts before generating"
+                  >
+                    {isPlanningCampaign ? (
+                      <Loader2 className="size-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <ScanEye className="size-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">{isPlanningCampaign ? 'Scanning...' : 'Scan & Direct'}</span>
+                  </button>
+                )}
+              </div>
 
               {/* Skill-Directed Campaign Controls (Slide/Shot Count + Upload Scan Role + Saved Brand) */}
               {isSkillBackedCampaign && !activeCampaignSlashCmd && (
@@ -789,27 +814,6 @@ export function MarketingGeneratorSidebar({ studio }) {
                   Prompt
                 </label>
                 <div className="flex items-center gap-1.5 min-w-0">
-                  {isSkillBackedCampaign && !activeCampaignSlashCmd && (
-                    <button
-                      type="button"
-                      disabled={isPlanningCampaign || isGenerating}
-                      onClick={() => handlePlanCampaign()}
-                      className={cn(
-                        "px-2.5 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1 transition-all cursor-pointer touch-manipulation shrink-0",
-                        isPlanningCampaign
-                          ? "bg-cyan-500/20 text-cyan-200 border-cyan-400/40 cursor-wait"
-                          : "bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/40"
-                      )}
-                      title="Scan uploaded images and direct structured per-slide prompts before generating"
-                    >
-                      {isPlanningCampaign ? (
-                        <Loader2 className="size-2.5 animate-spin" />
-                      ) : (
-                        <ScanEye className="size-2.5" />
-                      )}
-                      <span>{isPlanningCampaign ? 'Scanning...' : 'Scan & Direct'}</span>
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
