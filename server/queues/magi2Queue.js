@@ -329,8 +329,19 @@ export class Magi2JobQueue {
       try { submitJson = JSON.parse(submitText); } catch (_) {}
 
       if (!submitRes.ok) {
-        const errMsg = submitJson?.error || submitJson?.detail || submitJson?.message || `Higgsfield MAGI-2 submit error (${submitRes.status})`;
-        throw new Error(typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg));
+        const rawErr = submitJson?.error || submitJson?.detail || submitJson?.message || `Higgsfield MAGI-2 submit error (${submitRes.status})`;
+        const errStr = typeof rawErr === 'string' ? rawErr : JSON.stringify(rawErr);
+        console.error(`[MAGI2-QUEUE] Submit failed (${submitRes.status}) for job ${jobId}:`, errStr, '| payload summary:', {
+          duration: record.payload?.duration,
+          aspect_ratio: record.payload?.aspect_ratio,
+          images: record.payload?.image_urls?.length || 0,
+          videos: record.payload?.video_urls?.length || 0,
+          audios: record.payload?.audio_urls?.length || 0,
+        });
+        if (/model_unavailable/i.test(errStr)) {
+          throw new Error('MAGI-2 is temporarily unavailable on Higgsfield (model_unavailable). Your credits have been refunded — please try again shortly or switch to Seedance 2.5.');
+        }
+        throw new Error(errStr);
       }
 
       const requestId = submitJson?.request_id || submitJson?.id || null;
@@ -417,6 +428,7 @@ export class Magi2JobQueue {
       throw new Error('MAGI-2 generation timed out while waiting for Higgsfield.');
     } catch (err) {
       if (record.canceled || record.status === 'canceled') return;
+      console.error(`[MAGI2-QUEUE] Execution error for job ${jobId}:`, err?.message || err);
       record.status = 'failed';
       record.error = err?.message || 'MAGI-2 generation failed.';
       record.updatedAt = Date.now();

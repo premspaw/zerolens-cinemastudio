@@ -155,6 +155,7 @@ export function useStudioPageState() {
   const [libPickerTarget, setLibPickerTarget] = useState(null);
   const [activeRefUploadCategory, setActiveRefUploadCategory] = useState(null);
   const refUploadInputRef = useRef(null);
+  const lastMagi2OptionsRef = useRef(null);
   const [seedanceRefs, setSeedanceRefs] = useState({ ref_images: [], ref_videos: [], ref_audios: [] });
 
   // Projects / Folders State from useAppStore
@@ -1511,7 +1512,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     }
 
     const engineToUse = customEngine || activeEngine;
-    const isRemix = panelTab === 'remix' || engineToUse.includes('remix') || engineToUse.includes('genjutsu') || engineToUse.includes('motion-transfer');
+    const isMagi2 = engineToUse === 'magi-2' || panelTab === 'magi-2';
+    const isRemix = !isMagi2 && (panelTab === 'remix' || engineToUse.includes('remix') || engineToUse.includes('genjutsu') || engineToUse.includes('motion-transfer'));
     const isMotion = !isRemix && (panelTab === 'motion' || engineToUse.includes('motion') || engineToUse.includes('kling'));
     const isFlashPro = !isRemix && !isMotion && (
       engineToUse === 'vortex-3.0' || 
@@ -1570,6 +1572,16 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       }
       if (!videoUrl) {
         const errMsg = "Please upload or select a Motion Reference Video (3s-30s) for Motion Control.";
+        if (showToast) showToast(errMsg, "error");
+        else alert(errMsg);
+        return;
+      }
+    } else if (isMagi2) {
+      const magiImgs = (customOptions?.image_urls?.length ? customOptions.image_urls : lastMagi2OptionsRef.current?.image_urls) || [];
+      const magiVids = (customOptions?.video_urls?.length ? customOptions.video_urls : lastMagi2OptionsRef.current?.video_urls) || [];
+      const magiAuds = (customOptions?.audio_urls?.length ? customOptions.audio_urls : lastMagi2OptionsRef.current?.audio_urls) || [];
+      if (magiImgs.length === 0 && magiVids.length === 0 && magiAuds.length === 0) {
+        const errMsg = "Attach at least one reference image, video, or audio clip for MAGI-2.";
         if (showToast) showToast(errMsg, "error");
         else alert(errMsg);
         return;
@@ -1969,19 +1981,31 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
           }
         }
 
-        if (engineToUse === 'magi-2') {
+        if (isMagi2) {
+          const magiImages = (customOptions?.image_urls?.length ? customOptions.image_urls : lastMagi2OptionsRef.current?.image_urls) || [];
+          const magiVideos = (customOptions?.video_urls?.length ? customOptions.video_urls : lastMagi2OptionsRef.current?.video_urls) || [];
+          const magiAudios = (customOptions?.audio_urls?.length ? customOptions.audio_urls : lastMagi2OptionsRef.current?.audio_urls) || [];
+          const magiSeed = customOptions?.seed !== undefined ? customOptions.seed : lastMagi2OptionsRef.current?.seed;
+          if (magiImages.length > 0 || magiVideos.length > 0 || magiAudios.length > 0) {
+            lastMagi2OptionsRef.current = {
+              image_urls: magiImages,
+              video_urls: magiVideos,
+              audio_urls: magiAudios,
+              seed: magiSeed,
+            };
+          }
           const resp = await fetch(getApiUrl('/api/magi2/generate'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               prompt: promptToUse || '',
-              image_urls: customOptions?.image_urls || [],
-              video_urls: customOptions?.video_urls || [],
-              audio_urls: customOptions?.audio_urls || [],
+              image_urls: magiImages,
+              video_urls: magiVideos,
+              audio_urls: magiAudios,
               duration: Math.max(4, Math.min(30, Number(activeDuration) || 5)),
               aspect_ratio: activeRatio || '16:9',
               generate_audio: activeAudio !== false,
-              seed: customOptions?.seed,
+              seed: magiSeed,
               userId,
               projectId: activeProjectId || 'default',
             }),

@@ -300,7 +300,9 @@ export function StudioMediaGallery({ studio }) {
                           if (failedItem.prompt) {
                             if (panelTab === 'omni' || panelTab === 'omni-multi') setOmniPromptText(failedItem.prompt);
                             else setPromptText(failedItem.prompt);
-                            handleGenerate();
+                          }
+                          if (failedItem.prompt || panelTab === 'magi-2') {
+                            handleGenerate(failedItem.prompt || '', panelTab === 'magi-2' ? 'magi-2' : undefined);
                           }
                         }
                       }}

@@ -16,7 +16,10 @@ import { buildWordDrivenCutEdl, buildCaptionSegments } from '../media/wordTransc
 import { extractGeminiUsage } from '../../lib/vertexTokenPricing.js';
 import { inferVisualDirection } from '../media/motionStyleProfiles.js';
 
-const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
+const KEY_FILE_PATH = [
+  path.join(process.cwd(), 'zerolensai-sa.json'),
+  path.join(process.cwd(), 'new-zerolens-api.json'),
+].find((p) => fs.existsSync(p)) || path.join(process.cwd(), 'zerolensai-sa.json');
 const _forbiddenArgonModelsUntil = new Map();
 const FORBIDDEN_MODEL_TTL_MS = 30 * 60 * 1000;
 
@@ -45,7 +48,12 @@ export async function getArgonGenAIClient({ vertexLocation, requireVertex = fals
 
   if (rawJson) {
     try {
-      const credentials = JSON.parse(rawJson.replace(/^['"]|['"]$/g, ''));
+      let clean = rawJson.replace(/^['"]|['"]$/g, '').trim();
+      if (!clean.startsWith('{') && clean.length > 50) {
+        const decoded = Buffer.from(clean, 'base64').toString('utf8').trim();
+        if (decoded.startsWith('{')) clean = decoded;
+      }
+      const credentials = JSON.parse(clean);
       if (credentials.private_key) credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
       authOptions = { credentials };
     } catch (e) {

@@ -127,7 +127,11 @@ export async function getSharedVertexToken(deps = {}, forceRefresh = false) {
   try {
     if (!cachedVertexAuth) {
       if (rawJson) {
-        let clean = rawJson.replace(/^['"]|['"]$/g, '');
+        let clean = rawJson.replace(/^['"]|['"]$/g, '').trim();
+        if (!clean.startsWith('{') && clean.length > 50) {
+          const decoded = Buffer.from(clean, 'base64').toString('utf8').trim();
+          if (decoded.startsWith('{')) clean = decoded;
+        }
         const credentials = JSON.parse(clean);
         if (credentials.private_key) credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
         cachedVertexAuth = new GoogleAuth({

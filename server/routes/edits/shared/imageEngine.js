@@ -28,11 +28,20 @@ async function resolveVertexTokenForImage(deps = {}) {
     process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON ||
     ''
   ).trim();
-  const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(process.cwd(), 'new-zerolens-api.json');
+  const keyFilePath = [
+    process.env.GOOGLE_APPLICATION_CREDENTIALS,
+    path.join(process.cwd(), 'zerolensai-sa.json'),
+    path.join(process.cwd(), 'new-zerolens-api.json'),
+  ].filter(Boolean).find((p) => fs.existsSync(p)) || path.join(process.cwd(), 'zerolensai-sa.json');
   let authOpts = null;
   if (rawJson) {
     try {
-      const creds = JSON.parse(rawJson.replace(/^['"]|['"]$/g, ''));
+      let clean = rawJson.replace(/^['"]|['"]$/g, '').trim();
+      if (!clean.startsWith('{') && clean.length > 50) {
+        const decoded = Buffer.from(clean, 'base64').toString('utf8').trim();
+        if (decoded.startsWith('{')) clean = decoded;
+      }
+      const creds = JSON.parse(clean);
       if (creds.private_key) creds.private_key = creds.private_key.replace(/\\n/g, '\n');
       authOpts = { credentials: creds, scopes: ['https://www.googleapis.com/auth/cloud-platform'] };
     } catch (_) {}

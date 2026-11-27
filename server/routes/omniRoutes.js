@@ -269,7 +269,14 @@ export default function createRouter(deps) {
             }
         }
         if (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON) {
-            try { return JSON.parse(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON); } catch (_) {}
+            try {
+                let clean = String(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON).replace(/^['"]|['"]$/g, '').trim();
+                if (!clean.startsWith('{') && clean.length > 50) {
+                    const decoded = Buffer.from(clean, 'base64').toString('utf8').trim();
+                    if (decoded.startsWith('{')) clean = decoded;
+                }
+                return JSON.parse(clean);
+            } catch (_) {}
         }
         return getEmbeddedVertexCredentials();
     }
