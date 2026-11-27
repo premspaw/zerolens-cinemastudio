@@ -275,7 +275,8 @@ export function StudioMediaGallery({ studio }) {
                       key={item.id}
                       item={item}
                       layout="masonry"
-                      onOpenLightbox={setLightboxItem}
+                      isMobile={isMobile}
+                      onOpenLightbox={isMobile ? undefined : setLightboxItem}
                       onDownload={handleDownload}
                       onDeleteItem={handleDeleteItem}
                       onUseAsOmniRef={handleUseAsOmniRef}

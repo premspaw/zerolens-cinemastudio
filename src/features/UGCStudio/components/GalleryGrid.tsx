@@ -7,6 +7,7 @@ import { PremiumGeneratingBackdrop } from '../../../components/common/PremiumGen
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore } from '../../../store';
 import { hasFreeVideoAvailable } from '../../../utils/freeTierTracker';
+import { saveMediaToGallery } from '../../ZeroEdits/utils/mobileGallerySave';
 import type { GalleryItem } from '../context/UGCContext';
 
 // Resolve a numeric timestamp from a gallery item
@@ -43,9 +44,11 @@ const resolveVideoUrl = (url: string): string => {
 
 // ── VideoThumbnail ─────────────────────────────────────────────────────────────
 // Lazy-loads video preview natively with IntersectionObserver to keep mobile gallery at 60 FPS
-function VideoThumbnail({ url, className }: { url: string; className?: string }) {
+function VideoThumbnail({ url, className, isMobile = false }: { url: string; className?: string; isMobile?: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [isVisible, setIsVisible] = useState(false);
+  const [isInlinePlaying, setIsInlinePlaying] = useState(false);
   const resolved = resolveVideoUrl(url);
   const videoSrc = resolved.startsWith('blob:') || resolved.startsWith('data:') ? resolved : `${resolved}#t=0.5`;
 
@@ -55,6 +58,10 @@ function VideoThumbnail({ url, className }: { url: string; className?: string })
     const observer = new IntersectionObserver(
       ([entry]) => {
         setIsVisible(entry.isIntersecting);
+        if (!entry.isIntersecting && videoRef.current && !videoRef.current.paused) {
+          videoRef.current.pause();
+          setIsInlinePlaying(false);
+        }
       },
       { rootMargin: '200px 0px', threshold: 0.01 }
     );
@@ -62,20 +69,52 @@ function VideoThumbnail({ url, className }: { url: string; className?: string })
     return () => observer.disconnect();
   }, []);
 
+  const handleMobileTogglePlay = (e: React.MouseEvent) => {
+    if (!isMobile) return;
+    e.stopPropagation();
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      vid.muted = false;
+      vid.play().then(() => setIsInlinePlaying(true)).catch(() => {
+        vid.muted = true;
+        vid.play().then(() => setIsInlinePlaying(true)).catch(() => {});
+      });
+    } else {
+      vid.pause();
+      setIsInlinePlaying(false);
+    }
+  };
+
   return (
-    <div ref={containerRef} className={`relative w-full h-full bg-[#111113] overflow-hidden ${className || ''}`}>
+    <div
+      ref={containerRef}
+      onClick={isMobile ? handleMobileTogglePlay : undefined}
+      className={`relative w-full h-full bg-[#111113] overflow-hidden ${className || ''}`}
+    >
       {isVisible ? (
         <video
+          ref={videoRef}
           key={videoSrc}
           src={videoSrc}
           className="w-full h-full object-cover"
           preload="metadata"
           playsInline
-          muted
+          muted={!isInlinePlaying}
+          loop
+          onPlay={() => setIsInlinePlaying(true)}
+          onPause={() => setIsInlinePlaying(false)}
         />
       ) : (
         <div className="w-full h-full flex items-center justify-center bg-white/[0.02]">
           <div className="w-4 h-4 rounded-full bg-white/5 animate-pulse" />
+        </div>
+      )}
+      {isMobile && !isInlinePlaying && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="size-10 rounded-full bg-black/70 border border-white/25 flex items-center justify-center">
+            <Play className="size-3.5 text-white fill-white ml-0.5" />
+          </div>
         </div>
       )}
     </div>
@@ -544,22 +583,48 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
 
                 const handleDownloadItem = async (e: React.MouseEvent) => {
                   e.stopPropagation();
-                  const ext = item.type === 'video' ? 'mp4' : 'png';
+                  const isVid = item.type === 'video';
+                  const ext = isVid ? 'mp4' : 'png';
+                  const filename = `ugc-${item.id}.${ext}`;
+                  const resolvedMediaUrl = isVid ? resolveVideoUrl(item.url) : resolveUrl(item.url);
+
                   try {
-                    const res = await fetch(resolveUrl(item.url));
+                    showToast?.(isVid ? 'Preparing video download...' : 'Preparing image download...', 'info');
+                    const result = await saveMediaToGallery({
+                      url: resolvedMediaUrl,
+                      filename,
+                      kind: isVid ? 'video' : 'image',
+                      title: isVid ? 'ZeroLens UGC Video' : 'ZeroLens UGC Image',
+                    });
+                    if (result.status === 'cancelled') return;
+                    if (result.status === 'shared' || result.status === 'downloaded') {
+                      showToast?.(result.message || 'Saved to your device!', 'success');
+                      return;
+                    }
+                    if (result.status === 'needs_tap') {
+                      showToast?.(result.message || 'Ready! Tap Download again to save.', 'info');
+                      return;
+                    }
+                  } catch {
+                    // Fall through to direct download fallback
+                  }
+
+                  try {
+                    const res = await fetch(resolvedMediaUrl);
                     const blob = await res.blob();
                     const blobUrl = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = blobUrl;
-                    a.download = `ugc-${item.id}.${ext}`;
+                    a.download = filename;
                     document.body.appendChild(a);
                     a.click();
                     document.body.removeChild(a);
                     URL.revokeObjectURL(blobUrl);
+                    showToast?.('Download started!', 'success');
                   } catch {
                     const a = document.createElement('a');
-                    a.href = resolveUrl(item.url);
-                    a.download = `ugc-${item.id}.${ext}`;
+                    a.href = resolvedMediaUrl;
+                    a.download = filename;
                     document.body.appendChild(a);
                     a.click();
                     document.body.removeChild(a);
@@ -609,17 +674,21 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                   initial={{ opacity: 0, scale: 0.97 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.25 }}
-                  className="relative group rounded-xl border border-white/[0.07] bg-neutral-900 overflow-hidden cursor-pointer w-full aspect-[9/16]"
-                  onClick={() => setGalleryExpandItem(item)}
+                  className={`relative group rounded-xl border border-white/[0.07] bg-neutral-900 overflow-hidden w-full aspect-[9/16] ${!isMobile ? 'cursor-pointer' : ''}`}
+                  onClick={() => {
+                    if (!isMobile) setGalleryExpandItem(item);
+                  }}
                 >
                   {item.type === 'video' ? (
                     <div className="w-full h-full relative bg-black/60 flex items-center justify-center">
-                      <VideoThumbnail url={item.url} className="w-full h-full" />
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none md:group-hover:opacity-0 transition-opacity duration-200">
-                        <div className="size-10 rounded-full bg-black/70 border border-white/25 flex items-center justify-center">
-                          <Play className="size-3.5 text-white fill-white ml-0.5" />
+                      <VideoThumbnail url={item.url} className="w-full h-full" isMobile={isMobile} />
+                      {!isMobile && (
+                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none md:group-hover:opacity-0 transition-opacity duration-200">
+                          <div className="size-10 rounded-full bg-black/70 border border-white/25 flex items-center justify-center">
+                            <Play className="size-3.5 text-white fill-white ml-0.5" />
+                          </div>
                         </div>
-                      </div>
+                      )}
                       <div className="hidden md:flex absolute bottom-1.5 right-1.5 items-center gap-1 bg-black/75 px-1.5 py-0.5 rounded-md pointer-events-none">
                         <Video className="size-2.5 text-[#c8f135]" />
                         <span className="text-[10px] text-[#c8f135] font-medium">Video</span>
@@ -651,35 +720,47 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                     </span>
                   )}
 
-                  {/* Mobile Touch Quick Action Bar (always visible on mobile, hidden on desktop hover view) */}
-                  <div className="flex md:hidden absolute inset-x-0 bottom-0 z-20 items-center justify-between gap-1.5 p-2 bg-gradient-to-t from-black/90 via-black/70 to-transparent">
+                  {/* Mobile Touch Quick Action Bar (always visible on mobile, direct download — no lightbox) */}
+                  <div
+                    className="flex md:hidden absolute inset-x-0 bottom-0 z-20 items-center justify-between gap-1.5 p-2 bg-gradient-to-t from-black/95 via-black/75 to-transparent"
+                    onClick={e => e.stopPropagation()}
+                  >
                     {item.type === 'image' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleAttachRef}
+                          className={`flex-1 min-w-0 py-1.5 px-2 rounded-lg text-[10px] font-semibold truncate border cursor-pointer ${
+                            isAdded
+                              ? 'bg-[#c8f135] text-neutral-950 border-[#c8f135]'
+                              : isFull
+                              ? 'bg-black/60 text-neutral-500 border-white/10'
+                              : 'bg-neutral-900/90 text-white border-white/20'
+                          }`}
+                        >
+                          {isAdded ? 'Added Ref' : isFull ? 'Refs Full' : 'Use Ref'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDownloadItem}
+                          aria-label="Download image"
+                          className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 shrink-0 rounded-lg bg-[#c8f135] text-neutral-950 font-extrabold text-[10px] uppercase tracking-wide active:scale-95 transition cursor-pointer"
+                        >
+                          <Download className="size-3" />
+                          <span>Save</span>
+                        </button>
+                      </>
+                    ) : (
                       <button
                         type="button"
-                        onClick={handleAttachRef}
-                        className={`flex-1 min-w-0 py-1.5 px-2 rounded-lg text-[10px] font-semibold truncate border cursor-pointer ${
-                          isAdded
-                            ? 'bg-[#c8f135] text-neutral-950 border-[#c8f135]'
-                            : isFull
-                            ? 'bg-black/60 text-neutral-500 border-white/10'
-                            : 'bg-neutral-900/90 text-white border-white/20'
-                        }`}
+                        onClick={handleDownloadItem}
+                        aria-label="Download video"
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[#c8f135] text-neutral-950 font-extrabold text-[10px] uppercase tracking-wider shadow-lg active:scale-95 transition cursor-pointer"
                       >
-                        {isAdded ? 'Added Ref' : isFull ? 'Refs Full' : 'Use Ref'}
+                        <Download className="size-3.5" />
+                        <span>Download</span>
                       </button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-black/70 text-[10px] font-medium text-[#c8f135]">
-                        <Video className="size-2.5" /> Video
-                      </span>
                     )}
-                    <button
-                      type="button"
-                      onClick={handleDownloadItem}
-                      aria-label="Save item"
-                      className="size-7 shrink-0 flex items-center justify-center rounded-lg bg-neutral-900/90 border border-white/20 text-white cursor-pointer"
-                    >
-                      <Download className="size-3.5" />
-                    </button>
                   </div>
 
                   {/* Desktop Hover Overlay */}

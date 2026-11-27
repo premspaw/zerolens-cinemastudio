@@ -50,14 +50,15 @@ export function StudioModals({ studio }) {
     showStoryboard,
     showNewProjectModal, setShowNewProjectModal,
     newProjectName, setNewProjectName,
-    setProjects, setActiveProjectId
+    setProjects, setActiveProjectId,
+    isMobile
   } = studio;
 
   return (
     <>
-      {/* Lightbox Modal */}
+      {/* Lightbox Modal (Desktop / Tablet only — mobile uses direct inline download) */}
       <AnimatePresence>
-        {lightboxItem && (
+        {!isMobile && lightboxItem && (
           <CinematicLightbox
             lightboxItem={lightboxItem}
             setLightboxItem={setLightboxItem}

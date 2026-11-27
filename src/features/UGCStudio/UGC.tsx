@@ -18,8 +18,8 @@ import Toast from './components/Toast';
 import { UGCChatDock } from './components/UGCChatDock';
 import { UGCOnboardingGuide } from './components/UGCOnboardingGuide';
 
-export default function UGC() {
-  const contextValue = useUGCStudio();
+export default function UGC({ isPageVisible = true }: { isPageVisible?: boolean } = {}) {
+  const contextValue = useUGCStudio(isPageVisible);
 
   const {
     isMobile,

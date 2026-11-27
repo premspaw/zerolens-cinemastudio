@@ -13,6 +13,7 @@ import { formatRelativeTime } from './studioHelpers';
 const StudioGalleryCard = React.memo(function StudioGalleryCard({
   item,
   layout = 'masonry',
+  isMobile = false,
   onOpenLightbox,
   onDownload,
   onDeleteItem,
@@ -246,15 +247,18 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
   return (
     <div
       className={cn(
-        "group relative w-full rounded-2xl bg-[#09090f] border border-white/10 hover:border-[#c8f135]/70 overflow-hidden shadow-xl hover:shadow-[0_0_35px_rgba(200,241,53,0.22)] transition-all duration-300 flex flex-col cursor-pointer select-none",
+        "group relative w-full rounded-2xl bg-[#09090f] border border-white/10 hover:border-[#c8f135]/70 overflow-hidden shadow-xl hover:shadow-[0_0_35px_rgba(200,241,53,0.22)] transition-all duration-300 flex flex-col select-none",
+        !isMobile && onOpenLightbox && "cursor-pointer",
         getAspectClass()
       )}
-      onClick={() => onOpenLightbox(item)}
+      onClick={() => {
+        if (!isMobile && onOpenLightbox) onOpenLightbox(item);
+      }}
     >
       {/* Media Layer */}
       <div className="w-full h-full relative bg-black overflow-hidden flex items-center justify-center">
         {isVideo ? (
-          <LazyVideo src={item.url} aspect={rawAspect} onOpenLightbox={() => onOpenLightbox(item)} />
+          <LazyVideo src={item.url} aspect={rawAspect} onOpenLightbox={!isMobile && onOpenLightbox ? () => onOpenLightbox(item) : undefined} />
         ) : (
           <img
             src={resolveUrl(item.url)}
@@ -342,27 +346,38 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
           </button>
         )}
 
-        {/* Download */}
+        {/* Download — prominent pill on mobile, compact icon button on desktop */}
         <button
           type="button"
-          onClick={() => onDownload(item.url, item.type, item.id)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onDownload(item.url, item.type, item.id);
+          }}
           aria-label="Download Asset"
-          className="p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+          className={cn(
+            "transition-colors shadow-lg cursor-pointer flex items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none active:scale-95",
+            isMobile
+              ? "gap-1 px-2.5 py-1.5 rounded-xl bg-[#c8f135] text-black font-black text-[10px] uppercase tracking-wider border border-[#c8f135]/80"
+              : "p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md"
+          )}
           title="Download Directly to Device"
         >
-          <Download className="size-[11px] sm:size-[13px]" />
+          <Download className="size-[11px] sm:size-[13px] shrink-0" />
+          {isMobile && <span>Download</span>}
         </button>
 
-        {/* Expand / Lightbox */}
-        <button
-          type="button"
-          onClick={() => onOpenLightbox(item)}
-          aria-label="Expand View"
-          className="p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-          title="Expand View / Production Suite"
-        >
-          <Maximize2 className="size-[11px] sm:size-[13px]" />
-        </button>
+        {/* Expand / Lightbox (Desktop only — disabled on mobile responsive) */}
+        {!isMobile && onOpenLightbox && (
+          <button
+            type="button"
+            onClick={() => onOpenLightbox(item)}
+            aria-label="Expand View"
+            className="hidden md:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+            title="Expand View / Production Suite"
+          >
+            <Maximize2 className="size-[11px] sm:size-[13px]" />
+          </button>
+        )}
 
         {/* Delete (Desktop Hover or Lightbox on Mobile) */}
         <button

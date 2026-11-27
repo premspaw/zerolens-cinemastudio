@@ -257,6 +257,8 @@ function App() {
   const activeTab = useAppStore(state => state.activeTab)
   const setActiveTab = useAppStore(state => state.setActiveTab)
   const [hasVisitedEdits, setHasVisitedEdits] = useState(() => activeTab === 'edits')
+  const [hasVisitedUgc, setHasVisitedUgc] = useState(() => activeTab === 'ugc')
+  const [hasVisitedStudio, setHasVisitedStudio] = useState(() => activeTab === 'studio')
   const [user, setUser] = useState(null)
   const [authChecked, setAuthChecked] = useState(false)
   const [isRecoveringPassword, setIsRecoveringPassword] = useState(false)
@@ -314,6 +316,10 @@ function App() {
   useEffect(() => {
     if (activeTab === 'edits') {
       setHasVisitedEdits(true);
+    } else if (activeTab === 'ugc') {
+      setHasVisitedUgc(true);
+    } else if (activeTab === 'studio') {
+      setHasVisitedStudio(true);
     }
   }, [activeTab]);
 
@@ -608,7 +614,7 @@ function App() {
       case 'ads-studio':
         return <MarketingStudio initialWorkspace="ads-studio" />;
       case 'ugc':
-        return <UGC />;
+        return null;
       case 'motion-control':
         return <MotionControl />;
       case 'motion-transfer':
@@ -624,7 +630,7 @@ function App() {
       case 'cinematic-studio':
         return <CinematicStudio />;
       case 'studio':
-        return <StudioPage />;
+        return null;
       case 'yourvoice':
         return <YourVoice />;
       case 'mcp-connection':
@@ -673,7 +679,7 @@ function App() {
   return (
     <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
       <div className={getContainerClass()}>
-        {/* Keep AI Reel Editor / Animator mounted once visited so in-progress video generations survive switching tabs/pages */}
+        {/* Keep AI Reel Editor / Animator, UGC Studio, and Studio Generator mounted once visited so in-progress generations survive switching tabs/pages */}
         {hasVisitedEdits && (
           <div
             className={activeTab === 'edits' ? 'h-full w-full' : 'hidden'}
@@ -686,7 +692,31 @@ function App() {
             </StudioErrorBoundary>
           </div>
         )}
-        {activeTab !== 'edits' && (
+        {hasVisitedUgc && (
+          <div
+            className={activeTab === 'ugc' ? 'h-full w-full' : 'hidden'}
+            aria-hidden={activeTab !== 'ugc'}
+          >
+            <StudioErrorBoundary key="ugc-persistent">
+              <Suspense fallback={<StudioLoader />}>
+                <UGC isPageVisible={activeTab === 'ugc'} />
+              </Suspense>
+            </StudioErrorBoundary>
+          </div>
+        )}
+        {hasVisitedStudio && (
+          <div
+            className={activeTab === 'studio' ? 'h-full w-full' : 'hidden'}
+            aria-hidden={activeTab !== 'studio'}
+          >
+            <StudioErrorBoundary key="studio-persistent">
+              <Suspense fallback={<StudioLoader />}>
+                <StudioPage />
+              </Suspense>
+            </StudioErrorBoundary>
+          </div>
+        )}
+        {activeTab !== 'edits' && activeTab !== 'ugc' && activeTab !== 'studio' && (
           <motion.div
             key={activeTab}
             initial={activeTab === 'home' ? false : { opacity: 0, y: 10 }}

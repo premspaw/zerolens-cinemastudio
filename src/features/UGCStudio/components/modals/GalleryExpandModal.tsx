@@ -13,7 +13,7 @@ const resolveVideoUrl = (url: string): string => {
 };
 
 export default function GalleryExpandModal() {
-  const { galleryExpandItem, setGalleryExpandItem } = useUGC();
+  const { galleryExpandItem, setGalleryExpandItem, isMobile } = useUGC();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isBuffering, setIsBuffering] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -26,7 +26,7 @@ export default function GalleryExpandModal() {
     }
   }, [galleryExpandItem?.id]);
 
-  if (!galleryExpandItem) return null;
+  if (isMobile || !galleryExpandItem) return null;
 
   const resolvedUrl = galleryExpandItem.type === 'video'
     ? resolveVideoUrl(galleryExpandItem.url)

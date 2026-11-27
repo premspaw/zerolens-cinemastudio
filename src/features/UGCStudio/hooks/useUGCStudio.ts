@@ -88,7 +88,7 @@ import { createUGCImageAndTalkingHeadActions } from './ugcImageAndTalkingHead';
 import { createUGCMultiShotAndMontageActions } from './ugcMultiShotAndMontage';
 import { createUGCVideoGenerationActions } from './ugcVideoGeneration';
 
-export function useUGCStudio() {
+export function useUGCStudio(isPageVisible: boolean = true) {
   const { spend, refund, canAfford } = useShorts();
   const userProfile = useAppStore(state => state.userProfile as { id?: string; role?: string; email?: string } | null);
   const currentUserId = userProfile?.id || 'local_user';
@@ -348,6 +348,7 @@ export function useUGCStudio() {
 
 
   useEffect(() => {
+    if (!isPageVisible) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         // Prevent scrolling if space is pressed
@@ -362,7 +363,7 @@ export function useUGCStudio() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isPageVisible]);
 
   useEffect(() => {
     let interval: NodeJS.Timeout | null = null;
