@@ -842,7 +842,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
         res.set('Access-Control-Allow-Origin', '*');
         res.set('Cross-Origin-Resource-Policy', 'cross-origin');
         if (/[\\/]media[\\/]/.test(filePath)) {
-            res.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+            res.set('Cache-Control', 'public, max-age=31536000, stale-while-revalidate=86400');
         }
     }
 }));

@@ -4,9 +4,10 @@ import { Layout } from './components/pages/Layout';
 import { supabase } from './lib/supabase';
 import { initFaviconAnimation } from './utils/favicon';
 import { Toast } from './components/common/Toast';
-import ClaimFreeCreditsModal from './components/common/ClaimFreeCreditsModal';
 import { useAppStore } from './store';
 import { hasPendingLandingDraftFlag, loadPendingLandingDraft } from './utils/landingDraftStorage';
+
+const ClaimFreeCreditsModal = lazyWithRetry(() => import('./components/common/ClaimFreeCreditsModal'));
 
 // Helper for lazy imports that automatically retries/reloads on deployment chunk mismatches
 function lazyWithRetry(componentImport) {
@@ -53,7 +54,14 @@ if (typeof window !== 'undefined') {
 }
 
 // Lazy imports with automatic retry on new deployments
-const LandingPage = lazyWithRetry(() => import('./components/pages/LandingPage'));
+const importLandingPage = () => import('./components/pages/LandingPage');
+if (typeof window !== 'undefined') {
+  const p = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (p === '/' || p === '/home') {
+    void importLandingPage();
+  }
+}
+const LandingPage = lazyWithRetry(importLandingPage);
 const AuthPage = lazyWithRetry(() => import('./components/pages/AuthPage'));
 const AssetsLibrary = lazyWithRetry(() => import('./components/panels/AssetsLibrary').then(m => ({ default: m.AssetsLibrary })));
 const UGC = lazyWithRetry(() => import('./features/UGCStudio/UGC'));
@@ -254,6 +262,7 @@ function App() {
   const userProfile = useAppStore(state => state.userProfile)
   const fetchBalance = useAppStore(state => state.fetchBalance)
   const isAdmin = userProfile?.email === 'premspaw@gmail.com' || IS_LOCALHOST;
+  const showClaimCreditsModal = useAppStore(state => state.showClaimCreditsModal);
   const isShowingAuthModal = useAppStore(state => state.isShowingAuthModal);
   const setShowingAuthModal = useAppStore(state => state.setShowingAuthModal);
 
@@ -541,7 +550,8 @@ function App() {
     void routeAfterSignIn(authUser);
   };
 
-  if (!authChecked) return <StudioLoader />;
+  const PUBLIC_INSTANT_TABS = new Set(['home', 'pricing', 'auth']);
+  if (!authChecked && !PUBLIC_INSTANT_TABS.has(activeTab)) return <StudioLoader />;
 
   const renderTabContent = () => {
     switch (activeTab) {
@@ -715,7 +725,11 @@ function App() {
         </div>
       )}
 
-      <ClaimFreeCreditsModal />
+      {showClaimCreditsModal && (
+        <Suspense fallback={null}>
+          <ClaimFreeCreditsModal />
+        </Suspense>
+      )}
       <Toast />
     </Layout>
   )

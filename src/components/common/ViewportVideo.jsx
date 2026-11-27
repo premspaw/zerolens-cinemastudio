@@ -4,7 +4,7 @@ import { syncPreviewPlayback, hasPreviewMediaError } from '../../lib/previewPlay
 import { landingVideoPoster } from '../../config/landingMedia';
 import { observePreviewSlot } from '../../lib/previewBudget';
 
-/** Warm metadata near the viewport, but decode/play only while actually visible. */
+/** Warm metadata near the viewport, but decode/play only after initial paint & while visible. */
 export default function ViewportVideo({ src, muted = true, loop = true, style, poster, playbackGroup, autoPlay = true, playOnHover = false, ...props }) {
     const ref = useRef(null);
     const slotGrantedRef = useRef(false);
@@ -17,7 +17,30 @@ export default function ViewportVideo({ src, muted = true, loop = true, style, p
     const [hasSlot, setHasSlot] = useState(false);
     const [hasStarted, setHasStarted] = useState(false);
     const previewPoster = poster || landingVideoPoster(src);
-    const eligible = inView && pageVisible && !reducedMotion && !failed && (autoPlay || (playOnHover && hovered));
+    // Defer heavy MP4 downloads on cards that already have a crisp WebP poster until after initial LCP paint or first user interaction
+    const [mediaReady, setMediaReady] = useState(() => !previewPoster);
+
+    useEffect(() => {
+        if (mediaReady || !previewPoster) return undefined;
+        let done = false;
+        const activate = () => {
+            if (done) return;
+            done = true;
+            setMediaReady(true);
+        };
+        const timer = window.setTimeout(activate, 1800);
+        window.addEventListener('pointerdown', activate, { once: true, passive: true });
+        window.addEventListener('scroll', activate, { once: true, passive: true, capture: true });
+        window.addEventListener('keydown', activate, { once: true, passive: true });
+        return () => {
+            window.clearTimeout(timer);
+            window.removeEventListener('pointerdown', activate);
+            window.removeEventListener('scroll', activate, true);
+            window.removeEventListener('keydown', activate);
+        };
+    }, [mediaReady, previewPoster]);
+
+    const eligible = mediaReady && inView && pageVisible && !reducedMotion && !failed && (autoPlay || (playOnHover && hovered));
     const shouldPlay = eligible && (!playbackGroup || hasSlot);
 
     useEffect(() => { setFailed(false); setHasStarted(false); }, [src]);
@@ -43,18 +66,21 @@ export default function ViewportVideo({ src, muted = true, loop = true, style, p
         return () => syncPreviewPlayback(video, false);
     }, [src, nearView, shouldPlay, playbackGroup]);
 
+    const attachSrc = mediaReady && nearView && (!playbackGroup || hasSlot || hasStarted || !previewPoster);
+
     return <>
         <video
             {...props}
             ref={ref}
-            src={nearView && (!playbackGroup || hasSlot || hasStarted || !previewPoster) ? src : undefined}
+            src={attachSrc ? src : undefined}
             poster={previewPoster}
+            aria-hidden={muted ? 'true' : undefined}
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
             muted={muted}
             loop={loop}
             playsInline
-            preload="metadata"
+            preload={previewPoster ? 'none' : 'metadata'}
             onCanPlay={() => { setFailed(false); syncPreviewPlayback(ref.current, shouldPlay && (!playbackGroup || slotGrantedRef.current)); }}
             onError={() => { if (hasPreviewMediaError(ref.current)) setFailed(true); }}
             style={style}

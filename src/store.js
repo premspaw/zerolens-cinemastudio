@@ -1,8 +1,11 @@
 import { create } from 'zustand';
-import { applyNodeChanges, applyEdgeChanges, addEdge } from 'reactflow';
 import { getApiUrl } from './config/apiConfig';
 import { supabase } from './lib/supabase';
 import { savePendingLandingDraft, clearPendingLandingDraftStorage } from './utils/landingDraftStorage';
+
+let _reactflowMod = null;
+const loadReactflow = () =>
+    _reactflowMod ? Promise.resolve(_reactflowMod) : import('reactflow').then((m) => (_reactflowMod = m));
 
 const _profileCache = {};
 const _profileCacheAt = {};
@@ -619,18 +622,30 @@ export const useAppStore = create((set, get) => ({
     })),
 
     onNodesChange: (changes) => {
-        set({
-            nodes: applyNodeChanges(changes, get().nodes),
+        if (_reactflowMod) {
+            set({ nodes: _reactflowMod.applyNodeChanges(changes, get().nodes) });
+            return;
+        }
+        void loadReactflow().then((rf) => {
+            set({ nodes: rf.applyNodeChanges(changes, get().nodes) });
         });
     },
     onEdgesChange: (changes) => {
-        set({
-            edges: applyEdgeChanges(changes, get().edges),
+        if (_reactflowMod) {
+            set({ edges: _reactflowMod.applyEdgeChanges(changes, get().edges) });
+            return;
+        }
+        void loadReactflow().then((rf) => {
+            set({ edges: rf.applyEdgeChanges(changes, get().edges) });
         });
     },
     onConnect: (connection) => {
-        set({
-            edges: addEdge(connection, get().edges),
+        if (_reactflowMod) {
+            set({ edges: _reactflowMod.addEdge(connection, get().edges) });
+            return;
+        }
+        void loadReactflow().then((rf) => {
+            set({ edges: rf.addEdge(connection, get().edges) });
         });
     },
 

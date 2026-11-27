@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense, lazy } from 'react'
 import { motion } from 'framer-motion'
 import { Sidebar } from '../panels/Sidebar'
 import { MobileNav } from '../panels/MobileNav'
 import { useAppStore } from '../../store'
-import AdminLoginModal from '../../features/UGCStudio/components/modals/AdminLoginModal'
-import ProjectVaultModal from '../common/ProjectVaultModal'
+
+const AdminLoginModal = lazy(() => import('../../features/UGCStudio/components/modals/AdminLoginModal'))
+const ProjectVaultModal = lazy(() => import('../common/ProjectVaultModal'))
 
 const FULL_BLEED_TABS = new Set([
     'home',
@@ -50,7 +51,9 @@ export function Layout({ children, activeTab, setActiveTab }) {
     const [mobileViewportRect, setMobileViewportRect] = useState(null)
     const isAdmin = useAppStore(state => state.isAdmin);
     const setIsAdmin = useAppStore(state => state.setIsAdmin);
+    const showAdminLogin = useAppStore(state => state.showAdminLogin);
     const setShowAdminLogin = useAppStore(state => state.setShowAdminLogin);
+    const isProjectVaultOpen = useAppStore(state => state.isProjectVaultOpen);
     const setGlobalMobileKeyboardOpen = useAppStore(state => state.setIsMobileKeyboardOpen);
 
     useEffect(() => {
@@ -225,9 +228,9 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 <div className="absolute inset-0 bg-black -z-10 pointer-events-none" />
                 <motion.div
                     key={activeTab}
-                    initial={{ opacity: 0, y: 10 }}
+                    initial={activeTab === 'home' ? false : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.3 }}
+                    transition={{ duration: 0.25 }}
                     className={
                         FULL_BLEED_TABS.has(activeTab)
                             ? (activeTab === 'edits' ? "w-full min-h-full" : "w-full h-full")
@@ -245,11 +248,19 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 </div>
             )}
 
-            {/* Admin Security Portal */}
-            <AdminLoginModal />
+            {/* Admin Security Portal (lazy-mounted only when opened) */}
+            {showAdminLogin && (
+                <Suspense fallback={null}>
+                    <AdminLoginModal />
+                </Suspense>
+            )}
 
-            {/* Universal Project Vault Lightbox */}
-            <ProjectVaultModal />
+            {/* Universal Project Vault Lightbox (lazy-mounted only when opened) */}
+            {isProjectVaultOpen && (
+                <Suspense fallback={null}>
+                    <ProjectVaultModal />
+                </Suspense>
+            )}
         </div>
     )
 }

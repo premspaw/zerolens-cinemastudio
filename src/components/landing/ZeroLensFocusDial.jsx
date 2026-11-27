@@ -13,14 +13,14 @@ const TICKS_PER_STOP = 12;
 const TICK_PITCH = 7; // Desktop: 12 × 7px = 84px exact pitch per focal stop
 const STOP_PITCH = TICKS_PER_STOP * TICK_PITCH; // 84px
 const VISIBLE_OFFSETS = [-3, -2, -1, 0, 1, 2, 3];
-const TICK_HALF_SPAN = 42;
+const TICK_HALF_SPAN = 18;
 
 // Mobile horizontal optical barrel geometry
 const MOBILE_TICKS_PER_STOP = 12;
 const MOBILE_TICK_PITCH = 11; // 12 × 11px = 132px exact horizontal pitch per focal stop
 const MOBILE_STOP_PITCH = MOBILE_TICKS_PER_STOP * MOBILE_TICK_PITCH; // 132px
 const MOBILE_VISIBLE_OFFSETS = [-2, -1, 0, 1, 2];
-const MOBILE_TICK_HALF_SPAN = 26;
+const MOBILE_TICK_HALF_SPAN = 14;
 
 function mod(n, m) {
   return ((n % m) + m) % m;
@@ -287,7 +287,7 @@ export default function ZeroLensFocusDial({
                 initial={false}
                 animate={{
                   x: xPos,
-                  opacity: isActive ? 1 : 0.45,
+                  opacity: isActive ? 1 : 0.78,
                 }}
                 transition={mobileSpring}
                 onClick={() => {
