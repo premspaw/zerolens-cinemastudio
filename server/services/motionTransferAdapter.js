@@ -13,7 +13,7 @@ import path from 'path';
 import { Storage } from '@google-cloud/storage';
 import { GoogleGenAI } from '@google/genai';
 import { GoogleAuth } from 'google-auth-library';
-import { callVertexGenerateContent, getVertexGenAIClient, getVertexAccessToken } from '../lib/vertexClient.js';
+import { callVertexGenerateContent, getVertexGenAIClient, getVertexAccessToken, getFallbackVertexGenAIClient } from '../lib/vertexClient.js';
 import {
   VIDEO_VISION_SYSTEM_PROMPT,
   SUBMIT_MOTION_ANALYSIS_TOOL,
@@ -219,6 +219,33 @@ export function createMotionTransferAdapter(deps = {}) {
         }
       }
     }
+    if (!response) {
+      // Fallback to legacy account (`new-zerolens-api`) ONLY for text/video-vision analysis (never images/Omni 1.2)
+      for (const fbModel of [model, 'gemini-4-hydrogen', 'gemini-3.8-flash'].filter(Boolean)) {
+        try {
+          const fb = await getFallbackVertexGenAIClient({ model: fbModel, timeoutMs: 240000 });
+          if (!fb?.client) break;
+          console.warn(`[MOTION-TRANSFER] Primary account failed Stage 1; falling back to ${fb.projectId} (${fbModel})`);
+          const useThinking = /gemini-4|gemini-3\.8/i.test(fbModel);
+          response = await fb.client.models.generateContent({
+            model: fbModel,
+            contents: [{ role: 'user', parts: [{ inlineData: { mimeType, data: videoBuffer.toString('base64') } }, { text: userText }] }],
+            config: {
+              systemInstruction: VIDEO_VISION_SYSTEM_PROMPT,
+              tools: [{ functionDeclarations: [SUBMIT_MOTION_ANALYSIS_TOOL] }],
+              toolConfig: { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['submit_motion_analysis'] } },
+              ...(useThinking ? { thinkingConfig: { thinkingLevel: 'MEDIUM' } } : {}),
+              safetySettings: VERTEX_SAFETY_OFF,
+              temperature: 0.25,
+            },
+          });
+          break;
+        } catch (fbErr) {
+          lastErr = fbErr;
+          console.warn(`[MOTION-TRANSFER] Fallback account Stage 1 (${fbModel}) failed:`, fbErr.message);
+        }
+      }
+    }
     if (!response) throw lastErr || new Error('All Vertex video analysis models failed.');
 
     const parts = response?.candidates?.[0]?.content?.parts || [];
@@ -311,6 +338,33 @@ export function createMotionTransferAdapter(deps = {}) {
         console.warn(`[MOTION-TRANSFER] Subject inspector model ${candidateModel} failed, trying fallback:`, err.message);
         if (isRateLimitError(err)) {
           await new Promise((r) => setTimeout(r, 2500));
+        }
+      }
+    }
+    if (!response) {
+      // Fallback to legacy account (`new-zerolens-api`) ONLY for subject forensics LLM (never images/Omni 1.2)
+      for (const fbModel of [model, 'gemini-4-neon', 'gemini-3.8-flash'].filter(Boolean)) {
+        try {
+          const fb = await getFallbackVertexGenAIClient({ model: fbModel, timeoutMs: 120000 });
+          if (!fb?.client) break;
+          console.warn(`[MOTION-TRANSFER] Primary account failed Stage 2; falling back to ${fb.projectId} (${fbModel})`);
+          const useThinking = /gemini-4|gemini-3\.8/i.test(fbModel);
+          response = await fb.client.models.generateContent({
+            model: fbModel,
+            contents: [{ role: 'user', parts }],
+            config: {
+              systemInstruction: SUBJECT_INSPECTOR_SYSTEM_PROMPT,
+              tools: [{ functionDeclarations: [SUBMIT_SUBJECT_FORENSICS_TOOL] }],
+              toolConfig: { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['submit_subject_forensics'] } },
+              ...(useThinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
+              safetySettings: VERTEX_SAFETY_OFF,
+              temperature: 0.2,
+            },
+          });
+          break;
+        } catch (fbErr) {
+          lastErr = fbErr;
+          console.warn(`[MOTION-TRANSFER] Fallback account Stage 2 (${fbModel}) failed:`, fbErr.message);
         }
       }
     }

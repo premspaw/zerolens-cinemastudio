@@ -61,19 +61,19 @@ export const MOTION_TRANSFER_ENGINES = Object.freeze({
 export function getMotionTransferModelMap() {
   return {
     // Slot 1: Full 4-30s video motion, camera, lighting & beat choreography analysis
-    videoVision: process.env.MT_MODEL_VIDEO_VISION || 'gemini-3.8-flash',
+    videoVision: process.env.MT_MODEL_VIDEO_VISION || 'gemini-4-hydrogen',
 
     // Slot 2: Face / subject / object photo forensics & identity lock extraction
-    subjectInspector: process.env.MT_MODEL_SUBJECT_INSPECTOR || 'gemini-3.8-flash',
+    subjectInspector: process.env.MT_MODEL_SUBJECT_INSPECTOR || 'gemini-4-neon',
 
-    // Slot 3: 3-view character / product turnaround sheet (Vertex AI Image Gen)
+    // Slot 3: 3-view character / product turnaround sheet (Vertex AI Image Gen — NEW account only)
     characterSheetGen: process.env.MT_MODEL_CHARACTER_SHEET || 'gemini-nano-banana-2.1',
 
-    // Slot 4: Clean background plate / location swap plate (Vertex AI Image Edit)
+    // Slot 4: Clean background plate / location swap plate (Vertex AI Image Edit — NEW account only)
     environmentPlateEd: process.env.MT_MODEL_ENV_PLATE_EDIT || 'gemini-nano-banana-2.1',
 
     // Slot 5: Seedance 2.5 / Omni 1.2 Director-Brief prompt compiler
-    promptCompiler: process.env.MT_MODEL_PROMPT_COMPILER || 'gemini-3.8-flash',
+    promptCompiler: process.env.MT_MODEL_PROMPT_COMPILER || 'gemini-4-neon',
 
     // Slot 6: Video renderers (Topview Seedance 2.5 / Vertex Gemini Omni 1.2 / Seedance Fast)
     renderPro: MOTION_TRANSFER_ENGINES.seedance_pro.modelSlug(),

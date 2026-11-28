@@ -148,7 +148,85 @@ export async function getVertexGenAIClient({ model = process.env.PRIMARY_MODEL |
 }
 
 /**
- * Invokes a Vertex AI model with automatic error handling, thinkingConfig sanity, and retry backoff.
+ * Omni Flash 1.2 and ALL Image Generation/Editing models MUST stay strictly on the NEW account (`zerolensai`).
+ * Only text/vision/reasoning LLMs are allowed to fall back to the legacy `new-zerolens-api` account on 429/403.
+ */
+export function isNewAccountOnlyModel(model = '') {
+  return /omni|nano-banana|flash-image|pro-image|imagen/i.test(String(model || ''));
+}
+
+function resolveFallbackVertexCredentials() {
+  const raw = String(process.env.VERTEX_FALLBACK_CREDENTIALS_JSON || '').trim();
+  if (raw) {
+    try {
+      let clean = raw.replace(/^['"]|['"]$/g, '').trim();
+      if (!clean.startsWith('{') && clean.length > 50) {
+        const decoded = Buffer.from(clean, 'base64').toString('utf8').trim();
+        if (decoded.startsWith('{')) clean = decoded;
+      }
+      const parsed = JSON.parse(clean);
+      if (parsed?.private_key) {
+        parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+        return { credentials: parsed, projectId: parsed.project_id || 'new-zerolens-api' };
+      }
+    } catch {}
+  }
+  const legacyPath = path.join(process.cwd(), 'new-zerolens-api.json');
+  if (fs.existsSync(legacyPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(legacyPath, 'utf8'));
+      if (parsed?.private_key) {
+        return { keyFile: legacyPath, credentials: parsed, projectId: parsed.project_id || 'new-zerolens-api' };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+/**
+ * Returns a GoogleGenAI client bound to the legacy fallback account (`new-zerolens-api`),
+ * strictly refusing Omni Flash 1.2 and image models so they NEVER hit the old account.
+ */
+export async function getFallbackVertexGenAIClient({ model = 'gemini-4-hydrogen', locationOverride = null, timeoutMs = 150000 } = {}) {
+  if (isNewAccountOnlyModel(model)) {
+    return null;
+  }
+  const fb = resolveFallbackVertexCredentials();
+  if (!fb) return null;
+  const location = locationOverride || (/2\.5|1\.5/i.test(model) ? 'us-central1' : 'global');
+  const client = new GoogleGenAI({
+    vertexai: true,
+    project: fb.projectId,
+    location,
+    googleAuthOptions: fb.keyFile ? { keyFilename: fb.keyFile } : { credentials: fb.credentials },
+    ...(Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? { httpOptions: { timeout: Number(timeoutMs) } }
+      : {}),
+  });
+  return { client, projectId: fb.projectId, location };
+}
+
+export async function getFallbackVertexAccessToken(model = '') {
+  if (isNewAccountOnlyModel(model)) return null;
+  const fb = resolveFallbackVertexCredentials();
+  if (!fb) return null;
+  try {
+    const auth = new GoogleAuth({
+      ...(fb.keyFile ? { keyFile: fb.keyFile } : { credentials: fb.credentials }),
+      scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+    });
+    const client = await auth.getClient();
+    const tokenRes = await client.getAccessToken();
+    const token = typeof tokenRes === 'string' ? tokenRes : tokenRes?.token || null;
+    return token ? { token: token.trim(), projectId: fb.projectId } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Invokes a Vertex AI model with automatic error handling, thinkingConfig sanity, retry backoff,
+ * and automatic fallback to the old account (`new-zerolens-api`) for non-image/non-omni models.
  */
 export async function callVertexGenerateContent({
   model = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
@@ -193,9 +271,29 @@ export async function callVertexGenerateContent({
         await new Promise((r) => setTimeout(r, 3000 * attempt));
         continue;
       }
-      throw err;
+      break;
     }
   }
+
+  // Fallback to legacy account (`new-zerolens-api`) ONLY for text/vision LLMs (never Omni 1.2 or Images)
+  if (!isNewAccountOnlyModel(model)) {
+    const fb = await getFallbackVertexGenAIClient({ model, timeoutMs });
+    if (fb?.client) {
+      try {
+        console.warn(`[VERTEX-CLIENT] Primary failed for ${model} (${lastErr?.message?.slice(0, 80)}); falling back to ${fb.projectId} (${fb.location})`);
+        const response = await fb.client.models.generateContent({ model, contents, config });
+        return {
+          text: response.text || '',
+          modelUsed: model,
+          location: fb.location,
+          fallbackProject: fb.projectId,
+        };
+      } catch (fbErr) {
+        console.warn(`[VERTEX-CLIENT] Legacy fallback (${fb.projectId}) also failed for ${model}:`, fbErr?.message);
+      }
+    }
+  }
+
   throw lastErr;
 }
 
