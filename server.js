@@ -1938,22 +1938,42 @@ app.use(['/sse', '/sse/'], (req, res, next) => {
 });
 
 // OAuth 2.0 & OIDC Discovery Metadata (RFC 8414 / PKCE S256 for ChatGPT Apps & Connectors)
+const setPublicDiscoveryCors = (res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept');
+};
+
+app.options([
+  '/.well-known/oauth-authorization-server',
+  '/.well-known/openid-configuration',
+  '/.well-known/oauth-authorization-server/api/mcp',
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/api/mcp'
+], (_req, res) => {
+  setPublicDiscoveryCors(res);
+  res.status(204).end();
+});
+
 app.get([
   '/.well-known/oauth-authorization-server',
   '/.well-known/openid-configuration',
   '/.well-known/oauth-authorization-server/api/mcp'
 ], (req, res) => {
+  setPublicDiscoveryCors(res);
   res.setHeader('Content-Type', 'application/json');
   res.json(getOAuthMetadata());
 });
 
 // RFC 9728 protected resource metadata for root origin and ChatGPT/Codex MCP OAuth discovery.
 app.get('/.well-known/oauth-protected-resource', (_req, res) => {
+  setPublicDiscoveryCors(res);
   res.setHeader('Content-Type', 'application/json');
   res.json(getProtectedResourceMetadata(MCP_ISSUER));
 });
 
 app.get('/.well-known/oauth-protected-resource/api/mcp', (_req, res) => {
+  setPublicDiscoveryCors(res);
   res.setHeader('Content-Type', 'application/json');
   res.json(getProtectedResourceMetadata(MCP_RESOURCE));
 });

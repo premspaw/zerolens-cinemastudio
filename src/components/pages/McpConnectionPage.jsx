@@ -21,6 +21,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { useAppStore } from '../../store';
+import { supabase } from '../../lib/supabase';
 
 export default function McpConnectionPage() {
   const [activeTab, setActiveTab] = useState('claude'); // 'claude' | 'chatgpt' | 'cursor' | 'api'
@@ -175,13 +176,24 @@ console.log('Video Generation Task:', data);`;
     setIsExecuting(true);
 
     try {
-      const resp = await fetch(`${serverUrl}/api/mcp/action/${tool.name}`, {
+      const { data: { session } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
+      const headers = { 'Content-Type': 'application/json' };
+      if (session?.access_token) {
+        headers.Authorization = `Bearer ${session.access_token}`;
+      }
+
+      const resp = await fetch(`/api/mcp/action/${tool.name}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(tool.params)
       });
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({ error: `HTTP ${resp.status} ${resp.statusText}` }));
       setTestResult(JSON.stringify(data, null, 2));
+      if (!resp.ok) {
+        const errMsg = data?.error_description || data?.error || `HTTP ${resp.status}`;
+        if (showToast) showToast(`Execution failed: ${errMsg}`, 'error');
+        return;
+      }
       if (showToast) showToast(`Executed ${tool.name} successfully!`, 'success');
     } catch (err) {
       setTestResult(JSON.stringify({ error: err.message }, null, 2));

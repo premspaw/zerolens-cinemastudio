@@ -8,6 +8,14 @@ export async function resolveMcpUser(req, deps = {}) {
   if(!token || token.length>16384)return null;
   const payload=verifyAccessToken(token);
   if(payload)return {id:payload.sub,email:payload.email,role:'authenticated',authMethod:'oauth2',scopes:payload.scope.split(/\s+/).filter(Boolean)};
+  if(deps.supabaseAdmin?.auth?.getUser){
+    try{
+      const {data,error}=await deps.supabaseAdmin.auth.getUser(token);
+      if(!error && data?.user?.id){
+        return {id:data.user.id,email:data.user.email,role:'authenticated',authMethod:'supabase',scopes:[]};
+      }
+    }catch{}
+  }
   return null;
 }
 export function createMcpAuthMiddleware(deps = {}) {

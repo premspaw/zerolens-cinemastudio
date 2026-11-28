@@ -19,6 +19,48 @@ import { renderWidgetHtml } from '../mcp/ui/widgetRenderer.js';
 export default function createMcpRouter(deps = {}) {
   const router = express.Router();
   const authenticate=createMcpAuthMiddleware(deps);
+
+  // Allow ChatGPT / OpenAI Apps, ZeroLens origins, and local dev origins to call MCP endpoints
+  router.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      let allowed = false;
+      try {
+        const { hostname, protocol } = new URL(origin);
+        const isOpenAi =
+          protocol === 'https:' &&
+          (hostname === 'chatgpt.com' ||
+            hostname.endsWith('.chatgpt.com') ||
+            hostname === 'openai.com' ||
+            hostname.endsWith('.openai.com'));
+        const isZeroLens =
+          protocol === 'https:' &&
+          (hostname === 'zerolens.in' || hostname.endsWith('.zerolens.in'));
+        const isLocalDev =
+          process.env.NODE_ENV !== 'production' &&
+          (hostname === 'localhost' || hostname === '127.0.0.1');
+        allowed = isOpenAi || isZeroLens || isLocalDev;
+      } catch {
+        allowed = false;
+      }
+
+      if (allowed) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE');
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Content-Type, Authorization, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID'
+        );
+        res.setHeader('Access-Control-Expose-Headers', 'WWW-Authenticate, Mcp-Session-Id');
+        if (req.method === 'OPTIONS') {
+          return res.status(204).end();
+        }
+      }
+    }
+    return next();
+  });
+
   router.use('/auth',rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:'draft-8',legacyHeaders:false}));
 
   // Active SSE transports map (for session-based SSE connections)
