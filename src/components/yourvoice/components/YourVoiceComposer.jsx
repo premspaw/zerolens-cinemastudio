@@ -155,7 +155,7 @@ export default function YourVoiceComposer({
                   ? 'Describe any sound effect...'
                   : isGoogleTts
                   ? 'Type script for Google speech (supports 10 languages & [tags])...'
-                  : 'Type script for ElevenLabs speech...'
+                  : 'Type your script to generate realistic speech...'
               }
               rows={2}
               className="w-full min-w-0 bg-transparent px-1.5 pt-0.5 text-[16px] sm:text-sm text-white placeholder-white/25 outline-none resize-none leading-snug font-sans"

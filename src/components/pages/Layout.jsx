@@ -58,8 +58,14 @@ export function Layout({ children, activeTab, setActiveTab }) {
     useEffect(() => {
         if (typeof window === 'undefined') return undefined;
         let baselineHeight = window.visualViewport?.height || window.innerHeight;
-        let focusOutTimer = null;
+        let wasKeyboardOpen = false;
+        let focusOutTimers = [];
         let focusInTimers = [];
+
+        const clearTimers = (list) => {
+            list.forEach((id) => window.clearTimeout(id));
+            list.length = 0;
+        };
 
         const isEditableElement = (el) => Boolean(
             el &&
@@ -71,20 +77,10 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 el.getAttribute('contenteditable') === 'true')
         );
 
-        const scrollActiveInputIntoView = () => {
-            if (window.innerWidth >= 768) return;
-            const activeEl = document.activeElement;
-            if (!isEditableElement(activeEl)) return;
-            try {
-                activeEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-            } catch {
-                activeEl.scrollIntoView(false);
-            }
-        };
-
         const syncMobileViewport = () => {
             if (window.innerWidth >= 768) {
                 baselineHeight = window.visualViewport?.height || window.innerHeight;
+                wasKeyboardOpen = false;
                 setIsMobileKeyboardOpen(false);
                 setIsMobileInputFocused(false);
                 setGlobalMobileKeyboardOpen(false);
@@ -101,16 +97,37 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 baselineHeight = Math.max(currentHeight, window.innerHeight);
             }
 
+            const heightLoss = Math.max(0, baselineHeight - currentHeight);
             const keyboardVisible =
                 textFocused &&
-                (baselineHeight - currentHeight > 90 ||
+                (heightLoss > 90 ||
                     (Boolean(vv) && vv.height < window.innerHeight - 70));
 
+            // When the soft keyboard dismisses (e.g. Android Back/Hide button) while the input
+            // is still technically focused, clear the focused-keyboard state and reset any
+            // lingering iOS/Android viewport scroll so bottom chat bars snap flush to the bottom.
+            if (wasKeyboardOpen && !keyboardVisible) {
+                wasKeyboardOpen = false;
+                if (textFocused && document.activeElement instanceof HTMLElement) {
+                    document.activeElement.blur();
+                }
+                setIsMobileInputFocused(false);
+                setIsMobileKeyboardOpen(false);
+                setGlobalMobileKeyboardOpen(false);
+                setMobileViewportRect(null);
+                document.documentElement.removeAttribute('data-mobile-keyboard');
+                if (window.scrollY > 0 || currentTop > 0) {
+                    window.scrollTo(0, 0);
+                }
+                return;
+            }
+
+            wasKeyboardOpen = keyboardVisible;
             setIsMobileInputFocused(textFocused);
             setIsMobileKeyboardOpen(keyboardVisible);
             setGlobalMobileKeyboardOpen(keyboardVisible || textFocused);
 
-            if (keyboardVisible || (textFocused && currentTop > 0)) {
+            if (keyboardVisible) {
                 setMobileViewportRect({
                     top: currentTop,
                     height: Math.max(240, Math.round(currentHeight)),
@@ -119,36 +136,36 @@ export function Layout({ children, activeTab, setActiveTab }) {
             } else {
                 setMobileViewportRect(null);
                 document.documentElement.removeAttribute('data-mobile-keyboard');
+                if (!textFocused && (window.scrollY > 0 || currentTop > 0)) {
+                    window.scrollTo(0, 0);
+                }
             }
         };
 
         const handleFocusIn = () => {
-            if (focusOutTimer) {
-                window.clearTimeout(focusOutTimer);
-                focusOutTimer = null;
-            }
+            clearTimers(focusOutTimers);
             syncMobileViewport();
-            focusInTimers.forEach((id) => window.clearTimeout(id));
+            clearTimers(focusInTimers);
             focusInTimers = [
-                window.setTimeout(() => {
-                    syncMobileViewport();
-                    scrollActiveInputIntoView();
-                }, 120),
-                window.setTimeout(() => {
-                    syncMobileViewport();
-                    scrollActiveInputIntoView();
-                }, 320),
+                window.setTimeout(syncMobileViewport, 120),
+                window.setTimeout(syncMobileViewport, 320),
             ];
         };
 
         const handleFocusOut = () => {
-            if (focusOutTimer) window.clearTimeout(focusOutTimer);
-            // Brief delay prevents MobileNav from flashing under the user's finger when tapping Send/Generate
-            focusOutTimer = window.setTimeout(syncMobileViewport, 140);
+            clearTimers(focusInTimers);
+            clearTimers(focusOutTimers);
+            // Check across the full keyboard dismiss animation (140ms–500ms) so the chat bar never freezes mid-screen
+            focusOutTimers = [
+                window.setTimeout(syncMobileViewport, 140),
+                window.setTimeout(syncMobileViewport, 300),
+                window.setTimeout(syncMobileViewport, 500),
+            ];
         };
 
         const handleOrientationChange = () => {
             baselineHeight = window.visualViewport?.height || window.innerHeight;
+            wasKeyboardOpen = false;
             window.setTimeout(syncMobileViewport, 200);
         };
 
@@ -162,8 +179,8 @@ export function Layout({ children, activeTab, setActiveTab }) {
         document.addEventListener('focusout', handleFocusOut);
 
         return () => {
-            if (focusOutTimer) window.clearTimeout(focusOutTimer);
-            focusInTimers.forEach((id) => window.clearTimeout(id));
+            clearTimers(focusOutTimers);
+            clearTimers(focusInTimers);
             setGlobalMobileKeyboardOpen(false);
             document.documentElement.removeAttribute('data-mobile-keyboard');
             vv?.removeEventListener('resize', syncMobileViewport);

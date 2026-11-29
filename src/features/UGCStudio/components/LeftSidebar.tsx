@@ -58,8 +58,8 @@ export default function LeftSidebar() {
             <DefaultUgcSidebar />
           )}
 
-          {/* On mobile, Image Engine / Generator is an optional collapsible section inside the top setup area */}
-          {isMobile && <SidebarBottomBar />}
+          {/* On mobile, Image Generator is rendered inside DefaultUgcSidebar above Reference Tools & Viral DNA; render here for the other tabs */}
+          {isMobile && (activeTab === 'edit' || activeTab === 'ai-avatar' || activeTab === 'talking-head' || activeTab === 'podcast') && <SidebarBottomBar />}
         </div>
 
         {/* Desktop Bottom Controls Bar */}

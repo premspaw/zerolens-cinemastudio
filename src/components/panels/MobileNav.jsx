@@ -6,6 +6,7 @@ import {
   Icon3DYourVoice,
   Icon3DTemplates,
   Icon3DRemix,
+  Icon3DMotionTransfer,
   Icon3DUGC,
   Icon3DStudio,
   Icon3DMarketing,
@@ -21,15 +22,16 @@ export function MobileNav({ activeTab, setActiveTab }) {
 
   const mainNavItems = [
     { id: 'edits', label: 'EDITS', icon: Icon3DEdits, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
-    { id: 'ai', label: 'AI', icon: Icon3DAI, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.35)' },
+    { id: 'ai', label: 'AI', icon: Icon3DAI, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
     { id: 'image', label: 'Image', icon: Icon3DImage, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
     { id: 'yourvoice', label: 'Voice', icon: Icon3DYourVoice, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
-    { id: 'templates', label: 'Templates', icon: Icon3DTemplates, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.35)' },
-    { id: 'remix', label: 'Remix', icon: Icon3DRemix, color: 'text-[#D4FF00]', glow: 'rgba(212,255,0,0.35)' },
-    { id: 'ugc', label: 'UGC', icon: Icon3DUGC, color: 'text-amber-400', glow: 'rgba(251,191,36,0.22)' },
-    { id: 'studio', label: 'Studio', icon: Icon3DStudio, color: 'text-violet-400', glow: 'rgba(167,139,250,0.28)' },
-    { id: 'marketing', label: 'Marketing', icon: Icon3DMarketing, color: 'text-rose-400', glow: 'rgba(251,113,133,0.28)' },
-    { id: 'settings', label: 'Settings', icon: Icon3DSettings, color: 'text-neutral-300', glow: 'rgba(213,255,64,0.2)' },
+    { id: 'templates', label: 'Templates', icon: Icon3DTemplates, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
+    { id: 'remix', label: 'Remix', icon: Icon3DRemix, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
+    { id: 'motion-transfer', label: 'Motion', icon: Icon3DMotionTransfer, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
+    { id: 'ugc', label: 'UGC', icon: Icon3DUGC, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
+    { id: 'studio', label: 'Cinema', icon: Icon3DStudio, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
+    { id: 'marketing', label: 'Marketing', icon: Icon3DMarketing, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
+    { id: 'settings', label: 'Settings', icon: Icon3DSettings, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.28)' },
   ];
 
   useEffect(() => {

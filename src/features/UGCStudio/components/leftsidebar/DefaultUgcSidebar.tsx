@@ -7,6 +7,7 @@ import {
 import { useUGC, KnowledgeBaseEntry } from '../../context/UGCContext';
 import { resolveUrl } from '../../../../config/apiConfig';
 import { UGCOnboardingGuide } from '../UGCOnboardingGuide';
+import { SidebarBottomBar } from './SidebarBottomBar';
 
 export function DefaultUgcSidebar() {
   const ugc = useUGC();
@@ -76,6 +77,7 @@ export function DefaultUgcSidebar() {
   const { trainedStrategy, setTrainedStrategy } = ugc as any;
 
   const [toolsOpen, setToolsOpen] = React.useState(false);
+  const [viralDnaOpen, setViralDnaOpen] = React.useState(false);
   const [activeToolTab, setActiveToolTab] = React.useState<'motion' | 'voice' | 'blueprint'>('motion');
   const effectiveToolTab = activeToolTab === 'blueprint' && leftPanelMode !== 'video' ? 'motion' : activeToolTab;
   const activeToolCount = [
@@ -365,7 +367,10 @@ export function DefaultUgcSidebar() {
         )}
       </section>
 
-      {/* Combined Reference Tools Dropdown (Motion Reference, Voice Sample, Viral Video Clone) */}
+      {/* 1. Image Generator (top optional foldable card on mobile) */}
+      {isMobile && <SidebarBottomBar />}
+
+      {/* 2. Combined Reference Tools Dropdown (Motion Reference, Voice Sample, Viral Video Clone) */}
       <motion.div layout className="overflow-hidden rounded-2xl border border-white/[0.07] bg-neutral-900/70">
         <button
           type="button"
@@ -730,105 +735,138 @@ export function DefaultUgcSidebar() {
         </AnimatePresence>
       </motion.div>
 
-      {/* Viral DNA Strategy — Available to all users to upload & learn script skills */}
-      <section className="space-y-2.5 rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold text-[#c8f135] flex items-center gap-1.5">
-            <BrainCircuit className="size-3.5" /> Viral DNA Strategy
-          </h2>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void trainAgent()}
-              disabled={isTraining || knowledgeBase.length === 0}
-              className="text-[10px] font-medium px-2 py-1 rounded-lg bg-[#c8f135]/10 border border-[#c8f135]/20 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors disabled:opacity-30 cursor-pointer flex items-center gap-1"
+      {/* 3. Viral DNA Strategy — Optional & foldable (collapsed by default) */}
+      <motion.div layout className="overflow-hidden rounded-2xl border border-white/[0.07] bg-neutral-900/70">
+        <button
+          type="button"
+          aria-expanded={viralDnaOpen}
+          onClick={() => setViralDnaOpen(prev => !prev)}
+          className="flex w-full items-center gap-2.5 md:gap-3 px-2.5 py-2 md:p-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
+        >
+          <span className="flex size-8 md:size-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-neutral-950 text-[#c8f135]">
+            <BrainCircuit className="size-3.5 md:size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold text-white">Viral DNA Strategy</span>
+            <span className="mt-0.5 block text-[11px] text-neutral-400 truncate">
+              Upload script skills to match hook &amp; pacing
+            </span>
+          </span>
+          <span className={`text-[10px] font-medium shrink-0 ${trainedStrategy || knowledgeBase.length > 0 ? 'text-[#c8f135]' : 'text-neutral-400'}`}>
+            {isTraining ? 'Learning...' : trainedStrategy ? 'Active' : knowledgeBase.length > 0 ? `${knowledgeBase.length} File${knowledgeBase.length > 1 ? 's' : ''}` : 'Optional'}
+          </span>
+          <motion.span animate={{ rotate: viralDnaOpen ? 180 : 0 }} className="text-neutral-400">
+            <ChevronDown className="size-4" />
+          </motion.span>
+        </button>
+
+        <AnimatePresence initial={false}>
+          {viralDnaOpen && (
+            <motion.div
+              key="viral-dna-body"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.22 }}
+              className="overflow-hidden"
             >
-              {isTraining && <Loader2 className="size-2.5 animate-spin" />}
-              <span>{isTraining ? 'Learning...' : trainedStrategy ? 'Rebuild' : 'Build Strategy'}</span>
-            </button>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={testApiConnection}
-                disabled={isTestingApi}
-                className="text-[10px] font-medium px-2 py-1 rounded-lg bg-white/[0.05] border border-white/[0.1] text-neutral-300 hover:text-white transition-colors disabled:opacity-30 cursor-pointer"
-              >
-                {isTestingApi ? 'Testing' : 'Test AI'}
-              </button>
-            )}
-          </div>
-        </div>
+              <div className="space-y-2.5 px-3 pb-3 pt-2 border-t border-white/[0.06]">
+                <div className="flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void trainAgent()}
+                    disabled={isTraining || knowledgeBase.length === 0}
+                    className="text-[10px] font-medium px-2 py-1 rounded-lg bg-[#c8f135]/10 border border-[#c8f135]/20 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors disabled:opacity-30 cursor-pointer flex items-center gap-1"
+                  >
+                    {isTraining && <Loader2 className="size-2.5 animate-spin" />}
+                    <span>{isTraining ? 'Learning...' : trainedStrategy ? 'Rebuild' : 'Build Strategy'}</span>
+                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={testApiConnection}
+                      disabled={isTestingApi}
+                      className="text-[10px] font-medium px-2 py-1 rounded-lg bg-white/[0.05] border border-white/[0.1] text-neutral-300 hover:text-white transition-colors disabled:opacity-30 cursor-pointer"
+                    >
+                      {isTestingApi ? 'Testing' : 'Test AI'}
+                    </button>
+                  )}
+                </div>
 
-        <div className="relative group w-full py-4 bg-neutral-950 border border-dashed border-white/[0.12] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-[#c8f135]/45 transition-colors">
-          <input
-            type="file"
-            multiple
-            accept=".txt,.md,.pdf"
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleKBUpload(e)}
-            className="absolute inset-0 opacity-0 cursor-pointer z-10"
-          />
-          {isUploadingKB || isTraining ? (
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#c8f135]">
-              <Loader2 className="size-3.5 animate-spin" />
-              <span>{isUploadingKB ? 'Reading Script File...' : 'Learning Viral DNA...'}</span>
-            </div>
-          ) : (
-            <>
-              <Plus className="size-4 text-neutral-400 group-hover:text-[#c8f135] transition-colors" />
-              <span className="text-[11px] font-medium text-neutral-300 group-hover:text-white mt-1 transition-colors">
-                Upload Script Skills (TXT, MD, PDF)
-              </span>
-            </>
-          )}
-        </div>
+                <div className="relative group w-full py-4 bg-neutral-950 border border-dashed border-white/[0.12] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-[#c8f135]/45 transition-colors">
+                  <input
+                    type="file"
+                    multiple
+                    accept=".txt,.md,.pdf"
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleKBUpload(e)}
+                    className="absolute inset-0 opacity-0 cursor-pointer z-10"
+                  />
+                  {isUploadingKB || isTraining ? (
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#c8f135]">
+                      <Loader2 className="size-3.5 animate-spin" />
+                      <span>{isUploadingKB ? 'Reading Script File...' : 'Learning Viral DNA...'}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <Plus className="size-4 text-neutral-400 group-hover:text-[#c8f135] transition-colors" />
+                      <span className="text-[11px] font-medium text-neutral-300 group-hover:text-white mt-1 transition-colors">
+                        Upload Script Skills (TXT, MD, PDF)
+                      </span>
+                    </>
+                  )}
+                </div>
 
-        <p className="text-[11px] text-neutral-400 leading-relaxed">
-          Upload script examples or skill docs. AI automatically learns your hook, pacing, tone, and CTA patterns and applies them to every script you generate.
-        </p>
+                <p className="text-[11px] text-neutral-400 leading-relaxed">
+                  Upload script examples or skill docs. AI automatically learns your hook, pacing, tone, and CTA patterns and applies them to every script you generate.
+                </p>
 
-        {knowledgeBase.length > 0 && (
-          <div className="space-y-1.5 max-h-[110px] overflow-y-auto custom-scrollbar">
-            {knowledgeBase.map((kb: KnowledgeBaseEntry) => (
-              <div key={kb.id} className="flex items-center justify-between px-2 py-1.5 bg-white/[0.05] rounded-lg">
-                <span className="text-[11px] text-neutral-300 truncate font-medium">{kb.name}</span>
-                <button
-                  type="button"
-                  onClick={() => setKnowledgeBase((prev: KnowledgeBaseEntry[]) => prev.filter((item: KnowledgeBaseEntry) => item.id !== kb.id))}
-                  aria-label={`Remove ${kb.name}`}
-                  className="text-neutral-500 hover:text-red-400 transition-colors ml-1 shrink-0 cursor-pointer"
-                >
-                  <X className="size-3.5" />
-                </button>
+                {knowledgeBase.length > 0 && (
+                  <div className="space-y-1.5 max-h-[110px] overflow-y-auto custom-scrollbar">
+                    {knowledgeBase.map((kb: KnowledgeBaseEntry) => (
+                      <div key={kb.id} className="flex items-center justify-between px-2 py-1.5 bg-white/[0.05] rounded-lg">
+                        <span className="text-[11px] text-neutral-300 truncate font-medium">{kb.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setKnowledgeBase((prev: KnowledgeBaseEntry[]) => prev.filter((item: KnowledgeBaseEntry) => item.id !== kb.id))}
+                          aria-label={`Remove ${kb.name}`}
+                          className="text-neutral-500 hover:text-red-400 transition-colors ml-1 shrink-0 cursor-pointer"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {trainedStrategy && (
+                  <div className="rounded-xl border border-[#c8f135]/25 bg-[#c8f135]/[0.05] px-2.5 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold text-[#d9ff72] flex items-center gap-1">
+                        <Sparkles className="size-3" /> Viral DNA Active
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTrainedStrategy?.('')}
+                        className="text-[10px] text-neutral-400 hover:text-rose-300 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-[10.5px] text-neutral-400 hover:text-white">
+                        View learned script strategy
+                      </summary>
+                      <p className="mt-1.5 text-[10.5px] text-neutral-300 whitespace-pre-wrap leading-relaxed max-h-[140px] overflow-y-auto custom-scrollbar">
+                        {trainedStrategy}
+                      </p>
+                    </details>
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
-        )}
-
-        {trainedStrategy && (
-          <div className="rounded-xl border border-[#c8f135]/25 bg-[#c8f135]/[0.05] px-2.5 py-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold text-[#d9ff72] flex items-center gap-1">
-                <Sparkles className="size-3" /> Viral DNA Active
-              </span>
-              <button
-                type="button"
-                onClick={() => setTrainedStrategy?.('')}
-                className="text-[10px] text-neutral-400 hover:text-rose-300 cursor-pointer"
-              >
-                Clear
-              </button>
-            </div>
-            <details className="mt-1">
-              <summary className="cursor-pointer text-[10.5px] text-neutral-400 hover:text-white">
-                View learned script strategy
-              </summary>
-              <p className="mt-1.5 text-[10.5px] text-neutral-300 whitespace-pre-wrap leading-relaxed max-h-[140px] overflow-y-auto custom-scrollbar">
-                {trainedStrategy}
-              </p>
-            </details>
-          </div>
-        )}
-      </section>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
       </div>
     </div>
   );

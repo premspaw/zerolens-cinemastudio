@@ -57,7 +57,7 @@ export function StudioMediaGallery({ studio }) {
                 onClick={() => setMobileTab('controls')}
                 className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#c8f135] text-black active:scale-95 transition cursor-pointer shrink-0"
               >
-                <span>← Studio</span>
+                <span>← Cinema</span>
               </button>
               <div className="size-7 sm:size-8 rounded-xl bg-[#c8f135]/10 border border-[#c8f135]/30 flex items-center justify-center text-[#c8f135]">
                 <Film className="size-3.5 sm:size-4" />

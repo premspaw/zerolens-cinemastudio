@@ -46,11 +46,11 @@ export default function YourVoiceHeader({
                 Voice Studio
               </h1>
               <span className="inline-flex text-[8px] font-black uppercase tracking-widest bg-[#D5FF40]/15 text-[#D5FF40] px-2 py-0.5 rounded-full border border-[#D5FF40]/30">
-                {studioMode === 'tts' && ttsEngine === 'gemini' ? 'Google' : 'ElevenLabs'}
+                {studioMode === 'tts' && ttsEngine === 'gemini' ? 'Standard' : 'Pro Voice'}
               </span>
             </div>
             <p className="text-[10px] text-[#C0C2B8] truncate">
-              ElevenLabs TTS, instant voice cloning, voice changer, SFX & audio isolator
+              AI text-to-speech, instant voice cloning, voice changer, SFX &amp; audio isolator
             </p>
           </div>
         </div>

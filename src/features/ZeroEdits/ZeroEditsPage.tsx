@@ -36,6 +36,7 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
   const { recordPageActivity } = useZeeBrain();
   const studio = useZeroEditsStudio();
   const storeIsAdmin = useAppStore((s: any) => s.isAdmin);
+  const storeIsMobileKeyboardOpen = useAppStore((s: any) => Boolean(s.isMobileKeyboardOpen));
   const userProfile = useAppStore((s: any) => s.userProfile);
   const userShorts = useAppStore((s: any) => s.userShorts);
   const [creditsHydrated, setCreditsHydrated] = React.useState(false);
@@ -104,11 +105,16 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
 
     let baselineHeight = Math.max(window.innerHeight, vv.height);
     let wasOpen = false;
+    let timers: number[] = [];
+
+    const clearTimers = () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      timers = [];
+    };
 
     const update = () => {
       const visibleHeight = Math.round(vv.height);
       const offsetTop = Math.max(0, Math.round(vv.offsetTop));
-      const heightLoss = Math.max(0, baselineHeight - visibleHeight);
       const activeEl = document.activeElement;
       const isTextInputFocused =
         activeEl instanceof HTMLElement &&
@@ -116,29 +122,52 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
           'textarea, input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]), [contenteditable="true"]'
         );
 
-      const isOpen = heightLoss > 110 && (isTextInputFocused || wasOpen);
-      wasOpen = isOpen;
-
-      if (!isOpen) {
+      if (!isTextInputFocused || visibleHeight > baselineHeight) {
         baselineHeight = Math.max(window.innerHeight, visibleHeight);
       }
+
+      const heightLoss = Math.max(0, baselineHeight - visibleHeight);
+      const isOpen =
+        isTextInputFocused &&
+        (heightLoss > 90 || vv.height < window.innerHeight - 70);
+
+      if (wasOpen && !isOpen) {
+        wasOpen = false;
+        setMobileKeyboardViewport({ open: false, top: 0, height: 0 });
+        if (window.scrollY > 0 || offsetTop > 0) {
+          window.scrollTo(0, 0);
+        }
+        return;
+      }
+
+      wasOpen = isOpen;
 
       setMobileKeyboardViewport((prev) => {
         if (!isOpen && !prev.open) return prev;
         if (prev.open === isOpen && prev.top === offsetTop && prev.height === visibleHeight) {
           return prev;
         }
-        return { open: isOpen, top: offsetTop, height: visibleHeight };
+        return isOpen
+          ? { open: true, top: offsetTop, height: Math.max(240, visibleHeight) }
+          : { open: false, top: 0, height: 0 };
       });
     };
 
     const handleFocusIn = () => {
+      clearTimers();
       update();
-      window.setTimeout(update, 180);
-      window.setTimeout(update, 360);
+      timers = [
+        window.setTimeout(update, 140),
+        window.setTimeout(update, 320),
+      ];
     };
     const handleFocusOut = () => {
-      window.setTimeout(update, 120);
+      clearTimers();
+      timers = [
+        window.setTimeout(update, 140),
+        window.setTimeout(update, 300),
+        window.setTimeout(update, 500),
+      ];
     };
 
     vv.addEventListener("resize", update);
@@ -149,6 +178,7 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
     update();
 
     return () => {
+      clearTimers();
       vv.removeEventListener("resize", update);
       vv.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
@@ -564,7 +594,9 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
           ? `fixed inset-x-0 top-0 ${
               mobileKeyboardViewport.open
                 ? "bottom-auto"
-                : "bottom-[calc(72px+env(safe-area-inset-bottom,0px))]"
+                : storeIsMobileKeyboardOpen
+                  ? "bottom-0"
+                  : "bottom-[calc(58px+env(safe-area-inset-bottom,0px))]"
             } md:static md:h-[100dvh] overflow-hidden flex flex-col`
           : "min-h-dvh pb-[env(safe-area-inset-bottom)]"
       }`}

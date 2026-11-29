@@ -1,10 +1,25 @@
-import React, { useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
-import { Film } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Activity,
+  ArrowRightLeft,
+  Check,
+  ChevronDown,
+  Clapperboard,
+  Film,
+  Layers,
+  Sparkles,
+  Wand2,
+} from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 
-const TAB_SPRING = { type: 'spring', stiffness: 460, damping: 30, mass: 0.65 };
+const MENU_MOTION = {
+  initial: { opacity: 0, y: -6, scale: 0.98 },
+  animate: { opacity: 1, y: 0, scale: 1 },
+  exit: { opacity: 0, y: -6, scale: 0.98 },
+  transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+};
 
 export function SidePanelTabs({
   onClose,
@@ -13,7 +28,6 @@ export function SidePanelTabs({
   setActiveTab,
   setActiveEngine,
   multiRefEngine,
-  seedanceSubModel,
   resolution,
   setResolution,
   duration,
@@ -25,21 +39,53 @@ export function SidePanelTabs({
   galleryCount = 0,
   isBusy = false,
 }) {
-  const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
-  const tabRefs = useRef({});
+  const isMobileKeyboardOpen = useAppStore((state) => state.isMobileKeyboardOpen);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const dropdownRef = useRef(null);
 
   useEffect(() => {
-    const el = tabRefs.current[panelTab];
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-    }
-  }, [panelTab]);
+    if (!menuOpen) return;
+    const handlePointerDown = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
 
-  const modeTabs = [
+  const modeOptions = [
+    {
+      id: 'magi-2',
+      label: 'Magic 2',
+      badge: 'Default',
+      subtext: 'Text, image & multi-ref cinema video with native audio',
+      Icon: Sparkles,
+      accent: 'text-[#d9ff52]',
+      onSelect: () => {
+        setPanelTab('magi-2');
+        setActiveTab('video');
+        setActiveEngine('magi-2');
+        const nextRes = resolution === '1080p' ? '1080p' : '720p';
+        if (resolution !== nextRes) setResolution(nextRes);
+        const maxDur = nextRes === '720p' ? 15 : 30;
+        if (duration < 4 || duration > maxDur) setDuration(5);
+      },
+    },
     {
       id: 'omni-multi',
       label: 'Multi-Ref',
-      onClick: () => {
+      subtext: 'Blend multiple reference images & video clips into one shot',
+      Icon: Layers,
+      accent: 'text-cyan-400',
+      onSelect: () => {
         setPanelTab('omni-multi');
         setActiveTab('video');
         setActiveEngine(multiRefEngine || 'vortex-3.0');
@@ -48,7 +94,10 @@ export function SidePanelTabs({
     {
       id: 'seedance-2.5',
       label: 'Seedance 2.5',
-      onClick: () => {
+      subtext: 'Fast @tag-guided cinema video with synced sound effects',
+      Icon: Clapperboard,
+      accent: 'text-amber-400',
+      onSelect: () => {
         setPanelTab('seedance-2.5');
         setActiveTab('video');
         setActiveEngine('seedance-2.5');
@@ -57,20 +106,12 @@ export function SidePanelTabs({
       },
     },
     {
-      id: 'magi-2',
-      label: 'MAGI-2',
-      onClick: () => {
-        setPanelTab('magi-2');
-        setActiveTab('video');
-        setActiveEngine('magi-2');
-        setResolution('1080p');
-        if (duration < 4 || duration > 30) setDuration(5);
-      },
-    },
-    {
       id: 'transition',
       label: 'Transition',
-      onClick: () => {
+      subtext: 'Seamless cinematic morph between start & end keyframes',
+      Icon: ArrowRightLeft,
+      accent: 'text-violet-400',
+      onSelect: () => {
         setPanelTab('transition');
         setActiveTab('video');
         if (transitionSubTab === 'omni-keyframe') {
@@ -85,7 +126,10 @@ export function SidePanelTabs({
     {
       id: 'remix',
       label: 'Edit',
-      onClick: () => {
+      subtext: 'Restyle, transform, or remix an existing video clip',
+      Icon: Wand2,
+      accent: 'text-emerald-400',
+      onSelect: () => {
         setPanelTab('remix');
         setActiveTab('video');
         if (remixEngine === 'seedance-2.5') {
@@ -100,7 +144,10 @@ export function SidePanelTabs({
     {
       id: 'motion',
       label: 'Motion Control',
-      onClick: () => {
+      subtext: 'Transfer real camera & subject motion onto any character',
+      Icon: Activity,
+      accent: 'text-rose-400',
+      onSelect: () => {
         setPanelTab('motion');
         setActiveTab('video');
         if (motionEngine === 'kling') {
@@ -113,46 +160,138 @@ export function SidePanelTabs({
     },
   ];
 
+  const activeMode = modeOptions.find((m) => m.id === panelTab) || modeOptions[0];
+  const ActiveIcon = activeMode.Icon;
+
   return (
-    <div className={cn(
-      "px-2.5 pt-3 pb-2.5 border-b border-white/[0.08] bg-neutral-950/95 shrink-0",
-      isMobileKeyboardOpen && "hidden md:block"
-    )}>
+    <div
+      className={cn(
+        'px-2.5 pt-3 pb-2.5 border-b border-white/[0.08] bg-neutral-950/95 shrink-0 relative z-40',
+        isMobileKeyboardOpen && 'hidden md:block'
+      )}
+    >
       <div className="flex items-center gap-1.5">
-        <div className="min-w-0 flex-1 p-1 rounded-2xl bg-[#090B10] border border-white/[0.09] shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)]">
-          <div className="flex items-center gap-1.5 w-full overflow-x-auto no-scrollbar scroll-smooth">
-            {modeTabs.map((tab) => {
-              const isActive = panelTab === tab.id;
-              return (
-                <motion.button
-                  key={tab.id}
-                  ref={(el) => { tabRefs.current[tab.id] = el; }}
-                  type="button"
-                  whileHover={{ y: -0.75 }}
-                  whileTap={{ y: 0.75, scale: 0.97 }}
-                  transition={TAB_SPRING}
-                  onClick={tab.onClick}
-                  className={cn(
-                    "relative flex-1 min-w-fit py-1.5 px-2.5 rounded-xl text-[11px] font-bold tracking-tight transition-colors text-center select-none cursor-pointer whitespace-nowrap border",
-                    isActive
-                      ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_12px_rgba(200,241,53,0.16),0_2px_0_rgba(0,0,0,0.65)]"
-                      : "bg-gradient-to-b from-[#1A1D27] to-[#11131B] text-neutral-300 hover:text-white border-white/[0.1] hover:border-white/[0.22] shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_2px_4px_rgba(0,0,0,0.45)]"
+        {/* Single Mode Dropdown Selector */}
+        <div ref={dropdownRef} className="relative min-w-0 flex-1">
+          <button
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+            className={cn(
+              'w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-2xl border text-left transition-all cursor-pointer select-none',
+              'bg-gradient-to-b from-[#171B12] via-[#11140E] to-[#0B0D09]',
+              menuOpen
+                ? 'border-[#c8f135]/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_6px_18px_rgba(200,241,53,0.16)]'
+                : 'border-white/[0.12] hover:border-[#c8f135]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_2px_8px_rgba(0,0,0,0.5)]'
+            )}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="size-8 rounded-xl bg-white/[0.06] border border-white/[0.1] flex items-center justify-center shrink-0">
+                <ActiveIcon className={cn('size-4', activeMode.accent)} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[12.5px] font-extrabold tracking-tight text-white truncate">
+                    {activeMode.label}
+                  </span>
+                  {activeMode.badge && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-[#c8f135]/15 border border-[#c8f135]/35 text-[9px] font-bold uppercase tracking-wider text-[#d9ff52] leading-none shrink-0">
+                      {activeMode.badge}
+                    </span>
                   )}
-                >
-                  {tab.label}
-                </motion.button>
-              );
-            })}
-          </div>
+                </div>
+                <p className="text-[10.5px] text-neutral-400 truncate leading-snug mt-0.5">
+                  {activeMode.subtext}
+                </p>
+              </div>
+            </div>
+
+            <ChevronDown
+              className={cn(
+                'size-4 text-neutral-400 shrink-0 transition-transform duration-200',
+                menuOpen && 'rotate-180 text-[#d9ff52]'
+              )}
+            />
+          </button>
+
+          <AnimatePresence>
+            {menuOpen && (
+              <motion.div
+                {...MENU_MOTION}
+                role="listbox"
+                aria-label="Cinema Studio Modes"
+                style={{ backgroundColor: '#0D0F14' }}
+                className="absolute left-0 right-0 top-full mt-2 z-[300] rounded-2xl bg-[#0D0F14] border border-white/[0.15] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.95)] space-y-1"
+              >
+                {modeOptions.map((option) => {
+                  const OptionIcon = option.Icon;
+                  const isSelected = option.id === activeMode.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        option.onSelect();
+                        setMenuOpen(false);
+                      }}
+                      className={cn(
+                        'w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer border',
+                        isSelected
+                          ? 'bg-gradient-to-r from-[#232B14] to-[#161B0D] border-[#c8f135]/45'
+                          : 'bg-transparent border-transparent hover:bg-white/[0.06] hover:border-white/[0.08]'
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'size-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 border',
+                          isSelected
+                            ? 'bg-[#c8f135]/15 border-[#c8f135]/35'
+                            : 'bg-white/[0.04] border-white/[0.08]'
+                        )}
+                      >
+                        <OptionIcon className={cn('size-3.5', option.accent)} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={cn(
+                              'text-[12px] font-bold tracking-tight',
+                              isSelected ? 'text-[#e6ff70]' : 'text-neutral-100'
+                            )}
+                          >
+                            {option.label}
+                          </span>
+                          {option.badge && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#c8f135]/15 text-[9px] font-bold uppercase tracking-wider text-[#d9ff52] leading-none">
+                              {option.badge}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10.5px] text-neutral-400 leading-snug mt-0.5">
+                          {option.subtext}
+                        </p>
+                      </div>
+                      {isSelected && (
+                        <Check className="size-3.5 text-[#d9ff52] shrink-0 mt-1" />
+                      )}
+                    </button>
+                  );
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
-        {/* Compact Sturdy Mobile Gallery Trigger (replaces full-width top Create|Gallery bar) */}
+        {/* Compact Sturdy Mobile Gallery Trigger */}
         {typeof onClose === 'function' && (
           <button
             type="button"
             onClick={onClose}
             aria-label="Open Studio Gallery"
-            className="md:hidden shrink-0 inline-flex items-center gap-1.5 h-[38px] px-3 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+            className="md:hidden shrink-0 inline-flex items-center gap-1.5 h-[44px] px-3 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
           >
             <Film className="size-3.5 stroke-[2.4]" />
             <span>Gallery</span>

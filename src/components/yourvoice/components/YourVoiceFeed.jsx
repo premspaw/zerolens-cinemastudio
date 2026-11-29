@@ -130,10 +130,10 @@ export default function YourVoiceFeed({
 
             <div className="space-y-2 max-w-lg mx-auto">
               <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-white">
-                ElevenLabs Voice Studio
+                AI Voice Studio
               </h2>
               <p className="text-xs sm:text-sm text-[#C0C2B8] leading-relaxed">
-                Type your script below to generate ultra-realistic speech with ElevenLabs voices, clone your own voice, transform recordings, create sound effects, or isolate clean vocals.
+                Type your script below to generate ultra-realistic AI speech, clone your own voice, transform recordings, create sound effects, or isolate clean vocals.
               </p>
             </div>
 
