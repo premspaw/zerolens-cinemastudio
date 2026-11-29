@@ -86,10 +86,9 @@ export function CharacterModePanel({
   const quickTags = QUICK_IDEAS[characterSubjectType] || QUICK_IDEAS.human;
 
   return (
-    <div className="space-y-5 font-sans">
+    <div className="space-y-4 font-sans">
       {/* 1. Subject Type */}
       <section className="space-y-1.5">
-        <span className="text-xs font-bold text-white block">Sheet Mode</span>
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#08090D] border border-white/[0.07]">
           {SUBJECT_MODES.map((mode) => {
             const Icon = mode.icon;
@@ -110,7 +109,7 @@ export function CharacterModePanel({
                     : 'text-[#9CA3AF] hover:text-white border border-transparent'
                 )}
               >
-                <Icon weight={active ? 'fill' : 'duotone'} className="size-3.5 shrink-0" />
+                <span className={cn('size-5 rounded-md flex items-center justify-center shrink-0', active ? 'bg-[#0A0B0E]/85 text-[#D5FF40] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]' : 'bg-gradient-to-b from-[#2A3042] to-[#171B28] text-[#D5FF40] shadow-[0_2px_0_#06080C,inset_0_1px_0_rgba(255,255,255,0.12)]')}><Icon weight="fill" className="size-3" /></span>
                 <span className="truncate">{mode.label}</span>
               </button>
             );

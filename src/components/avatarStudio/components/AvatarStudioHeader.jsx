@@ -34,7 +34,7 @@ export function AvatarStudioHeader({
 
   if (part === 'tabs') {
     return (
-      <div className="shrink-0 px-4 py-3 border-b border-white/[0.07] bg-[#0F1117] font-sans">
+      <div className="shrink-0 px-4 pt-3 pb-2 border-b border-white/[0.07] bg-[#0F1117] font-sans">
         <div
           role="tablist"
           aria-label="Character Sheet Modes"
