@@ -423,6 +423,23 @@ function App() {
       if (mounted) setAuthChecked(true);
     }, 1500);
 
+    const consumePendingOAuthRedirect = (authUser) => {
+      if (!authUser) return false;
+      let pending = false;
+      try {
+        if (sessionStorage.getItem('zerolens_oauth_pending') === '1') {
+          sessionStorage.removeItem('zerolens_oauth_pending');
+          pending = true;
+        }
+      } catch {
+        pending = false;
+      }
+      if (!pending) return false;
+      setShowingAuthModal(false);
+      void routeAfterSignIn(authUser);
+      return true;
+    };
+
     const checkSession = async () => {
       try {
         if (supabase) {
@@ -437,11 +454,14 @@ function App() {
               });
             }
             useAppStore.getState().fetchUserProfile(session.user.id);
+            if (consumePendingOAuthRedirect(session.user)) {
+              return;
+            }
             if (!useAppStore.getState().pendingLandingUgcDraft && hasPendingLandingDraftFlag()) {
               const restored = await loadPendingLandingDraft();
               if (restored && mounted) {
                 useAppStore.getState().setPendingLandingUgcDraft(restored);
-                setActiveTab('ugc');
+                setActiveTab('home');
               }
             }
           } else if (IS_LOCALHOST && mounted && !useAppStore.getState().userProfile) {
@@ -478,6 +498,9 @@ function App() {
           if (session?.user) {
             setUser(session.user);
             useAppStore.getState().fetchUserProfile(session.user.id);
+            if (event === 'SIGNED_IN') {
+              consumePendingOAuthRedirect(session.user);
+            }
           } else {
             setUser(null);
           }
@@ -506,25 +529,20 @@ function App() {
   };
 
   const handleQuickUgc = (draft) => {
-    const hasDraftMediaOrPrompt = Boolean(
-      draft &&
-        !draft.openStudioGuide &&
-        (draft.productDataUrl || draft.selfieDataUrl || draft.locationDataUrl || draft.prompt)
-    );
-    if (hasDraftMediaOrPrompt) {
-      useAppStore.getState().setPendingLandingUgcDraft(draft);
-    } else {
-      try {
-        sessionStorage.setItem('zerolens_start_ugc_guide', '1');
-      } catch {
-        // Ignore storage errors in private browsing
-      }
+    if (draft && !draft.openStudioGuide) {
+      useAppStore.getState().setPendingLandingUgcDraft({
+        ...draft,
+        durationSec: 10,
+        inlineDashboard: true,
+        savedAt: draft.savedAt || Date.now(),
+      });
     }
     if (user) {
-      setActiveTab('ugc');
+      // Stay right on the dashboard so the inline 10s free generator handles it
+      setActiveTab('home');
       return;
     }
-    // Directly open the full Sign In page without intermediate prompt/modal
+    // Directly open the Sign In page; after sign-in, routeAfterSignIn returns to 'home'
     setActiveTab('auth');
   };
 
@@ -561,18 +579,10 @@ function App() {
         useAppStore.getState().setPendingLandingUgcDraft(draft);
       }
     }
-    let wantsUgcGuide = false;
-    try {
-      wantsUgcGuide = sessionStorage.getItem('zerolens_start_ugc_guide') === '1';
-    } catch {
-      wantsUgcGuide = false;
-    }
-    if (draft || wantsUgcGuide) {
-      setActiveTab('ugc');
-      return;
-    }
-    if (activeTab === 'home' || activeTab === 'auth') {
-      setActiveTab('ugc');
+    // Always return to the dashboard ('home') after sign-in so the user stays with the chat box
+    // and can run (or auto-run) their 10-second free UGC video right there without UGC Studio confusion
+    if (draft || activeTab === 'home' || activeTab === 'auth') {
+      setActiveTab('home');
     }
   };
 
@@ -591,7 +601,9 @@ function App() {
             onEnter={handleEnterStudio}
             onPricing={() => setActiveTab('pricing')}
             onQuickUgc={handleQuickUgc}
+            onOpenUgcStudio={() => setActiveTab('ugc')}
             isSignedIn={Boolean(user)}
+            isAdmin={isAdmin}
           />
         );
       case 'auth':

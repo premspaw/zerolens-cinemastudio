@@ -225,10 +225,22 @@ export function ParametersSection({
         </>
       ) : panelTab === 'magi-2' ? (
         <>
-          <span className="h-8 px-2.5 rounded-full bg-[#c8f135]/12 border border-[#c8f135]/35 text-[#d9ff52] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
-            <Monitor className="size-3 shrink-0" />
-            <span>1080p</span>
-          </span>
+          <DropUpSelect
+            compact
+            value={resolution === '720p' ? '720p' : '1080p'}
+            onChange={(val) => {
+              setResolution(val);
+              if (val === '720p' && Number(duration) > 15) setDuration(15);
+            }}
+            options={[
+              { value: '1080p', label: '1080p Full HD (4–30s)', shortLabel: '1080p' },
+              { value: '720p', label: '720p Fast HD (4–15s)', shortLabel: '720p' },
+            ]}
+            accentColor="lime"
+            menuTitle="Resolution"
+            triggerIcon={<Monitor className="size-3 text-[#c8f135]" />}
+            minMenuWidth={200}
+          />
           <DropUpSelect
             compact
             value={['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'].includes(aspectRatio) ? aspectRatio : '16:9'}
@@ -248,15 +260,15 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={Math.max(4, Math.min(30, Number(duration) || 5))}
+            value={Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Number(duration) || 5))}
             onChange={(val) => setDuration(Number(val))}
-            options={[4, 5, 8, 10, 15, 20, 30].map((s) => ({
+            options={(resolution === '720p' ? [4, 5, 8, 10, 15] : [4, 5, 8, 10, 15, 20, 30]).map((s) => ({
               value: s,
               label: `${s} seconds`,
               shortLabel: `${s}s`,
             }))}
             accentColor="cyan"
-            menuTitle="Clip Duration (4–30s)"
+            menuTitle={resolution === '720p' ? 'Clip Duration (4–15s)' : 'Clip Duration (4–30s)'}
             triggerIcon={<Clock className="size-3 text-cyan-400" />}
             minMenuWidth={190}
           />

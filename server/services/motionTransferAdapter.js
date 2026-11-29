@@ -1001,7 +1001,249 @@ export function createMotionTransferAdapter(deps = {}) {
     throw new Error('Vertex Gemini Omni 1.2 Flash completed without returning a video output part.');
   }
 
+  /**
+   * Slot 6 (Magic 2 via Tein AI): Multi-reference motion transfer video renderer.
+   * Calls POST https://api.tein.ai/v1/generate (model: "magi-2", mode: "multi_reference")
+   * and polls GET https://api.tein.ai/v1/jobs/{id} until succeeded.
+   */
+  async function renderWithMagi2({
+    modelSlug = 'magi-2',
+    prompt,
+    referenceImageUrls = [],
+    referenceVideoUrl = '',
+    durationSec = 5,
+    resolution = '720p',
+    aspectRatio = '16:9',
+    generateAudio = true,
+  }) {
+    const apiKey = String(process.env.TEIN_API_KEY || '').trim();
+    if (!apiKey) {
+      throw new Error('TEIN_API_KEY is not configured on the server for Magic 2 Motion Transfer.');
+    }
+
+    const resolvedRes = resolution === '1080p' ? '1080p' : '720p';
+    const maxDur = resolvedRes === '720p' ? 15 : 30;
+    const maxImgs = resolvedRes === '720p' ? 9 : 10;
+    const clampedDur = Math.max(4, Math.min(maxDur, Math.round(Number(durationSec) || 5)));
+
+    const validAspects = new Set(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']);
+    const resolvedAspect = validAspects.has(aspectRatio) ? aspectRatio : '16:9';
+
+    const httpsUrl = (u) => typeof u === 'string' && /^https:\/\/\S+/i.test(u.trim());
+    const images = (Array.isArray(referenceImageUrls) ? referenceImageUrls : [])
+      .map((u) => String(u || '').trim())
+      .filter(httpsUrl)
+      .slice(0, maxImgs);
+    const videos = httpsUrl(referenceVideoUrl) ? [referenceVideoUrl.trim()] : [];
+
+    const hasRefs = images.length > 0 || videos.length > 0;
+    const body = {
+      model: modelSlug || 'magi-2',
+      mode: hasRefs ? 'multi_reference' : 'text_to_video',
+      prompt: String(prompt || '').trim().slice(0, 15000) ||
+        'Faithfully transfer the full body motion, camera choreography, and timing from the reference video onto the subject in the reference images.',
+      duration: clampedDur,
+      resolution: resolvedRes,
+      aspect_ratio: resolvedAspect,
+      generate_audio: generateAudio !== false,
+    };
+    if (hasRefs) {
+      if (images.length > 0) body.images = images;
+      if (videos.length > 0) body.videos = videos;
+    }
+
+    const maxCapacityRetries = 3;
+    let taskId = '';
+    let finalUrl = null;
+
+    for (let attempt = 1; attempt <= maxCapacityRetries; attempt++) {
+      taskId = '';
+      finalUrl = null;
+
+      const submitRes = await fetch('https://api.tein.ai/v1/generate', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(120000),
+      });
+
+      const submitText = await submitRes.text();
+      let submitJson = null;
+      try { submitJson = JSON.parse(submitText); } catch (_) {}
+
+      if (!submitRes.ok) {
+        const errMsg = submitJson?.error?.message || submitJson?.error || submitJson?.message || `Tein Magic 2 HTTP ${submitRes.status}: ${submitText.slice(0, 220)}`;
+        const errStr = typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg);
+        const isCapacity = submitRes.status === 503 || submitRes.status === 429 || /no capacity|capacity|busy|overloaded/i.test(errStr);
+        if (isCapacity && attempt < maxCapacityRetries) {
+          console.warn(`[MOTION-TRANSFER] Tein Magic 2 capacity notice (attempt ${attempt}/${maxCapacityRetries}), retrying in 6s:`, errStr);
+          await new Promise((r) => setTimeout(r, 6000));
+          continue;
+        }
+        throw new Error(errStr);
+      }
+
+      taskId = submitJson?.id || '';
+      finalUrl =
+        (Array.isArray(submitJson?.data) && submitJson.data[0]?.url) ||
+        submitJson?.url ||
+        submitJson?.video_url ||
+        null;
+
+      // Poll GET https://api.tein.ai/v1/jobs/{id} if queued/running (HTTP 202)
+      let shouldRetryCapacity = false;
+      if (!finalUrl) {
+        if (!taskId) throw new Error('Tein Magic 2 did not return a job ID or video URL.');
+        const deadline = Date.now() + 25 * 60 * 1000;
+        let transientErrors = 0;
+
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 6000));
+          let pollRes;
+          try {
+            pollRes = await fetch(`https://api.tein.ai/v1/jobs/${encodeURIComponent(taskId)}`, {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${apiKey}` },
+              signal: AbortSignal.timeout(30000),
+            });
+          } catch (netErr) {
+            transientErrors += 1;
+            if (transientErrors >= 10) throw new Error(`Magic 2 status poll failed: ${netErr.message}`);
+            continue;
+          }
+
+          if (!pollRes.ok) {
+            if (pollRes.status === 429 || pollRes.status >= 500) {
+              transientErrors += 1;
+              if (transientErrors < 10) continue;
+            }
+            const txt = await pollRes.text().catch(() => '');
+            throw new Error(`Tein Magic 2 status HTTP ${pollRes.status}: ${txt.slice(0, 180)}`);
+          }
+
+          const pollJson = await pollRes.json().catch(() => null);
+          if (!pollJson) continue;
+          transientErrors = 0;
+
+          const st = String(pollJson.status || '').toLowerCase();
+          const url =
+            (Array.isArray(pollJson.data) && pollJson.data[0]?.url) ||
+            pollJson.url ||
+            pollJson.video_url ||
+            null;
+
+          if (url || st === 'succeeded' || st === 'completed' || st === 'done' || st === 'success') {
+            if (!url) throw new Error('Tein Magic 2 completed without returning a video URL.');
+            finalUrl = url;
+            break;
+          }
+
+          if (st === 'failed' || st === 'error' || st === 'canceled' || st === 'cancelled' || st === 'nsfw') {
+            const failMsg = pollJson.error?.message || pollJson.error || pollJson.message || `Magic 2 ${st}`;
+            const failStr = typeof failMsg === 'string' ? failMsg : JSON.stringify(failMsg);
+            if (/no capacity|capacity|busy|overloaded/i.test(failStr) && attempt < maxCapacityRetries) {
+              console.warn(`[MOTION-TRANSFER] Tein Magic 2 job ${taskId} hit capacity (attempt ${attempt}/${maxCapacityRetries}), retrying in 6s...`);
+              shouldRetryCapacity = true;
+              await new Promise((r) => setTimeout(r, 6000));
+              break;
+            }
+            throw new Error(failStr);
+          }
+        }
+      }
+
+      if (finalUrl) break;
+      if (!shouldRetryCapacity) break;
+    }
+
+    if (!finalUrl) throw new Error('Magic 2 Motion Transfer timed out while waiting for Tein AI.');
+
+    const dlResp = await fetch(finalUrl, { signal: AbortSignal.timeout(180000) });
+    if (!dlResp.ok) throw new Error(`Failed to download Magic 2 video (HTTP ${dlResp.status})`);
+    const videoBuffer = Buffer.from(await dlResp.arrayBuffer());
+    return { videoBuffer, rawRenderUrl: finalUrl, taskId };
+  }
+
+  /**
+   * Fast Pre-Scan (~3-5s): Inspects the uploaded video before generation so the UI
+   * automatically detects Character 1, Character 2 (max 2), Location, and Motion.
+   */
+  async function quickScanSourceVideo({ videoBuffer, mimeType = 'video/mp4' }) {
+    const prompt = [
+      'Inspect this short video and return ONLY valid JSON describing who and what is in the video so the user knows which upload slots to fill.',
+      'Rules:',
+      '- Identify up to 2 main people/characters (clamp character_count to 1 or 2; if 0 people, set character_count: 1 with a generic subject slot).',
+      '- For each character, give a super short, clear visual description (position in frame + clothing + action, e.g. "Person on left in red jacket, dancing").',
+      '- Summarize the background location in 4-10 words.',
+      '- Summarize the main motion/action in 4-12 words.',
+      '- Mention a featured held object ONLY if clearly prominent, otherwise empty string.',
+      'Return exact JSON shape:',
+      '{"character_count":1,"characters":[{"slot":1,"label":"Character 1","description":"..."}],"location_summary":"...","featured_object":"","motion_summary":"..."}',
+    ].join('\n');
+
+    const candidates = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-neon'];
+    let lastErr = null;
+    for (const model of candidates) {
+      try {
+        const locationOverride = resolveMotionModelLocation(model);
+        const { client } = await getMotionVertexClient({ model, locationOverride, timeoutMs: 45000 });
+        const useThinking = /gemini-4|gemini-3\.8/i.test(model);
+        const res = await client.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType, data: videoBuffer.toString('base64') } },
+                { text: prompt },
+              ],
+            },
+          ],
+          config: {
+            responseMimeType: 'application/json',
+            ...(useThinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
+            safetySettings: VERTEX_SAFETY_OFF,
+            temperature: 0.1,
+            maxOutputTokens: 512,
+          },
+        });
+        const text = res?.text || res?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const parsed = safeParseJson(text, null);
+        if (parsed && typeof parsed === 'object') {
+          const rawChars = Array.isArray(parsed.characters) ? parsed.characters.slice(0, 2) : [];
+          const count = Math.max(1, Math.min(2, Number(parsed.character_count) || rawChars.length || 1));
+          const characters = rawChars.length > 0
+            ? rawChars.map((c, idx) => ({
+                slot: idx + 1,
+                label: c?.label || `Character ${idx + 1}`,
+                description: String(c?.description || '').trim() || `Main subject ${idx + 1}`,
+              }))
+            : Array.from({ length: count }, (_, idx) => ({
+                slot: idx + 1,
+                label: `Character ${idx + 1}`,
+                description: idx === 0 ? 'Primary performer in video' : 'Second performer in video',
+              }));
+          return {
+            character_count: characters.length,
+            characters,
+            location_summary: String(parsed.location_summary || '').trim(),
+            featured_object: String(parsed.featured_object || '').trim(),
+            motion_summary: String(parsed.motion_summary || '').trim(),
+          };
+        }
+      } catch (err) {
+        lastErr = err;
+        console.warn(`[MOTION-TRANSFER] Quick video scan failed on ${model}:`, err.message);
+      }
+    }
+    throw lastErr || new Error('Video scan unavailable.');
+  }
+
   return {
+    quickScanSourceVideo,
     analyzeSourceVideo,
     inspectSubjectPhotos,
     generateCharacterSheet,
@@ -1012,5 +1254,6 @@ export function createMotionTransferAdapter(deps = {}) {
     submitTopviewOmniRender,
     pollTopviewPrediction,
     renderWithGeminiOmni,
+    renderWithMagi2,
   };
 }

@@ -1,123 +1,342 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Upload,
-  Film,
-  Image as ImageIcon,
+  Video,
   Sparkles,
   Play,
   Pause,
   Download,
   RefreshCw,
-  Trash2,
-  CheckCircle2,
-  Loader2,
+  Check,
   AlertCircle,
-  ChevronDown,
-  ChevronUp,
-  Volume2,
-  VolumeX,
-  Layers,
-  MapPin,
-  Box,
-  UserCheck,
-  Sliders,
-  Zap,
+  Loader2,
+  Trash2,
   Columns,
   SplitSquareHorizontal,
+  ChevronDown,
+  ChevronUp,
+  Shield,
+  Square,
+  Plus,
+  UploadCloud,
+  ScanLine,
+  Wand2,
+  Film,
 } from 'lucide-react';
+import { cn } from '../../lib/utils';
+import { useAppStore } from '../../store';
 import { supabase } from '../../lib/supabase';
 import { getApiUrl } from '../../config/apiConfig';
-import { useAppStore } from '../../store';
 import { useShorts } from '../../hooks/useShorts';
+import {
+  SubjectPortrait3DIcon,
+} from '../../components/cinemaStudio/sidepanel/Studio3DIcons';
 
-const STAGES = [
-  { key: 'uploading', label: '1. Validate & Upload', desc: 'Archive untouched source video & photos' },
-  { key: 'depth_and_vision', label: '2. Motion Guide & Vision', desc: 'Vertex AI choreography & subject forensics' },
-  { key: 'preparing_references', label: '3. Plates & Character Sheet', desc: 'Vertex AI turnaround sheet & clean plates' },
-  { key: 'compiling_prompt', label: '4. Prompt Compile', desc: 'Seedance 2.5 director-brief synthesis' },
-  { key: 'rendering', label: '5. Video Render', desc: 'Omni Reference frame-accurate generation' },
-  { key: 'restoring_audio', label: '6. Audio Restore', desc: 'FFmpeg lossless source soundtrack remux' },
+/* ── Custom 3D Beveled SVG Icons & Code-Drawn Visual Illustrations ── */
+function SourceVideo3DIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      className={cn('size-9 shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]', className)}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="mt3d_src_bg" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1B3C5E" />
+          <stop offset="55%" stopColor="#0E2036" />
+          <stop offset="100%" stopColor="#070E18" />
+        </linearGradient>
+        <linearGradient id="mt3d_src_ring" x1="14" y1="14" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E0F2FE" />
+          <stop offset="50%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#0284C7" />
+        </linearGradient>
+        <linearGradient id="mt3d_src_play" x1="20" y1="18" x2="31" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#7DD3FC" />
+        </linearGradient>
+      </defs>
+      <rect x="7" y="7" width="34" height="34" rx="11" fill="url(#mt3d_src_bg)" stroke="rgba(56,189,248,0.55)" strokeWidth="1.25" />
+      <path d="M14 8.5H34" stroke="rgba(255,255,255,0.45)" strokeWidth="1" strokeLinecap="round" />
+      {/* Glowing 3D Lens Ring */}
+      <circle cx="24" cy="24" r="10.5" fill="#071220" stroke="url(#mt3d_src_ring)" strokeWidth="2.1" />
+      {/* Play Prism Inside Lens */}
+      <path d="M21.5 19.3L29.2 24L21.5 28.7V19.3Z" fill="url(#mt3d_src_play)" />
+      {/* Subtle Live Rec Dot */}
+      <circle cx="34.5" cy="13.5" r="2" fill="#38BDF8" />
+    </svg>
+  );
+}
+
+function Location3DIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      className={cn('size-9 shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]', className)}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="mt3d_loc_bg" x1="8" y1="8" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#133848" />
+          <stop offset="55%" stopColor="#0C1E29" />
+          <stop offset="100%" stopColor="#070E14" />
+        </linearGradient>
+        <linearGradient id="mt3d_loc_pin" x1="17" y1="13" x2="31" y2="35" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#A5F3FC" />
+          <stop offset="55%" stopColor="#22D3EE" />
+          <stop offset="100%" stopColor="#0284C7" />
+        </linearGradient>
+      </defs>
+      <rect x="8" y="8" width="32" height="32" rx="9" fill="url(#mt3d_loc_bg)" stroke="rgba(34,211,238,0.45)" strokeWidth="1.2" />
+      <path d="M14 9.5H34" stroke="rgba(255,255,255,0.38)" strokeWidth="1" strokeLinecap="round" />
+      <path
+        d="M24 14C19.86 14 16.5 17.36 16.5 21.5C16.5 27.1 24 34.5 24 34.5C24 34.5 31.5 27.1 31.5 21.5C31.5 17.36 28.14 14 24 14Z"
+        fill="url(#mt3d_loc_pin)"
+      />
+      <circle cx="24" cy="21.3" r="3" fill="#07131B" />
+    </svg>
+  );
+}
+
+function ObjectCube3DIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      className={cn('size-9 shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]', className)}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="mt3d_obj_bg" x1="8" y1="8" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#3D2912" />
+          <stop offset="55%" stopColor="#1F160C" />
+          <stop offset="100%" stopColor="#0E0A07" />
+        </linearGradient>
+        <linearGradient id="mt3d_obj_top" x1="16" y1="14" x2="32" y2="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE68A" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+      </defs>
+      <rect x="8" y="8" width="32" height="32" rx="9" fill="url(#mt3d_obj_bg)" stroke="rgba(251,191,36,0.45)" strokeWidth="1.2" />
+      <path d="M14 9.5H34" stroke="rgba(255,255,255,0.38)" strokeWidth="1" strokeLinecap="round" />
+      <path d="M24 14.5L33 19.5L24 24.5L15 19.5L24 14.5Z" fill="url(#mt3d_obj_top)" />
+      <path d="M15 19.5L24 24.5V34.5L15 29.5V19.5Z" fill="#D97706" />
+      <path d="M33 19.5L24 24.5V34.5L33 29.5V19.5Z" fill="#B45309" />
+    </svg>
+  );
+}
+
+/* ── Code-Drawn Visual Illustrations for Zero-Text Upload Tiles ── */
+function PersonFigureGraphic({ accent = '#D5FF40', secondary = false }) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className="size-12 shrink-0" aria-hidden="true">
+      {/* Framing Corners */}
+      <path d="M12 18V12H18M46 12H52V18M52 46V52H46M18 52H12V46" stroke={accent} strokeOpacity="0.45" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Head */}
+      <circle cx="32" cy="22" r="7.5" fill={accent} fillOpacity={secondary ? '0.18' : '0.26'} stroke={accent} strokeWidth="1.8" />
+      {/* Torso / Jacket Silhouette */}
+      <path
+        d="M17.5 48.5C18.3 39.6 24.1 34.5 32 34.5C39.9 34.5 45.7 39.6 46.5 48.5"
+        fill={accent}
+        fillOpacity={secondary ? '0.14' : '0.2'}
+        stroke={accent}
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      {/* Collar / Outfit V-Detail */}
+      <path d="M27.5 35.2L32 41.5L36.5 35.2" stroke={accent} strokeOpacity="0.75" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function SceneLandscapeGraphic() {
+  return (
+    <svg viewBox="0 0 64 44" fill="none" className="w-12 h-9 shrink-0" aria-hidden="true">
+      <rect x="4" y="4" width="56" height="36" rx="7" fill="#22D3EE" fillOpacity="0.08" stroke="#22D3EE" strokeOpacity="0.45" strokeWidth="1.5" />
+      <circle cx="45" cy="14" r="4" fill="#67E8F9" fillOpacity="0.85" />
+      <path d="M8 36L23 19L35 31L43 23L56 36H8Z" fill="#22D3EE" fillOpacity="0.24" stroke="#67E8F9" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function PropItemGraphic() {
+  return (
+    <svg viewBox="0 0 64 44" fill="none" className="w-12 h-9 shrink-0" aria-hidden="true">
+      <ellipse cx="32" cy="35" rx="16" ry="4" fill="#FBBF24" fillOpacity="0.16" stroke="#FBBF24" strokeOpacity="0.4" strokeWidth="1.2" />
+      <path d="M32 9L44 15.5L32 22L20 15.5L32 9Z" fill="#FDE68A" fillOpacity="0.85" />
+      <path d="M20 15.5L32 22V33.5L20 27V15.5Z" fill="#F59E0B" fillOpacity="0.75" />
+      <path d="M44 15.5L32 22V33.5L44 27V15.5Z" fill="#D97706" fillOpacity="0.85" />
+    </svg>
+  );
+}
+
+const ADMIN_ENGINE_OPTIONS = [
+  { id: 'seedance_pro', label: 'Best', badge: 'Default', subtext: 'Highest quality · up to 30s', resolutions: ['480p', '720p', '1080p'] },
+  { id: 'seedance_lite', label: 'Fast', subtext: 'Quick & low cost · up to 15s', resolutions: ['480p', '720p'] },
+  { id: 'magi_2', label: 'Cinema', subtext: 'Smooth motion · up to 30s', resolutions: ['720p', '1080p'] },
+  { id: 'gemini_omni', label: 'Studio', subtext: 'Balanced edit · up to 30s', resolutions: ['720p', '1080p'] },
 ];
 
-const STAGE_ORDER = STAGES.map((s) => s.key);
-
-const MODES = [
+/* ── 5 Connected Steps (Clean Single-Line Labels, Final = Finished) ── */
+const PIPELINE_NODES = [
   {
-    id: 'motion_transfer',
-    label: 'Motion Transfer',
-    subtitle: 'Recast performer, keep original location',
-    icon: UserCheck,
+    id: 'upload',
+    label: 'Upload',
+    Icon: UploadCloud,
+    orbActive: 'from-sky-400 via-cyan-500 to-blue-600 shadow-[0_0_24px_rgba(34,211,238,0.45)] border-cyan-300',
+    ringColor: 'border-t-cyan-300 border-r-cyan-400/40',
   },
   {
-    id: 'object_swap',
-    label: 'Object Swap',
-    subtitle: 'Replace held or featured product/prop',
-    icon: Box,
+    id: 'scan',
+    label: 'Scan',
+    Icon: ScanLine,
+    orbActive: 'from-violet-400 via-purple-500 to-indigo-600 shadow-[0_0_24px_rgba(167,139,250,0.45)] border-violet-300',
+    ringColor: 'border-t-violet-300 border-r-violet-400/40',
   },
   {
-    id: 'location_swap',
-    label: 'Location Swap',
-    subtitle: 'Keep exact motion, move to a new set',
-    icon: MapPin,
+    id: 'scene',
+    label: 'Swap',
+    Icon: Wand2,
+    orbActive: 'from-[#E5FF72] via-[#C8F135] to-[#7FA310] shadow-[0_0_24px_rgba(200,241,53,0.45)] border-[#EAFF8A]',
+    ringColor: 'border-t-[#EAFF8A] border-r-[#C8F135]/40',
+    darkIcon: true,
+  },
+  {
+    id: 'render',
+    label: 'Make Video',
+    Icon: Film,
+    orbActive: 'from-amber-300 via-amber-500 to-orange-600 shadow-[0_0_24px_rgba(245,158,11,0.45)] border-amber-200',
+    ringColor: 'border-t-amber-200 border-r-amber-400/40',
+    darkIcon: true,
+  },
+  {
+    id: 'finished',
+    label: 'Finished',
+    Icon: Download,
+    orbActive: 'from-emerald-300 via-emerald-500 to-teal-600 shadow-[0_0_24px_rgba(16,185,129,0.45)] border-emerald-200',
+    ringColor: 'border-t-emerald-200 border-r-emerald-400/40',
+    darkIcon: true,
   },
 ];
 
-const ASPECT_RATIOS = ['auto', '9:16', '16:9', '1:1', '4:5'];
+function mapStageToFiveNodeIndex(stage, status) {
+  if (status === 'completed') return 5;
+  switch (stage) {
+    case 'uploading':
+      return 0;
+    case 'analyzing_motion':
+      return 1;
+    case 'generating_assets':
+    case 'compiling_prompt':
+      return 2;
+    case 'rendering':
+      return 3;
+    case 'restoring_audio':
+      return 4;
+    default:
+      return 0;
+  }
+}
 
 async function getAuthHeaders() {
-  const { data } = await supabase.auth.getSession();
-  const token = data?.session?.access_token;
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
 }
 
 export default function MotionTransferStudio() {
-  const { showToast, setShowingAuthModal } = useAppStore();
+  const showToast = useAppStore((s) => s.showToast);
+  const setShowingAuthModal = useAppStore((s) => s.setShowingAuthModal);
+  const userProfile = useAppStore((s) => s.userProfile);
+  const storeIsAdmin = useAppStore((s) => s.isAdmin);
+  const isAdmin = Boolean(
+    storeIsAdmin ||
+      userProfile?.role === 'admin' ||
+      userProfile?.email === 'premspaw@gmail.com' ||
+      userProfile?.email === 'support@zerolens.in'
+  );
+
   const { shorts, refresh: refreshShorts } = useShorts();
 
-  // Studio config fetched from backend
-  const [studioConfig, setStudioConfig] = useState(null);
+  // Mobile responsive view toggle ('create' | 'stage')
+  const [mobileView, setMobileView] = useState('create');
 
-  // Inputs
-  const [sourceVideo, setSourceVideo] = useState(null); // { file, previewUrl, duration, width, height, hasAudio }
-  const [characterPhotos, setCharacterPhotos] = useState([]); // [{ id, file, previewUrl }]
-  const [locationPhotos, setLocationPhotos] = useState([]); // [{ id, file, previewUrl }]
-  const [mode, setMode] = useState('motion_transfer');
-  const [engine, setEngine] = useState('seedance_pro');
-  const [aspectRatio, setAspectRatio] = useState('auto');
-  const [resolution, setResolution] = useState('1080p');
-  const [duration, setDuration] = useState(8);
-  const [creativeBrief, setCreativeBrief] = useState('');
+  // Unified Inputs (Mix & Match Character + Location + Object in one pass!)
+  const [sourceVideo, setSourceVideo] = useState(null);
+  const [videoScan, setVideoScan] = useState(null);
+  const [isScanningVideo, setIsScanningVideo] = useState(false);
+  const [characterPhotos, setCharacterPhotos] = useState([]);
+  const [character2Photos, setCharacter2Photos] = useState([]);
+  const [locationPhotos, setLocationPhotos] = useState([]);
+  const [objectPhotos, setObjectPhotos] = useState([]);
   const [locationBrief, setLocationBrief] = useState('');
+  const [creativeBrief, setCreativeBrief] = useState('');
+  const [showExtraNote, setShowExtraNote] = useState(false);
   const [isCharacterSheet, setIsCharacterSheet] = useState(false);
+  const [showSecondPerson, setShowSecondPerson] = useState(false);
+
+  // Admin-only Engine Override (Default for everyone: Seedance 2.5, 720p, source-matched ratio & duration)
+  const [engine, setEngine] = useState('seedance_pro');
+  const [engineMenuOpen, setEngineMenuOpen] = useState(false);
+  const [resolution, setResolution] = useState('720p');
+  const [resMenuOpen, setResMenuOpen] = useState(false);
 
   // Job & Polling
   const [activeJob, setActiveJob] = useState(null);
   const [recentJobs, setRecentJobs] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
   const [editablePrompt, setEditablePrompt] = useState('');
   const [openDrawer, setOpenDrawer] = useState(null);
 
   // Synchronized comparison player
-  const [compareMode, setCompareMode] = useState('side-by-side'); // 'side-by-side' | 'split'
+  const [compareMode, setCompareMode] = useState('side-by-side');
   const [splitPercent, setSplitPercent] = useState(50);
   const [isPlaying, setIsPlaying] = useState(false);
+
   const srcVideoRef = useRef(null);
   const outVideoRef = useRef(null);
   const videoInputRef = useRef(null);
   const charInputRef = useRef(null);
+  const char2InputRef = useRef(null);
   const locInputRef = useRef(null);
+  const objInputRef = useRef(null);
+  const engineDropdownRef = useRef(null);
+  const resDropdownRef = useRef(null);
 
-  // Load config + recent jobs on mount
+  useEffect(() => {
+    if (!engineMenuOpen && !resMenuOpen) return;
+    const onDown = (e) => {
+      if (engineDropdownRef.current && !engineDropdownRef.current.contains(e.target)) {
+        setEngineMenuOpen(false);
+      }
+      if (resDropdownRef.current && !resDropdownRef.current.contains(e.target)) {
+        setResMenuOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setEngineMenuOpen(false);
+        setResMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [engineMenuOpen, resMenuOpen]);
+
   useEffect(() => {
     refreshShorts?.();
-    fetch(getApiUrl('/api/motion-transfer/config'))
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.ok) setStudioConfig(d);
-      })
-      .catch(() => {});
-
     (async () => {
       try {
         const headers = await getAuthHeaders();
@@ -127,71 +346,94 @@ export default function MotionTransferStudio() {
           setRecentJobs(d.jobs);
         }
       } catch {
-        // ignore if not signed in yet
+        // ignore if signed out
       }
     })();
   }, [refreshShorts]);
 
-  // Poll active job while queued/running
+  // Poll active job (auto-stops on 404 or 5 consecutive errors)
   useEffect(() => {
     if (!activeJob?.id) return;
-    if (activeJob.status === 'completed' || activeJob.status === 'failed') return;
+    if (['completed', 'failed', 'canceled'].includes(activeJob.status)) return;
 
+    let consecutiveErrors = 0;
     const timer = setInterval(async () => {
       try {
         const headers = await getAuthHeaders();
         const resp = await fetch(getApiUrl(`/api/motion-transfer/jobs/${activeJob.id}`), { headers });
+        if (resp.status === 404) {
+          clearInterval(timer);
+          setActiveJob((prev) =>
+            prev ? { ...prev, status: 'failed', error: 'Job expired on server. Click Retry Render to run fresh.' } : null
+          );
+          return;
+        }
+        if (!resp.ok) {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 5) {
+            clearInterval(timer);
+            setActiveJob((prev) =>
+              prev ? { ...prev, status: 'failed', error: `Status check failed (HTTP ${resp.status}). Stopped.` } : null
+            );
+          }
+          return;
+        }
         const data = await resp.json();
+        consecutiveErrors = 0;
         if (data?.ok && data.job) {
           setActiveJob(data.job);
           if (data.job.compiled_prompt && !editablePrompt) {
             setEditablePrompt(data.job.compiled_prompt);
           }
           if (data.job.status === 'completed') {
-            showToast?.('Motion Transfer ready! Original audio restored losslessly.', 'success');
+            showToast?.('Motion Transfer complete! Saved to your R2 gallery.', 'success');
             refreshShorts?.();
             setRecentJobs((prev) => [data.job, ...prev.filter((j) => j.id !== data.job.id)].slice(0, 15));
           } else if (data.job.status === 'failed') {
-            showToast?.(data.job.error || 'Motion Transfer failed. Shorts refunded.', 'error');
+            showToast?.(data.job.error || 'Render failed. Shorts refunded.', 'error');
             refreshShorts?.();
           }
         }
       } catch {
-        // retry next tick
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= 5) {
+          clearInterval(timer);
+          setActiveJob((prev) =>
+            prev ? { ...prev, status: 'failed', error: 'Connection lost. Stopped polling.' } : null
+          );
+        }
       }
     }, 3000);
 
     return () => clearInterval(timer);
   }, [activeJob?.id, activeJob?.status, editablePrompt, refreshShorts, showToast]);
 
-  // Keep resolution & duration clamped when engine switches
-  useEffect(() => {
-    if (engine === 'seedance_lite') {
-      if (resolution === '1080p') setResolution('720p');
-      if (duration > 15) setDuration(15);
-    } else {
-      if (resolution === '480p') setResolution('1080p');
-    }
-  }, [engine, resolution, duration]);
-
-  const maxDurationForEngine = engine === 'seedance_lite' ? 15 : 30;
+  const maxDurationForEngine =
+    engine === 'seedance_lite' || (engine === 'magi_2' && resolution === '720p') ? 15 : 30;
+  const matchedDuration = useMemo(() => {
+    const srcDur = Math.round(Number(sourceVideo?.duration || 8));
+    return Math.max(4, Math.min(maxDurationForEngine, srcDur));
+  }, [sourceVideo?.duration, maxDurationForEngine]);
 
   const estimatedShorts = useMemo(() => {
+    const activeEng = isAdmin ? engine : 'seedance_pro';
+    const activeRes = resolution;
     const perSecMap =
-      engine === 'seedance_lite'
-        ? { '480p': 8, '720p': 14 }
-        : engine === 'gemini_omni'
-        ? { '720p': 12, '1080p': 18 }
-        : { '720p': 20, '1080p': 30 };
-    const perSec = perSecMap[resolution] || 20;
-    const clamped = Math.max(4, Math.min(maxDurationForEngine, duration));
-    return Math.ceil(clamped * perSec + 6);
-  }, [engine, resolution, duration, maxDurationForEngine]);
+      activeEng === 'magi_2'
+        ? { '720p': 12, '1080p': 51 }
+        : activeEng === 'seedance_lite'
+        ? { '480p': 12, '720p': 25 }
+        : activeEng === 'gemini_omni'
+        ? { '720p': 24, '1080p': 36 }
+        : { '480p': 25, '720p': 42, '1080p': 75 };
+    const perSec = perSecMap[activeRes] || 42;
+    return Math.ceil(matchedDuration * perSec + 28);
+  }, [isAdmin, engine, resolution, matchedDuration]);
 
   const handleSourceVideoPick = (file) => {
     if (!file) return;
-    if (file.size > 100 * 1024 * 1024) {
-      showToast?.('Source video must be under 100 MB.', 'error');
+    if (file.size > 200 * 1024 * 1024) {
+      showToast?.('Source video must be under 200 MB.', 'error');
       return;
     }
     const previewUrl = URL.createObjectURL(file);
@@ -201,34 +443,64 @@ export default function MotionTransferStudio() {
     probeEl.onloadedmetadata = () => {
       const dur = Number(probeEl.duration || 0);
       if (dur < 4 || dur > 30.5) {
-        showToast?.(`Source video must be 4-30 seconds (detected ${dur.toFixed(1)}s).`, 'error');
+        showToast?.(`Source video must be 4 to 30 seconds (detected ${dur.toFixed(1)}s).`, 'error');
         URL.revokeObjectURL(previewUrl);
         return;
       }
-      const rounded = Math.max(4, Math.min(30, Math.round(dur)));
       setSourceVideo({
         file,
         previewUrl,
         duration: Number(dur.toFixed(1)),
         width: probeEl.videoWidth,
         height: probeEl.videoHeight,
-        hasAudio: true, // exact stream check happens on server via ffprobe
+        hasAudio: true,
       });
-      if (rounded > 15 && engine === 'seedance_lite') {
-        setEngine('seedance_pro');
-      }
-      setDuration(rounded);
+
+      setVideoScan(null);
+      setCharacter2Photos([]);
+      setIsScanningVideo(true);
+      (async () => {
+        try {
+          const headers = await getAuthHeaders();
+          if (!headers.Authorization) {
+            setIsScanningVideo(false);
+            return;
+          }
+          const scanForm = new FormData();
+          scanForm.append('source_video', file);
+          const scanResp = await fetch(getApiUrl('/api/motion-transfer/scan-video'), {
+            method: 'POST',
+            headers,
+            body: scanForm,
+          });
+          const scanData = await scanResp.json().catch(() => null);
+          if (scanResp.ok && scanData?.ok && scanData.scan) {
+            setVideoScan(scanData.scan);
+          }
+        } catch {
+          // non-fatal
+        } finally {
+          setIsScanningVideo(false);
+        }
+      })();
     };
     probeEl.onerror = () => {
-      showToast?.('Could not read video metadata. Upload a valid MP4 or MOV.', 'error');
+      showToast?.('Could not read video file. Upload a valid MP4 or MOV.', 'error');
       URL.revokeObjectURL(previewUrl);
     };
   };
 
   const handlePhotoAdd = (files, target) => {
     const list = Array.from(files || []);
-    const limit = target === 'location' ? 3 : 8;
-    const setter = target === 'location' ? setLocationPhotos : setCharacterPhotos;
+    const limit = target === 'location' ? 3 : target === 'character2' || target === 'object' ? 4 : 8;
+    const setter =
+      target === 'location'
+        ? setLocationPhotos
+        : target === 'character2'
+        ? setCharacter2Photos
+        : target === 'object'
+        ? setObjectPhotos
+        : setCharacterPhotos;
     setter((prev) => {
       const next = [...prev];
       for (const file of list) {
@@ -247,19 +519,27 @@ export default function MotionTransferStudio() {
     });
   };
 
-  const handleGenerate = async () => {
+  const hasAnySwapInput =
+    characterPhotos.length > 0 ||
+    locationPhotos.length > 0 ||
+    objectPhotos.length > 0;
+
+  const handleGenerate = async (overrideOpts = {}) => {
+    const activeEngine = isAdmin ? (overrideOpts.engine || engine) : 'seedance_pro';
+    const activeResolution = overrideOpts.resolution || resolution || '720p';
+
     if (!sourceVideo?.file) {
-      showToast?.('Upload a 4-30s source video first.', 'error');
+      showToast?.('Drop a 4 to 30 second source video first.', 'error');
       return;
     }
-    if (characterPhotos.length === 0) {
-      showToast?.('Upload at least 1 subject/object reference photo.', 'error');
+    if (!hasAnySwapInput) {
+      showToast?.('Add at least 1 Character, Location, or Object photo.', 'error');
       return;
     }
 
     const headers = await getAuthHeaders();
     if (!headers.Authorization) {
-      showToast?.('Please sign in first to run Motion Transfer.', 'error');
+      showToast?.('Please sign in first.', 'error');
       setShowingAuthModal?.(true);
       return;
     }
@@ -269,15 +549,32 @@ export default function MotionTransferStudio() {
       const form = new FormData();
       form.append('source_video', sourceVideo.file);
       characterPhotos.forEach((p) => form.append('character_images', p.file));
-      if (mode === 'location_swap') {
-        locationPhotos.forEach((p) => form.append('location_images', p.file));
-        if (locationBrief.trim()) form.append('location_brief', locationBrief.trim());
+      character2Photos.forEach((p) => form.append('character_2_images', p.file));
+      locationPhotos.forEach((p) => form.append('location_images', p.file));
+      objectPhotos.forEach((p) => form.append('object_images', p.file));
+      if (locationBrief.trim()) form.append('location_brief', locationBrief.trim());
+      if (videoScan?.character_count) {
+        form.append('detected_character_count', String(videoScan.character_count));
       }
-      form.append('mode', mode);
-      form.append('engine', engine);
-      form.append('aspect_ratio', aspectRatio);
-      form.append('resolution', resolution);
-      form.append('duration', String(Math.min(maxDurationForEngine, duration)));
+      if (videoScan?.characters?.[0]?.description) {
+        form.append('character_1_desc', videoScan.characters[0].description);
+      }
+      if (videoScan?.characters?.[1]?.description) {
+        form.append('character_2_desc', videoScan.characters[1].description);
+      }
+
+      const inferredMode =
+        characterPhotos.length === 0 && objectPhotos.length > 0
+          ? 'object_swap'
+          : locationPhotos.length > 0 || locationBrief.trim()
+          ? 'location_swap'
+          : 'motion_transfer';
+
+      form.append('mode', inferredMode);
+      form.append('engine', activeEngine);
+      form.append('aspect_ratio', 'auto');
+      form.append('resolution', activeResolution);
+      form.append('duration', String(matchedDuration));
       form.append('is_character_sheet', String(isCharacterSheet));
       if (creativeBrief.trim()) form.append('creative_brief', creativeBrief.trim());
 
@@ -288,16 +585,17 @@ export default function MotionTransferStudio() {
       });
       const data = await resp.json();
       if (!resp.ok || !data?.ok) {
-        throw new Error(data?.error || 'Failed to launch Motion Transfer job.');
+        throw new Error(data?.error || 'Failed to launch pipeline.');
       }
 
       setActiveJob(data.job);
       setEditablePrompt('');
       setOpenDrawer(null);
+      setMobileView('stage');
       refreshShorts?.();
-      showToast?.('Motion Transfer pipeline started!', 'success');
+      showToast?.('Pipeline started!', 'success');
     } catch (err) {
-      showToast?.(err.message || 'Could not start Motion Transfer.', 'error');
+      showToast?.(err.message || 'Could not start pipeline.', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -305,6 +603,8 @@ export default function MotionTransferStudio() {
 
   const handleRegenerate = async (opts = {}) => {
     if (!activeJob?.id) return;
+    const targetEngine = isAdmin ? (opts.engine || engine || activeJob.engine) : 'seedance_pro';
+    const targetRes = opts.resolution || resolution || activeJob.resolution || '720p';
     setIsRegenerating(true);
     try {
       const headers = {
@@ -316,929 +616,1144 @@ export default function MotionTransferStudio() {
         headers,
         body: JSON.stringify({
           prompt: editablePrompt || activeJob.compiled_prompt,
-          engine: opts.engine || activeJob.engine,
-          resolution: opts.resolution || activeJob.resolution,
+          engine: targetEngine,
+          resolution: targetRes,
         }),
       });
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
+      if (resp.status === 404 && sourceVideo?.file && hasAnySwapInput) {
+        showToast?.('Starting fresh render with your uploaded files...', 'info');
+        setIsRegenerating(false);
+        await handleGenerate({ engine: targetEngine, resolution: targetRes });
+        return;
+      }
       if (!resp.ok || !data?.ok) {
-        throw new Error(data?.error || 'Regeneration failed.');
+        throw new Error(data?.error || 'Retry failed.');
       }
       setActiveJob(data.job);
       refreshShorts?.();
-      showToast?.('Re-rendering with updated settings (reusing plates & motion map)...', 'success');
+      showToast?.('Resumed from Render stage (saved plates reused)!', 'success');
     } catch (err) {
-      showToast?.(err.message || 'Regeneration failed.', 'error');
+      showToast?.(err.message || 'Could not retry render.', 'error');
     } finally {
       setIsRegenerating(false);
     }
   };
 
-  const handleRegenerateSingleShot = async (shotIndex) => {
-    if (!activeJob?.id) return;
-    setIsRegenerating(true);
+  const handleDownloadVideo = async (url, filename = 'zerolens-motion-transfer.mp4') => {
+    if (!url || isDownloading) return;
+    setIsDownloading(true);
     try {
-      const headers = {
-        ...(await getAuthHeaders()),
-        'Content-Type': 'application/json',
-      };
-      const resp = await fetch(
-        getApiUrl(`/api/motion-transfer/jobs/${activeJob.id}/shots/${shotIndex}/regenerate`),
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            prompt: editablePrompt || '',
-            engine: activeJob.engine,
-            resolution: activeJob.resolution,
-          }),
-        }
-      );
-      const data = await resp.json();
-      if (!resp.ok || !data?.ok) {
-        throw new Error(data?.error || `Shot ${shotIndex + 1} regeneration failed.`);
-      }
-      setActiveJob(data.job);
-      refreshShorts?.();
-      showToast?.(`Re-rendering Shot ${shotIndex + 1} only and reassembling exact timeline...`, 'success');
-    } catch (err) {
-      showToast?.(err.message || 'Single-shot regeneration failed.', 'error');
-    } finally {
-      setIsRegenerating(false);
-    }
-  };
-
-  const handleClearFiles = async () => {
-    if (!activeJob?.id) return;
-    try {
-      const headers = await getAuthHeaders();
-      await fetch(getApiUrl(`/api/motion-transfer/jobs/${activeJob.id}/files`), {
-        method: 'DELETE',
-        headers,
-      });
-      showToast?.('Temporary session files cleared.', 'success');
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error('Fallback to direct link');
+      const blob = await resp.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+      showToast?.('Download started!', 'success');
     } catch {
-      showToast?.('Could not clear session files.', 'error');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } finally {
+      setIsDownloading(false);
     }
   };
 
-  const toggleSyncPlay = () => {
-    const v1 = srcVideoRef.current;
-    const v2 = outVideoRef.current;
-    if (!v1 && !v2) return;
+  const syncPlayToggle = () => {
+    const s = srcVideoRef.current;
+    const o = outVideoRef.current;
+    if (!s && !o) return;
     if (isPlaying) {
-      v1?.pause();
-      v2?.pause();
+      s?.pause();
+      o?.pause();
       setIsPlaying(false);
     } else {
-      if (v1 && v2) v2.currentTime = v1.currentTime;
-      v1?.play().catch(() => {});
-      v2?.play().catch(() => {});
+      if (s && o) o.currentTime = s.currentTime;
+      s?.play().catch(() => {});
+      o?.play().catch(() => {});
       setIsPlaying(true);
     }
   };
 
-  const currentStageIdx = activeJob
-    ? activeJob.status === 'completed'
-      ? STAGES.length
-      : STAGE_ORDER.indexOf(activeJob.stage)
-    : -1;
+  const activeEngineSpec = ADMIN_ENGINE_OPTIONS.find((e) => e.id === engine) || ADMIN_ENGINE_OPTIONS[0];
+  const isRunning = Boolean(activeJob && !['completed', 'failed', 'canceled'].includes(activeJob.status));
+  const activeFiveIdx = activeJob ? mapStageToFiveNodeIndex(activeJob.stage, activeJob.status) : -1;
+  const canResumeRender = Boolean(
+    activeJob &&
+      activeJob.status === 'failed' &&
+      ((activeJob.compiled_prompt && activeJob.source_video_url) || (sourceVideo?.file && hasAnySwapInput))
+  );
+
+  const hasSecondPersonSlot =
+    showSecondPerson || videoScan?.character_count >= 2 || character2Photos.length > 0;
+
+  const activeSummaryChips = [
+    characterPhotos.length > 0 && 'Person 1',
+    character2Photos.length > 0 && 'Person 2',
+    (locationPhotos.length > 0 || locationBrief.trim()) && 'Location',
+    objectPhotos.length > 0 && 'Object',
+  ].filter(Boolean);
 
   return (
-    <div className="h-full w-full bg-[#0A0A0B] text-[#F4F4F6] flex flex-col overflow-hidden font-sans">
-      {/* Top Studio Header */}
-      <header className="shrink-0 border-b border-[#26262C] bg-[#0A0A0B]/95 px-5 py-3 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-[#C8FF00]/15 border border-[#C8FF00]/40 flex items-center justify-center">
-            <Zap className="w-4 h-4 text-[#C8FF00]" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-black uppercase tracking-wider text-[#F4F4F6]">
-                Motion Transfer Studio
-              </h1>
-              <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-[#C8FF00]/15 text-[#C8FF00] border border-[#C8FF00]/30">
-                Up to 30s
-              </span>
-            </div>
-            <p className="text-[11px] text-[#9A9AA6]">
-              Vertex AI Vision + Plates · Seedance 2.5 Omni Reference · Lossless Source Audio
-            </p>
-          </div>
+    <div className="h-full w-full flex flex-col md:flex-row bg-[#06070B] text-[#F4F4F6] overflow-hidden relative select-none">
+      {/* Hidden File Inputs */}
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/mp4,video/quicktime,.mp4,.mov"
+        className="hidden"
+        onChange={(e) => handleSourceVideoPick(e.target.files?.[0])}
+      />
+      <input
+        ref={charInputRef}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(e) => handlePhotoAdd(e.target.files, 'character')}
+      />
+      <input
+        ref={char2InputRef}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(e) => handlePhotoAdd(e.target.files, 'character2')}
+      />
+      <input
+        ref={locInputRef}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(e) => handlePhotoAdd(e.target.files, 'location')}
+      />
+      <input
+        ref={objInputRef}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(e) => handlePhotoAdd(e.target.files, 'object')}
+      />
+
+      {/* Mobile View Switcher (Create vs Pipeline & Video) */}
+      <div className="md:hidden shrink-0 px-3 pt-2.5 pb-2 border-b border-white/[0.08] bg-[#080A10] flex items-center gap-2 z-20">
+        <div className="flex-1 grid grid-cols-2 p-1 rounded-xl bg-[#0D1018] border border-white/[0.08]">
+          <button
+            type="button"
+            onClick={() => setMobileView('create')}
+            className={cn(
+              'py-1.5 rounded-lg text-xs font-bold transition cursor-pointer',
+              mobileView === 'create'
+                ? 'bg-gradient-to-b from-[#283215] to-[#141A0B] text-[#E6FF70] border border-[#C8F135]/45'
+                : 'text-neutral-400'
+            )}
+          >
+            Create
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileView('stage')}
+            className={cn(
+              'py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer',
+              mobileView === 'stage'
+                ? 'bg-gradient-to-b from-[#283215] to-[#141A0B] text-[#E6FF70] border border-[#C8F135]/45'
+                : 'text-neutral-400'
+            )}
+          >
+            <span>Result</span>
+            {isRunning && <span className="size-2 rounded-full bg-[#D5FF40] animate-ping" />}
+          </button>
         </div>
-
-        <div className="flex items-center gap-3">
-          <div className="hidden md:flex items-center gap-2 text-[11px] text-[#9A9AA6] bg-[#141417] border border-[#26262C] rounded-lg px-3 py-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-[#C8FF00]" />
-            <span>Balance:</span>
-            <span className="font-bold text-[#F4F4F6]">{Number(shorts || 0).toFixed(0)} Shorts</span>
-          </div>
+        <div className="px-2.5 py-1.5 rounded-xl bg-[#11141E] border border-white/[0.09] font-mono text-xs font-extrabold text-[#D5FF40] tabular-nums">
+          {shorts ?? 0}⚡
         </div>
-      </header>
+      </div>
 
-      {/* Main 2-Column Workspace */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        {/* LEFT COLUMN: Inputs & Direction Controls (420px on desktop) */}
-        <aside className="w-full lg:w-[420px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#26262C] bg-[#0E0E11] overflow-y-auto p-4 space-y-5">
-          {/* 1. Source Video Dropzone */}
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-[#9A9AA6]">
-                1. Source Video (4–30s)
-              </label>
-              <span className="text-[10px] text-[#9A9AA6]">MP4 / MOV · Max 100 MB</span>
+      {/* ══════════════════════════════════════════════════════════════
+          LEFT PANEL: FIXED SOURCE VIDEO + SCROLLABLE SLOTS + FIXED CTA
+         ══════════════════════════════════════════════════════════════ */}
+      <aside
+        className={cn(
+          'w-full md:w-[375px] lg:w-[405px] flex-1 min-h-0 md:flex-none md:shrink-0 md:h-full flex flex-col border-r border-white/[0.08] bg-gradient-to-b from-[#0B0E15] via-[#080A10] to-[#06070B] overflow-hidden',
+          mobileView === 'stage' && 'hidden md:flex'
+        )}
+      >
+        {/* 1. FIXED TOP CARD: SOURCE VIDEO (Constant — Never Scrolls Away) */}
+        <div className="shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#090C13]/95 z-10">
+          <div className="rounded-2xl bg-gradient-to-br from-[#10202E] via-[#0C141E] to-[#090C12] border border-sky-400/35 p-2.5 sm:p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_28px_rgba(0,0,0,0.55)] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <SourceVideo3DIcon className="size-8" />
+                <span className="text-xs font-extrabold text-white">Source Video</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-sky-400/15 border border-sky-400/25 text-[10px] font-mono font-bold text-sky-200 tabular-nums">
+                  {sourceVideo ? `${sourceVideo.duration}s` : '4–30s'}
+                </span>
+              </div>
+
+              {sourceVideo && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Replace source video"
+                    onClick={() => videoInputRef.current?.click()}
+                    className="px-2 py-1 rounded-lg bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/30 text-sky-200 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <RefreshCw className="size-3" /> Change
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Clear source video"
+                    onClick={() => {
+                      setSourceVideo(null);
+                      setVideoScan(null);
+                      setCharacter2Photos([]);
+                    }}
+                    className="p-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 cursor-pointer transition"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
-
-            <input
-              ref={videoInputRef}
-              type="file"
-              accept="video/mp4,video/quicktime,.mp4,.mov"
-              className="hidden"
-              onChange={(e) => handleSourceVideoPick(e.target.files?.[0])}
-            />
 
             {!sourceVideo ? (
               <button
                 type="button"
                 onClick={() => videoInputRef.current?.click()}
-                className="w-full rounded-xl border border-dashed border-[#26262C] hover:border-[#C8FF00]/60 bg-[#141417] p-5 flex flex-col items-center justify-center gap-2 transition cursor-pointer group"
+                className="w-full h-28 sm:h-32 rounded-xl border border-dashed border-sky-400/40 hover:border-sky-300/80 bg-[#060A10]/90 hover:bg-[#09111B] flex flex-col items-center justify-center gap-1.5 transition cursor-pointer group"
               >
-                <div className="w-10 h-10 rounded-full bg-[#C8FF00]/10 flex items-center justify-center group-hover:scale-105 transition">
-                  <Film className="w-5 h-5 text-[#C8FF00]" />
+                <div className="size-10 rounded-2xl bg-sky-400/15 border border-sky-400/35 flex items-center justify-center group-hover:scale-105 transition-transform shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+                  <UploadCloud className="size-5 text-sky-300" />
                 </div>
-                <p className="text-xs font-semibold text-[#F4F4F6]">Drop or click to upload source clip</p>
-                <p className="text-[11px] text-[#9A9AA6]">Exact choreography, camera & soundtrack preserved</p>
+                <span className="text-xs font-bold text-sky-100">Upload Video</span>
               </button>
             ) : (
-              <div className="rounded-xl border border-[#26262C] bg-[#141417] p-2.5 space-y-2">
-                <div className="relative rounded-lg overflow-hidden bg-black aspect-video">
-                  <video
-                    src={sourceVideo.previewUrl}
-                    className="w-full h-full object-contain"
-                    controls
-                    muted
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setSourceVideo(null)}
-                    className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/75 text-[#F4F4F6] hover:text-[#EF4444] transition cursor-pointer"
-                    title="Remove source video"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+              <div className="space-y-1.5">
+                <div className="relative h-28 sm:h-32 w-full rounded-xl overflow-hidden bg-black border border-sky-400/25">
+                  <video src={sourceVideo.previewUrl} controls muted className="w-full h-full object-contain" />
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                  <span className="px-2 py-0.5 rounded bg-[#26262C] text-[#F4F4F6] font-mono">
-                    {sourceVideo.duration}s
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-[#26262C] text-[#9A9AA6] font-mono">
+                <div className="flex items-center justify-between gap-1.5 text-[10px]">
+                  <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-neutral-300 font-mono tabular-nums">
                     {sourceVideo.width}×{sourceVideo.height}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/30 flex items-center gap-1">
-                    <Volume2 className="w-3 h-3" /> Original Audio Ready
-                  </span>
+                  {isScanningVideo ? (
+                    <span className="px-2 py-0.5 rounded-md bg-sky-400/15 text-sky-200 flex items-center gap-1">
+                      <Loader2 className="size-3 animate-spin" /> Scanning
+                    </span>
+                  ) : videoScan?.character_count ? (
+                    <span className="px-2 py-0.5 rounded-md bg-sky-400/15 border border-sky-400/30 text-sky-200 font-bold tabular-nums">
+                      {videoScan.character_count === 1 ? '1 Person' : `${videoScan.character_count} People`}
+                    </span>
+                  ) : null}
                 </div>
               </div>
             )}
-          </section>
+          </div>
+        </div>
 
-          {/* 2. Subject / Object Photos (1-8) */}
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-[#9A9AA6]">
-                2. {mode === 'object_swap' ? 'Target Object Photos' : 'Identity / Subject Photos'} ({characterPhotos.length}/8)
-              </label>
-              <button
-                type="button"
-                onClick={() => charInputRef.current?.click()}
-                className="text-[11px] font-semibold text-[#C8FF00] hover:underline cursor-pointer"
-              >
-                + Add Photos
-              </button>
+        {/* Scrollable Middle Controls: ONLY Person, Location, Object */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5 custom-scrollbar">
+
+          {/* 2. SLOT A: PERSON / FACE & COSTUME (Visual Code-Drawn Silhouettes, Minimal Text) */}
+          <div className="rounded-2xl bg-gradient-to-br from-[#1A2411] via-[#10160B] to-[#090C08] border border-[#C8F135]/35 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_26px_rgba(0,0,0,0.5)] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <SubjectPortrait3DIcon className="size-8" />
+                <span className="text-xs font-extrabold text-white">Person</span>
+                {characterPhotos.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#C8F135]/15 text-[#D5FF40] text-[10px] font-mono font-bold tabular-nums">
+                    {characterPhotos.length}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsCharacterSheet((v) => !v)}
+                  title="Toggle 3-View Sheet"
+                  className={cn(
+                    'px-2 py-1 rounded-lg border text-[10px] font-bold transition cursor-pointer',
+                    isCharacterSheet
+                      ? 'bg-[#C8F135] text-black border-[#EAFF8A]'
+                      : 'bg-white/[0.05] text-neutral-300 border-white/[0.12] hover:border-[#C8F135]/45'
+                  )}
+                >
+                  3-View
+                </button>
+                {!hasSecondPersonSlot && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSecondPerson(true)}
+                    className="px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-[#C8F135]/15 border border-white/[0.12] hover:border-[#C8F135]/40 text-neutral-200 text-[10px] font-bold cursor-pointer transition"
+                  >
+                    +2nd
+                  </button>
+                )}
+              </div>
             </div>
 
-            <input
-              ref={charInputRef}
-              type="file"
-              multiple
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={(e) => handlePhotoAdd(e.target.files, 'character')}
-            />
-
-            {characterPhotos.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => charInputRef.current?.click()}
-                className="w-full rounded-xl border border-dashed border-[#26262C] hover:border-[#C8FF00]/60 bg-[#141417] p-4 flex items-center justify-center gap-2.5 text-xs text-[#9A9AA6] hover:text-[#F4F4F6] transition cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4 text-[#C8FF00]" />
-                <span>Upload 1–8 clear reference photos</span>
-              </button>
-            ) : (
-              <div className="grid grid-cols-4 gap-2">
-                {characterPhotos.map((p) => (
-                  <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-[#26262C] bg-black group">
-                    <img src={p.previewUrl} alt="ref" className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => setCharacterPhotos((prev) => prev.filter((item) => item.id !== p.id))}
-                      className="absolute top-1 right-1 p-1 rounded bg-black/80 text-white opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-                {characterPhotos.length < 8 && (
+            {/* Code-Drawn Visual Person Cards / Uploaded Thumbnails */}
+            <div className={cn('grid gap-2', hasSecondPersonSlot ? 'grid-cols-2' : 'grid-cols-1')}>
+              {/* PERSON 1 VISUAL SLOT */}
+              <div className="rounded-xl border border-[#C8F135]/30 bg-[#070A06]/85 p-2">
+                {characterPhotos.length === 0 ? (
                   <button
                     type="button"
                     onClick={() => charInputRef.current?.click()}
-                    className="aspect-square rounded-lg border border-dashed border-[#26262C] hover:border-[#C8FF00]/60 flex items-center justify-center text-[#9A9AA6] hover:text-[#C8FF00] transition cursor-pointer"
+                    className="w-full py-2.5 flex flex-col items-center justify-center gap-1 rounded-lg hover:bg-[#C8F135]/[0.06] transition cursor-pointer group"
                   >
-                    <Upload className="w-4 h-4" />
+                    <div className="relative group-hover:scale-105 transition-transform">
+                      <PersonFigureGraphic accent="#D5FF40" />
+                      <span className="absolute -bottom-0.5 -right-0.5 size-4 rounded-full bg-[#C8F135] text-black flex items-center justify-center shadow">
+                        <Plus className="size-3 stroke-[3]" />
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-bold text-[#E6FF70]">
+                      {hasSecondPersonSlot ? 'Person 1' : 'Add Person'}
+                    </span>
                   </button>
-                )}
-              </div>
-            )}
-            <p className="text-[10px] text-[#9A9AA6]">
-              Tip: Upload 1 front-facing + 1–2 side-angle photos — or upload a ready-made character sheet directly.
-            </p>
-            <label className="flex items-center gap-2 rounded-lg border border-[#26262C] bg-[#141417] px-2.5 py-2 cursor-pointer hover:border-[#C8FF00]/50 transition">
-              <input
-                type="checkbox"
-                checked={isCharacterSheet}
-                onChange={(e) => setIsCharacterSheet(e.target.checked)}
-                className="accent-[#C8FF00] rounded cursor-pointer"
-              />
-              <span className="text-[11px] text-[#F4F4F6] font-medium">
-                Already a Character Sheet <span className="text-[#9A9AA6]">(use directly, skip sheet gen)</span>
-              </span>
-            </label>
-          </section>
-
-          {/* 3. Direction & Mode Selector */}
-          <section className="space-y-2">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-[#9A9AA6]">
-              3. Direction Mode
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {MODES.map((m) => {
-                const Icon = m.icon;
-                const active = mode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setMode(m.id)}
-                    className={`rounded-xl p-2.5 text-left border transition cursor-pointer ${
-                      active
-                        ? 'bg-[#C8FF00]/12 border-[#C8FF00] text-[#F4F4F6]'
-                        : 'bg-[#141417] border-[#26262C] text-[#9A9AA6] hover:border-white/20'
-                    }`}
-                  >
-                    <Icon className={`w-4 h-4 mb-1.5 ${active ? 'text-[#C8FF00]' : 'text-[#9A9AA6]'}`} />
-                    <div className="text-[11px] font-bold leading-tight">{m.label}</div>
-                    <div className="text-[9px] text-[#9A9AA6] mt-0.5 leading-snug">{m.subtitle}</div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {mode === 'location_swap' && (
-              <div className="rounded-xl border border-[#26262C] bg-[#141417] p-3 space-y-2.5 mt-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#C8FF00]">
-                    Target Location Plates (0–3)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => locInputRef.current?.click()}
-                    className="text-[10px] text-[#C8FF00] hover:underline cursor-pointer"
-                  >
-                    + Upload Location
-                  </button>
-                </div>
-                <input
-                  ref={locInputRef}
-                  type="file"
-                  multiple
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={(e) => handlePhotoAdd(e.target.files, 'location')}
-                />
-                {locationPhotos.length > 0 && (
-                  <div className="grid grid-cols-3 gap-2">
-                    {locationPhotos.map((p) => (
-                      <div key={p.id} className="relative aspect-video rounded-lg overflow-hidden border border-[#26262C]">
-                        <img src={p.previewUrl} alt="loc" className="w-full h-full object-cover" />
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className={cn('grid gap-1.5', hasSecondPersonSlot ? 'grid-cols-2' : 'grid-cols-4')}>
+                      {characterPhotos.map((p) => (
+                        <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-[#C8F135]/40 bg-black">
+                          <img src={p.previewUrl} alt="Person 1" className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            aria-label="Remove person photo"
+                            onClick={() => setCharacterPhotos((prev) => prev.filter((item) => item.id !== p.id))}
+                            className="absolute top-0.5 right-0.5 p-1 rounded bg-black/80 text-white hover:bg-rose-500 transition cursor-pointer"
+                          >
+                            <Trash2 className="size-2.5" />
+                          </button>
+                        </div>
+                      ))}
+                      {characterPhotos.length < 8 && (
                         <button
                           type="button"
-                          onClick={() => setLocationPhotos((prev) => prev.filter((item) => item.id !== p.id))}
-                          className="absolute top-1 right-1 p-1 rounded bg-black/80 text-white cursor-pointer"
+                          aria-label="Add another person photo"
+                          onClick={() => charInputRef.current?.click()}
+                          className="aspect-square rounded-lg border border-dashed border-[#C8F135]/40 hover:border-[#C8F135] bg-black/40 flex items-center justify-center text-[#D5FF40] cursor-pointer transition"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Plus className="size-4" />
                         </button>
-                      </div>
-                    ))}
+                      )}
+                    </div>
                   </div>
                 )}
-                <input
-                  type="text"
-                  value={locationBrief}
-                  onChange={(e) => setLocationBrief(e.target.value)}
-                  placeholder="Or describe target setting (e.g., Tokyo rooftop at sunset)..."
-                  className="w-full rounded-lg bg-[#0A0A0B] border border-[#26262C] px-3 py-2 text-xs text-[#F4F4F6] placeholder-[#9A9AA6]/60 focus:outline-none focus:border-[#C8FF00]"
-                />
               </div>
-            )}
-          </section>
 
-          {/* 4. Render Settings */}
-          <section className="space-y-3 rounded-xl border border-[#26262C] bg-[#141417] p-3.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#9A9AA6]">
-              <Sliders className="w-3.5 h-3.5 text-[#C8FF00]" />
-              <span>4. Render Settings</span>
-            </div>
-
-            {/* Engine Toggle */}
-            <div className="grid grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setEngine('seedance_pro')}
-                className={`rounded-lg p-2 text-left border transition cursor-pointer ${
-                  engine === 'seedance_pro'
-                    ? 'bg-[#C8FF00]/15 border-[#C8FF00] text-[#F4F4F6]'
-                    : 'bg-[#0A0A0B] border-[#26262C] text-[#9A9AA6]'
-                }`}
-              >
-                <div className="text-[10px] font-bold">Seedance 2.5</div>
-                <div className="text-[9px] text-[#9A9AA6] mt-0.5">Pro · 30s · 1080p</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEngine('gemini_omni');
-                  setResolution('720p');
-                }}
-                className={`rounded-lg p-2 text-left border transition cursor-pointer ${
-                  engine === 'gemini_omni'
-                    ? 'bg-[#C8FF00]/15 border-[#C8FF00] text-[#F4F4F6]'
-                    : 'bg-[#0A0A0B] border-[#26262C] text-[#9A9AA6]'
-                }`}
-              >
-                <div className="text-[10px] font-bold">Omni 1.2 Flash</div>
-                <div className="text-[9px] text-[#9A9AA6] mt-0.5">Vertex · V2V Edit</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setEngine('seedance_lite')}
-                className={`rounded-lg p-2 text-left border transition cursor-pointer ${
-                  engine === 'seedance_lite'
-                    ? 'bg-[#C8FF00]/15 border-[#C8FF00] text-[#F4F4F6]'
-                    : 'bg-[#0A0A0B] border-[#26262C] text-[#9A9AA6]'
-                }`}
-              >
-                <div className="text-[10px] font-bold">Seedance Lite</div>
-                <div className="text-[9px] text-[#9A9AA6] mt-0.5">Fast · 15s · 720p</div>
-              </button>
-            </div>
-
-            {engine === 'seedance_lite' && (
-              <p className="text-[10px] text-[#F59E0B] bg-[#F59E0B]/10 border border-[#F59E0B]/25 rounded-lg px-2.5 py-1.5">
-                Lite mode is faster for previews but tracks rapid choreography less tightly than Seedance 2.5 Pro.
-              </p>
-            )}
-
-            {/* Aspect Ratio + Resolution */}
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-[10px] text-[#9A9AA6] block mb-1">Aspect Ratio</label>
-                <select
-                  value={aspectRatio}
-                  onChange={(e) => setAspectRatio(e.target.value)}
-                  className="w-full rounded-lg bg-[#0A0A0B] border border-[#26262C] px-2.5 py-1.5 text-xs text-[#F4F4F6] focus:outline-none focus:border-[#C8FF00]"
-                >
-                  {ASPECT_RATIOS.map((r) => (
-                    <option key={r} value={r}>
-                      {r === 'auto' ? 'Auto (Match Source)' : r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-[10px] text-[#9A9AA6] block mb-1">Resolution</label>
-                <select
-                  value={resolution}
-                  onChange={(e) => setResolution(e.target.value)}
-                  className="w-full rounded-lg bg-[#0A0A0B] border border-[#26262C] px-2.5 py-1.5 text-xs text-[#F4F4F6] focus:outline-none focus:border-[#C8FF00]"
-                >
-                  {engine === 'seedance_pro' ? (
-                    <>
-                      <option value="1080p">1080p Full HD</option>
-                      <option value="720p">720p HD</option>
-                    </>
-                  ) : (
-                    <>
-                      <option value="720p">720p HD</option>
-                      <option value="480p">480p Draft</option>
-                    </>
+              {/* PERSON 2 VISUAL SLOT (Shown when 2 People Detected or +2nd Clicked) */}
+              {hasSecondPersonSlot && (
+                <div className="rounded-xl border border-[#C8F135]/25 bg-[#070A06]/85 p-2 relative">
+                  {character2Photos.length === 0 && !(videoScan?.character_count >= 2) && (
+                    <button
+                      type="button"
+                      aria-label="Hide second person slot"
+                      onClick={() => setShowSecondPerson(false)}
+                      className="absolute top-1.5 right-1.5 p-0.5 rounded text-neutral-500 hover:text-white cursor-pointer z-10"
+                    >
+                      <Trash2 className="size-2.5" />
+                    </button>
                   )}
-                </select>
+                  {character2Photos.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => char2InputRef.current?.click()}
+                      className="w-full py-2.5 flex flex-col items-center justify-center gap-1 rounded-lg hover:bg-[#C8F135]/[0.06] transition cursor-pointer group"
+                    >
+                      <div className="relative group-hover:scale-105 transition-transform">
+                        <PersonFigureGraphic accent="#A3E635" secondary />
+                        <span className="absolute -bottom-0.5 -right-0.5 size-4 rounded-full bg-[#A3E635] text-black flex items-center justify-center shadow">
+                          <Plus className="size-3 stroke-[3]" />
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-bold text-lime-200">Person 2</span>
+                    </button>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {character2Photos.map((p) => (
+                        <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-lime-400/40 bg-black">
+                          <img src={p.previewUrl} alt="Person 2" className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            aria-label="Remove person 2 photo"
+                            onClick={() => setCharacter2Photos((prev) => prev.filter((item) => item.id !== p.id))}
+                            className="absolute top-0.5 right-0.5 p-1 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
+                          >
+                            <Trash2 className="size-2.5" />
+                          </button>
+                        </div>
+                      ))}
+                      {character2Photos.length < 4 && (
+                        <button
+                          type="button"
+                          aria-label="Add another person 2 photo"
+                          onClick={() => char2InputRef.current?.click()}
+                          className="aspect-square rounded-lg border border-dashed border-lime-400/40 bg-black/40 flex items-center justify-center text-lime-300 cursor-pointer"
+                        >
+                          <Plus className="size-4" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 3. SLOT B: LOCATION (Code-Drawn Scene Tile, Minimal Text) */}
+          <div className="rounded-2xl bg-gradient-to-br from-[#0E222B] via-[#0A151C] to-[#070B10] border border-cyan-400/30 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_10px_26px_rgba(0,0,0,0.5)] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Location3DIcon className="size-8" />
+                <span className="text-xs font-extrabold text-white">Location</span>
               </div>
+              <button
+                type="button"
+                onClick={() => locInputRef.current?.click()}
+                className="px-2.5 py-1 rounded-lg bg-cyan-400/15 hover:bg-cyan-400/25 border border-cyan-400/35 text-cyan-200 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition shrink-0"
+              >
+                <Plus className="size-3" /> Photo
+              </button>
             </div>
 
-            {/* Duration Slider */}
-            <div>
-              <div className="flex items-center justify-between text-[10px] mb-1">
-                <span className="text-[#9A9AA6]">Output Duration</span>
-                <span className="font-mono font-bold text-[#C8FF00]">{Math.min(maxDurationForEngine, duration)}s</span>
+            {locationPhotos.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => locInputRef.current?.click()}
+                className="w-full rounded-xl border border-dashed border-cyan-400/30 hover:border-cyan-400/65 bg-[#060A0E]/85 py-2 px-3 flex items-center justify-center gap-2.5 transition cursor-pointer group"
+              >
+                <div className="group-hover:scale-105 transition-transform">
+                  <SceneLandscapeGraphic />
+                </div>
+                <span className="text-[11px] font-bold text-cyan-200">Add Scene</span>
+              </button>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {locationPhotos.map((p) => (
+                  <div key={p.id} className="relative aspect-video rounded-lg overflow-hidden border border-cyan-400/35 bg-black">
+                    <img src={p.previewUrl} alt="Location" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      aria-label="Remove location photo"
+                      onClick={() => setLocationPhotos((prev) => prev.filter((item) => item.id !== p.id))}
+                      className="absolute top-1 right-1 p-1 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
+                    >
+                      <Trash2 className="size-2.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
-              <input
-                type="range"
-                min={4}
-                max={maxDurationForEngine}
-                step={1}
-                value={Math.min(maxDurationForEngine, duration)}
-                onChange={(e) => setDuration(Number(e.target.value))}
-                className="w-full accent-[#C8FF00] cursor-pointer"
-              />
-              <div className="flex justify-between text-[9px] text-[#9A9AA6] font-mono">
-                <span>4s</span>
-                <span>{maxDurationForEngine}s max</span>
+            )}
+
+            <input
+              type="text"
+              value={locationBrief}
+              onChange={(e) => setLocationBrief(e.target.value)}
+              placeholder="Place name (optional)"
+              className="w-full rounded-xl bg-[#060A0E]/90 border border-cyan-400/20 focus:border-cyan-400/60 px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-neutral-500 focus:outline-none"
+            />
+          </div>
+
+          {/* 4. SLOT C: OBJECT (Code-Drawn Prop Tile, Minimal Text) */}
+          <div className="rounded-2xl bg-gradient-to-br from-[#261B0E] via-[#16100A] to-[#0B0907] border border-amber-400/30 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_10px_26px_rgba(0,0,0,0.5)] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ObjectCube3DIcon className="size-8" />
+                <span className="text-xs font-extrabold text-white">Object</span>
               </div>
+              <button
+                type="button"
+                onClick={() => objInputRef.current?.click()}
+                className="px-2.5 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition shrink-0"
+              >
+                <Plus className="size-3" /> Photo
+              </button>
             </div>
 
-            {/* Creative Brief */}
-            <div>
-              <label className="text-[10px] text-[#9A9AA6] block mb-1">Optional Creative Brief</label>
+            {objectPhotos.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => objInputRef.current?.click()}
+                className="w-full rounded-xl border border-dashed border-amber-400/30 hover:border-amber-400/65 bg-[#090705]/85 py-2 px-3 flex items-center justify-center gap-2.5 transition cursor-pointer group"
+              >
+                <div className="group-hover:scale-105 transition-transform">
+                  <PropItemGraphic />
+                </div>
+                <span className="text-[11px] font-bold text-amber-200">Add Object</span>
+              </button>
+            ) : (
+              <div className="grid grid-cols-4 gap-2">
+                {objectPhotos.map((p) => (
+                  <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-amber-400/35 bg-black">
+                    <img src={p.previewUrl} alt="Object" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      aria-label="Remove object photo"
+                      onClick={() => setObjectPhotos((prev) => prev.filter((item) => item.id !== p.id))}
+                      className="absolute top-1 right-1 p-1 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
+                    >
+                      <Trash2 className="size-2.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Compact Optional Note */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowExtraNote((v) => !v)}
+              className="text-[11px] font-semibold text-neutral-400 hover:text-white flex items-center gap-1 cursor-pointer"
+            >
+              {showExtraNote ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+              <span>Note</span>
+            </button>
+            {showExtraNote && (
               <textarea
                 rows={2}
                 value={creativeBrief}
                 onChange={(e) => setCreativeBrief(e.target.value)}
-                placeholder="Wardrobe, lighting mood, or camera notes..."
-                className="w-full rounded-lg bg-[#0A0A0B] border border-[#26262C] px-2.5 py-2 text-xs text-[#F4F4F6] placeholder-[#9A9AA6]/60 focus:outline-none focus:border-[#C8FF00] resize-none"
+                placeholder="Optional note..."
+                className="mt-1.5 w-full rounded-xl bg-[#0B0E15] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#C8F135]/50 resize-none"
               />
-            </div>
-          </section>
+            )}
+          </div>
+        </div>
 
-          {/* 5. Primary CTA */}
-          <button
+        {/* ── PINNED BOTTOM ACTION DOCK (Always Visible — Zero Scrolling Needed!) ── */}
+        <div className="shrink-0 p-3 border-t border-white/[0.09] bg-[#080A10]/95 shadow-[0_-12px_32px_rgba(0,0,0,0.75)] space-y-2 z-20">
+          {/* 1. TOP ROW: Active Swap Chips + Shorts Balance (Above Model & Resolution) */}
+          <div className="flex items-center justify-between gap-2 text-[10.5px] px-0.5">
+            <div className="flex items-center gap-1 flex-wrap min-w-0">
+              {activeSummaryChips.map((chip) => (
+                <span key={chip} className="px-1.5 py-0.5 rounded bg-white/[0.07] text-neutral-200 font-semibold">
+                  +{chip}
+                </span>
+              ))}
+            </div>
+            <span className="font-mono text-[11px] font-bold text-neutral-400 tabular-nums shrink-0">
+              Shorts: <span className="text-[#D5FF40]">{shorts ?? 0}⚡</span>
+            </span>
+          </div>
+
+          {/* 2. MIDDLE ROW (Directly Above Generate Button): Model Selection + Resolution Drop-Up */}
+          <div className="flex items-center gap-1.5">
+            {isAdmin ? (
+              <div ref={engineDropdownRef} className="relative flex-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResMenuOpen(false);
+                    setEngineMenuOpen((v) => !v);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#111520] border border-amber-400/30 hover:border-amber-400/60 text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Shield className="size-3 text-amber-300 shrink-0" />
+                    <span className="text-[11px] font-bold text-white truncate">{activeEngineSpec.label}</span>
+                  </div>
+                  <ChevronUp className={cn('size-3.5 text-neutral-400 shrink-0 transition-transform', engineMenuOpen && 'rotate-180')} />
+                </button>
+
+                <AnimatePresence>
+                  {engineMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                      transition={{ duration: 0.14 }}
+                      className="absolute left-0 right-0 bottom-full mb-2 z-50 rounded-2xl bg-[#0E111A] border border-white/[0.15] p-1.5 shadow-2xl space-y-1"
+                    >
+                      {ADMIN_ENGINE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setEngine(opt.id);
+                            if (!opt.resolutions.includes(resolution)) {
+                              setResolution(opt.resolutions.includes('720p') ? '720p' : opt.resolutions[0]);
+                            }
+                            setEngineMenuOpen(false);
+                          }}
+                          className={cn(
+                            'w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-left border transition cursor-pointer',
+                            engine === opt.id
+                              ? 'bg-amber-500/15 border-amber-400/40 text-white'
+                              : 'border-transparent hover:bg-white/[0.06] text-neutral-300'
+                          )}
+                        >
+                          <div>
+                            <div className="text-[11.5px] font-bold">{opt.label}</div>
+                            <div className="text-[9.5px] text-neutral-400">{opt.subtext}</div>
+                          </div>
+                          {engine === opt.id && <Check className="size-3.5 text-amber-300 shrink-0" />}
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            ) : (
+              <div className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#111520]/80 border border-white/[0.08] text-[11px] font-bold text-neutral-300 truncate">
+                Best Quality
+              </div>
+            )}
+
+            {/* Resolution Drop-Up (720p Default) */}
+            <div ref={resDropdownRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setEngineMenuOpen(false);
+                  setResMenuOpen((v) => !v);
+                }}
+                className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#111520] border border-[#C8F135]/35 hover:border-[#C8F135]/70 text-white text-[11px] font-extrabold tabular-nums cursor-pointer min-w-[78px]"
+              >
+                <span className="text-[#D5FF40]">{resolution}</span>
+                <ChevronUp className={cn('size-3.5 text-neutral-400 transition-transform', resMenuOpen && 'rotate-180')} />
+              </button>
+
+              <AnimatePresence>
+                {resMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                    transition={{ duration: 0.13 }}
+                    className="absolute right-0 bottom-full mb-2 z-50 min-w-[96px] rounded-2xl bg-[#0E111A] border border-white/[0.15] p-1.5 shadow-2xl space-y-1"
+                  >
+                    {(isAdmin ? activeEngineSpec.resolutions || ['480p', '720p', '1080p'] : ['480p', '720p', '1080p']).map((res) => (
+                      <button
+                        key={res}
+                        type="button"
+                        onClick={() => {
+                          setResolution(res);
+                          setResMenuOpen(false);
+                        }}
+                        className={cn(
+                          'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11px] font-bold tabular-nums border transition cursor-pointer',
+                          resolution === res
+                            ? 'bg-[#C8F135]/15 border-[#C8F135]/45 text-[#E6FF70]'
+                            : 'border-transparent hover:bg-white/[0.06] text-neutral-300'
+                        )}
+                      >
+                        <span>{res}</span>
+                        {resolution === res && <Check className="size-3 text-[#D5FF40]" />}
+                      </button>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+
+          {/* 3D Beveled Primary Generate CTA */}
+          <motion.button
             type="button"
-            disabled={isSubmitting || !sourceVideo || characterPhotos.length === 0}
-            onClick={handleGenerate}
-            className="w-full rounded-xl bg-[#C8FF00] hover:bg-[#d5ff38] disabled:opacity-40 disabled:cursor-not-allowed text-[#0A0A0B] font-black text-xs uppercase tracking-wider py-3.5 px-4 flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(200,255,0,0.2)] transition cursor-pointer"
+            whileHover={{ y: -1 }}
+            whileTap={{ y: 2 }}
+            disabled={isSubmitting || !sourceVideo || !hasAnySwapInput}
+            onClick={() => handleGenerate()}
+            className="w-full h-12 rounded-2xl border border-[#EAFF8A]/80 bg-gradient-to-b from-[#E7FF78] via-[#C8F135] to-[#94BC12] text-[#08090C] font-extrabold text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_4px_0_#5C7A06,0_10px_28px_rgba(200,241,53,0.3)] active:shadow-[0_1px_0_#5C7A06] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-2 transition cursor-pointer"
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Launching Pipeline...</span>
+                <Loader2 className="size-4 animate-spin" />
+                <span>Starting</span>
               </>
             ) : (
               <>
-                <Sparkles className="w-4 h-4" />
-                <span>Generate Motion Transfer · ~{estimatedShorts} Shorts</span>
+                <Sparkles className="size-4 fill-current" />
+                <span>Create Video</span>
+                <span className="px-2 py-0.5 rounded-full bg-black/15 font-mono text-xs font-extrabold tabular-nums">
+                  {estimatedShorts}⚡
+                </span>
               </>
             )}
-          </button>
+          </motion.button>
+        </div>
+      </aside>
 
-          {/* Active Model Map Pill */}
-          {studioConfig?.activeModels && (
-            <div className="rounded-lg border border-[#26262C] bg-[#141417]/70 px-3 py-2 text-[10px] text-[#9A9AA6] space-y-0.5">
-              <div className="font-bold text-[#F4F4F6] uppercase tracking-wider text-[9px]">Active Vertex + Seedance Map</div>
-              <div className="truncate">Vision: <span className="text-[#C8FF00] font-mono">{studioConfig.activeModels.videoVision}</span></div>
-              <div className="truncate">Plates/Sheet: <span className="text-[#C8FF00] font-mono">{studioConfig.activeModels.characterSheetGen}</span></div>
-              <div className="truncate">Render: <span className="text-[#C8FF00] font-mono">{engine === 'gemini_omni' ? studioConfig.activeModels.renderOmni : engine === 'seedance_lite' ? studioConfig.activeModels.renderLite : studioConfig.activeModels.renderPro}</span></div>
-            </div>
-          )}
-        </aside>
-
-        {/* RIGHT COLUMN: Live 6-Stage Stepper & Side-by-Side Comparison Stage */}
-        <main className="flex-1 min-w-0 overflow-y-auto p-5 space-y-5">
-          {/* 6-Stage Live Pipeline Stepper */}
-          <section className="rounded-2xl border border-[#26262C] bg-[#141417] p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-[#C8FF00]" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#F4F4F6]">
-                  6-Stage Motion Pipeline
-                </h2>
-              </div>
-              {activeJob && (
-                <span
-                  className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
-                    activeJob.status === 'completed'
-                      ? 'bg-[#22C55E]/15 text-[#22C55E]'
-                      : activeJob.status === 'failed'
-                      ? 'bg-[#EF4444]/15 text-[#EF4444]'
-                      : 'bg-[#C8FF00]/15 text-[#C8FF00]'
-                  }`}
-                >
-                  {activeJob.status}
-                </span>
-              )}
+      {/* ══════════════════════════════════════════════════════════════
+          RIGHT STAGE: 5-CIRCLE CONNECTED PIPELINE + FINAL VIDEO + R2 VAULT
+         ══════════════════════════════════════════════════════════════ */}
+      <main
+        className={cn(
+          'flex-1 min-w-0 min-h-0 md:h-full overflow-y-auto overscroll-contain p-3.5 sm:p-5 lg:p-6 space-y-5 custom-scrollbar',
+          mobileView === 'create' && 'hidden md:block'
+        )}
+      >
+        {/* 1. COOL 5-CIRCLE CONNECTED ANIMATED PIPELINE */}
+        <section className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-gradient-to-br from-[#141928] via-[#0C101A] to-[#080A10] p-4 sm:p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_20px_50px_rgba(0,0,0,0.65)] space-y-5">
+          {/* Top Status Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="size-2.5 rounded-full bg-[#D5FF40] shadow-[0_0_10px_#D5FF40]" />
+              <h2 className="text-xs sm:text-sm font-extrabold text-white">
+                {activeJob?.status === 'completed'
+                  ? 'Finished'
+                  : activeJob?.status === 'failed'
+                  ? 'Paused · Try Again'
+                  : isRunning
+                  ? PIPELINE_NODES[Math.min(4, Math.max(0, activeFiveIdx))]?.label
+                  : 'Pipeline'}
+              </h2>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-              {STAGES.map((stage, idx) => {
-                const isDone = activeJob && (activeJob.status === 'completed' || idx < currentStageIdx);
-                const isActive = activeJob && activeJob.status !== 'completed' && activeJob.status !== 'failed' && idx === currentStageIdx;
-                const isFailed = activeJob && activeJob.status === 'failed' && idx === currentStageIdx;
+            {isRunning && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveJob((prev) => (prev ? { ...prev, status: 'canceled', error: 'Stopped by user.' } : null));
+                  showToast?.('Stopped tracking active job.', 'info');
+                }}
+                className="px-3 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <Square className="size-3 fill-current" /> Stop
+              </button>
+            )}
+          </div>
+
+          {/* 5 Sculpted Glass-Ring Orbs Fused Directly Into Continuous Neon Conduit */}
+          <div className="relative pt-2 pb-1">
+            {/* Continuous Recessed Glass Conduit Rail (Exact Center of Orb 1 to Orb 5 — Zero Gap!) */}
+            <div className="pointer-events-none absolute left-[10%] right-[10%] top-[31px] sm:top-[35px] -translate-y-1/2 h-[7px] rounded-full bg-[#060911] border border-white/[0.1] shadow-[inset_0_1px_4px_rgba(0,0,0,0.95)] overflow-hidden z-0">
+              {/* Filled Neon Plasma Track */}
+              <motion.div
+                initial={false}
+                animate={{
+                  width:
+                    activeJob?.status === 'completed'
+                      ? '100%'
+                      : activeFiveIdx > 0
+                      ? `${Math.min(100, (activeFiveIdx / (PIPELINE_NODES.length - 1)) * 100)}%`
+                      : isRunning
+                      ? '12%'
+                      : '0%',
+                }}
+                transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                className="h-full rounded-full bg-gradient-to-r from-sky-400 via-[#C8F135] to-emerald-400 shadow-[0_0_16px_rgba(200,241,53,0.7)]"
+              />
+
+              {/* Live Traveling Energy Comet Along Conduit */}
+              <motion.div
+                animate={{ x: ['-40%', '340%'] }}
+                transition={{ duration: isRunning ? 1.5 : 3.8, repeat: Infinity, ease: 'linear' }}
+                className={cn(
+                  'absolute top-0 bottom-0 w-1/3 rounded-full bg-gradient-to-r from-transparent to-transparent',
+                  isRunning ? 'via-[#E8FF85]' : 'via-sky-400/35'
+                )}
+              />
+            </div>
+
+            {/* 5 Equally Spaced Orb Nodes Sitting Directly On The Rail */}
+            <div className="grid grid-cols-5 relative z-10">
+              {PIPELINE_NODES.map((node, idx) => {
+                const NodeIcon = node.Icon;
+                const isDone = activeJob && (activeJob.status === 'completed' || idx < activeFiveIdx);
+                const isCurrent = isRunning && idx === activeFiveIdx;
+                const isFailed = activeJob?.status === 'failed' && idx === activeFiveIdx;
 
                 return (
-                  <div
-                    key={stage.key}
-                    className={`rounded-xl border p-2.5 transition ${
-                      isDone
-                        ? 'border-[#22C55E]/40 bg-[#22C55E]/5'
-                        : isActive
-                        ? 'border-[#C8FF00] bg-[#C8FF00]/10'
-                        : isFailed
-                        ? 'border-[#EF4444]/60 bg-[#EF4444]/10'
-                        : 'border-[#26262C] bg-[#0A0A0B]/70'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[10px] font-bold text-[#F4F4F6] truncate">{stage.label}</span>
-                      {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-[#22C55E] shrink-0" />}
-                      {isActive && <Loader2 className="w-3.5 h-3.5 text-[#C8FF00] animate-spin shrink-0" />}
-                      {isFailed && <AlertCircle className="w-3.5 h-3.5 text-[#EF4444] shrink-0" />}
+                  <div key={node.id} className="flex flex-col items-center text-center">
+                    {/* Outer Sculpted Metallic Socket Rim (Fuses Conduit Into Circle) */}
+                    <div className="relative p-[3px] rounded-full bg-gradient-to-b from-[#20273B] to-[#080B12] ring-1 ring-white/[0.12] shadow-[0_8px_22px_rgba(0,0,0,0.75)]">
+                      {/* Dual Counter-Rotating Neon Halo on Active Step */}
+                      {isCurrent && (
+                        <>
+                          <motion.span
+                            animate={{ rotate: 360 }}
+                            transition={{ duration: 2.1, repeat: Infinity, ease: 'linear' }}
+                            className={cn(
+                              'absolute -inset-1.5 rounded-full border-2 border-transparent',
+                              node.ringColor
+                            )}
+                          />
+                          <motion.span
+                            animate={{ rotate: -360 }}
+                            transition={{ duration: 3.6, repeat: Infinity, ease: 'linear' }}
+                            className="absolute -inset-2.5 rounded-full border border-dashed border-[#D5FF40]/35"
+                          />
+                        </>
+                      )}
+
+                      {/* Inner Sculpted 3D Orb Core */}
+                      <motion.div
+                        animate={isCurrent ? { scale: [1, 1.06, 1] } : { scale: 1 }}
+                        transition={isCurrent ? { duration: 1.5, repeat: Infinity } : { duration: 0.2 }}
+                        className={cn(
+                          'relative size-10 sm:size-12 rounded-full border flex items-center justify-center transition-colors shadow-[inset_0_2px_3px_rgba(255,255,255,0.32),inset_0_-4px_8px_rgba(0,0,0,0.45)]',
+                          isDone
+                            ? 'bg-gradient-to-b from-emerald-300 via-emerald-500 to-teal-700 border-emerald-200/90 text-black shadow-[0_0_24px_rgba(16,185,129,0.5)]'
+                            : isCurrent
+                            ? cn('bg-gradient-to-b', node.orbActive, node.darkIcon ? 'text-black' : 'text-white')
+                            : isFailed
+                            ? 'bg-gradient-to-b from-rose-400 via-rose-600 to-rose-800 border-rose-300 text-white shadow-[0_0_24px_rgba(244,63,94,0.5)]'
+                            : 'bg-gradient-to-b from-[#1D2438] via-[#121726] to-[#0A0D16] border-white/[0.14] text-neutral-300'
+                        )}
+                      >
+                        {/* Top Glass Specular Sheen */}
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 w-5 h-1.5 rounded-full bg-white/25 blur-[1px]"
+                        />
+
+                        {isDone ? (
+                          idx === PIPELINE_NODES.length - 1 ? (
+                            <Download className="size-4 sm:size-5 stroke-[2.6] relative z-10" />
+                          ) : (
+                            <Check className="size-4 sm:size-5 stroke-[2.8] relative z-10" />
+                          )
+                        ) : isFailed ? (
+                          <AlertCircle className="size-4 sm:size-5 relative z-10" />
+                        ) : (
+                          <NodeIcon className="size-4 sm:size-5 relative z-10" />
+                        )}
+                      </motion.div>
                     </div>
-                    <p className="text-[9px] text-[#9A9AA6] leading-snug">{stage.desc}</p>
+
+                    <span
+                      className={cn(
+                        'mt-2.5 text-[10px] sm:text-[11px] font-extrabold tracking-tight leading-tight',
+                        isDone
+                          ? 'text-emerald-300'
+                          : isCurrent
+                          ? 'text-white drop-shadow-[0_0_8px_rgba(213,255,64,0.45)]'
+                          : isFailed
+                          ? 'text-rose-300'
+                          : 'text-neutral-400'
+                      )}
+                    >
+                      {node.label}
+                    </span>
                   </div>
                 );
               })}
             </div>
+          </div>
 
-            {activeJob?.error && (
-              <div className="rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-3.5 py-2.5 text-xs text-[#EF4444] flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          {/* Error + 1-Click Resume From Render Banner */}
+          {activeJob?.error && (
+            <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="size-4 text-rose-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold">{activeJob.error}</p>
+                  <p className="font-bold text-rose-100">{activeJob.error}</p>
                   {activeJob.credits_refunded && (
-                    <p className="text-[11px] text-[#F4F4F6]/80 mt-0.5">
-                      Deducted Shorts credits have been automatically refunded.
+                    <p className="text-[11px] text-neutral-300 mt-0.5">
+                      Shorts credits were automatically refunded.
                     </p>
                   )}
                 </div>
               </div>
-            )}
-          </section>
 
-          {/* Output Comparison Stage */}
-          <section className="rounded-2xl border border-[#26262C] bg-[#141417] p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#F4F4F6]">
-                  Comparison Stage
-                </h2>
-                {activeJob?.status === 'completed' && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/30 flex items-center gap-1">
-                    {activeJob.source_meta?.hasAudio ? (
-                      <>
-                        <Volume2 className="w-3 h-3" /> Original Source Audio Restored
-                      </>
-                    ) : (
-                      <>
-                        <VolumeX className="w-3 h-3" /> Silent Source (Clean Export)
-                      </>
-                    )}
-                  </span>
-                )}
-              </div>
-
-              {activeJob?.final_export_url && (
-                <div className="flex items-center gap-1.5">
+              {canResumeRender && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setCompareMode('side-by-side')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 border cursor-pointer ${
-                      compareMode === 'side-by-side'
-                        ? 'bg-[#C8FF00]/15 border-[#C8FF00] text-[#C8FF00]'
-                        : 'bg-[#0A0A0B] border-[#26262C] text-[#9A9AA6]'
-                    }`}
+                    disabled={isRegenerating}
+                    onClick={() => handleRegenerate()}
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-b from-[#E5FF72] to-[#94BC12] text-black text-xs font-extrabold shadow-[0_3px_0_#5C7A06] active:translate-y-[1px] disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Columns className="w-3.5 h-3.5" /> Side-by-Side
+                    <RefreshCw className={cn('size-3.5', isRegenerating && 'animate-spin')} />
+                    <span>Try Again</span>
                   </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      disabled={isRegenerating}
+                      onClick={() => handleRegenerate({ engine: 'gemini_omni', resolution: '720p' })}
+                      className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold border border-white/15 cursor-pointer"
+                    >
+                      Try Studio
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* 2. FINAL CINEMA VIDEO STAGE + 3D DOWNLOAD MP4 BUTTON */}
+        <section className="rounded-3xl border border-white/[0.1] bg-gradient-to-b from-[#121623] to-[#090C14] p-4 sm:p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_18px_45px_rgba(0,0,0,0.6)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs sm:text-sm font-extrabold text-white">Output</h2>
+
+            {activeJob?.final_export_url && (
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCompareMode('side-by-side')}
+                  className={cn(
+                    'px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer transition',
+                    compareMode === 'side-by-side'
+                      ? 'bg-[#C8F135]/15 border-[#C8F135]/60 text-[#D5FF40]'
+                      : 'bg-white/[0.04] border-white/[0.1] text-neutral-400 hover:text-white'
+                  )}
+                >
+                  <Columns className="size-3.5" /> Side-by-Side
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompareMode('split')}
+                  className={cn(
+                    'px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer transition',
+                    compareMode === 'split'
+                      ? 'bg-[#C8F135]/15 border-[#C8F135]/60 text-[#D5FF40]'
+                      : 'bg-white/[0.04] border-white/[0.1] text-neutral-400 hover:text-white'
+                  )}
+                >
+                  <SplitSquareHorizontal className="size-3.5" /> Split Wipe
+                </button>
+                <button
+                  type="button"
+                  onClick={syncPlayToggle}
+                  className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.12] flex items-center gap-1 cursor-pointer"
+                >
+                  {isPlaying ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+                  <span>{isPlaying ? 'Pause' : 'Sync Play'}</span>
+                </button>
+                <motion.button
+                  type="button"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ y: 1 }}
+                  disabled={isDownloading}
+                  onClick={() =>
+                    handleDownloadVideo(activeJob.final_export_url, `zerolens-motion-${activeJob.id}.mp4`)
+                  }
+                  className="px-3.5 py-1.5 rounded-xl border border-[#EAFF8A]/75 bg-gradient-to-b from-[#E5FF72] via-[#C8F135] to-[#94BC12] text-black text-xs font-extrabold shadow-[0_3px_0_#5C7A06] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isDownloading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                  <span>Download</span>
+                </motion.button>
+              </div>
+            )}
+          </div>
+
+          {activeJob?.final_export_url ? (
+            compareMode === 'side-by-side' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-2xl overflow-hidden border border-white/[0.1] bg-black">
+                  <div className="px-3 py-1.5 text-[10px] font-bold uppercase text-neutral-400 border-b border-white/[0.08]">
+                    Original
+                  </div>
+                  <video
+                    ref={srcVideoRef}
+                    src={activeJob.source_video_url || sourceVideo?.previewUrl}
+                    controls
+                    muted
+                    loop
+                    className="w-full max-h-[420px] object-contain bg-black"
+                  />
+                </div>
+                <div className="rounded-2xl overflow-hidden border border-[#C8F135]/45 bg-black shadow-[0_0_30px_rgba(200,241,53,0.12)]">
+                  <div className="px-3 py-1.5 text-[10px] font-bold uppercase text-[#D5FF40] border-b border-white/[0.08]">
+                    Finished
+                  </div>
+                  <video
+                    ref={outVideoRef}
+                    src={activeJob.final_export_url}
+                    controls
+                    loop
+                    className="w-full max-h-[420px] object-contain bg-black"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="relative rounded-2xl overflow-hidden border border-white/[0.12] bg-black aspect-video max-h-[450px] mx-auto">
+                  <video
+                    ref={outVideoRef}
+                    src={activeJob.final_export_url}
+                    loop
+                    className="w-full h-full object-contain"
+                  />
+                  <div
+                    className="absolute inset-0 overflow-hidden"
+                    style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
+                  >
+                    <video
+                      ref={srcVideoRef}
+                      src={activeJob.source_video_url || sourceVideo?.previewUrl}
+                      muted
+                      loop
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div
+                    className="absolute top-0 bottom-0 w-0.5 bg-[#D5FF40] pointer-events-none"
+                    style={{ left: `${splitPercent}%` }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={splitPercent}
+                  onChange={(e) => setSplitPercent(Number(e.target.value))}
+                  className="w-full accent-[#C8F135] cursor-pointer"
+                />
+              </div>
+            )
+          ) : (
+            <div className="rounded-2xl border border-dashed border-white/[0.1] bg-[#07090F]/80 py-14 px-6 flex flex-col items-center justify-center text-center gap-2.5">
+              <div className="size-14 rounded-2xl bg-gradient-to-b from-[#1C2234] to-[#0E111B] border border-white/[0.12] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_10px_25px_rgba(0,0,0,0.5)]">
+                <Video className="size-6 text-sky-300" />
+              </div>
+              <p className="text-sm font-bold text-neutral-300">Preview</p>
+            </div>
+          )}
+        </section>
+
+        {/* 3. USER'S SAVED VIDEOS */}
+        {recentJobs.length > 0 && (
+          <section className="rounded-3xl border border-white/[0.09] bg-[#0C0F18] p-4 space-y-3">
+            <h3 className="text-xs font-extrabold uppercase text-neutral-300">
+              Your Videos ({recentJobs.length})
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+              {recentJobs.slice(0, 8).map((j) => (
+                <div
+                  key={j.id}
+                  onClick={() => setActiveJob(j)}
+                  className={cn(
+                    'rounded-2xl border p-2 cursor-pointer transition',
+                    activeJob?.id === j.id
+                      ? 'border-[#C8F135]/60 bg-[#C8F135]/10'
+                      : 'border-white/[0.08] bg-[#07090F] hover:border-white/20'
+                  )}
+                >
+                  <div className="aspect-video rounded-xl overflow-hidden bg-black mb-1.5">
+                    {j.final_export_url ? (
+                      <video src={j.final_export_url} muted className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[10px] text-neutral-500">
+                        {j.status}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                    <span className="font-bold text-white tabular-nums">{j.duration_sec || 5}s</span>
+                    {j.final_export_url && (
+                      <button
+                        type="button"
+                        aria-label="Download saved video"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDownloadVideo(j.final_export_url, `zerolens-motion-${j.id}.mp4`);
+                        }}
+                        className="p-1.5 rounded-lg bg-white/10 hover:bg-[#C8F135] hover:text-black text-neutral-200 transition cursor-pointer"
+                      >
+                        <Download className="size-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 4. ADMIN-ONLY STAGE OUTPUTS & TELEMETRY (100% Hidden From Normal Users) */}
+        {isAdmin && activeJob && (
+          <section className="rounded-3xl border border-amber-400/25 bg-amber-500/[0.03] p-4 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-extrabold uppercase text-amber-300">
+              <Shield className="size-4" /> Admin Stage Outputs
+            </div>
+
+            <div className="rounded-2xl border border-white/[0.08] bg-[#0B0D14] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setOpenDrawer(openDrawer === 'assets' ? null : 'assets')}
+                className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-neutral-200 cursor-pointer"
+              >
+                <span>Generated Character Sheet &amp; Clean Plates</span>
+                {openDrawer === 'assets' ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+              </button>
+              {openDrawer === 'assets' && (
+                <div className="px-4 pb-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[...(activeJob.character_sheets || []), ...(activeJob.environment_plates || [])].map((url, idx) => (
+                    <a key={idx} href={url} target="_blank" rel="noopener noreferrer" className="rounded-xl overflow-hidden border border-white/10 bg-black block">
+                      <img src={url} alt={`Stage asset ${idx + 1}`} className="w-full h-28 object-cover" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-white/[0.08] bg-[#0B0D14] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setOpenDrawer(openDrawer === 'prompt' ? null : 'prompt')}
+                className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-neutral-200 cursor-pointer"
+              >
+                <span>Compiled Director Prompt</span>
+                {openDrawer === 'prompt' ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+              </button>
+              {openDrawer === 'prompt' && (
+                <div className="px-4 pb-4 space-y-2">
+                  <textarea
+                    rows={5}
+                    value={editablePrompt || activeJob.compiled_prompt || ''}
+                    onChange={(e) => setEditablePrompt(e.target.value)}
+                    className="w-full rounded-xl bg-black/70 border border-white/10 p-3 text-xs font-mono text-neutral-200 focus:outline-none focus:border-amber-400/60"
+                  />
                   <button
                     type="button"
-                    onClick={() => setCompareMode('split')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 border cursor-pointer ${
-                      compareMode === 'split'
-                        ? 'bg-[#C8FF00]/15 border-[#C8FF00] text-[#C8FF00]'
-                        : 'bg-[#0A0A0B] border-[#26262C] text-[#9A9AA6]'
-                    }`}
+                    disabled={isRegenerating}
+                    onClick={() => handleRegenerate({ engine, resolution })}
+                    className="px-3.5 py-1.5 rounded-xl bg-amber-400 text-black text-xs font-extrabold cursor-pointer disabled:opacity-50"
                   >
-                    <SplitSquareHorizontal className="w-3.5 h-3.5" /> Split Wipe
+                    Re-Render With Edited Prompt ({activeEngineSpec.label})
                   </button>
                 </div>
               )}
             </div>
 
-            {!activeJob?.final_export_url ? (
-              <div className="rounded-xl border border-dashed border-[#26262C] bg-[#0A0A0B] min-h-[340px] flex flex-col items-center justify-center p-8 text-center space-y-3">
-                {activeJob && activeJob.status !== 'failed' ? (
-                  <>
-                    <Loader2 className="w-9 h-9 text-[#C8FF00] animate-spin" />
-                    <p className="text-sm font-bold text-[#F4F4F6]">
-                      Running Stage: {STAGES.find((s) => s.key === activeJob.stage)?.label || activeJob.stage}
-                    </p>
-                    <p className="text-xs text-[#9A9AA6] max-w-md">
-                      Your job ID (<span className="font-mono text-[#F4F4F6]">{activeJob.id}</span>) is persisted safely. Intermediate plates and compiled prompts will appear below as each stage completes.
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <div className="w-14 h-14 rounded-2xl bg-[#141417] border border-[#26262C] flex items-center justify-center">
-                      <Film className="w-7 h-7 text-[#C8FF00]" />
-                    </div>
-                    <h3 className="text-sm font-bold text-[#F4F4F6]">Ready for ZeroLens Motion Transfer</h3>
-                    <p className="text-xs text-[#9A9AA6] max-w-md">
-                      Upload a 4–30s source clip and 1–8 subject/object photos on the left. We separate motion, identity, and location automatically and restore your untouched source soundtrack losslessly.
-                    </p>
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {compareMode === 'side-by-side' ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="rounded-xl overflow-hidden border border-[#26262C] bg-black">
-                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#9A9AA6] bg-[#0A0A0B] border-b border-[#26262C]">
-                        Source Clip
-                      </div>
-                      <video
-                        ref={srcVideoRef}
-                        src={activeJob.source_video_url || sourceVideo?.previewUrl}
-                        className="w-full max-h-[420px] object-contain"
-                        muted
-                        playsInline
-                        loop
-                      />
-                    </div>
-                    <div className="rounded-xl overflow-hidden border border-[#C8FF00]/40 bg-black">
-                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#C8FF00] bg-[#0A0A0B] border-b border-[#26262C]">
-                        ZeroLens Recast
-                      </div>
-                      <video
-                        ref={outVideoRef}
-                        src={activeJob.final_export_url}
-                        className="w-full max-h-[420px] object-contain"
-                        playsInline
-                        loop
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="relative rounded-xl overflow-hidden border border-[#26262C] bg-black max-h-[460px] flex items-center justify-center">
-                    <video
-                      ref={outVideoRef}
-                      src={activeJob.final_export_url}
-                      className="w-full max-h-[460px] object-contain"
-                      playsInline
-                      loop
-                    />
-                    <div
-                      className="absolute inset-0 overflow-hidden pointer-events-none"
-                      style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
-                    >
-                      <video
-                        ref={srcVideoRef}
-                        src={activeJob.source_video_url || sourceVideo?.previewUrl}
-                        className="w-full h-full object-contain"
-                        muted
-                        playsInline
-                        loop
-                      />
-                    </div>
-                    <input
-                      type="range"
-                      min={5}
-                      max={95}
-                      value={splitPercent}
-                      onChange={(e) => setSplitPercent(Number(e.target.value))}
-                      className="absolute bottom-3 left-1/2 -translate-x-1/2 w-2/3 accent-[#C8FF00] cursor-pointer z-10"
-                    />
-                  </div>
-                )}
-
-                {/* Sync Play + Action Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={toggleSyncPlay}
-                    className="px-4 py-2 rounded-xl bg-[#0A0A0B] border border-[#26262C] hover:border-[#C8FF00] text-xs font-bold flex items-center gap-2 cursor-pointer"
-                  >
-                    {isPlaying ? <Pause className="w-4 h-4 text-[#C8FF00]" /> : <Play className="w-4 h-4 text-[#C8FF00]" />}
-                    <span>{isPlaying ? 'Pause Sync' : 'Play Synced'}</span>
-                  </button>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={activeJob.final_export_url}
-                      download={`zerolens_motion_${activeJob.id}.mp4`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-4 py-2 rounded-xl bg-[#C8FF00] text-[#0A0A0B] text-xs font-black flex items-center gap-1.5 hover:bg-[#d5ff38] transition"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Download MP4
-                    </a>
-
-                    <button
-                      type="button"
-                      disabled={isRegenerating}
-                      onClick={() => handleRegenerate()}
-                      className="px-3.5 py-2 rounded-xl bg-[#0A0A0B] border border-[#26262C] hover:border-[#C8FF00] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isRegenerating ? 'animate-spin' : ''}`} />
-                      Regenerate with Prompt Edit
-                    </button>
-
-                    {activeJob.engine === 'seedance_lite' && (
-                      <button
-                        type="button"
-                        disabled={isRegenerating}
-                        onClick={() => handleRegenerate({ engine: 'seedance_pro', resolution: '1080p' })}
-                        className="px-3.5 py-2 rounded-xl bg-[#C8FF00]/15 border border-[#C8FF00]/40 text-[#C8FF00] text-xs font-bold cursor-pointer"
-                      >
-                        Switch to Pro 1080p
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={handleClearFiles}
-                      className="px-3 py-2 rounded-xl bg-[#0A0A0B] border border-[#26262C] hover:border-[#EF4444]/60 text-xs text-[#9A9AA6] hover:text-[#EF4444] flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Clear Session Files
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
+            <div className="rounded-2xl border border-white/[0.08] bg-[#0B0D14] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setOpenDrawer(openDrawer === 'json' ? null : 'json')}
+                className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-neutral-200 cursor-pointer"
+              >
+                <span>Motion &amp; Forensics Telemetry JSON</span>
+                {openDrawer === 'json' ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+              </button>
+              {openDrawer === 'json' && (
+                <pre className="px-4 pb-4 text-[10.5px] font-mono text-neutral-400 overflow-x-auto max-h-64">
+                  {JSON.stringify(
+                    {
+                      motion: activeJob.motion_analysis,
+                      forensics: activeJob.subject_forensics,
+                      models: activeJob.model_snapshot,
+                    },
+                    null,
+                    2
+                  )}
+                </pre>
+              )}
+            </div>
           </section>
-
-          {/* Collapsible Pipeline Inspection Drawers */}
-          {activeJob && (
-            <section className="space-y-2">
-              {[
-                {
-                  id: 'shots',
-                  title: `Detected Shots & Swapped First-Frame Locks (${activeJob.source_meta?.shots?.length || 0} shot${(activeJob.source_meta?.shots?.length || 0) === 1 ? '' : 's'})`,
-                  ready: (activeJob.source_meta?.shots?.length || 0) > 0,
-                  content: (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                      {(activeJob.source_meta?.shots || []).map((shot) => (
-                        <div key={`shot_${shot.index}`} className="rounded-xl border border-[#26262C] bg-[#0A0A0B] overflow-hidden flex flex-col">
-                          {shot.swappedFirstFrameUrl ? (
-                            <img
-                              src={shot.swappedFirstFrameUrl}
-                              alt={`Shot ${shot.index + 1} First-Frame Lock`}
-                              className="w-full aspect-video object-cover bg-black"
-                            />
-                          ) : (
-                            <div className="w-full aspect-video bg-[#141417] flex items-center justify-center text-[10px] text-[#9A9AA6]">
-                              Preparing First-Frame Lock...
-                            </div>
-                          )}
-                          <div className="p-2.5 flex items-center justify-between gap-2">
-                            <div>
-                              <div className="text-[11px] font-bold text-[#F4F4F6]">
-                                Shot {shot.index + 1} · <span className="font-mono text-[#C8FF00]">{shot.start}s–{shot.end}s</span>
-                              </div>
-                              <div className="text-[9px] text-[#9A9AA6]">
-                                {shot.duration}s · {shot.status || 'pending'}
-                              </div>
-                            </div>
-                            {(activeJob.source_meta?.shots?.length || 0) > 1 && activeJob.status === 'completed' && (
-                              <button
-                                type="button"
-                                disabled={isRegenerating}
-                                onClick={() => handleRegenerateSingleShot(shot.index)}
-                                className="px-2 py-1 rounded-lg bg-[#141417] border border-[#26262C] hover:border-[#C8FF00] text-[10px] font-semibold text-[#C8FF00] cursor-pointer"
-                              >
-                                Regen Shot
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ),
-                },
-                {
-                  id: 'plates',
-                  title: `Character Sheet (${activeJob.character_sheets?.length || 0}) & Environment Plates (${activeJob.environment_plates?.length || 0})`,
-                  ready: (activeJob.character_sheets?.length || 0) > 0 || (activeJob.environment_plates?.length || 0) > 0,
-                  content: (
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-                      {(activeJob.character_sheets || []).map((url, idx) => (
-                        <div key={`cs_${idx}`} className="rounded-lg overflow-hidden border border-[#26262C] bg-black">
-                          <img src={url} alt={`sheet-${idx}`} className="w-full aspect-square object-cover" />
-                          <div className="px-2 py-1 text-[9px] text-[#C8FF00] font-mono">@Image{idx + 1} · Identity</div>
-                        </div>
-                      ))}
-                      {(activeJob.environment_plates || []).map((url, idx) => (
-                        <div key={`ep_${idx}`} className="rounded-lg overflow-hidden border border-[#26262C] bg-black">
-                          <img src={url} alt={`plate-${idx}`} className="w-full aspect-square object-cover" />
-                          <div className="px-2 py-1 text-[9px] text-[#9A9AA6] font-mono">
-                            @Image{(activeJob.character_sheets?.length || 0) + idx + 1} · Plate
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ),
-                },
-                {
-                  id: 'prompt',
-                  title: 'Compiled Seedance 2.5 Director Brief (Editable)',
-                  ready: Boolean(activeJob.compiled_prompt),
-                  content: (
-                    <textarea
-                      rows={5}
-                      value={editablePrompt || activeJob.compiled_prompt || ''}
-                      onChange={(e) => setEditablePrompt(e.target.value)}
-                      className="w-full rounded-xl bg-[#0A0A0B] border border-[#26262C] p-3 text-xs text-[#F4F4F6] font-mono focus:outline-none focus:border-[#C8FF00]"
-                    />
-                  ),
-                },
-                {
-                  id: 'vision',
-                  title: 'Vertex AI Motion Choreography & Beats JSON',
-                  ready: Object.keys(activeJob.motion_analysis || {}).length > 0,
-                  content: (
-                    <pre className="rounded-xl bg-[#0A0A0B] border border-[#26262C] p-3 text-[10px] text-[#9A9AA6] overflow-x-auto max-h-64">
-                      {JSON.stringify(activeJob.motion_analysis, null, 2)}
-                    </pre>
-                  ),
-                },
-              ].map((drawer) => {
-                if (!drawer.ready) return null;
-                const isOpen = openDrawer === drawer.id;
-                return (
-                  <div key={drawer.id} className="rounded-xl border border-[#26262C] bg-[#141417] overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setOpenDrawer(isOpen ? null : drawer.id)}
-                      className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-[#F4F4F6] hover:bg-white/[0.02] cursor-pointer"
-                    >
-                      <span>{drawer.title}</span>
-                      {isOpen ? <ChevronUp className="w-4 h-4 text-[#9A9AA6]" /> : <ChevronDown className="w-4 h-4 text-[#9A9AA6]" />}
-                    </button>
-                    {isOpen && <div className="px-4 pb-4">{drawer.content}</div>}
-                  </div>
-                );
-              })}
-            </section>
-          )}
-
-          {/* Recent Sessions */}
-          {recentJobs.length > 0 && (
-            <section className="rounded-2xl border border-[#26262C] bg-[#141417] p-4 space-y-2.5">
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#9A9AA6]">
-                Recent Motion Transfer Sessions
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
-                {recentJobs.slice(0, 6).map((j) => (
-                  <button
-                    key={j.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveJob(j);
-                      setEditablePrompt(j.compiled_prompt || '');
-                    }}
-                    className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
-                      activeJob?.id === j.id
-                        ? 'border-[#C8FF00] bg-[#C8FF00]/10'
-                        : 'border-[#26262C] bg-[#0A0A0B] hover:border-white/20'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="capitalize">{String(j.mode || '').replace('_', ' ')}</span>
-                      <span className="font-mono text-[10px] text-[#9A9AA6]">{j.duration_sec}s</span>
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] text-[#9A9AA6] mt-1">
-                      <span className="font-mono">{j.id}</span>
-                      <span
-                        className={
-                          j.status === 'completed'
-                            ? 'text-[#22C55E]'
-                            : j.status === 'failed'
-                            ? 'text-[#EF4444]'
-                            : 'text-[#C8FF00]'
-                        }
-                      >
-                        {j.status}
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-        </main>
-      </div>
+        )}
+      </main>
     </div>
   );
 }

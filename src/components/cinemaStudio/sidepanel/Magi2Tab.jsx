@@ -72,8 +72,8 @@ export function Magi2Tab({
         <ReferenceBundleDeck
           items={items}
           maxTotal={maxTotal}
-          emptyLabel="Add Reference"
-          emptySubtitle={`Up to ${MAX_IMAGES} images · ${MAX_VIDEOS} videos · ${MAX_AUDIOS} audio`}
+          emptyLabel="Add Reference (Optional)"
+          emptySubtitle={`Text-to-video or up to ${MAX_IMAGES} images · ${MAX_VIDEOS} videos · ${MAX_AUDIOS} audio`}
           countsSummary={`Img ${magi2Images.length}/${MAX_IMAGES} · Vid ${magi2Videos.length}/${MAX_VIDEOS} · Aud ${magi2Audios.length}/${MAX_AUDIOS}`}
           bundleOpen={bundleOpen}
           setBundleOpen={setBundleOpen}

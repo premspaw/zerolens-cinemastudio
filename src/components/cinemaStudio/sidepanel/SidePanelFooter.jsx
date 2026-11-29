@@ -37,7 +37,10 @@ export function SidePanelFooter({
   const isDisabled =
     isCooldown || isBusy || (
       panelTab === 'magi-2'
-        ? (magi2RefCount === 0 || userCredits < calculatedCredits)
+        ? (
+            (magi2RefCount === 0 && !localPrompt?.trim() && !promptText?.trim()) ||
+            (userCredits < calculatedCredits)
+          )
         : panelTab === 'remix'
         ? (!motionRefVideoPreview && !motionRefVideo && !videoPreview) || (!promptText && !omniPromptText && !localPrompt)
         : panelTab === 'motion'

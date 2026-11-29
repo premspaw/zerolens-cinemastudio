@@ -14,43 +14,57 @@ export const MOTION_TRANSFER_MODES = Object.freeze([
 export const MOTION_TRANSFER_LIMITS = Object.freeze({
   MIN_DURATION_SEC: 4,
   MAX_DURATION_SEC: 30,
-  MAX_VIDEO_BYTES: 100 * 1024 * 1024, // 100 MB (supports up to 30s 1080p clips)
+  MAX_VIDEO_BYTES: 200 * 1024 * 1024, // 200 MB (supports up to 30s 1080p clips)
   MAX_IMAGE_BYTES: 10 * 1024 * 1024,  // 10 MB per photo
   MIN_CHARACTER_IMAGES: 1,
   MAX_CHARACTER_IMAGES: 8,
   MAX_LOCATION_IMAGES: 3,
 });
 
+// Flat Vertex AI pipeline prep fee (Video Vision + Forensics + 2x Nano Banana 2.1 + Prompt Compiler) at 2x wholesale
+export const MOTION_TRANSFER_PREP_FEE = 28;
+
 export const MOTION_TRANSFER_ENGINES = Object.freeze({
+  magi_2: {
+    id: 'magi_2',
+    label: 'Cinema',
+    maxDurationSec: 30, // 15s at 720p, 30s at 1080p
+    maxReferenceImages: 10, // 9 at 720p, 10 at 1080p
+    supportedResolutions: ['720p', '1080p'],
+    defaultResolution: '720p',
+    modelSlug: () => process.env.MT_MODEL_RENDER_MAGI2 || 'magi-2',
+    shortsPerSecond: { '720p': 12, '1080p': 51 }, // 2x wholesale with driving ref video
+  },
   seedance_pro: {
     id: 'seedance_pro',
-    label: 'ZeroLens Pro (Seedance 2.5 Omni)',
+    label: 'Best',
     maxDurationSec: 30,
     maxReferenceImages: 30,
-    supportedResolutions: ['720p', '1080p'],
-    defaultResolution: '1080p',
+    supportedResolutions: ['480p', '720p', '1080p'],
+    defaultResolution: '720p',
     modelSlug: () => process.env.MT_MODEL_RENDER_PRO || 'bytedance/seedance-2.5',
-    shortsPerSecond: { '720p': 20, '1080p': 30 },
+    // Topview wholesale @ ₹96/USD (480p=25⚡/s, 720p=42⚡/s, 1080p=75⚡/s)
+    shortsPerSecond: { '480p': 25, '720p': 42, '1080p': 75 },
   },
   gemini_omni: {
     id: 'gemini_omni',
-    label: 'Vertex Omni 1.2 (Gemini Omni Flash)',
+    label: 'Studio',
     maxDurationSec: 30,
     maxReferenceImages: 8,
     supportedResolutions: ['720p', '1080p'],
     defaultResolution: '720p',
     modelSlug: () => process.env.MT_MODEL_RENDER_OMNI || 'gemini-omni-1.2-flash',
-    shortsPerSecond: { '720p': 12, '1080p': 18 },
+    shortsPerSecond: { '720p': 24, '1080p': 36 }, // 2x wholesale
   },
   seedance_lite: {
     id: 'seedance_lite',
-    label: 'ZeroLens Lite (Seedance 2.0 Fast)',
+    label: 'Fast',
     maxDurationSec: 15,
     maxReferenceImages: 9,
     supportedResolutions: ['480p', '720p'],
     defaultResolution: '720p',
-    modelSlug: () => process.env.MT_MODEL_RENDER_LITE || 'bytedance/seedance-2-fast',
-    shortsPerSecond: { '480p': 8, '720p': 14 },
+    modelSlug: () => process.env.MT_MODEL_RENDER_LITE || 'bytedance/seedance-2.0-fast',
+    shortsPerSecond: { '480p': 12, '720p': 25 }, // 2x Topview wholesale with ref video
   },
 });
 
@@ -75,7 +89,8 @@ export function getMotionTransferModelMap() {
     // Slot 5: Seedance 2.5 / Omni 1.2 Director-Brief prompt compiler
     promptCompiler: process.env.MT_MODEL_PROMPT_COMPILER || 'gemini-4-neon',
 
-    // Slot 6: Video renderers (Topview Seedance 2.5 / Vertex Gemini Omni 1.2 / Seedance Fast)
+    // Slot 6: Video renderers (Tein Magic 2 / Topview Seedance 2.5 / Vertex Gemini Omni 1.2 / Seedance Fast)
+    renderMagi2: MOTION_TRANSFER_ENGINES.magi_2.modelSlug(),
     renderPro: MOTION_TRANSFER_ENGINES.seedance_pro.modelSlug(),
     renderOmni: MOTION_TRANSFER_ENGINES.gemini_omni.modelSlug(),
     renderLite: MOTION_TRANSFER_ENGINES.seedance_lite.modelSlug(),
@@ -97,8 +112,7 @@ export function estimateMotionTransferShorts({ engine = 'seedance_pro', duration
   );
   const resKey = spec.supportedResolutions.includes(resolution) ? resolution : spec.defaultResolution;
   const perSec = spec.shortsPerSecond[resKey] || Object.values(spec.shortsPerSecond)[0];
-  const prepFee = 6; // Vertex AI Vision + Character Sheet + Clean Plates + Compiler
-  return Math.ceil(clampedDur * perSec + prepFee);
+  return Math.ceil(clampedDur * perSec + MOTION_TRANSFER_PREP_FEE);
 }
 
 /**

@@ -91,7 +91,7 @@ export default function LandingShowcaseCard({
           src={poster}
           alt={item?.name || 'Studio reel preview'}
           loading={priority ? 'eager' : 'lazy'}
-          fetchPriority={priority ? 'high' : undefined}
+          fetchpriority={priority ? 'high' : undefined}
           decoding={priority ? 'sync' : 'async'}
           className="absolute inset-0 h-full w-full object-cover"
         />

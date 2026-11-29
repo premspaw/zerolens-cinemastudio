@@ -136,7 +136,7 @@ export function useCinematicStudio() {
   const [useCameraSettings, setUseCameraSettings] = useState(() => localStorage.getItem('cs_useCameraSettings') !== 'false');
   const [omniTask, setOmniTask] = useState(() => localStorage.getItem('cs_omniTask') || 'auto');
   const [showSidePanel, setShowSidePanel] = useState(false);
-  const [panelTab, setPanelTab] = useState('omni-multi'); // 'omni-multi' | 'seedance' | 'seedance-2.5' | 'transition' | 'remix' | 'motion'
+  const [panelTab, setPanelTab] = useState('magi-2'); // 'magi-2' | 'omni-multi' | 'seedance' | 'seedance-2.5' | 'transition' | 'remix' | 'motion'
   const galleryContainerRef = useRef(null);
 
   const isSeed = useMemo(() => activeEngine === 'seedance-fast' || activeEngine === 'seedace' || activeEngine === 'seedance-mini' || activeEngine === 'seedance-2.5', [activeEngine]);

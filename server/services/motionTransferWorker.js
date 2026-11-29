@@ -31,19 +31,60 @@ import {
   sliceShotClip,
   assembleShotsWithAudio,
 } from './motionShotDecompiler.js';
+import { globalMotionTransferQueue } from './motionTransferQueue.js';
 
 if (ffmpegStatic) ffmpeg.setFfmpegPath(ffmpegStatic);
 if (ffprobeStatic?.path) ffmpeg.setFfprobePath(ffprobeStatic.path);
 
 const SCRATCH_ROOT = path.join(os.tmpdir(), 'zerolens-motion-transfer');
+const JOBS_DISK_DIR = path.join(SCRATCH_ROOT, '_jobs');
 fs.mkdirSync(SCRATCH_ROOT, { recursive: true });
+fs.mkdirSync(JOBS_DISK_DIR, { recursive: true });
+
+function saveJobToDisk(job) {
+  if (!job?.id) return;
+  try {
+    const safeId = String(job.id).replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeId) return;
+    const { _localFinalPath, ...serializable } = job;
+    fs.writeFileSync(path.join(JOBS_DISK_DIR, `${safeId}.json`), JSON.stringify(serializable), 'utf8');
+  } catch (_) {}
+}
+
+function loadJobFromDisk(jobId) {
+  if (!jobId) return null;
+  try {
+    const safeId = String(jobId).replace(/[^a-zA-Z0-9_-]/g, '');
+    const filePath = path.join(JOBS_DISK_DIR, `${safeId}.json`);
+    if (!fs.existsSync(filePath)) return null;
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function listJobsFromDisk(userId, limit = 15) {
+  try {
+    if (!fs.existsSync(JOBS_DISK_DIR)) return [];
+    const files = fs.readdirSync(JOBS_DISK_DIR).filter((f) => f.endsWith('.json'));
+    const items = [];
+    for (const f of files) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(path.join(JOBS_DISK_DIR, f), 'utf8'));
+        if (parsed && (!userId || parsed.user_id === userId)) items.push(parsed);
+      } catch (_) {}
+    }
+    return items
+      .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
 
 // In-memory cache backed by Supabase `motion_transfer_jobs` table when available
 const jobsCache = new Map();
-const MAX_CONCURRENT_JOBS = Math.max(1, parseInt(process.env.MT_MAX_CONCURRENT_JOBS || '2', 10));
 const CONCURRENT_SHOT_RENDERS = Math.max(1, parseInt(process.env.MT_CONCURRENT_SHOT_RENDERS || '3', 10));
-let activeJobCount = 0;
-const pendingQueue = [];
 
 /**
  * Runs an array of async worker functions with bounded concurrency (`limit`).
@@ -278,6 +319,7 @@ export function createMotionTransferWorker(deps = {}) {
   async function persistJob(job) {
     job.updated_at = new Date().toISOString();
     jobsCache.set(job.id, { ...job });
+    saveJobToDisk(job);
 
     if (supabaseAdmin) {
       try {
@@ -315,11 +357,27 @@ export function createMotionTransferWorker(deps = {}) {
         console.warn('[MOTION-TRANSFER-DB] Non-fatal upsert warning:', err.message);
       }
     }
+    // Mirror job metadata to R2 so Stage-5 retry survives Cloud Run cold starts & restarts
+    if (storageService?.uploadToGCS && job?.user_id && job?.id) {
+      try {
+        const { _localFinalPath, ...serializable } = job;
+        await storageService.uploadToGCS(
+          Buffer.from(JSON.stringify(serializable), 'utf8'),
+          `users/${job.user_id}/motion-transfer/jobs/${job.id}.json`,
+          'application/json'
+        );
+      } catch (_) {}
+    }
   }
 
-  async function getJob(jobId) {
+  async function getJob(jobId, userId = null) {
     if (jobsCache.has(jobId)) {
       return jobsCache.get(jobId);
+    }
+    const diskJob = loadJobFromDisk(jobId);
+    if (diskJob) {
+      jobsCache.set(jobId, diskJob);
+      return diskJob;
     }
     if (supabaseAdmin) {
       try {
@@ -330,11 +388,29 @@ export function createMotionTransferWorker(deps = {}) {
           .maybeSingle();
         if (data) {
           jobsCache.set(jobId, data);
+          saveJobToDisk(data);
           return data;
         }
       } catch (err) {
         console.warn('[MOTION-TRANSFER-DB] Read warning:', err.message);
       }
+    }
+    // Fallback: hydrate from per-user R2 job backup when userId is known
+    if (userId && jobId) {
+      try {
+        const cdnBase = (process.env.R2_PUBLIC_URL || 'https://cdn.zerolens.in').replace(/\/+$/, '');
+        const r2Resp = await fetch(`${cdnBase}/users/${encodeURIComponent(userId)}/motion-transfer/jobs/${encodeURIComponent(jobId)}.json`, {
+          signal: AbortSignal.timeout(8000),
+        });
+        if (r2Resp.ok) {
+          const r2Job = await r2Resp.json();
+          if (r2Job?.id) {
+            jobsCache.set(jobId, r2Job);
+            saveJobToDisk(r2Job);
+            return r2Job;
+          }
+        }
+      } catch (_) {}
     }
     return null;
   }
@@ -348,10 +424,17 @@ export function createMotionTransferWorker(deps = {}) {
           .eq('user_id', userId)
           .order('created_at', { ascending: false })
           .limit(limit);
-        if (Array.isArray(data)) return data;
+        if (Array.isArray(data) && data.length > 0) return data;
       } catch (err) {
         console.warn('[MOTION-TRANSFER-DB] List warning:', err.message);
       }
+    }
+    const diskJobs = listJobsFromDisk(userId, limit);
+    if (diskJobs.length > 0) {
+      diskJobs.forEach((j) => {
+        if (!jobsCache.has(j.id)) jobsCache.set(j.id, j);
+      });
+      return diskJobs;
     }
     return Array.from(jobsCache.values())
       .filter((j) => j.user_id === userId)
@@ -395,6 +478,22 @@ export function createMotionTransferWorker(deps = {}) {
     const models = getMotionTransferModelMap();
     const engineSpec = MOTION_TRANSFER_ENGINES[engine] || MOTION_TRANSFER_ENGINES.seedance_pro;
     const clampedImages = referenceImageUrls.filter(Boolean).slice(0, engineSpec.maxReferenceImages);
+
+    if (engine === 'magi_2') {
+      const { videoBuffer, rawRenderUrl, taskId } = await adapter.renderWithMagi2({
+        modelSlug: models.renderMagi2,
+        prompt,
+        referenceImageUrls: clampedImages,
+        referenceVideoUrl,
+        durationSec: Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Math.round(durationSec || 5))),
+        resolution,
+        aspectRatio: job.aspect_ratio,
+        generateAudio: true,
+      });
+      if (taskId && typeof onTaskId === 'function') await onTaskId(taskId, taskId);
+      fs.writeFileSync(outMp4Path, videoBuffer);
+      return { rawRenderUrl, taskId };
+    }
 
     if (engine === 'gemini_omni') {
       const { videoBuffer } = await adapter.renderWithGeminiOmni({
@@ -584,6 +683,23 @@ export function createMotionTransferWorker(deps = {}) {
     job.stage = 'completed';
     job.status = 'completed';
     await persistJob(job);
+
+    // Also register final video in user's Supabase assets table so it appears in Assets Library
+    if (supabaseAdmin && job.user_id && finalUrl) {
+      try {
+        await supabaseAdmin.from('assets').insert({
+          user_id: job.user_id,
+          type: 'video',
+          url: finalUrl,
+          prompt: (job.compiled_prompt || job.creative_brief || 'Motion Transfer Video').slice(0, 500),
+          engine: job.engine || 'seedance_pro',
+          aspect_ratio: job.aspect_ratio || 'auto',
+          folder: 'motion-transfer',
+          category: 'generation',
+          created_at: new Date().toISOString(),
+        });
+      } catch (_) {}
+    }
   }
 
   async function enqueueFullPipeline({
@@ -596,8 +712,11 @@ export function createMotionTransferWorker(deps = {}) {
   }) {
     await persistJob(job);
 
-    // Fire-and-forget bounded background execution
-    runWithConcurrency(async () => {
+    // Enqueue onto BullMQ + Redis (with automatic in-memory concurrency fallback)
+    await globalMotionTransferQueue.enqueue(
+      job.id,
+      { type: 'full-pipeline', userId: job.user_id, mode: job.mode, engine: job.engine },
+      async () => {
       const models = getMotionTransferModelMap();
       const jobDir = getJobDir(job.id);
 
@@ -616,7 +735,7 @@ export function createMotionTransferWorker(deps = {}) {
           existingShots ? Promise.resolve(existingShots) : detectVideoShots(sourcePath, job.source_meta.duration),
           uploadToR2OrGcs(
             sourceBuf,
-            `motion-transfer/temp/${job.id}/source.mp4`,
+            `users/${job.user_id}/motion-transfer/${job.id}/source.mp4`,
             'video/mp4'
           ),
         ]);
@@ -638,7 +757,7 @@ export function createMotionTransferWorker(deps = {}) {
           characterFiles.map((f, idx) =>
             uploadToR2OrGcs(
               f.buffer,
-              `motion-transfer/temp/${job.id}/char_${idx}.jpg`,
+              `users/${job.user_id}/motion-transfer/${job.id}/char_${idx}.jpg`,
               f.mimetype || 'image/jpeg'
             )
           )
@@ -648,7 +767,7 @@ export function createMotionTransferWorker(deps = {}) {
           locationFiles.map((f, idx) =>
             uploadToR2OrGcs(
               f.buffer,
-              `motion-transfer/temp/${job.id}/loc_${idx}.jpg`,
+              `users/${job.user_id}/motion-transfer/${job.id}/loc_${idx}.jpg`,
               f.mimetype || 'image/jpeg'
             )
           )
@@ -888,7 +1007,7 @@ export function createMotionTransferWorker(deps = {}) {
         await safeRefundJob(job, `motion_transfer_failed_${job.id}`);
         await persistJob(job);
       }
-    }).catch(() => {});
+    });
   }
 
   async function enqueueRegenerate({ job, editedPrompt, engineOverride, resolutionOverride, additionalShorts = 0 }) {
@@ -910,17 +1029,21 @@ export function createMotionTransferWorker(deps = {}) {
     job.credits_refunded = false;
     await persistJob(job);
 
-    runWithConcurrency(async () => {
-      try {
-        await runRenderAndAudioStage(job, null);
-      } catch (err) {
-        console.error(`[MOTION-TRANSFER] Regenerate job ${job.id} failed:`, err);
-        job.status = 'failed';
-        job.error = err?.message || 'Regeneration failed. Any deducted Shorts have been refunded.';
-        await safeRefundJob(job, `motion_transfer_regen_failed_${job.id}`);
-        await persistJob(job);
+    await globalMotionTransferQueue.enqueue(
+      job.id,
+      { type: 'regenerate-full', userId: job.user_id, engine: job.engine },
+      async () => {
+        try {
+          await runRenderAndAudioStage(job, null);
+        } catch (err) {
+          console.error(`[MOTION-TRANSFER] Regenerate job ${job.id} failed:`, err);
+          job.status = 'failed';
+          job.error = err?.message || 'Regeneration failed. Any deducted Shorts have been refunded.';
+          await safeRefundJob(job, `motion_transfer_regen_failed_${job.id}`);
+          await persistJob(job);
+        }
       }
-    }).catch(() => {});
+    );
   }
 
   async function enqueueRegenerateSingleShot({
@@ -946,7 +1069,10 @@ export function createMotionTransferWorker(deps = {}) {
     targetShot.renderTaskId = '';
     await persistJob(job);
 
-    runWithConcurrency(async () => {
+    await globalMotionTransferQueue.enqueue(
+      job.id,
+      { type: `regenerate-shot-${shotIndex}`, userId: job.user_id, engine },
+      async () => {
       const jobDir = getJobDir(job.id);
       try {
         // Ensure untouched source is available locally
@@ -1042,7 +1168,7 @@ export function createMotionTransferWorker(deps = {}) {
         await safeRefundJob(job, `motion_transfer_shot_regen_failed_${job.id}_${shotIndex}`);
         await persistJob(job);
       }
-    }).catch(() => {});
+    });
   }
 
   function clearLocalJobFiles(jobId) {

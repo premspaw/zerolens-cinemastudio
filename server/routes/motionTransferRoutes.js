@@ -12,6 +12,7 @@ import { createUtilityAuth } from '../utils/utilityAuth.js';
 import {
   MOTION_TRANSFER_MODES,
   MOTION_TRANSFER_LIMITS,
+  MOTION_TRANSFER_PREP_FEE,
   MOTION_TRANSFER_ENGINES,
   getMotionTransferModelMap,
   estimateMotionTransferShorts,
@@ -36,13 +37,29 @@ const uploadFields = multer({
   }),
   limits: {
     fileSize: MOTION_TRANSFER_LIMITS.MAX_VIDEO_BYTES,
-    files: 12,
+    files: 16,
   },
 }).fields([
   { name: 'source_video', maxCount: 1 },
   { name: 'character_images', maxCount: MOTION_TRANSFER_LIMITS.MAX_CHARACTER_IMAGES },
+  { name: 'character_2_images', maxCount: 4 },
   { name: 'location_images', maxCount: MOTION_TRANSFER_LIMITS.MAX_LOCATION_IMAGES },
+  { name: 'object_images', maxCount: 4 },
 ]);
+
+const uploadSingleScanVideo = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true });
+      cb(null, UPLOAD_TMP_DIR);
+    },
+    filename: (_req, file, cb) => {
+      const safeExt = path.extname(file.originalname || '.mp4').replace(/[^a-zA-Z0-9.]/g, '').slice(0, 10) || '.mp4';
+      cb(null, `scan_${Date.now()}_${randomUUID().slice(0, 8)}${safeExt}`);
+    },
+  }),
+  limits: { fileSize: MOTION_TRANSFER_LIMITS.MAX_VIDEO_BYTES, files: 1 },
+}).single('source_video');
 
 function cleanupUploadedDiskFiles(filesObj) {
   if (!filesObj || typeof filesObj !== 'object') return;
@@ -101,6 +118,37 @@ export default function createMotionTransferRouter(deps = {}) {
   const getReqUser = (req) => req.utilityUser || req.appUser || req.user || null;
   const worker = createMotionTransferWorker(deps);
   const { consumeCredits, refundCredits } = deps;
+
+  /**
+   * POST /api/motion-transfer/scan-video
+   * Fast pre-scan (~3-5s) to auto-detect Character 1, Character 2 (max 2), Location & Motion.
+   */
+  router.post('/scan-video', authenticateMultipart, (req, res, next) => {
+    uploadSingleScanVideo(req, res, (err) => {
+      if (err) return res.status(400).json({ ok: false, error: err.message || 'Invalid video upload.' });
+      next();
+    });
+  }, async (req, res) => {
+    const file = req.file;
+    if (!file?.path) {
+      return res.status(400).json({ ok: false, error: 'Source video is required for scanning.' });
+    }
+    try {
+      const videoBuffer = fs.readFileSync(file.path);
+      const { createMotionTransferAdapter } = await import('../services/motionTransferAdapter.js');
+      const adapter = createMotionTransferAdapter(deps);
+      const scan = await adapter.quickScanSourceVideo({
+        videoBuffer,
+        mimeType: file.mimetype || 'video/mp4',
+      });
+      return res.json({ ok: true, scan });
+    } catch (err) {
+      console.warn('[MOTION-TRANSFER] /scan-video error:', err?.message || err);
+      return res.status(500).json({ ok: false, error: err?.message || 'Could not scan video.' });
+    } finally {
+      try { if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch (_) {}
+    }
+  });
 
   /**
    * GET /api/motion-transfer/config
@@ -167,31 +215,69 @@ export default function createMotionTransferRouter(deps = {}) {
 
     const sourceFiles = req.files?.source_video || [];
     const characterFiles = req.files?.character_images || [];
+    const character2Files = req.files?.character_2_images || [];
     const locationFiles = req.files?.location_images || [];
+    const objectFiles = req.files?.object_images || [];
 
     if (!sourceFiles.length) {
       cleanupUploadedDiskFiles(req.files);
       return res.status(400).json({ ok: false, error: 'Source video (.mp4 or .mov) is required.' });
     }
-    if (
-      characterFiles.length < MOTION_TRANSFER_LIMITS.MIN_CHARACTER_IMAGES ||
-      characterFiles.length > MOTION_TRANSFER_LIMITS.MAX_CHARACTER_IMAGES
-    ) {
+    const primarySubjectFiles = characterFiles.length > 0 ? characterFiles : objectFiles;
+    if (primarySubjectFiles.length === 0 && locationFiles.length === 0) {
       cleanupUploadedDiskFiles(req.files);
       return res.status(400).json({
         ok: false,
-        error: `Upload between ${MOTION_TRANSFER_LIMITS.MIN_CHARACTER_IMAGES} and ${MOTION_TRANSFER_LIMITS.MAX_CHARACTER_IMAGES} subject/object photos.`,
+        error: 'Upload at least 1 Character, Location, or Object reference photo.',
       });
     }
 
-    const mode = MOTION_TRANSFER_MODES.includes(req.body.mode) ? req.body.mode : 'motion_transfer';
+    const hasCharacterInput = characterFiles.length > 0;
+    const hasObjectInput = objectFiles.length > 0;
+    const hasLocationSwapInput = locationFiles.length > 0 || Boolean(String(req.body.location_brief || '').trim());
+
+    // Auto-select pipeline mode from attached slots (zero manual mode selector needed)
+    const mode = !hasCharacterInput && hasObjectInput
+      ? 'object_swap'
+      : hasLocationSwapInput
+      ? 'location_swap'
+      : (MOTION_TRANSFER_MODES.includes(req.body.mode) ? req.body.mode : 'motion_transfer');
+
     const engine = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : 'seedance_pro';
     const engineSpec = MOTION_TRANSFER_ENGINES[engine];
     const aspectRatio = String(req.body.aspect_ratio || 'auto').trim();
     const resolution = engineSpec.supportedResolutions.includes(req.body.resolution)
       ? req.body.resolution
       : engineSpec.defaultResolution;
-    const creativeBrief = String(req.body.creative_brief || '').trim().slice(0, 1200);
+    const rawCreativeBrief = String(req.body.creative_brief || '').trim().slice(0, 1000);
+    const char1Desc = String(req.body.character_1_desc || '').trim().slice(0, 200);
+    const char2Desc = String(req.body.character_2_desc || '').trim().slice(0, 200);
+    const detectedCharCount = Math.max(1, Math.min(2, Number(req.body.detected_character_count) || 1));
+
+    // Build automatic universal swap instructions from whichever slots were filled
+    const autoDirectives = [];
+    if (hasCharacterInput) {
+      if (detectedCharCount >= 2 && character2Files.length > 0) {
+        autoDirectives.push(
+          `TWO-CHARACTER MOTION TRANSFER: Replace Character 1 (${char1Desc || 'primary performer'}) with Character 1 reference photo(s) (exact face + costume), AND replace Character 2 (${char2Desc || 'second performer'}) with Character 2 reference photo(s) (exact face + costume). Transfer ONLY the body motion, choreography, and timing from the source video.`
+        );
+      } else if (detectedCharCount >= 2) {
+        autoDirectives.push(
+          `SINGLE-TARGET MOTION TRANSFER (2 PEOPLE IN VIDEO): Replace ONLY Character 1 (${char1Desc || 'primary performer'}) with the attached reference photo(s) (exact face + costume), transferring their exact motion. Keep Character 2 (${char2Desc || 'second performer'}) unchanged from the original video.`
+        );
+      } else {
+        autoDirectives.push(
+          `UNIVERSAL MOTION TRANSFER: Replace the performer (${char1Desc || 'main subject'}) completely with the attached reference photo's exact face, hair, and costume/outfit. Transfer ONLY the body motion, dance/action timing, and camera movement from the source video.`
+        );
+      }
+    }
+    if (hasLocationSwapInput) {
+      autoDirectives.push('LOCATION SWAP: Replace the background environment with the attached/described target location while matching camera perspective, lighting, and ground shadows.');
+    }
+    if (hasObjectInput) {
+      autoDirectives.push('OBJECT SWAP: Replace the held/featured object in the scene with the exact attached Object reference photo(s), preserving shape, branding, and hand grip.');
+    }
+    const creativeBrief = [...autoDirectives, rawCreativeBrief].filter(Boolean).join(' ').slice(0, 1500);
     const locationBrief = String(req.body.location_brief || '').trim().slice(0, 600);
     const isCharacterSheet = String(req.body.is_character_sheet || '').toLowerCase() === 'true';
 
@@ -200,7 +286,7 @@ export default function createMotionTransferRouter(deps = {}) {
       cleanupUploadedDiskFiles(req.files);
       return res.status(400).json({ ok: false, error: 'Source video exceeds 100 MB limit.' });
     }
-    for (const img of [...characterFiles, ...locationFiles]) {
+    for (const img of [...characterFiles, ...character2Files, ...locationFiles, ...objectFiles]) {
       if (img.size > MOTION_TRANSFER_LIMITS.MAX_IMAGE_BYTES) {
         cleanupUploadedDiskFiles(req.files);
         return res.status(400).json({ ok: false, error: `Image "${img.originalname}" exceeds 10 MB limit.` });
@@ -274,7 +360,12 @@ export default function createMotionTransferRouter(deps = {}) {
           return { ...f, buffer: buf };
         });
 
-      const hydratedCharacterFiles = hydratePhotoFiles(characterFiles);
+      const effectiveSubjectFiles = characterFiles.length > 0
+        ? [...characterFiles, ...character2Files, ...objectFiles]
+        : objectFiles.length > 0
+        ? objectFiles
+        : locationFiles;
+      const hydratedCharacterFiles = hydratePhotoFiles(effectiveSubjectFiles);
       const hydratedLocationFiles = hydratePhotoFiles(locationFiles);
 
       const models = getMotionTransferModelMap();
@@ -321,7 +412,9 @@ export default function createMotionTransferRouter(deps = {}) {
           environmentPlateEd: models.environmentPlateEd,
           promptCompiler: models.promptCompiler,
           renderModel:
-            engine === 'gemini_omni'
+            engine === 'magi_2'
+              ? models.renderMagi2
+              : engine === 'gemini_omni'
               ? models.renderOmni
               : engine === 'seedance_lite'
               ? models.renderLite
@@ -360,7 +453,7 @@ export default function createMotionTransferRouter(deps = {}) {
     try {
       const reqUser = getReqUser(req);
       const userId = reqUser?.id || 'local_user';
-      const job = await worker.getJob(req.params.jobId);
+      const job = await worker.getJob(req.params.jobId, userId);
       if (!job) return res.status(404).json({ ok: false, error: 'Job not found.' });
       if (job.user_id !== userId && reqUser?.email !== 'premspaw@gmail.com') {
         return res.status(403).json({ ok: false, error: 'Access denied.' });
@@ -378,7 +471,7 @@ export default function createMotionTransferRouter(deps = {}) {
     try {
       const reqUser = getReqUser(req);
       const userId = reqUser?.id || 'local_user';
-      const job = await worker.getJob(req.params.jobId);
+      const job = await worker.getJob(req.params.jobId, userId);
       if (!job) return res.status(404).json({ ok: false, error: 'Job not found.' });
       if (job.user_id !== userId && reqUser?.email !== 'premspaw@gmail.com') {
         return res.status(403).json({ ok: false, error: 'Access denied.' });
@@ -404,7 +497,7 @@ export default function createMotionTransferRouter(deps = {}) {
       const reqUser = getReqUser(req);
       const userId = reqUser?.id || 'local_user';
       const userEmail = reqUser?.email || null;
-      const job = await worker.getJob(req.params.jobId);
+      const job = await worker.getJob(req.params.jobId, userId);
       if (!job) return res.status(404).json({ ok: false, error: 'Job not found.' });
       if (job.user_id !== userId && userEmail !== 'premspaw@gmail.com') {
         return res.status(403).json({ ok: false, error: 'Access denied.' });
@@ -429,7 +522,7 @@ export default function createMotionTransferRouter(deps = {}) {
           engine: engineOverride,
           durationSec: job.duration_sec,
           resolution: resolutionOverride,
-        }) - 6
+        }) - MOTION_TRANSFER_PREP_FEE
       );
 
       if (typeof consumeCredits === 'function') {
@@ -460,7 +553,7 @@ export default function createMotionTransferRouter(deps = {}) {
       const reqUser = getReqUser(req);
       const userId = reqUser?.id || 'local_user';
       const userEmail = reqUser?.email || null;
-      const job = await worker.getJob(req.params.jobId);
+      const job = await worker.getJob(req.params.jobId, userId);
       if (!job) return res.status(404).json({ ok: false, error: 'Job not found.' });
       if (job.user_id !== userId && userEmail !== 'premspaw@gmail.com') {
         return res.status(403).json({ ok: false, error: 'Access denied.' });
@@ -480,7 +573,7 @@ export default function createMotionTransferRouter(deps = {}) {
       const shotDur = Math.max(4, Math.ceil(shots[shotIndex].duration || 4));
       const shotShorts = Math.max(
         1,
-        estimateMotionTransferShorts({ engine: engineOverride, durationSec: shotDur, resolution: resolutionOverride }) - 6
+        estimateMotionTransferShorts({ engine: engineOverride, durationSec: shotDur, resolution: resolutionOverride }) - MOTION_TRANSFER_PREP_FEE
       );
 
       if (typeof consumeCredits === 'function') {
@@ -511,7 +604,7 @@ export default function createMotionTransferRouter(deps = {}) {
     try {
       const reqUser = getReqUser(req);
       const userId = reqUser?.id || 'local_user';
-      const job = await worker.getJob(req.params.jobId);
+      const job = await worker.getJob(req.params.jobId, userId);
       if (job && job.user_id !== userId && reqUser?.email !== 'premspaw@gmail.com') {
         return res.status(403).json({ ok: false, error: 'Access denied.' });
       }

@@ -45,6 +45,7 @@ if (!client) {
         signOut: async () => ({ error: null }),
         resetPasswordForEmail: async () => ({ error: null }),
         signInWithPassword: async () => ({ data: { session: { access_token: 'local_token' } }, error: null }),
+        signInWithOAuth: async () => ({ data: { provider: 'google', url: null }, error: null }),
         signUp: async () => ({ data: { session: { access_token: 'local_token' } }, error: null }),
         updateUser: async () => ({ error: null }),
     };

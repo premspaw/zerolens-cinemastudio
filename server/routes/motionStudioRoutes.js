@@ -356,7 +356,7 @@ ${lyrics ? `LYRICS / TIMING INPUT:\n${lyrics}` : `MOTION BRIEF / THEME:\n${brief
                     modelUsed = 'gemini-4-argon';
                 } catch (genaiErr) {
                     if (token || effectiveGoogleKey) {
-                        const endpoint = `https://${VERTEX_LOCATION}-aiplatform.googleapis.com/v1/projects/${VERTEX_PROJECT_ID}/locations/${VERTEX_LOCATION}/publishers/google/models/gemini-4-argon:generateContent`;
+                        const endpoint = `https://us-aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/us/publishers/google/models/gemini-4-argon:generateContent`;
                         const headers = { 'Content-Type': 'application/json' };
                         if (token) headers['Authorization'] = `Bearer ${token}`;
                         else headers['X-Goog-Api-Key'] = effectiveGoogleKey;

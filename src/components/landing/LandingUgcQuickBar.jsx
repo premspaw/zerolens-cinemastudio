@@ -168,10 +168,12 @@ export default function LandingUgcQuickBar({
   scrollDownCloseTick = 0,
   isSignedIn = false,
   hasFreeTrial = true,
+  initialDraft = null,
   onSubmit,
 }) {
   // Starts as the small Free tag toast pill on Landing Page; opens on click OR scroll-up, hides back to pill on scroll-down
-  const [minimized, setMinimized] = useState(true);
+  // Automatically expands when signed in with free trial or when returning with a saved draft
+  const [minimized, setMinimized] = useState(() => !(isSignedIn && hasFreeTrial) && !initialDraft);
   const [inputFocused, setInputFocused] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [language, setLanguage] = useState('en-US');
@@ -267,53 +269,65 @@ export default function LandingUgcQuickBar({
 
   const hasAnyInput = Boolean(productImg || selfieImg || locationImg || prompt.trim());
 
-  const handleCycleRatio = () => {
-    if (!isSignedIn) {
-      onSubmit?.({ openStudioGuide: true });
-      return;
+  // Restore saved draft into chat box if returning after sign-in
+  useEffect(() => {
+    if (!initialDraft) return;
+    if (initialDraft.productDataUrl) setProductImg(initialDraft.productDataUrl);
+    if (initialDraft.productName) setProductName(initialDraft.productName);
+    if (initialDraft.selfieDataUrl) setSelfieImg(initialDraft.selfieDataUrl);
+    if (initialDraft.selfieName) setSelfieName(initialDraft.selfieName);
+    if (initialDraft.locationDataUrl) setLocationImg(initialDraft.locationDataUrl);
+    if (initialDraft.locationName) setLocationName(initialDraft.locationName);
+    if (initialDraft.prompt) setPrompt(initialDraft.prompt);
+    if (initialDraft.languageCode) setLanguage(initialDraft.languageCode);
+    if (initialDraft.aspectRatio) {
+      const idx = RATIO_CYCLE.findIndex((r) => r.id === initialDraft.aspectRatio);
+      if (idx >= 0) setRatioIdx(idx);
     }
+    setMinimized(false);
+  }, [initialDraft]);
+
+  // Expand chat box smoothly when user signs in with free trial available
+  useEffect(() => {
+    if (isSignedIn && hasFreeTrial) {
+      setMinimized(false);
+    }
+  }, [isSignedIn, hasFreeTrial]);
+
+  const handleCycleRatio = () => {
     setRatioIdx((prev) => (prev + 1) % RATIO_CYCLE.length);
   };
 
-  const triggerUnsignedRedirect = () => {
-    setStepHint('');
-    onSubmit?.({ openStudioGuide: true });
-  };
+  const buildDraftPayload = () => ({
+    productDataUrl: productImg,
+    productName,
+    selfieDataUrl: selfieImg,
+    selfieName,
+    locationDataUrl: locationImg,
+    locationName,
+    language: activeLangObj.label,
+    languageCode: language,
+    aspectRatio: activeRatio.id,
+    prompt: prompt.trim(),
+    durationSec: 10,
+    mode: 'talking_ugc_sample',
+    autoGenerateSample: true,
+    inlineDashboard: true,
+    savedAt: Date.now(),
+  });
 
   const handleGenerateClick = () => {
-    if (!isSignedIn) {
-      triggerUnsignedRedirect();
-      return;
-    }
-    if (!hasAnyInput) {
-      onSubmit?.({ openStudioGuide: true });
-      return;
-    }
     setStepHint('');
-    onSubmit?.({
-      productDataUrl: productImg,
-      productName,
-      selfieDataUrl: selfieImg,
-      selfieName,
-      locationDataUrl: locationImg,
-      locationName,
-      language: activeLangObj.label,
-      languageCode: language,
-      aspectRatio: activeRatio.id,
-      prompt: prompt.trim(),
-      durationSec: 10,
-      mode: 'talking_ugc_sample',
-      autoGenerateSample: true,
-    });
+    onSubmit?.(buildDraftPayload());
   };
 
   const guideMessage = !productImg
-    ? 'Step 1/4: Add creator & product to create your UGC video'
+    ? 'Pick a language & hit Generate (or upload your product) — auto-creates a 10s UGC video right here'
     : !locationImg
-      ? 'Step 2/4: Add a location/background photo (or creator selfie) to set the scene'
+      ? 'Optional: Add a location/selfie, or hit Generate now for your 10s UGC video'
       : !prompt.trim()
-        ? 'Step 3/4: Add a quick style note or leave blank for auto AI script'
-        : 'Step 4/4: Ready! Click to generate your free sample video now';
+        ? 'Ready! Leave blank for an auto 10s AI script or add a quick direction'
+        : 'Ready! Click Generate to create your 10-second UGC video right here';
 
   const attachedThumbs = [productImg, locationImg, selfieImg].filter(Boolean);
   const shouldShow = visible || inputFocused || langMenuOpen;
@@ -388,10 +402,6 @@ export default function LandingUgcQuickBar({
                     whileHover={{ scale: 1.03 }}
                     whileTap={{ scale: 0.97 }}
                     onClick={() => {
-                      if (!isSignedIn) {
-                        triggerUnsignedRedirect();
-                        return;
-                      }
                       manualOpenAtRef.current = Date.now();
                       setMinimized(false);
                     }}
@@ -498,16 +508,7 @@ export default function LandingUgcQuickBar({
                 {/* Top specular glass rim */}
                 <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent" />
 
-                <div
-                  onClickCapture={(e) => {
-                    if (!isSignedIn) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      triggerUnsignedRedirect();
-                    }
-                  }}
-                  className="flex flex-col sm:flex-row sm:items-stretch gap-2"
-                >
+                <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
                   {/* LEFT COLUMN: Top row numbered guided pills + Bottom row prompt input */}
                   <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
                     {/* Top Row: Numbered Step-by-Step Pills (1. Image · 2. Location · 3. Selfie · Language · Ratio · Try Sample) */}

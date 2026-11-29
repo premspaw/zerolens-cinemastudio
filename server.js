@@ -1912,6 +1912,7 @@ import createAdsStudioRouter from './server/routes/adsStudioRoutes.js';
 import createMcpRouter from './server/routes/mcpRoutes.js';
 import createMotionStudioRouter from './server/routes/motionStudioRoutes.js';
 import createMotionTransferRouter from './server/routes/motionTransferRoutes.js';
+import { globalMotionTransferQueue } from './server/services/motionTransferQueue.js';
 import createCortexRouter from './server/routes/cortexRoutes.js';
 import createEditsRouter from './server/routes/editsRoutes.js';
 import createPipelineBRouter from './server/pipeline-b/pipelineBRouter.js';
@@ -2132,10 +2133,11 @@ app.get('/api/health', (req, res) => {
 
 app.get('/api/queue/health', async (req, res) => {
     try {
-        const [imgCounts, vidCounts, pipelineBMetrics] = await Promise.all([
+        const [imgCounts, vidCounts, pipelineBMetrics, motionTransferMetrics] = await Promise.all([
             imageQueue ? imageQueue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed') : null,
             videoQueue ? videoQueue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed') : null,
-            globalPipelineBQueue.getQueueMetrics()
+            globalPipelineBQueue.getQueueMetrics(),
+            globalMotionTransferQueue.getMetrics(),
         ]);
         res.json({
             ok: true,
@@ -2144,6 +2146,7 @@ app.get('/api/queue/health', async (req, res) => {
                 imageGeneration: imgCounts ? { mode: 'bullmq-redis', ...imgCounts } : { mode: 'direct-fallback' },
                 videoGeneration: vidCounts ? { mode: 'bullmq-redis', ...vidCounts } : { mode: 'direct-fallback' },
                 pipelineB: pipelineBMetrics,
+                motionTransfer: motionTransferMetrics,
                 editsRender: editsRenderQueue.getStats()
             }
         });

@@ -3,7 +3,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { getArgonGenAIClient } from '../pipeline-b/brain/argonDirector.js';
+import { getArgonGenAIClient, resolveArgonModelLocation } from '../pipeline-b/brain/argonDirector.js';
 import { parseStrictJson } from './brainAdapter.js';
 
 const KB_PATH = path.join(process.cwd(), 'docs', 'PRISM_C_PRODUCT_AD_KB.md');
@@ -77,9 +77,6 @@ export function normalizeAdkPlan(raw) {
 }
 
 async function callGlobalGemini({ model, instruction, userPrompt, parts = [], useWebTools = false }) {
-  const { client } = await getArgonGenAIClient({ vertexLocation: 'global', timeoutMs: 240000 });
-  if (!client) throw new Error('Vertex AI global client unavailable');
-
   const config = {
     temperature: 0.25,
     systemInstruction: instruction,
@@ -90,6 +87,9 @@ async function callGlobalGemini({ model, instruction, userPrompt, parts = [], us
   let lastErr = null;
   for (const m of models) {
     try {
+      const location = resolveArgonModelLocation(m);
+      const { client } = await getArgonGenAIClient({ model: m, vertexLocation: location, timeoutMs: 240000 });
+      if (!client) throw new Error(`Vertex AI client unavailable for ${m} @ ${location}`);
       const response = await client.models.generateContent({
         model: m,
         contents: [...parts, { text: userPrompt }],

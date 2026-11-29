@@ -1042,54 +1042,14 @@ export default function createRouter(deps) {
                 }
             }
 
-            console.log(`[VIDEO-UPSCALE] Dispatching 1080p upscale payload to Google Omni Flash 1.1 | video: ${fullUrl}`);
+            console.log(`[VIDEO-UPSCALE] Running direct 1080p Lanczos + Unsharp master pipeline (5⚡/s) | video: ${fullUrl}`);
 
             let upscaledVideoUrl = null;
 
-            // ── Primary Stage: Google Gemini Omni Flash 1.1 (Neural 1080p Detail Refinement) ──
-            let rawRefinedUrl = null;
-            try {
-                const port = process.env.PORT || 3002;
-                const upscalePrompt = prompt
-                    ? `REFINE AND UPSCALE TO 1080p FULL HD: Enhance fine textures, cinematic sharpness, clean edges, facial details, and lighting to crystal-clear 1080p resolution. Maintain 100% motion consistency. [Context: ${prompt}]`
-                    : 'Refine and upscale this video to 1080p HD quality with crisp textures, cinematic lighting, and sharp high-definition details.';
-
-                const omniResp = await fetch(`http://localhost:${port}/api/omni-i2v`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        video: fullUrl,
-                        sourceVideo: fullUrl,
-                        task: 'edit',
-                        duration: durationSec,
-                        prompt: upscalePrompt,
-                        motionPrompt: upscalePrompt,
-                        resolution: '1080p',
-                        aspectRatio: aspectRatio || '16:9',
-                        generateAudio: true,
-                        model: 'gemini-omni-1.1-flash',
-                        userId: targetUserId,
-                        creditReason: 'video_upscale_1080p'
-                    })
-                });
-
-                if (omniResp.ok) {
-                    const omniData = await omniResp.json();
-                    if (omniData.videoUrl || omniData.url) {
-                        rawRefinedUrl = omniData.videoUrl || omniData.url;
-                        console.log(`[VIDEO-UPSCALE] ✅ Google Omni Flash 1.1 completed detail refinement: ${rawRefinedUrl}`);
-                    }
-                } else {
-                    const errTxt = await omniResp.text();
-                    console.warn(`[VIDEO-UPSCALE] Omni Flash 1.1 returned ${omniResp.status}: ${errTxt}. Continuing with direct Lanczos 1080p master pipeline...`);
-                }
-            } catch (omniErr) {
-                console.warn(`[VIDEO-UPSCALE] Omni Flash 1.1 invocation note: ${omniErr.message}. Continuing with direct Lanczos 1080p master pipeline...`);
-            }
-
-            // ── Final Master Stage: Hardware 1080p Lanczos Upscaler & Unsharp Detail Enhancement ──
-            // Guarantee 100% true 1080p dimensions (1920x1080 / 1080x1920) and high-bitrate clarity
-            const sourceForScaling = rawRefinedUrl || fullUrl || srcUrl;
+            // ── Direct Hardware 1080p Lanczos Upscaler & Unsharp Detail Enhancement ──
+            // Guarantees true 1080p dimensions (1920x1080 / 1080x1920 / 1080x1080) at CRF 18
+            // with zero external AI video billing overhead (keeps 5 Shorts/sec profitable).
+            const sourceForScaling = fullUrl || srcUrl;
             console.log(`[VIDEO-UPSCALE] Fetching video buffer for 1080p hardware encoding from: ${sourceForScaling}`);
 
             let videoBuffer;

@@ -100,14 +100,14 @@ export function useStudioPageState() {
   }, [userId, setShowingAuthModal]);
 
   // Active Engine & Mode State
-  const [activeEngine, setActiveEngine] = useState('vortex-3.0');
+  const [activeEngine, setActiveEngine] = useState('magi-2');
   const [activeTab, setActiveTab] = useState('video');
-  const [panelTab, setPanelTab] = useState('omni-multi'); // 'omni-multi' | 'seedance' | 'seedance-2.5' | 'transition' | 'remix' | 'motion'
+  const [panelTab, setPanelTab] = useState('magi-2'); // 'magi-2' | 'omni-multi' | 'seedance' | 'seedance-2.5' | 'transition' | 'remix' | 'motion'
 
   // Input & Parameter States
   const [promptText, setPromptText] = useState('');
   const [omniPromptText, setOmniPromptText] = useState('');
-  const [duration, setDuration] = useState(4);
+  const [duration, setDuration] = useState(5);
   const [aspectRatio, setAspectRatio] = useState('16:9');
   const [resolution, setResolution] = useState('720p');
   const [generateAudio, setGenerateAudio] = useState(true);
@@ -847,9 +847,9 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       kind: 'magi2',
       jobId,
       tempId,
-      prompt: activePrompt || 'MAGI-2 Reference Video',
+      prompt: activePrompt || 'Magic 2 Video',
       aspectRatio: activeRatio || '16:9',
-      engine: 'MAGI-2',
+      engine: 'Magic 2',
       projectId: targetProj,
     });
     // Patient 7s polling up to ~42 minutes (Higgsfield MAGI-2 queue + 1080p render takes time)
@@ -892,9 +892,9 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
               id: tempId || `magi2_${Date.now()}`,
               type: 'video',
               url,
-              prompt: activePrompt || 'MAGI-2 Reference Video',
-              name: activePrompt?.slice(0, 30) || 'MAGI-2 Video',
-              engine: 'MAGI-2',
+              prompt: activePrompt || 'Magic 2 Video',
+              name: activePrompt?.slice(0, 30) || 'Magic 2 Video',
+              engine: 'Magic 2',
               aspectRatio: activeRatio,
               aspect: activeRatio,
               timestamp: Date.now(),
@@ -914,7 +914,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
                     url: completedAsset.url,
                     type: 'video',
                     prompt: completedAsset.prompt,
-                    engine: 'MAGI-2',
+                    engine: 'Magic 2',
                     aspect: completedAsset.aspectRatio,
                     projectId: targetProj,
                     userId,
@@ -1985,27 +1985,31 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
           const magiImages = (customOptions?.image_urls?.length ? customOptions.image_urls : lastMagi2OptionsRef.current?.image_urls) || [];
           const magiVideos = (customOptions?.video_urls?.length ? customOptions.video_urls : lastMagi2OptionsRef.current?.video_urls) || [];
           const magiAudios = (customOptions?.audio_urls?.length ? customOptions.audio_urls : lastMagi2OptionsRef.current?.audio_urls) || [];
-          const magiSeed = customOptions?.seed !== undefined ? customOptions.seed : lastMagi2OptionsRef.current?.seed;
+          const magiResolution = (customOptions?.resolution || resolution) === '1080p' ? '1080p' : '720p';
+          const magiMaxDur = magiResolution === '720p' ? 15 : 30;
+          const magiInputVideoDuration = Number(customOptions?.inputVideoDuration || 0);
           if (magiImages.length > 0 || magiVideos.length > 0 || magiAudios.length > 0) {
             lastMagi2OptionsRef.current = {
               image_urls: magiImages,
               video_urls: magiVideos,
               audio_urls: magiAudios,
-              seed: magiSeed,
             };
+          } else {
+            lastMagi2OptionsRef.current = null;
           }
           const resp = await fetch(getApiUrl('/api/magi2/generate'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               prompt: promptToUse || '',
-              image_urls: magiImages,
-              video_urls: magiVideos,
-              audio_urls: magiAudios,
-              duration: Math.max(4, Math.min(30, Number(activeDuration) || 5)),
+              images: magiImages,
+              videos: magiVideos,
+              audios: magiAudios,
+              inputVideoDuration: magiInputVideoDuration,
+              duration: Math.max(4, Math.min(magiMaxDur, Number(activeDuration) || 5)),
+              resolution: magiResolution,
               aspect_ratio: activeRatio || '16:9',
               generate_audio: activeAudio !== false,
-              seed: magiSeed,
               userId,
               projectId: activeProjectId || 'default',
             }),
@@ -2013,12 +2017,12 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
 
           if (!resp.ok) {
             const errText = await resp.text();
-            let parsedError = `MAGI-2 failed (${resp.status})`;
+            let parsedError = `Magic 2 failed (${resp.status})`;
             try {
               const parsed = JSON.parse(errText);
               if (parsed.error) parsedError = parsed.error;
             } catch (parseErr) {
-              console.debug('[StudioPage] MAGI-2 error parse fallback:', parseErr);
+              console.debug('[StudioPage] Magic 2 error parse fallback:', parseErr);
             }
             throw new Error(parsedError);
           }
@@ -2028,14 +2032,14 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
           if (data.jobId) {
             if (showToast) {
               const qMsg = data.queuePosition > 0
-                ? `MAGI-2 queued (#${data.queuePosition} in FIFO queue).`
-                : 'MAGI-2 1080p generation started!';
+                ? `Magic 2 queued (#${data.queuePosition} in queue).`
+                : `Magic 2 ${magiResolution} generation started!`;
               showToast(qMsg, 'success');
             }
             pollMagi2Task(data.jobId, promptToUse, activeRatio, tempId);
             return;
           }
-          throw new Error('MAGI-2 did not return a jobId.');
+          throw new Error('Magic 2 did not return a jobId.');
         }
 
         if (isSeedance) {

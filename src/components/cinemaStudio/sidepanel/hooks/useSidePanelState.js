@@ -1565,10 +1565,11 @@ export function useSidePanelState(props) {
       seedanceImages,
       seedanceVideos,
       seedanceVideoDurations,
+      magi2Videos,
       firstFrameImage: seedanceFirstFrame || firstFrameImage || omniFirstFrameImage,
       lastFrameImage: seedanceLastFrame || lastFrameImage || omniLastFrameImage
     });
-  }, [activeEngine, duration, resolution, generateAudio, activeTab, panelTab, transitionSubTab, remixEngine, motionEngine, motionMode, motionRefVideoDuration, extensionSourceVideo, extensionDuration, seedanceSubModel, multiRefEngine, seedanceImages, seedanceVideos, seedanceVideoDurations, seedanceFirstFrame, seedanceLastFrame, firstFrameImage, lastFrameImage, omniFirstFrameImage, omniLastFrameImage]);
+  }, [activeEngine, duration, resolution, generateAudio, activeTab, panelTab, transitionSubTab, remixEngine, motionEngine, motionMode, motionRefVideoDuration, extensionSourceVideo, extensionDuration, seedanceSubModel, multiRefEngine, seedanceImages, seedanceVideos, seedanceVideoDurations, magi2Videos, seedanceFirstFrame, seedanceLastFrame, firstFrameImage, lastFrameImage, omniFirstFrameImage, omniLastFrameImage]);
 
   const triggerGenerateVeo = async () => {
     if (isCooldown || isBusy) return;
@@ -1829,8 +1830,16 @@ export function useSidePanelState(props) {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     const showToast = useAppStore.getState().showToast;
 
-    if (magi2Images.length === 0 && magi2Videos.length === 0 && magi2Audios.length === 0) {
-      showToast?.('Attach at least one reference image, video, or audio clip for MAGI-2.', 'error');
+    const hasRefs = magi2Images.length > 0 || magi2Videos.length > 0 || magi2Audios.length > 0;
+    const hasPrompt = Boolean(localPrompt && localPrompt.trim());
+
+    if (!hasRefs && !hasPrompt) {
+      showToast?.('Enter a scene prompt or attach a reference image/video for Magic 2.', 'error');
+      return;
+    }
+
+    if (magi2Audios.length > 0 && magi2Images.length === 0 && magi2Videos.length === 0) {
+      showToast?.('Magic 2 reference audio must be paired with at least one image or video.', 'error');
       return;
     }
 
@@ -1846,6 +1855,13 @@ export function useSidePanelState(props) {
       magi2Audios.map((a) => resolveBlobToBase64(typeof a === 'string' ? a : a.url))
     )).filter(Boolean);
 
+    const resolvedRes = resolution === '1080p' ? '1080p' : '720p';
+    const maxDur = resolvedRes === '720p' ? 15 : 30;
+    const totalRefVideoDuration = magi2Videos.reduce(
+      (acc, v) => acc + (Number(typeof v === 'object' ? v.duration : 5) || 5),
+      0
+    );
+
     startCooldown(8);
     setPromptText(localPrompt);
     setActiveTab('video');
@@ -1855,11 +1871,11 @@ export function useSidePanelState(props) {
       image_urls: resolvedImages,
       video_urls: resolvedVideos,
       audio_urls: resolvedAudios,
-      duration: Math.max(4, Math.min(30, Number(duration) || 5)),
-      resolution: '1080p',
+      inputVideoDuration: totalRefVideoDuration,
+      duration: Math.max(4, Math.min(maxDur, Number(duration) || 5)),
+      resolution: resolvedRes,
       aspectRatio: aspectRatio || '16:9',
       generateAudio,
-      seed: magi2Seed !== '' ? Number(magi2Seed) : undefined,
       creditCost: calculatedCredits,
     });
   };

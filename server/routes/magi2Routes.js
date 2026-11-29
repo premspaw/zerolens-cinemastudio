@@ -1,6 +1,6 @@
 // server/routes/magi2Routes.js
-// Express routes for KIE MAGI-2 (magi-2/reference-to-video via api.kie.ai)
-// Backed by magi2Queue (BullMQ + Redis, concurrency: 1) with automatic R2 URL staging & Shorts credit accounting.
+// Express routes for Tein AI Magic 2 (POST https://api.tein.ai/v1/generate, model: "magi-2")
+// Supports text_to_video, image_to_video, and multi_reference with automatic R2 URL staging & Shorts credit accounting.
 
 import express from 'express';
 import crypto from 'crypto';
@@ -8,7 +8,29 @@ import { magi2Queue } from '../queues/magi2Queue.js';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 
 const ALLOWED_ASPECT_RATIOS = new Set(['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']);
-const MAGI2_SHORTS_PER_SEC = 10; // $0.08/sec wholesale @ ₹96/USD + margin
+const ALLOWED_MODES = new Set(['text_to_video', 'image_to_video', 'multi_reference']);
+const ALLOWED_RESOLUTIONS = new Set(['720p', '1080p']);
+
+// Tein AI Starter Tier + 40% margin @ ₹96/USD (24 fps; images/audio/SFX add 0)
+const MAGI2_SHORTS_RATES = {
+  '720p': 6.5,        // Wholesale ₹4.61/sec × 1.40
+  '720p_video': 4,    // Wholesale ₹2.79/billed sec × 1.40; billed = max(out + refVid, out * 5/3)
+  '1080p': 18,        // Wholesale ₹12.60/sec × 1.40
+  '1080p_video': 36,  // Wholesale ₹25.21/sec × 1.40 (output frames only)
+};
+
+function calculateMagi2ShortsCost({ duration, resolution, hasRefVideo, refVideoDuration = 0 }) {
+  if (resolution === '1080p') {
+    const rate = hasRefVideo ? MAGI2_SHORTS_RATES['1080p_video'] : MAGI2_SHORTS_RATES['1080p'];
+    return Math.ceil(duration * rate);
+  }
+  if (hasRefVideo) {
+    const safeRefDur = Math.max(0, Math.min(15, Number(refVideoDuration) || 0));
+    const billedSec = Math.max(duration + safeRefDur, duration * (5 / 3));
+    return Math.ceil(billedSec * MAGI2_SHORTS_RATES['720p_video']);
+  }
+  return Math.ceil(duration * MAGI2_SHORTS_RATES['720p']);
+}
 
 function isPublicHttpsUrl(str) {
   return typeof str === 'string' && /^https:\/\/[^/\s?#]+(?:[/?#]\S*)?$/i.test(str.trim());
@@ -28,7 +50,7 @@ async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, 
       continue;
     }
 
-    // Convert base64 / data URI / relative path into a public HTTPS URL for Higgsfield
+    // Convert base64 / data URI / relative path into a public HTTPS URL for Tein AI
     let staged = null;
     if (typeof resolveToPublicUrl === 'function') {
       try {
@@ -43,7 +65,7 @@ async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, 
         const buffer = Buffer.from(match[2], 'base64');
         if (kind === 'image' && typeof uploadImageToSupabase === 'function') {
           try {
-            staged = await uploadImageToSupabase(buffer, userId || 'anon', mimeType, undefined, 'reference', '1:1', 'MAGI-2 Ref');
+            staged = await uploadImageToSupabase(buffer, userId || 'anon', mimeType, undefined, 'reference', '1:1', 'Magic 2 Ref');
           } catch (_) {}
         } else if (storageService && typeof storageService.uploadBuffer === 'function') {
           try {
@@ -58,7 +80,7 @@ async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, 
     if (isPublicHttpsUrl(staged)) {
       out.push(staged);
     } else {
-      throw new Error(`MAGI-2 requires public HTTPS URLs for ${kind} references. Failed to stage one ${kind} input.`);
+      throw new Error(`Magic 2 requires public HTTPS URLs for ${kind} references. Failed to stage one ${kind} input.`);
     }
   }
 
@@ -90,11 +112,11 @@ export default function createMagi2Router(deps = {}) {
       const health = await magi2Queue.getHealth();
       res.json({ success: true, ...health });
     } catch (err) {
-      res.status(500).json({ error: err?.message || 'Failed to read MAGI-2 queue health' });
+      res.status(500).json({ error: err?.message || 'Failed to read Magic 2 queue health' });
     }
   });
 
-  // Submit MAGI-2 Reference-to-Video job into BullMQ/Redis FIFO queue (concurrency: 1)
+  // Submit Magic 2 job into BullMQ/Redis FIFO queue (backed by Tein AI POST /v1/generate)
   router.post('/generate', authGuard, async (req, res) => {
     let deductedCost = 0;
     const userId = req.utilityUser?.id || req.user?.id || null;
@@ -105,6 +127,12 @@ export default function createMagi2Router(deps = {}) {
     try {
       const {
         prompt = '',
+        mode,
+        first_frame_image,
+        last_frame_image,
+        images,
+        videos,
+        audios,
         image_urls,
         video_urls,
         audio_urls,
@@ -112,86 +140,143 @@ export default function createMagi2Router(deps = {}) {
         reference_video_urls,
         reference_audio_urls,
         duration = 5,
+        resolution = '720p',
+        inputVideoDuration = 0,
+        refVideoDuration = 0,
         aspect_ratio,
         aspectRatio = '16:9',
         generate_audio,
         generateAudio = true,
-        seed,
+        callback_url,
         projectId = 'default',
       } = req.body || {};
 
-      const kieApiKey =
-        req.headers['x-kie-key'] ||
-        process.env.KIE_API_KEY ||
+      const teinApiKey =
+        req.headers['x-tein-key'] ||
+        process.env.TEIN_API_KEY ||
         '';
 
-      if (!String(kieApiKey).trim()) {
+      if (!String(teinApiKey).trim()) {
         return res.status(503).json({
-          error: 'MAGI-2 KIE credentials (KIE_API_KEY) are not configured on the server yet.',
+          error: 'Magic 2 Tein credentials (TEIN_API_KEY) are not configured on the server yet.',
         });
       }
 
-      // Clamp duration strictly to MAGI-2 schema (4..30 integer)
-      const parsedDuration = Math.max(4, Math.min(30, Math.round(Number(duration) || 5)));
+      // Resolve resolution (720p or 1080p; defaults to 720p matching Tein AI) and clamp duration & limits
+      const resolvedResolution = ALLOWED_RESOLUTIONS.has(String(resolution).toLowerCase())
+        ? String(resolution).toLowerCase()
+        : '720p';
+      const maxDuration = resolvedResolution === '720p' ? 15 : 30;
+      const maxImages = resolvedResolution === '720p' ? 9 : 10;
+      const maxVideos = resolvedResolution === '720p' ? 3 : 5;
+      const maxAudios = resolvedResolution === '720p' ? 3 : 5;
+
+      const parsedDuration = Math.max(4, Math.min(maxDuration, Math.round(Number(duration) || 5)));
       const resolvedAspect = ALLOWED_ASPECT_RATIOS.has(aspect_ratio || aspectRatio)
         ? (aspect_ratio || aspectRatio)
         : '16:9';
       const resolvedAudio = typeof generate_audio === 'boolean' ? generate_audio : Boolean(generateAudio);
 
-      // Stage all reference media to public HTTPS URLs
-      const stagedImages = await stageMediaUrlList(
-        image_urls || reference_image_urls || [],
-        10,
-        'image',
-        { resolveToPublicUrl, uploadImageToSupabase, storageService, userId }
-      );
-      const stagedVideos = await stageMediaUrlList(
-        video_urls || reference_video_urls || [],
-        5,
-        'video',
-        { resolveToPublicUrl, uploadImageToSupabase, storageService, userId }
-      );
-      const stagedAudios = await stageMediaUrlList(
-        audio_urls || reference_audio_urls || [],
-        5,
-        'audio',
-        { resolveToPublicUrl, uploadImageToSupabase, storageService, userId }
-      );
+      const stageDeps = { resolveToPublicUrl, uploadImageToSupabase, storageService, userId };
 
-      // Enforce MAGI-2 schema conditional rule: at least 1 image, video, or audio reference required
-      if (stagedImages.length === 0 && stagedVideos.length === 0 && stagedAudios.length === 0) {
-        return res.status(400).json({
-          error: 'MAGI-2 Reference-to-Video requires at least one reference image, video, or audio clip.',
-        });
-      }
+      // Stage reference media to public HTTPS URLs
+      const rawImages = images || image_urls || reference_image_urls || [];
+      const rawVideos = videos || video_urls || reference_video_urls || [];
+      const rawAudios = audios || audio_urls || reference_audio_urls || [];
 
-      const trimmedPrompt = String(prompt || '').trim().slice(0, 15000);
-      // KIE magi-2/reference-to-video requires non-empty prompt (minLength: 1)
-      const effectivePrompt = trimmedPrompt || 'Cinematic 1080p video faithfully guided by the attached reference media with natural motion and synchronized sound.';
+      const stagedImages = await stageMediaUrlList(rawImages, maxImages, 'image', stageDeps);
+      const stagedVideos = await stageMediaUrlList(rawVideos, maxVideos, 'video', stageDeps);
+      const stagedAudios = await stageMediaUrlList(rawAudios, maxAudios, 'audio', stageDeps);
+      const stagedFirstFrame = first_frame_image
+        ? (await stageMediaUrlList([first_frame_image], 1, 'image', stageDeps))[0]
+        : null;
+      const stagedLastFrame = last_frame_image
+        ? (await stageMediaUrlList([last_frame_image], 1, 'image', stageDeps))[0]
+        : null;
 
-      // Build strict KIE MAGI-2 Reference-to-Video input payload
-      const payload = {
-        prompt: effectivePrompt,
-        duration: parsedDuration,
-        resolution: '1080p',
-        aspect_ratio: resolvedAspect,
-        generate_audio: resolvedAudio,
-      };
-      if (stagedImages.length > 0) payload.reference_image_urls = stagedImages;
-      if (stagedVideos.length > 0) payload.reference_video_urls = stagedVideos;
-      if (stagedAudios.length > 0) payload.reference_audio_urls = stagedAudios;
-      if (seed !== undefined && seed !== null && String(seed).trim() !== '') {
-        const parsedSeed = Math.floor(Number(seed));
-        if (Number.isFinite(parsedSeed) && parsedSeed >= 0 && parsedSeed <= 4294967295) {
-          payload.seed = parsedSeed;
+      // Determine mode: explicit if valid, otherwise auto-detect from inputs
+      let resolvedMode = ALLOWED_MODES.has(mode) ? mode : null;
+      if (!resolvedMode) {
+        if (stagedFirstFrame && stagedImages.length === 0 && stagedVideos.length === 0 && stagedAudios.length === 0) {
+          resolvedMode = 'image_to_video';
+        } else if (stagedImages.length > 0 || stagedVideos.length > 0 || stagedAudios.length > 0) {
+          resolvedMode = 'multi_reference';
+        } else {
+          resolvedMode = 'text_to_video';
         }
       }
 
-      const creditCost = parsedDuration * MAGI2_SHORTS_PER_SEC;
+      // Validate Tein AI per-mode constraints
+      if (resolvedMode === 'image_to_video' && !stagedFirstFrame) {
+        return res.status(400).json({
+          error: 'Magic 2 image_to_video mode requires a first_frame_image.',
+        });
+      }
+      if (resolvedMode === 'multi_reference') {
+        if (stagedImages.length === 0 && stagedVideos.length === 0 && stagedAudios.length === 0) {
+          return res.status(400).json({
+            error: 'Magic 2 multi_reference mode requires at least one reference image or video.',
+          });
+        }
+        if (stagedAudios.length > 0 && stagedImages.length === 0 && stagedVideos.length === 0) {
+          return res.status(400).json({
+            error: 'Magic 2 reference audio must be paired with at least one reference image or video.',
+          });
+        }
+      }
+
+      const trimmedPrompt = String(prompt || '').trim().slice(0, 15000);
+      if (resolvedMode === 'text_to_video' && !trimmedPrompt) {
+        return res.status(400).json({
+          error: 'Magic 2 requires a prompt describing the scene.',
+        });
+      }
+      const effectivePrompt =
+        trimmedPrompt ||
+        'Cinematic video faithfully guided by the attached reference media with natural motion and synchronized sound.';
+
+      // Build strict Tein AI POST /v1/generate payload for model "magi-2"
+      const payload = {
+        model: 'magi-2',
+        mode: resolvedMode,
+        prompt: effectivePrompt,
+        duration: parsedDuration,
+        resolution: resolvedResolution,
+        generate_audio: resolvedAudio,
+      };
+
+      if (resolvedMode === 'text_to_video' || resolvedMode === 'multi_reference') {
+        payload.aspect_ratio = resolvedAspect;
+      }
+
+      if (resolvedMode === 'image_to_video') {
+        payload.first_frame_image = stagedFirstFrame;
+        if (stagedLastFrame) payload.last_frame_image = stagedLastFrame;
+      } else if (resolvedMode === 'multi_reference') {
+        if (stagedImages.length > 0) payload.images = stagedImages;
+        if (stagedVideos.length > 0) payload.videos = stagedVideos;
+        if (stagedAudios.length > 0) payload.audios = stagedAudios;
+      }
+
+      if (isPublicHttpsUrl(callback_url)) {
+        payload.callback_url = callback_url.trim();
+      }
+
+      const hasRefVideo = resolvedMode === 'multi_reference' && stagedVideos.length > 0;
+      const effectiveRefVideoDuration = Number(inputVideoDuration) || Number(refVideoDuration) || (hasRefVideo ? stagedVideos.length * 5 : 0);
+      const creditCost = calculateMagi2ShortsCost({
+        duration: parsedDuration,
+        resolution: resolvedResolution,
+        hasRefVideo,
+        refVideoDuration: effectiveRefVideoDuration,
+      });
       if (userId && typeof consumeCredits === 'function') {
         const spendRes = await consumeCredits(userId, creditCost, 'studio_magi2_generation', {
           engine: 'magi-2',
+          provider: 'tein',
+          mode: resolvedMode,
           duration: parsedDuration,
+          resolution: resolvedResolution,
           aspect_ratio: resolvedAspect,
           images: stagedImages.length,
           videos: stagedVideos.length,
@@ -199,7 +284,7 @@ export default function createMagi2Router(deps = {}) {
         });
         if (spendRes && spendRes.success === false) {
           return res.status(402).json({
-            error: spendRes.error || `Insufficient Shorts. Need ${creditCost} Shorts for ${parsedDuration}s MAGI-2 1080p video.`,
+            error: spendRes.error || `Insufficient Shorts. Need ${creditCost} Shorts for ${parsedDuration}s Magic 2 ${resolvedResolution} video.`,
             requiredCredits: creditCost,
           });
         }
@@ -213,7 +298,7 @@ export default function createMagi2Router(deps = {}) {
         projectId,
         payload,
         creditCost: deductedCost,
-        kieApiKey: String(kieApiKey).trim(),
+        teinApiKey: String(teinApiKey).trim(),
       });
 
       return res.json({
@@ -225,6 +310,9 @@ export default function createMagi2Router(deps = {}) {
         queuePosition: queued.queuePosition,
         queueMode: queued.queueMode,
         engine: 'magi-2',
+        provider: 'tein',
+        mode: resolvedMode,
+        resolution: resolvedResolution,
         creditCost: deductedCost,
       });
     } catch (err) {
@@ -233,18 +321,19 @@ export default function createMagi2Router(deps = {}) {
           await refundCredits(userId, deductedCost, 'magi2_submit_error');
         } catch (_) {}
       }
-      console.error('[MAGI2] Generate error:', err?.message || err);
-      return res.status(500).json({ error: err?.message || 'Failed to queue MAGI-2 generation.' });
+      console.error('[MAGIC2] Generate error:', err?.message || err);
+      return res.status(500).json({ error: err?.message || 'Failed to queue Magic 2 generation.' });
     }
   });
 
-  // Poll MAGI-2 job status (owner-scoped)
+  // Poll Magic 2 job status (owner-scoped)
   router.get('/status/:jobId', authGuard, async (req, res) => {
     try {
       const { jobId } = req.params;
-      const job = await magi2Queue.getJob(jobId);
+      const teinApiKey = req.headers['x-tein-key'] || process.env.TEIN_API_KEY || '';
+      const job = await magi2Queue.getJob(jobId, teinApiKey);
       if (!job || (req.utilityUser?.id && job.userId && job.userId !== req.utilityUser.id)) {
-        return res.status(404).json({ error: 'MAGI-2 job not found or expired.' });
+        return res.status(404).json({ error: 'Magic 2 job not found or expired.' });
       }
       return res.json({
         success: true,
@@ -257,28 +346,27 @@ export default function createMagi2Router(deps = {}) {
         url: job.videoUrl || null,
         savedOnServer: Boolean(job.savedOnServer),
         error: job.error || null,
-        engine: 'MAGI-2',
+        engine: 'Magic 2',
       });
     } catch (err) {
-      return res.status(500).json({ error: err?.message || 'Failed to check MAGI-2 status.' });
+      return res.status(500).json({ error: err?.message || 'Failed to check Magic 2 status.' });
     }
   });
 
-  // Cancel MAGI-2 job (owner-scoped)
+  // Cancel Magic 2 job (owner-scoped)
   router.post('/cancel/:jobId', authGuard, async (req, res) => {
     try {
       const job = await magi2Queue.getJob(req.params.jobId);
       if (!job || (req.utilityUser?.id && job.userId && job.userId !== req.utilityUser.id)) {
-        return res.status(404).json({ error: 'MAGI-2 job not found.' });
+        return res.status(404).json({ error: 'Magic 2 job not found.' });
       }
       const result = await magi2Queue.cancelJob(req.params.jobId);
-      if (!result.found) return res.status(404).json({ error: 'MAGI-2 job not found.' });
+      if (!result.found) return res.status(404).json({ error: 'Magic 2 job not found.' });
       return res.json({ success: true, status: result.status });
     } catch (err) {
-      return res.status(500).json({ error: err?.message || 'Failed to cancel MAGI-2 job.' });
+      return res.status(500).json({ error: err?.message || 'Failed to cancel Magic 2 job.' });
     }
   });
 
   return router;
 }
-

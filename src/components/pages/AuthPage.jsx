@@ -83,6 +83,7 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [loading, setLoading] = useState(false);
+    const [googleLoading, setGoogleLoading] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -130,6 +131,41 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
         link.href = 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@300;400;500&family=Syne:wght@400;700;800&display=swap';
         document.head.appendChild(link);
     }, []);
+
+    const handleGoogleSignIn = async () => {
+        setError('');
+        setSuccess('');
+        if (!supabase) {
+            setError('Supabase is not configured. Check your .env file.');
+            return;
+        }
+        setGoogleLoading(true);
+        try {
+            try {
+                sessionStorage.setItem('zerolens_oauth_pending', '1');
+            } catch {
+                // Ignore storage errors in private browsing
+            }
+            const { error: oauthError } = await supabase.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo: window.location.origin,
+                    queryParams: {
+                        prompt: 'select_account',
+                    },
+                },
+            });
+            if (oauthError) throw oauthError;
+        } catch (err) {
+            try {
+                sessionStorage.removeItem('zerolens_oauth_pending');
+            } catch {
+                // Ignore storage errors
+            }
+            setError(err.message || 'Google sign-in failed. Please try again.');
+            setGoogleLoading(false);
+        }
+    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -439,6 +475,58 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                                     </button>
                                 );
                             })}
+                            </div>
+                        )}
+
+                        {/* Google OAuth Button */}
+                        {!isForgotPassword && (
+                            <div style={{ marginBottom: isModal ? 12 : 16 }}>
+                                <motion.button
+                                    type="button"
+                                    whileHover={{ scale: 1.01 }}
+                                    whileTap={{ scale: 0.99 }}
+                                    disabled={loading || googleLoading}
+                                    onClick={handleGoogleSignIn}
+                                    style={{
+                                        width: '100%',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: 10,
+                                        padding: isModal ? '10px 14px' : '12px 16px',
+                                        borderRadius: 12,
+                                        background: 'rgba(255,255,255,0.06)',
+                                        border: '1px solid rgba(255,255,255,0.12)',
+                                        color: T.white,
+                                        fontFamily: "'Syne',sans-serif",
+                                        fontSize: 13,
+                                        fontWeight: 700,
+                                        letterSpacing: '0.02em',
+                                        cursor: (loading || googleLoading) ? 'not-allowed' : 'pointer',
+                                        opacity: (loading || googleLoading) ? 0.65 : 1,
+                                        transition: 'background 0.2s ease, border-color 0.2s ease',
+                                    }}
+                                >
+                                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z" />
+                                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.94H1.28v3.1A12 12 0 0 0 12 24z" />
+                                        <path fill="#FBBC05" d="M5.28 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.28a12 12 0 0 0 0 10.8l4-3.1z" />
+                                        <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.6l4 3.1C6.23 6.87 8.88 4.76 12 4.76z" />
+                                    </svg>
+                                    <span>{googleLoading ? 'CONNECTING TO GOOGLE...' : 'Continue with Google'}</span>
+                                </motion.button>
+
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 10,
+                                    marginTop: isModal ? 12 : 16,
+                                    opacity: 0.35,
+                                }}>
+                                    <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.2)' }} />
+                                    <span style={{ fontFamily: "'DM Mono',monospace", fontSize: 10, letterSpacing: '0.18em' }}>OR</span>
+                                    <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.2)' }} />
+                                </div>
                             </div>
                         )}
 

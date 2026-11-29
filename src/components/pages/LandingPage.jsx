@@ -23,6 +23,7 @@ import LandingVideoModal from '../landing/LandingVideoModal';
 import LiveShowcaseMarquee from '../landing/LiveShowcaseMarquee';
 import ZeroLensFocusDial from '../landing/ZeroLensFocusDial';
 import LandingUgcQuickBar from '../landing/LandingUgcQuickBar';
+import LandingInlineUgcModal from '../landing/LandingInlineUgcModal';
 import { hasFreeVideoAvailable } from '../../utils/freeTierTracker';
 import {
   DIFFERENTIATORS,
@@ -34,7 +35,14 @@ import {
   resolveLandingAsset,
 } from '../landing/landingData';
 
-export default function LandingPage({ onEnter, onPricing, onQuickUgc, isSignedIn }) {
+export default function LandingPage({
+  onEnter,
+  onPricing,
+  onQuickUgc,
+  onOpenUgcStudio,
+  isSignedIn,
+  isAdmin = false,
+}) {
   const [assets, setAssets] = useState(INITIAL_ASSETS);
   const [playingVideo, setPlayingVideo] = useState(null);
   const [cinemaMuted, setCinemaMuted] = useState(true);
@@ -43,12 +51,44 @@ export default function LandingPage({ onEnter, onPricing, onQuickUgc, isSignedIn
   const [lensUserInteracted, setLensUserInteracted] = useState(false);
   const [scrollUpOpenTick, setScrollUpOpenTick] = useState(0);
   const [scrollDownCloseTick, setScrollDownCloseTick] = useState(0);
+  const [inlineUgcDraft, setInlineUgcDraft] = useState(null);
+  const [restoredDraft, setRestoredDraft] = useState(null);
+  const [freeTierTick, setFreeTierTick] = useState(0);
   const scrollContainerRef = React.useRef(null);
   const lastScrollTopRef = React.useRef(0);
   const scrollAccumRef = React.useRef(0);
 
   const userProfile = useAppStore((state) => state.userProfile);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
+  const pendingLandingUgcDraft = useAppStore((state) => state.pendingLandingUgcDraft);
+  const clearPendingLandingUgcDraft = useAppStore((state) => state.clearPendingLandingUgcDraft);
+
+  const effectiveIsSignedIn =
+    typeof isSignedIn === 'boolean'
+      ? isSignedIn
+      : Boolean(userProfile?.id && userProfile.id !== 'local_admin');
+
+  // Re-evaluate free trial badge whenever free tier state changes
+  useEffect(() => {
+    const onFreeTierUpdated = () => setFreeTierTick((t) => t + 1);
+    window.addEventListener('zerolens_freetier_updated', onFreeTierUpdated);
+    return () => window.removeEventListener('zerolens_freetier_updated', onFreeTierUpdated);
+  }, []);
+
+  // Automatically pick up a saved draft after sign-in and run the 10s UGC flow right on the dashboard
+  useEffect(() => {
+    if (!effectiveIsSignedIn || !pendingLandingUgcDraft) return;
+    const draftToRun = pendingLandingUgcDraft;
+    clearPendingLandingUgcDraft?.();
+    setRestoredDraft(draftToRun);
+    setInlineUgcDraft({ ...draftToRun, durationSec: 10, inlineDashboard: true });
+  }, [effectiveIsSignedIn, pendingLandingUgcDraft, clearPendingLandingUgcDraft]);
+
+  const freeTrialAvailable = useMemo(
+    () => hasFreeVideoAvailable(userProfile?.id, userProfile),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [userProfile, freeTierTick]
+  );
 
   // Subtle auto-rotation of the ZeroLens Focus Dial until the visitor scrolls/clicks it
   useEffect(() => {
@@ -861,16 +901,45 @@ export default function LandingPage({ onEnter, onPricing, onQuickUgc, isSignedIn
 
       {/* Landing-Only Bottom Free Tag Toast Pill -> Opens on Click OR Scroll Up, Hides to Pill on Scroll Down */}
       <LandingUgcQuickBar
-        visible={!playingVideo}
+        visible={!playingVideo && !inlineUgcDraft}
         scrollUpOpenTick={scrollUpOpenTick}
         scrollDownCloseTick={scrollDownCloseTick}
-        isSignedIn={typeof isSignedIn === 'boolean' ? isSignedIn : Boolean(userProfile?.id && userProfile.id !== 'local_admin')}
-        hasFreeTrial={hasFreeVideoAvailable(userProfile?.id, userProfile)}
+        isSignedIn={effectiveIsSignedIn}
+        hasFreeTrial={freeTrialAvailable}
+        initialDraft={restoredDraft}
         onSubmit={(draft) => {
+          if (effectiveIsSignedIn) {
+            // Stay right on the dashboard and run the complete 10-second free UGC flow inline
+            setInlineUgcDraft({ ...draft, durationSec: 10, inlineDashboard: true });
+            return;
+          }
           if (typeof onQuickUgc === 'function') {
             onQuickUgc(draft);
           } else {
             onEnter?.();
+          }
+        }}
+      />
+
+      {/* Inline 10-Second Free UGC Generation Modal (Product Scan -> 10s Script -> 10s Video -> Express Yourself) */}
+      <LandingInlineUgcModal
+        open={Boolean(inlineUgcDraft)}
+        draft={inlineUgcDraft}
+        userProfile={userProfile}
+        isAdmin={isAdmin}
+        onClose={() => setInlineUgcDraft(null)}
+        onOpenStudio={() => {
+          if (typeof onOpenUgcStudio === 'function') {
+            onOpenUgcStudio();
+          } else {
+            setActiveTab('ugc');
+          }
+        }}
+        onOpenPricing={() => {
+          if (typeof onPricing === 'function') {
+            onPricing();
+          } else {
+            setActiveTab('pricing');
           }
         }}
       />

@@ -40,7 +40,23 @@ function markArgonModelForbidden(modelName = '') {
 /**
  * Returns an authenticated GoogleGenAI client (Vertex AI or API Key).
  */
-export async function getArgonGenAIClient({ vertexLocation, requireVertex = false, timeoutMs } = {}) {
+/**
+ * Resolves the exact working Vertex AI multi-region for each Gemini model:
+ * - gemini-4-neon -> 'eu' (avoids 403 on 'global' / 'us')
+ * - gemini-4-hydrogen / argon / carbon -> 'us' (avoids 429 on 'global')
+ * - gemini-3.8-* -> 'global'
+ * - gemini-2.5-* / 1.5-* -> 'us-central1'
+ */
+export function resolveArgonModelLocation(model) {
+  const m = String(model || '').trim().toLowerCase();
+  if (m.includes('neon')) return 'eu';
+  if (m.includes('hydrogen') || m.includes('argon') || m.includes('carbon')) return 'us';
+  if (m.includes('3.8')) return 'global';
+  if (m.includes('2.5') || m.includes('1.5')) return 'us-central1';
+  return 'us';
+}
+
+export async function getArgonGenAIClient({ model, vertexLocation, requireVertex = false, timeoutMs } = {}) {
   const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.GOOGLE_APPLICATION_CREDENTIALS_J || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
   const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
   let vertexSetupError = null;
@@ -74,17 +90,23 @@ export async function getArgonGenAIClient({ vertexLocation, requireVertex = fals
       const tokenRes = await client.getAccessToken();
       const token = tokenRes.token || tokenRes;
       if (token) {
+        let saProjectId = authOptions.credentials?.project_id || '';
+        if (!saProjectId && authOptions.keyFilename && fs.existsSync(authOptions.keyFilename)) {
+          try { saProjectId = JSON.parse(fs.readFileSync(authOptions.keyFilename, 'utf8'))?.project_id || ''; } catch (_) {}
+        }
+        const resolvedLocation = vertexLocation || resolveArgonModelLocation(model);
         return {
           client: new GoogleGenAI({
             vertexai: true,
-            project: String(process.env.GOOGLE_PROJECT_ID || authOptions.credentials?.project_id || 'new-zerolens-api').trim(),
-            location: vertexLocation || 'us', // gemini-4-argon/hydrogen/carbon run on 'us' multi-region
+            project: String(saProjectId || process.env.GOOGLE_PROJECT_ID || 'zerolensai').trim(),
+            location: resolvedLocation,
             googleAuthOptions: authOptions,
             ...(Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
               ? { httpOptions: { timeout: Number(timeoutMs) } }
               : {}),
           }),
           mode: 'vertex',
+          location: resolvedLocation,
           token,
         };
       }
@@ -104,9 +126,6 @@ export async function getArgonGenAIClient({ vertexLocation, requireVertex = fals
  * Live Google Search grounding tool for Argon 4
  */
 export async function callArgonSearchTool(query) {
-  const { client } = await getArgonGenAIClient();
-  if (!client) throw new Error('Argon GenAI client not configured');
-
   const models = [...new Set([
     process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
     process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon',
@@ -114,6 +133,8 @@ export async function callArgonSearchTool(query) {
   ].filter(Boolean))];
   for (const model of models) {
     try {
+      const { client } = await getArgonGenAIClient({ model });
+      if (!client) continue;
       const response = await client.models.generateContent({
         model,
         contents: query,
@@ -491,7 +512,10 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
     for (const modelName of candidateModels) {
       try {
         const isThinking = /argon|hydrogen|neon|carbon|thinking/i.test(modelName);
-        onLog('INVOKING_GEMINI_DIRECTOR', { model: modelName, isThinking, cuttingPace, templateId });
+        const modelLocation = resolveArgonModelLocation(modelName);
+        const { client: modelClient } = await getArgonGenAIClient({ model: modelName, vertexLocation: modelLocation });
+        const activeClient = modelClient || client;
+        onLog('INVOKING_GEMINI_DIRECTOR', { model: modelName, location: modelLocation, isThinking, cuttingPace, templateId });
 
         const outputBudget = rawDuration > 75 ? 24576 : 16384;
         const config = {
@@ -505,7 +529,7 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
         let responseText = '';
         let rawResponse = null;
         try {
-          rawResponse = await client.models.generateContent({
+          rawResponse = await activeClient.models.generateContent({
             model: modelName,
             contents,
             config,
@@ -526,7 +550,7 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
           }
           const keepSchema = isRateLimit || !/schema|INVALID_ARGUMENT|400/i.test(schemaErr.message);
           onLog('SCHEMA_ATTEMPT_FALLBACK', { model: modelName, keepSchema, error: schemaErr.message });
-          rawResponse = await client.models.generateContent({
+          rawResponse = await activeClient.models.generateContent({
             model: modelName,
             contents,
             config: {

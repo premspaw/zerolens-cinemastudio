@@ -33,6 +33,12 @@ export const SHORTS_COST = {
     seedance_25_video_720p: 12,
     seedance_25_video_1080p: 29,
 
+    // Magic 2 (Tein AI Starter Tier + 40% margin @ ₹96/USD, 24 fps)
+    magi2_720p: 6.5,         // Wholesale ₹4.61/sec ($0.048/s) × 1.40 -> 6.5 Shorts/output sec
+    magi2_720p_video: 4,     // Wholesale ₹2.79/billed sec ($0.02904/s) × 1.40 -> 4 Shorts/billed sec (max(out+refVid, 1.67×out))
+    magi2_1080p: 18,         // Wholesale ₹12.60/sec ($0.13128/s) × 1.40 -> 18 Shorts/output sec
+    magi2_1080p_video: 36,   // Wholesale ₹25.21/sec ($0.26256/s) × 1.40 -> 36 Shorts/output sec (output frames only)
+
     // Flash Pro (Wan 3.0 Prime via Higgsfield Wholesale + 20% margin @ ₹96/USD)
     vortex_30_480p: 5.8,
     vortex_30_720p: 11.5,
@@ -279,10 +285,26 @@ export function calculateEngineCredits(engineId, options = {}) {
         return getOmniFlashRatePerSec(resLower) * remixDur;
     }
 
-    // 4.4. MAGI-2 (Higgsfield Reference-to-Video, 1080p + audio included: $0.08/sec => 10 Shorts/sec)
+    // 4.4. Magic 2 (Tein AI Starter Tier + 40% margin @ ₹96/USD, 24 fps; images/audio/SFX add 0)
     if (panelTab === 'magi-2' || engLower === 'magi-2' || engLower.includes('magi-2')) {
-        const magiDur = Math.max(4, Math.min(30, Math.round(dur || 5)));
-        return magiDur * 10;
+        const is1080 = resLower === '1080p';
+        const maxDur = is1080 ? 30 : 15;
+        const magiDur = Math.max(4, Math.min(maxDur, Math.round(dur || 5)));
+        const magiVids = Array.isArray(options.magi2Videos) ? options.magi2Videos.filter(Boolean) : [];
+        const hasRefVideo = magiVids.length > 0 || Number(options.inputVideoDuration || 0) > 0;
+
+        if (is1080) {
+            const rate = hasRefVideo ? SHORTS_COST.magi2_1080p_video : SHORTS_COST.magi2_1080p;
+            return Math.ceil(magiDur * rate);
+        }
+        if (hasRefVideo) {
+            const refVidDur = Number(options.inputVideoDuration) > 0
+                ? Number(options.inputVideoDuration)
+                : magiVids.reduce((acc, v) => acc + (Number(typeof v === 'object' ? v.duration : 5) || 5), 0);
+            const billedSec = Math.max(magiDur + refVidDur, magiDur * (5 / 3));
+            return Math.ceil(billedSec * SHORTS_COST.magi2_720p_video);
+        }
+        return Math.ceil(magiDur * SHORTS_COST.magi2_720p);
     }
 
     // 4.5. Flash Pro (Wan 3.0 via Higgsfield with +20% margin @ ₹96)

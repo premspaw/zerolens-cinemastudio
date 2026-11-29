@@ -3,7 +3,7 @@
 
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
-import { getArgonGenAIClient } from '../pipeline-b/brain/argonDirector.js';
+import { getArgonGenAIClient, resolveArgonModelLocation } from '../pipeline-b/brain/argonDirector.js';
 
 const PROVIDER_DEFAULTS = Object.freeze({
   gemini: { model: 'gemini-4-argon', envKey: 'GEMINI_API_KEY' },
@@ -78,7 +78,16 @@ async function invokeGemini({ apiKey, model, systemPrompt, userPrompt, parts = [
   let lastErr = null;
   for (const m of modelsToTry) {
     try {
-      const response = await client.models.generateContent({ model: m, contents, config });
+      let activeClient = client;
+      if (via === 'vertex') {
+        const modelClientRes = await getArgonGenAIClient({
+          model: m,
+          vertexLocation: resolveArgonModelLocation(m),
+          timeoutMs: 120000,
+        });
+        if (modelClientRes.client) activeClient = modelClientRes.client;
+      }
+      const response = await activeClient.models.generateContent({ model: m, contents, config });
       const text = String(response?.text || '');
       return {
         text,
