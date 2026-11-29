@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../store';
 import { supabase } from '../../lib/supabase';
+import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../config/planTiers';
 
 export default function McpConnectionPage() {
   const [activeTab, setActiveTab] = useState('claude'); // 'claude' | 'chatgpt' | 'cursor' | 'api'
@@ -32,6 +33,10 @@ export default function McpConnectionPage() {
   const [isExecuting, setIsExecuting] = useState(false);
 
   const showToast = useAppStore(state => state.showToast);
+  const userProfile = useAppStore(state => state.userProfile);
+  const storeIsAdmin = useAppStore(state => state.isAdmin);
+  const setGlobalTab = useAppStore(state => state.setActiveTab);
+  const hasMcpAccess = canAccessStudioFeature('mcp_automation', userProfile, storeIsAdmin);
 
   const serverUrl = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? 'https://zerolens.in' : window.location.origin;
   const openApiUrl = `${serverUrl}/api/mcp/openapi.json`;
@@ -170,6 +175,12 @@ console.log('Video Generation Task:', data);`;
   ];
 
   const handleRunToolTest = async (tool) => {
+    if (!hasMcpAccess) {
+      const rule = FEATURE_MIN_TIER.mcp_automation;
+      if (showToast) showToast(`${rule.label} unlocks on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
+      setGlobalTab?.('pricing');
+      return;
+    }
     setTestToolName(tool.name);
     setTestParams(tool.params);
     setTestResult(null);

@@ -9,6 +9,7 @@ import path from 'path';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
+import { assertFeatureTierAccess } from '../lib/planTiers.js';
 import {
   MOTION_TRANSFER_MODES,
   MOTION_TRANSFER_LIMITS,
@@ -133,6 +134,17 @@ export default function createMotionTransferRouter(deps = {}) {
     if (!file?.path) {
       return res.status(400).json({ ok: false, error: 'Source video is required for scanning.' });
     }
+    const reqUser = getReqUser(req);
+    const tierAccess = await assertFeatureTierAccess({
+      supabaseClient: deps.supabaseAdmin || deps.supabase,
+      userId: reqUser?.id,
+      userEmail: reqUser?.email,
+      featureKey: 'motion_transfer',
+    });
+    if (!tierAccess.allowed) {
+      try { if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch (_) {}
+      return res.status(tierAccess.status || 403).json({ ok: false, error: tierAccess.error, requiredPlan: tierAccess.requiredPlan });
+    }
     try {
       const videoBuffer = fs.readFileSync(file.path);
       const { createMotionTransferAdapter } = await import('../services/motionTransferAdapter.js');
@@ -212,6 +224,21 @@ export default function createMotionTransferRouter(deps = {}) {
     const reqUser = getReqUser(req);
     const userId = reqUser?.id || 'local_user';
     const userEmail = reqUser?.email || null;
+
+    const tierAccess = await assertFeatureTierAccess({
+      supabaseClient: deps.supabaseAdmin || deps.supabase,
+      userId,
+      userEmail,
+      featureKey: 'motion_transfer',
+    });
+    if (!tierAccess.allowed) {
+      cleanupUploadedDiskFiles(req.files);
+      return res.status(tierAccess.status || 403).json({
+        ok: false,
+        error: tierAccess.error,
+        requiredPlan: tierAccess.requiredPlan,
+      });
+    }
 
     const sourceFiles = req.files?.source_video || [];
     const characterFiles = req.files?.character_images || [];

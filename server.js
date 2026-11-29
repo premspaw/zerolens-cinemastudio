@@ -58,6 +58,7 @@ import {
     prefersMarkdown
 } from './server/http/markdownNegotiation.js';
 import { NOINDEX_ROUTES, injectRouteSeoMeta, generateDynamicSitemapXml } from './server/lib/seoRouteMeta.js';
+import { resolveUpgradedTier } from './server/lib/planTiers.js';
 import { discoveryLinkMiddleware, handleApiCatalogRequest } from './server/http/apiCatalog.js';
 import { handleAuthMdRequest } from './server/http/authMd.js';
 import { handleAgentCardRequest } from './server/http/agentCard.js';
@@ -835,6 +836,8 @@ app.get('/fashion', (req, res) => res.set('Cache-Control', 'no-cache, no-store, 
 app.get('/food', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'food', 'index.html')));
 app.get('/cinema', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'cinema', 'index.html')));
 app.get('/higgsfield-alternative', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'higgsfield-alternative', 'index.html')));
+app.get('/blog', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'blog', 'index.html')));
+app.get('/blog/zerolens-vs-higgsfield-ai-pricing-comparison', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'blog', 'zerolens-vs-higgsfield-ai-pricing-comparison', 'index.html')));
 app.get('/ai-video-generator-india', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'ai-video-generator-india', 'index.html')));
 app.get('/ai-reel-editor', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'ai-reel-editor', 'index.html')));
 app.get('/ecommerce-product-ads', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'ecommerce-product-ads', 'index.html')));
@@ -1673,13 +1676,13 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
 
                 // Exact Match Checks (Plans & Top-Ups — synced with PricingPage.jsx & creditsRoutes.js)
                 if (amount_in_rs === 9999 || amount_in_rs === 10000 || amount_in_rs === 7999) {
-                    creditsToAdd = 11000; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; validityDays = 365; unlimitedLiteDays = 3;
+                    creditsToAdd = 11500; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; validityDays = 365; unlimitedLiteDays = 7;
                 } else if (amount_in_rs === 4999 || amount_in_rs === 5000 || amount_in_rs === 3999) {
-                    creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Enterprise Bulk'; validityDays = 365; unlimitedLiteDays = 3;
+                    creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Director'; validityDays = 365; unlimitedLiteDays = 7;
                 } else if (amount_in_rs === 2499 || amount_in_rs === 2500 || amount_in_rs === 1999) {
                     creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master'; validityDays = 365; unlimitedLiteDays = 3;
                 } else if (amount_in_rs === 999 || amount_in_rs === 1000) {
-                    creditsToAdd = 1000; targetTier = null; planName = 'Creator Pro'; validityDays = 180;
+                    creditsToAdd = 1000; targetTier = 'CREATOR'; planName = 'Creator Pro'; validityDays = 180;
                 } else if (amount_in_rs === 299 || amount_in_rs === 300 || amount_in_rs === 399 || amount_in_rs === 319) {
                     creditsToAdd = 300; targetTier = 'STARTER'; planName = 'Starter Fuel'; validityDays = 90;
                 } else {
@@ -1737,13 +1740,14 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
                             credits_expires_at: nextExpiresAt,
                             ...(nextUnlimitedLiteUntil ? { unlimited_lite_until: nextUnlimitedLiteUntil } : {})
                         };
-                        if (targetTier) profileUpdate.tier = targetTier;
+                        const resolvedTier = targetTier ? resolveUpgradedTier(profile?.tier, targetTier) : profile?.tier;
+                        if (resolvedTier) profileUpdate.tier = resolvedTier;
 
                         const { error: upErr } = await supabaseAdmin.from('profiles').update(profileUpdate).eq('id', userId);
                         if (upErr) {
                             // Graceful fallback if 20261117_credit_validity_and_plans.sql has not been applied yet
                             const baseUpdate = { shorts_balance: new_balance, last_payment_at: new Date(nowMs).toISOString() };
-                            if (targetTier) baseUpdate.tier = targetTier;
+                            if (resolvedTier) baseUpdate.tier = resolvedTier;
                             await supabaseAdmin.from('profiles').update(baseUpdate).eq('id', userId);
                         }
                         await supabaseAdmin.from('shorts_transactions').insert({ user_id: userId, amount: creditsToAdd, action_type: 'razorpay_payment', reason: `Purchase: ${planName}` });

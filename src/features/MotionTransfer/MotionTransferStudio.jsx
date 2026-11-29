@@ -28,6 +28,7 @@ import { useAppStore } from '../../store';
 import { supabase } from '../../lib/supabase';
 import { getApiUrl } from '../../config/apiConfig';
 import { useShorts } from '../../hooks/useShorts';
+import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../config/planTiers';
 import {
   SubjectPortrait3DIcon,
 } from '../../components/cinemaStudio/sidepanel/Studio3DIcons';
@@ -263,6 +264,8 @@ export default function MotionTransferStudio() {
   );
 
   const { shorts, refresh: refreshShorts } = useShorts();
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const hasMotionTransferAccess = canAccessStudioFeature('motion_transfer', userProfile, isAdmin);
 
   // Mobile responsive view toggle ('create' | 'stage')
   const [mobileView, setMobileView] = useState('create');
@@ -456,6 +459,10 @@ export default function MotionTransferStudio() {
         hasAudio: true,
       });
 
+      if (!hasMotionTransferAccess) {
+        setIsScanningVideo(false);
+        return;
+      }
       setVideoScan(null);
       setCharacter2Photos([]);
       setIsScanningVideo(true);
@@ -525,6 +532,12 @@ export default function MotionTransferStudio() {
     objectPhotos.length > 0;
 
   const handleGenerate = async (overrideOpts = {}) => {
+    if (!hasMotionTransferAccess) {
+      const rule = FEATURE_MIN_TIER.motion_transfer;
+      showToast?.(`${rule.label} is unlocked exclusively on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
+      setActiveTab?.('pricing');
+      return;
+    }
     const activeEngine = isAdmin ? (overrideOpts.engine || engine) : 'seedance_pro';
     const activeResolution = overrideOpts.resolution || resolution || '720p';
 
@@ -792,7 +805,22 @@ export default function MotionTransferStudio() {
         )}
       >
         {/* 1. FIXED TOP CARD: SOURCE VIDEO (Constant — Never Scrolls Away) */}
-        <div className="shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#090C13]/95 z-10">
+        <div className="shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#090C13]/95 z-10 space-y-2.5">
+          {!hasMotionTransferAccess && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#D5FF40]/40 bg-gradient-to-r from-[#1A2310] to-[#10151D] px-3 py-2 text-xs">
+              <div className="min-w-0">
+                <p className="font-extrabold text-[#D5FF40]">Studio Master Exclusive (₹2,499+)</p>
+                <p className="text-[11px] text-neutral-300 truncate">Unlock Character, Scene &amp; Prop Motion Transfer</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab?.('pricing')}
+                className="shrink-0 rounded-lg bg-[#D5FF40] px-2.5 py-1.5 text-[11px] font-extrabold text-[#08090C] hover:brightness-105 cursor-pointer"
+              >
+                Upgrade
+              </button>
+            </div>
+          )}
           <div className="rounded-2xl bg-gradient-to-br from-[#10202E] via-[#0C141E] to-[#090C12] border border-sky-400/35 p-2.5 sm:p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_28px_rgba(0,0,0,0.55)] space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">

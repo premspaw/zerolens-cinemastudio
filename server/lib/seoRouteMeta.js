@@ -206,23 +206,51 @@ export const SEO_ROUTE_META = {
       'Trigger 4K images, product ads, and video renders directly from chat workflows',
     ],
   },
-  '/pricing': {
-    title: 'AI Video Generator Pricing & Credits India | ZeroLens',
-    h1: 'AI Video Generator Pricing — Pay-As-You-Go Credits',
+  '/motion-transfer': {
+    title: 'AI Motion Transfer Studio: Character, Scene & Prop Swap | ZeroLens',
+    h1: 'AI Motion Transfer Studio — Character, Location & Object Swap up to 30s',
     description:
-      'Transparent AI video generator pricing in India. Pay-as-you-go credits for UGC ads, AI cinema, reel editing, and 4K images with no subscription lock-in.',
+      'Transfer full-body choreography, facial likeness, locations, and props across 4–30s videos in ZeroLens Motion Transfer Studio. Unlocked on Studio Master ($27 / ₹2,499) one-time packs.',
+    canonical: `${BASE_URL}/motion-transfer`,
+    priority: '0.9',
+    changefreq: 'weekly',
+    highlights: [
+      '5-stage Motion Transfer pipeline for Character 1, Character 2, Location plates, and Props up to 30s',
+      'Unlocked permanently on Studio Master ($27 / ₹2,499), Director, and Agency Max one-time packs',
+    ],
+  },
+  '/yourvoice': {
+    title: 'AI Voice Cloning, Multilingual Dubbing & TTS Studio | ZeroLens',
+    h1: 'AI Voice Cloning, 29-Language Voice Dubbing & Studio TTS',
+    description:
+      'Generate studio TTS, clone brand voices in seconds, dub speech across 29+ global and Indian regional languages, and isolate vocals in ZeroLens Voice Studio.',
+    canonical: `${BASE_URL}/yourvoice`,
+    priority: '0.8',
+    changefreq: 'weekly',
+    highlights: [
+      'Instant Voice Cloning and 29+ language Speech-to-Speech AI Voice Dubbing',
+      'Supports global English, Spanish, Mandarin, Arabic, French plus Hindi, Kannada, Tamil, Telugu, and Malayalam',
+    ],
+  },
+  '/pricing': {
+    title: 'AI Video Generator Pricing (USD & INR) — ZeroLens vs Monthly Subscriptions',
+    h1: 'Pay-As-You-Go AI Video Pricing — One-Time Credit Packs ($4–$109 / ₹299–₹9,999)',
+    description:
+      'Global pay-as-you-go AI video pricing in USD ($4–$109) and INR (₹299–₹9,999) with zero monthly lock-in. Includes +1,500 Agency Max bonus Shorts (11,500 total), Motion Transfer, UGC Ads, Reel Editor, Voice Cloning & AI Dubbing.',
     canonical: `${BASE_URL}/pricing`,
     priority: '0.9',
     changefreq: 'weekly',
     highlights: [
-      'Transparent pay-as-you-go credit packs in INR and USD with instant activation',
-      'Use credits across Cinema Studio, UGC Ads, Reel Editor, 4K Images, and Voice',
-      'No forced recurring subscription lock-in',
+      'One-time credit packs ($4–$109 USD / ₹299–₹9,999 INR) valid up to 1 full year with zero auto-renewal',
+      'Agency Max ($109 / ₹9,999) delivers 11,500 total Shorts (+1,500 extra free bonus Shorts) & VIP GPU lanes',
+      'Compare ZeroLens one-time packs vs Higgsfield AI $9–$249/month expiring subscriptions',
     ],
   },
 };
 
 const EXTRA_SITEMAP_URLS = [
+  { loc: `${BASE_URL}/blog`, priority: '0.9', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/blog/zerolens-vs-higgsfield-ai-pricing-comparison`, priority: '0.9', changefreq: 'weekly' },
   { loc: `${BASE_URL}/higgsfield-alternative`, priority: '0.9', changefreq: 'weekly' },
   { loc: `${BASE_URL}/ai-video-generator-india`, priority: '0.9', changefreq: 'weekly' },
   { loc: `${BASE_URL}/ai-reel-editor`, priority: '0.9', changefreq: 'weekly' },
@@ -268,6 +296,8 @@ function buildSsrFallbackHtml(routePath, meta) {
     `<a href="/edits" style="color:#c8f135">AI Reel Editor</a>` +
     `<a href="/ai-influencer" style="color:#c8f135">AI Influencer</a>` +
     `<a href="/pricing" style="color:#c8f135">Pricing</a>` +
+    `<a href="/blog" style="color:#c8f135">Blog</a>` +
+    `<a href="/blog/zerolens-vs-higgsfield-ai-pricing-comparison" style="color:#c8f135">ZeroLens vs Higgsfield Pricing</a>` +
     `<a href="/higgsfield-alternative" style="color:#c8f135">Higgsfield Alternative</a>` +
     `<a href="/ai-video-generator-india" style="color:#c8f135">AI Video Generator India</a>` +
     `<a href="/ai-reel-editor" style="color:#c8f135">AI Reel Editor Guide</a>` +

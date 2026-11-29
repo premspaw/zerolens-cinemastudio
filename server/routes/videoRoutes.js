@@ -69,6 +69,7 @@ async function stripAudioFromBuffer(inputBuffer) {
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 import { getVerifiedVideoIdentity } from '../auth/videoIdentity.js';
+import { assertFeatureTierAccess } from '../lib/planTiers.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
@@ -793,7 +794,16 @@ export default function createRouter(deps) {
                 user = await requireAuth(req);
             } catch (authErr) {
                 return res.status(401).json({ error: 'Authentication required to generate motion control video.' });
-                
+            }
+
+            const mcTier = await assertFeatureTierAccess({
+                supabaseClient: deps.supabaseAdmin || deps.supabase,
+                userId: user?.id,
+                userEmail: user?.email,
+                featureKey: 'motion_control',
+            });
+            if (!mcTier.allowed) {
+                return res.status(mcTier.status || 403).json({ error: mcTier.error, requiredPlan: mcTier.requiredPlan });
             }
 
             const { prompt, input_url, video_url, mode = '720p', character_orientation = 'video', userId } = req.body;

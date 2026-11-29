@@ -720,12 +720,14 @@ export function useCinematicStudio() {
 
   const activeJobsCount = useMemo(() => gallery.filter(i => i && i.status !== 'failed' && i.status !== 'error' && i.status !== 'completed' && (i.status === 'generating' || i.status === 'loading' || i.status === 'polling' || i.loading === true)).length, [gallery]);
   const maxConcurrent = useMemo(() => {
-    const tier = (userProfile?.tier || 'CREATOR').toUpperCase();
-    if (tier === 'ENTERPRISE') return 16;
-    if (tier === 'STUDIO') return 8;
-    if (tier === 'PRO' || tier === 'CREATOR') return 4;
-    return 2;
-  }, [userProfile?.tier]);
+    const tier = (userProfile?.tier || 'FREE').toUpperCase();
+    if (userProfile?.role === 'admin' || userProfile?.email === 'premspaw@gmail.com' || tier === 'ADMIN_ENTERPRISE') return 16;
+    if (tier === 'ENTERPRISE' || tier === 'AGENCY') return 8;
+    if (tier === 'DIRECTOR') return 4;
+    if (tier === 'INFLUENCER' || tier === 'STUDIO' || tier === 'PRO') return 3;
+    if (tier === 'CREATOR') return 2;
+    return 1;
+  }, [userProfile?.tier, userProfile?.role, userProfile?.email]);
 
   const isMaxConcurrentReached = activeJobsCount >= maxConcurrent;
   const isBusy = isSubmitting || isMaxConcurrentReached;

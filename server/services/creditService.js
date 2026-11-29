@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { getTierRank, resolveUpgradedTier } from '../lib/planTiers.js';
 
 const ADMIN_EMAIL = 'premspaw@gmail.com';
 const userLocks = new Map();
@@ -135,12 +136,35 @@ export function createCreditService(deps = {}) {
       new Date(profile.credits_expires_at) < new Date()
     );
 
+    let effectiveTier = profile?.tier || 'FREE';
+    if (!isAdminUser && getTierRank(effectiveTier) < 2) {
+      try {
+        const { data: payments } = await client
+          .from('billing_history')
+          .select('amount, status')
+          .eq('user_id', userId)
+          .limit(20);
+        if (Array.isArray(payments)) {
+          for (const p of payments) {
+            const st = String(p?.status || '').toUpperCase();
+            if (st && st !== 'SUCCESS' && st !== 'PAID' && st !== 'CAPTURED') continue;
+            const amt = Number(p?.amount || 0);
+            if (amt >= 9999) effectiveTier = resolveUpgradedTier(effectiveTier, 'ENTERPRISE');
+            else if (amt >= 4999 || amt === 3999) effectiveTier = resolveUpgradedTier(effectiveTier, 'DIRECTOR');
+            else if (amt >= 2499 || amt === 1999) effectiveTier = resolveUpgradedTier(effectiveTier, 'INFLUENCER');
+            else if (amt >= 999) effectiveTier = resolveUpgradedTier(effectiveTier, 'CREATOR');
+            else if (amt >= 299) effectiveTier = resolveUpgradedTier(effectiveTier, 'STARTER');
+          }
+        }
+      } catch (_) {}
+    }
+
     return {
       balance: isExpired ? 0 : rawBalance,
       rawBalance,
       shortsBalance: isExpired ? 0 : (profile?.shorts_balance ?? 0),
       fractionalShorts: isExpired ? 0 : fractionalShorts,
-      tier: profile?.tier || 'FREE',
+      tier: effectiveTier,
       role: profile?.role || 'user',
       isAdmin: isAdminUser,
       isExpired,

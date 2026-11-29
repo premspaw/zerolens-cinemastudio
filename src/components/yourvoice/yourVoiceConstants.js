@@ -135,11 +135,11 @@ export const QUICK_PROMPTS = [
 
 // ── Studio Modes & Engines ────────────────────────────────────────────────
 export const STUDIO_MODES = [
-  { id: 'tts', label: 'Text to Speech', shortLabel: 'TTS', desc: 'Gemini TTS & ElevenLabs Voices' },
-  { id: 'clone', label: 'Voice Clone', shortLabel: 'Clone', badge: 'ElevenLabs', desc: 'Instant Voice Cloning from audio sample' },
-  { id: 'voice-changer', label: 'Voice Changer', shortLabel: 'Changer', badge: 'ElevenLabs', desc: 'Speech-to-Speech voice conversion' },
-  { id: 'sfx', label: 'Sound Effects', shortLabel: 'SFX', badge: 'ElevenLabs', desc: 'Text-to-Sound Effects generator' },
-  { id: 'audio-isolation', label: 'Voice Isolator', shortLabel: 'Isolator', badge: 'ElevenLabs', desc: 'Strip background noise & music' },
+  { id: 'tts', label: 'Text to Speech', shortLabel: 'TTS', desc: 'Gemini TTS & Pro Expressive Voices' },
+  { id: 'clone', label: 'Voice Clone', shortLabel: 'Clone', badge: '₹4,999+', minTier: 'voice_clone', desc: 'Instant Voice Cloning from audio sample (Director ₹4,999+)' },
+  { id: 'voice-changer', label: 'Voice Dubbing', shortLabel: 'Dubbing', badge: '₹4,999+', minTier: 'voice_dubbing', desc: 'Multilingual AI Voice Dubbing & Speech-to-Speech (Director ₹4,999+)' },
+  { id: 'sfx', label: 'Sound Effects', shortLabel: 'SFX', badge: '₹2,499+', minTier: 'elevenlabs_tts_sfx', desc: 'Text-to-Sound Effects generator (Studio Master ₹2,499+)' },
+  { id: 'audio-isolation', label: 'Voice Isolator', shortLabel: 'Isolator', badge: '₹4,999+', minTier: 'audio_isolation', desc: 'Strip background noise & music (Director ₹4,999+)' },
 ];
 
 export const TTS_ENGINES = [

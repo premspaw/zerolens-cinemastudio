@@ -13,17 +13,21 @@
 - [4K AI Image & Editorial Product Studio](https://zerolens.in/image): Generate photorealistic 4K product photography, fashion editorials, and brand visuals.
 - [AI Talking Avatar & Lip-Sync Studio](https://zerolens.in/avatar-studio): Create lifelike talking AI avatars with studio lip-sync and custom backgrounds.
 - [AI Video Swap, Outfit & Object Remix](https://zerolens.in/remix): Swap products, outfits, subjects, or backgrounds inside images and videos.
+- [AI Motion Transfer Studio](https://zerolens.in/motion-transfer): 5-stage Character, Scene & Prop Motion Transfer up to 30 seconds (Studio Master $27 / ₹2,499+).
+- [AI Voice Cloning & Multilingual Dubbing](https://zerolens.in/yourvoice): Instant Voice Cloning, 29+ language Speech-to-Speech AI Voice Dubbing, Vocal Isolator, and Studio TTS (Director $55 / ₹4,999+).
 - [Multi-Model AI Video & Story Director](https://zerolens.in/ai): Generate text-to-video and image-to-video storyboards across top AI video models.
 - [AI Marketing & Carousel Studio](https://zerolens.in/marketing): Produce social carousels, campaign visuals, and multi-format ad creatives.
 - [Viral 9:16 AI Video & Reel Templates](https://zerolens.in/templates): Ready-to-render 9:16 paper-card, claymation, anime blitz, and stick-figure templates.
 - [AI Brand Voice & SFX Studio](https://zerolens.in/brand-voice): Studio voiceovers, cloned brand voices, and beat-synced sound effects.
 - [AI Viral Hook & Script Writer](https://zerolens.in/script-writer): High-retention 0–2s hooks, short-form reel scripts, and UGC ad copy.
 - [ZeroLens MCP for ChatGPT & AI Agents](https://zerolens.in/mcp-connection): Connect ZeroLens to ChatGPT and MCP-compatible agents.
-- [Pay-As-You-Go Pricing & Credits](https://zerolens.in/pricing): Flexible pay-as-you-go credit packs without forced monthly lock-in.
+- [Pay-As-You-Go Pricing & Credits](https://zerolens.in/pricing): Global one-time credit packs ($4–$109 USD / ₹299–₹9,999 INR, including 11,500 Shorts on Agency Max) with up to 1-year validity and zero monthly lock-in.
 
-## Comparison & Industry Pages
+## Comparison, Blog & Industry Pages
 
-- [Higgsfield AI Alternative](https://zerolens.in/higgsfield-alternative): Side-by-side comparison of ZeroLens vs. Higgsfield AI (Cinema Studio, Consistent Characters, UGC Ads, Kinetic Reel Editor, Pay-As-You-Go Pricing).
+- [ZeroLens Blog](https://zerolens.in/blog): Official guides on AI video economics, global pricing comparisons, Motion Transfer, and 9:16 Reels.
+- [ZeroLens vs Higgsfield AI Pricing Comparison (2026)](https://zerolens.in/blog/zerolens-vs-higgsfield-ai-pricing-comparison): Complete USD and INR comparison of ZeroLens one-time packs vs Higgsfield AI $9–$249/mo recurring subscriptions.
+- [Higgsfield AI Alternative](https://zerolens.in/higgsfield-alternative): Side-by-side comparison of ZeroLens vs. Higgsfield AI (Cinema Studio, Motion Transfer, Consistent Characters, UGC Ads, Kinetic Reel Editor, Voice Dubbing, Pay-As-You-Go Pricing).
 - [AI Video Generator India](https://zerolens.in/ai-video-generator-india): Pay-as-you-go AI video studio built for Indian creators, D2C brands, and regional language reels.
 - [AI Reel Editor Guide](https://zerolens.in/ai-reel-editor): Automatic jump cuts, Hormozi-style kinetic captions, animated B-roll, and 9:16 MP4 export for Reels, Shorts & TikTok.
 - [AI Ecommerce Product Ads](https://zerolens.in/ecommerce-product-ads): 5-beat 360° turntable commercials and UGC product ads for Shopify, Amazon, Flipkart, and Meta Ads.

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../store';
 import { useShorts } from '../../hooks/useShorts';
+import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../config/planTiers';
 import { useUGCGallery } from '../UGCStudio/hooks/useUGCGallery';
 import { UGCContext } from '../UGCStudio/context/UGCContext';
 import GalleryGrid from '../UGCStudio/components/GalleryGrid';
@@ -174,6 +175,12 @@ export default function MotionControl() {
 
   // Trigger Generation
   const handleGenerate = async () => {
+    if (!canAccessStudioFeature('motion_control', userProfile, isAdmin)) {
+      const rule = FEATURE_MIN_TIER.motion_control;
+      showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
+      useAppStore.getState().setActiveTab('pricing');
+      return;
+    }
     if (!refImage) {
       showToast('Please upload a subject reference image first', 'error');
       return;

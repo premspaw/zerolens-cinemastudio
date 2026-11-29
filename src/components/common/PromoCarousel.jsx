@@ -41,7 +41,7 @@ const PROMO_SLIDES = [
         dealHighlight: '2,600 Shorts',
         price: '₹2,499',
         originalPrice: '₹3,499',
-        tagline: 'Studio Master · Unlimited Lite & High Capacity',
+        tagline: 'Studio Master · Unlocks Motion Transfer, Object Swap & Unlimited Lite',
         accentColor: '#c084fc',
         bgGradient: 'from-black via-[#160624] to-black',
         borderGlow: 'border-purple-500/40 hover:border-purple-400/80 shadow-[0_0_25px_rgba(192,132,252,0.15)]',
@@ -50,17 +50,31 @@ const PROMO_SLIDES = [
     },
     {
         id: 'promo_enterprise_bulk',
-        badge: '💎 +500 BONUS SHORTS · 40% OFF',
+        badge: '💎 +500 BONUS SHORTS · 29% OFF',
         badgeColor: 'bg-amber-400 text-black shadow-[0_0_15px_rgba(251,191,36,0.4)]',
         dealHighlight: '5,500 Shorts',
         price: '₹4,999',
         originalPrice: '₹6,999',
-        tagline: 'VIP Agency Pass · Dedicated GPU Priority Lanes',
+        tagline: 'Director · Unlocks Voice Cloning, AI Dubbing, 4K Cinema & MCP',
         accentColor: '#fbbf24',
         bgGradient: 'from-black via-[#1f1304] to-black',
         borderGlow: 'border-amber-500/40 hover:border-amber-400/80 shadow-[0_0_25px_rgba(251,191,36,0.15)]',
         link: 'https://rzp.io/rzp/VdFqcpT',
         ctaText: 'Claim ₹4,999 Deal'
+    },
+    {
+        id: 'promo_agency_max',
+        badge: '👑 +1,500 BONUS SHORTS · 33% OFF',
+        badgeColor: 'bg-emerald-400 text-black shadow-[0_0_15px_rgba(52,211,153,0.4)]',
+        dealHighlight: '11,500 Shorts',
+        price: '₹9,999',
+        originalPrice: '₹14,999',
+        tagline: 'Agency Max · +1,500 Extra Shorts, Voice Dubbing & Dedicated VIP Lanes',
+        accentColor: '#34d399',
+        bgGradient: 'from-black via-[#061c14] to-black',
+        borderGlow: 'border-emerald-500/40 hover:border-emerald-400/80 shadow-[0_0_25px_rgba(52,211,153,0.15)]',
+        link: 'https://rzp.io/rzp/Kei6USE',
+        ctaText: 'Claim ₹9,999 Deal'
     }
 ];
 

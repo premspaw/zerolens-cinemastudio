@@ -1,6 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
+import { assertFeatureTierAccess } from '../lib/planTiers.js';
 import { v4 as uuidv4 } from 'uuid';
 import fetch from 'node-fetch';
 import {
@@ -665,6 +666,16 @@ export default function createRouter(deps) {
                 return res.status(401).json({ error: 'Authentication required to generate speech.' });
             }
 
+            const ttsTier = await assertFeatureTierAccess({
+                supabaseClient: supabaseAdmin || supabase,
+                userId: user?.id,
+                userEmail: user?.email,
+                featureKey: 'elevenlabs_tts_sfx',
+            });
+            if (!ttsTier.allowed) {
+                return res.status(ttsTier.status || 403).json({ error: ttsTier.error, requiredPlan: ttsTier.requiredPlan });
+            }
+
             if (!isElevenLabsConfigured()) {
                 return res.status(503).json({ error: 'ElevenLabs API key (ELEVENLABS_API_KEY) is not configured on the server.' });
             }
@@ -766,6 +777,16 @@ export default function createRouter(deps) {
                 user = await requireAuth(req);
             } catch {
                 return res.status(401).json({ error: 'Authentication required to clone a voice.' });
+            }
+
+            const cloneTier = await assertFeatureTierAccess({
+                supabaseClient: supabaseAdmin || supabase,
+                userId: user?.id,
+                userEmail: user?.email,
+                featureKey: 'voice_clone',
+            });
+            if (!cloneTier.allowed) {
+                return res.status(cloneTier.status || 403).json({ error: cloneTier.error, requiredPlan: cloneTier.requiredPlan });
             }
 
             if (!isElevenLabsConfigured()) {
@@ -884,6 +905,16 @@ export default function createRouter(deps) {
                 return res.status(401).json({ error: 'Authentication required to transform speech.' });
             }
 
+            const dubTier = await assertFeatureTierAccess({
+                supabaseClient: supabaseAdmin || supabase,
+                userId: user?.id,
+                userEmail: user?.email,
+                featureKey: 'voice_dubbing',
+            });
+            if (!dubTier.allowed) {
+                return res.status(dubTier.status || 403).json({ error: dubTier.error, requiredPlan: dubTier.requiredPlan });
+            }
+
             if (!isElevenLabsConfigured()) {
                 return res.status(503).json({ error: 'ElevenLabs API key (ELEVENLABS_API_KEY) is not configured on the server.' });
             }
@@ -976,6 +1007,16 @@ export default function createRouter(deps) {
                 return res.status(401).json({ error: 'Authentication required to generate sound effects.' });
             }
 
+            const sfxTier = await assertFeatureTierAccess({
+                supabaseClient: supabaseAdmin || supabase,
+                userId: user?.id,
+                userEmail: user?.email,
+                featureKey: 'elevenlabs_tts_sfx',
+            });
+            if (!sfxTier.allowed) {
+                return res.status(sfxTier.status || 403).json({ error: sfxTier.error, requiredPlan: sfxTier.requiredPlan });
+            }
+
             if (!isElevenLabsConfigured()) {
                 return res.status(503).json({ error: 'ElevenLabs API key (ELEVENLABS_API_KEY) is not configured on the server.' });
             }
@@ -1048,6 +1089,16 @@ export default function createRouter(deps) {
                 user = await requireAuth(req);
             } catch {
                 return res.status(401).json({ error: 'Authentication required to isolate vocals.' });
+            }
+
+            const isoTier = await assertFeatureTierAccess({
+                supabaseClient: supabaseAdmin || supabase,
+                userId: user?.id,
+                userEmail: user?.email,
+                featureKey: 'audio_isolation',
+            });
+            if (!isoTier.allowed) {
+                return res.status(isoTier.status || 403).json({ error: isoTier.error, requiredPlan: isoTier.requiredPlan });
             }
 
             if (!isElevenLabsConfigured()) {

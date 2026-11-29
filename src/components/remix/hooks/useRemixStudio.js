@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
 import { SHORTS_COST } from '../../../config/shortsConfig';
+import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../../config/planTiers';
 import { supabase } from '../../../lib/supabase';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { resolveUrl, getApiUrl } from '../../../config/apiConfig';
@@ -713,6 +714,22 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
   const handleStartGeneration = async () => {
     if (isGenerating) return;
     setErrorMessage('');
+
+    const isUserAdmin = Boolean(
+      userProfile?.role === 'admin' || userProfile?.email === 'premspaw@gmail.com'
+    );
+    const gateKey = isInfluencerMode
+      ? 'ai_influencer'
+      : isSwapMode
+      ? 'object_swap'
+      : 'motion_transfer';
+    if (!canAccessStudioFeature(gateKey, userProfile, isUserAdmin)) {
+      const rule = FEATURE_MIN_TIER[gateKey];
+      const msg = `${rule.label} is unlocked exclusively on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above. Upgrade your pack to unlock.`;
+      setErrorMessage(msg);
+      if (showToast) showToast(msg, 'error');
+      return;
+    }
 
     // AI Influencer Mode Generation (6 Shorts cost)
     if (isInfluencerMode) {

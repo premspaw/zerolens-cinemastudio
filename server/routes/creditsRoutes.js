@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import { sendWelcomeEmail, sendPaymentSuccessEmail } from '../services/emailService.js';
 import { createCreditService } from '../services/creditService.js';
+import { resolveUpgradedTier } from '../lib/planTiers.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
@@ -183,7 +184,7 @@ export default function createRouter(deps) {
                 case '1000':
                 case '999':
                     creditsToAdd = 1000;
-                    newTier = null;
+                    newTier = 'CREATOR';
                     priceAmount = 999;
                     planName = 'Creator Pro';
                     validityDays = 180;
@@ -206,6 +207,7 @@ export default function createRouter(deps) {
                     unlimitedLiteDays = 3;
                     break;
                 case 'director':
+                case 'pack_director':
                 case 'enterprise-bulk':
                 case 'pack_enterprise':
                 case 'topup-5500':
@@ -215,25 +217,27 @@ export default function createRouter(deps) {
                     creditsToAdd = 5500;
                     newTier = 'DIRECTOR';
                     priceAmount = 4999;
-                    planName = 'Enterprise Bulk';
+                    planName = 'Director';
                     validityDays = 365;
-                    unlimitedLiteDays = 3;
+                    unlimitedLiteDays = 7;
                     break;
                 case 'enterprise':
                 case 'business':
                 case 'agency':
                 case 'agency-max':
                 case 'pack_agency':
+                case 'topup-11500':
                 case 'topup-11000':
+                case '11500':
                 case '10000':
                 case '9999':
                 case '7999':
-                    creditsToAdd = 11000;
+                    creditsToAdd = 11500;
                     newTier = 'ENTERPRISE';
                     priceAmount = 9999;
                     planName = 'Agency Max';
                     validityDays = 365;
-                    unlimitedLiteDays = 3;
+                    unlimitedLiteDays = 7;
                     break;
                 default:
                     return res.status(400).json({ error: "Invalid plan ID" });
@@ -265,8 +269,9 @@ export default function createRouter(deps) {
                     ? { unlimited_lite_until: new Date(nowMs + unlimitedLiteDays * 86400000).toISOString() }
                     : {})
             };
-            if (newTier) {
-                profileUpdate.tier = newTier;
+            const resolvedTier = newTier ? resolveUpgradedTier(profile.tier, newTier) : profile.tier;
+            if (resolvedTier) {
+                profileUpdate.tier = resolvedTier;
             }
 
             let { error: err2 } = await supabase
@@ -276,7 +281,7 @@ export default function createRouter(deps) {
 
             if (err2) {
                 // Fallback if validity migration columns aren't created yet
-                const fallbackUpdate = { shorts_balance: newBalance, ...(newTier ? { tier: newTier } : {}) };
+                const fallbackUpdate = { shorts_balance: newBalance, ...(resolvedTier ? { tier: resolvedTier } : {}) };
                 ({ error: err2 } = await supabase.from('profiles').update(fallbackUpdate).eq('id', userId));
             }
 

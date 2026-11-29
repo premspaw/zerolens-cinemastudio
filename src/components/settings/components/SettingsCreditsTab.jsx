@@ -46,9 +46,9 @@ const COMPACT_METRICS = {
     { value: '5,500+', label: 'Photos' },
   ],
   pack_agency: [
-    { value: '~157', label: 'UGC Ads' },
-    { value: '~157', label: 'Product' },
-    { value: '11,000+', label: 'Photos' },
+    { value: '~164', label: 'UGC Ads' },
+    { value: '~164', label: 'Product' },
+    { value: '11,500+', label: 'Photos' },
   ],
 };
 
@@ -75,7 +75,7 @@ const PACK_THEMES = {
   },
   pack_studio: {
     audience: 'For Growing D2C Brands & Daily Reels',
-    pitch: 'Full month of studio ads + 7 days unlimited Lite images.',
+    pitch: 'Unlocks Motion Transfer & Object Swap + 3 days unlimited Lite images.',
     surface: 'from-[#1C1230] via-[#131120] to-[#0B0A14]',
     border: 'border-violet-400/40 hover:border-violet-300/75',
     glow: 'radial-gradient(circle, rgba(167, 139, 250, 0.24) 0%, transparent 70%)',
@@ -84,8 +84,8 @@ const PACK_THEMES = {
     cta: 'bg-gradient-to-r from-violet-500 to-fuchsia-400 text-white hover:brightness-110 shadow-[0_8px_24px_rgba(139,92,246,0.28)]',
   },
   pack_enterprise: {
-    audience: 'For Marketing Teams & Multi-Brand Campaigns',
-    pitch: 'Priority rendering lane + 500 free bonus Shorts included.',
+    audience: 'For Directors & Multi-Brand Campaigns',
+    pitch: 'Unlocks Voice Cloning, AI Dubbing, 4K & MCP + 500 bonus Shorts.',
     surface: 'from-[#0D2129] via-[#0F1720] to-[#0A0E14]',
     border: 'border-cyan-400/40 hover:border-cyan-300/75',
     glow: 'radial-gradient(circle, rgba(34, 211, 238, 0.22) 0%, transparent 70%)',
@@ -95,7 +95,7 @@ const PACK_THEMES = {
   },
   pack_agency: {
     audience: 'For Agencies & High-Volume Ad Studios',
-    pitch: 'Maximum savings (Save ₹5,000) + 1,000 free bonus Shorts.',
+    pitch: 'Maximum savings (Save ₹5,000) + 1,500 free bonus Shorts (11,500 total).',
     surface: 'from-[#281A0B] via-[#18130E] to-[#0E0B09]',
     border: 'border-amber-400/45 hover:border-amber-300/80',
     glow: 'radial-gradient(circle, rgba(251, 191, 36, 0.24) 0%, transparent 70%)',

@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import {createUtilityAuth} from '../utils/utilityAuth.js';
+import { assertFeatureTierAccess } from '../lib/planTiers.js';
 import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
@@ -91,6 +92,15 @@ export default function createRouter(deps) {
     // ── Genjutsu Motion Transfer (v1.0) ───────────────────────────────────────
     router.post(['/motion-transfer', '/api/remix/motion-transfer'], authenticate, async (req, res) => {
         const userId = req.utilityUser.id;
+        const tierAccess = await assertFeatureTierAccess({
+            supabaseClient: supabaseAdmin || supabase,
+            userId,
+            userEmail: req.utilityUser.email,
+            featureKey: 'motion_transfer',
+        });
+        if (!tierAccess.allowed) {
+            return res.status(tierAccess.status || 403).json({ error: tierAccess.error, requiredPlan: tierAccess.requiredPlan });
+        }
         const { 
             prompt = '', 
             video_url, 
@@ -324,6 +334,15 @@ export default function createRouter(deps) {
     // ── Genjutsu Object Swap (v1.0) ───────────────────────────────────────────
     router.post(['/object-swap', '/api/remix/object-swap', '/api/object-swap'], authenticate, async (req, res) => {
         const userId = req.utilityUser.id;
+        const tierAccess = await assertFeatureTierAccess({
+            supabaseClient: supabaseAdmin || supabase,
+            userId,
+            userEmail: req.utilityUser.email,
+            featureKey: 'object_swap',
+        });
+        if (!tierAccess.allowed) {
+            return res.status(tierAccess.status || 403).json({ error: tierAccess.error, requiredPlan: tierAccess.requiredPlan });
+        }
         const { 
             prompt = '', 
             video_url, 
@@ -707,6 +726,15 @@ export default function createRouter(deps) {
     // ── Higgsfield AI Influencer Character Sheet Generation (v1.0) ───────────
     router.post(['/ai-influencer', '/api/remix/ai-influencer', '/api/ai-influencer'], authenticate, async (req, res) => {
         const userId = req.utilityUser.id;
+        const tierAccess = await assertFeatureTierAccess({
+            supabaseClient: supabaseAdmin || supabase,
+            userId,
+            userEmail: req.utilityUser.email,
+            featureKey: 'ai_influencer',
+        });
+        if (!tierAccess.allowed) {
+            return res.status(tierAccess.status || 403).json({ error: tierAccess.error, requiredPlan: tierAccess.requiredPlan });
+        }
         const {
             tier = 'normal',
             brief = '',

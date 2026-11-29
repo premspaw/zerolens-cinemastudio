@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { CLONE_USE_CASES } from '../yourVoiceConstants';
+import { useAppStore } from '../../../store';
+import { canAccessStudioFeature } from '../../../config/planTiers';
 
 export default function YourVoiceClonePanel({
   clonedVoices,
@@ -131,9 +133,31 @@ export default function YourVoiceClonePanel({
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
+  const userProfile = useAppStore((s) => s.userProfile);
+  const storeIsAdmin = useAppStore((s) => s.isAdmin);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const hasCloneAccess = canAccessStudioFeature('voice_clone', userProfile, storeIsAdmin);
+
   return (
     <main className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 sm:px-6 md:px-8 py-6 font-['Poppins',sans-serif]">
       <div className="max-w-5xl mx-auto w-full space-y-6">
+        {!hasCloneAccess && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D5FF40]/40 bg-gradient-to-r from-[#1A2311] via-[#11171D] to-[#0E1118] px-4 py-3 text-xs">
+            <div>
+              <p className="font-bold text-[#D5FF40]">Director &amp; Agency Max Exclusive (₹4,999 / $55+)</p>
+              <p className="text-[#C0C2B8] mt-0.5">
+                Instant Voice Cloning &amp; Custom Brand Voices unlock on ₹4,999+ packs with 1-year validity.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab?.('pricing')}
+              className="rounded-xl bg-[#D5FF40] px-3.5 py-2 text-xs font-extrabold text-[#08090C] hover:brightness-105 cursor-pointer"
+            >
+              View ₹4,999+ Packs
+            </button>
+          </div>
+        )}
         {!elevenLabsConfigured && (
           <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-500/10 border border-amber-400/30 text-amber-200 text-xs">
             <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />

@@ -868,6 +868,19 @@ export default function LandingPage({
                     </button>
                   </li>
                   <li>
+                    <a href="/blog" className="transition-colors duration-150 hover:text-white">
+                      Blog
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href="/blog/zerolens-vs-higgsfield-ai-pricing-comparison"
+                      className="transition-colors duration-150 hover:text-white"
+                    >
+                      ZeroLens vs Higgsfield
+                    </a>
+                  </li>
+                  <li>
                     <a href="/privacy.html" className="transition-colors duration-150 hover:text-white">
                       Privacy Policy
                     </a>

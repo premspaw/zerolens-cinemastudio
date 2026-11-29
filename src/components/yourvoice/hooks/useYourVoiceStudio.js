@@ -5,6 +5,7 @@ import { useShorts } from '../../../hooks/useShorts';
 import { supabase } from '../../../lib/supabase';
 import { VOICES, LANGUAGES } from '../yourVoiceConstants';
 import { calculateVoiceShorts } from '../../../config/shortsConfig';
+import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../../config/planTiers';
 
 export function useYourVoiceStudio() {
   const { userProfile } = useAppStore();
@@ -350,6 +351,12 @@ export function useYourVoiceStudio() {
 
       // 1. ElevenLabs Sound Effects mode
       if (studioMode === 'sfx') {
+        if (!canAccessStudioFeature('elevenlabs_tts_sfx', userProfile, isAdmin)) {
+          const rule = FEATURE_MIN_TIER.elevenlabs_tts_sfx;
+          if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
+          useAppStore.getState().setActiveTab?.('pricing');
+          return;
+        }
         const resp = await fetch(getApiUrl('/api/elevenlabs/sfx'), {
           method: 'POST',
           headers: {
@@ -385,6 +392,12 @@ export function useYourVoiceStudio() {
 
       // 2. ElevenLabs Text-to-Speech
       if (ttsEngine === 'elevenlabs') {
+        if (!canAccessStudioFeature('elevenlabs_tts_sfx', userProfile, isAdmin)) {
+          const rule = FEATURE_MIN_TIER.elevenlabs_tts_sfx;
+          if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above. Switched to Gemini Studio TTS.`, 'info');
+          setTtsEngine('gemini');
+          return;
+        }
         const activeVoice = currentElevenVoiceObj;
         const langObj = LANGUAGES.find(l => l.value === selectedLanguage);
         const resp = await fetch(getApiUrl('/api/elevenlabs/tts'), {
@@ -491,6 +504,12 @@ export function useYourVoiceStudio() {
 
   // Instant Voice Cloning
   const handleCloneVoice = async ({ name, description, accent, gender, useCase, removeBackgroundNoise, files }) => {
+    if (!canAccessStudioFeature('voice_clone', userProfile, isAdmin)) {
+      const rule = FEATURE_MIN_TIER.voice_clone;
+      if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
+      useAppStore.getState().setActiveTab?.('pricing');
+      return null;
+    }
     if (!name?.trim()) {
       if (showToast) showToast('Please enter a name for your cloned voice.', 'error');
       return null;
@@ -575,8 +594,14 @@ export function useYourVoiceStudio() {
     setTimeout(() => textareaRef.current?.focus(), 100);
   };
 
-  // Voice Changer (Speech-to-Speech)
+  // Voice Changer / Multilingual AI Dubbing (Speech-to-Speech)
   const handleVoiceChanger = async (audioFile) => {
+    if (!canAccessStudioFeature('voice_dubbing', userProfile, isAdmin)) {
+      const rule = FEATURE_MIN_TIER.voice_dubbing;
+      if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
+      useAppStore.getState().setActiveTab?.('pricing');
+      return;
+    }
     if (!audioFile) {
       if (showToast) showToast('Please upload or record source speech audio.', 'error');
       return;
@@ -630,6 +655,12 @@ export function useYourVoiceStudio() {
 
   // Audio Isolation (Voice Isolator)
   const handleAudioIsolation = async (audioFile) => {
+    if (!canAccessStudioFeature('audio_isolation', userProfile, isAdmin)) {
+      const rule = FEATURE_MIN_TIER.audio_isolation;
+      if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
+      useAppStore.getState().setActiveTab?.('pricing');
+      return;
+    }
     if (!audioFile) {
       if (showToast) showToast('Please upload or record noisy audio to isolate.', 'error');
       return;
