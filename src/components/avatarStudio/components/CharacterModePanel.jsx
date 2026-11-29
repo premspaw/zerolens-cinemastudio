@@ -8,12 +8,14 @@ import {
   Broom,
   FolderOpen,
   PawPrint,
+  Smiley,
+  UserSquare,
   Sparkle,
 } from '@phosphor-icons/react';
 import { isExternalPromptText } from '../hooks/useAvatarStudioState';
 import { cn } from '../../../lib/utils';
 
-function ReferenceSlot({ title, preview, onUpload, onRemove, isOutfit = false }) {
+function ReferenceSlot({ title, preview, onUpload, onRemove, Icon = CameraPlus }) {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between text-[11px] font-semibold text-[#C0C2B8]">
@@ -37,11 +39,7 @@ function ReferenceSlot({ title, preview, onUpload, onRemove, isOutfit = false })
       ) : (
         <label className="w-full h-24 rounded-2xl bg-gradient-to-b from-[#1A1E2B] to-[#0F121B] hover:from-[#222738] hover:to-[#131724] border border-white/[0.09] hover:border-[#D5FF40]/55 shadow-[0_4px_0_#06080C,0_10px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.09)] active:translate-y-[1px] active:shadow-[0_2px_0_#06080C] flex flex-col items-center justify-center p-2 cursor-pointer transition-all text-center focus-within:ring-2 focus-within:ring-[#D5FF40]">
           <div className="size-9 rounded-xl bg-gradient-to-b from-[#E5FF73] to-[#BCE826] text-[#0A0B0E] shadow-[0_3px_0_#6E8B10,inset_0_1px_0_rgba(255,255,255,0.6)] flex items-center justify-center mb-1.5">
-            {isOutfit ? (
-              <TShirt weight="fill" className="size-[18px]" />
-            ) : (
-              <CameraPlus weight="fill" className="size-[18px]" />
-            )}
+            <Icon weight="fill" className="size-[18px]" />
           </div>
           <span className="text-[11px] font-bold text-white">Upload</span>
           <input
@@ -140,12 +138,14 @@ export function CharacterModePanel({
         <div className="grid grid-cols-3 gap-2.5">
           <ReferenceSlot
             title={isAnimal ? 'Subject' : 'Face'}
+            Icon={isAnimal ? PawPrint : Smiley}
             preview={studio.refPreview}
             onUpload={(file) => studio.uploadRef(file, 'character')}
             onRemove={() => studio.uploadRef(null, 'character')}
           />
           <ReferenceSlot
             title="Side"
+            Icon={UserSquare}
             preview={studio.leftProfileRefPreview}
             onUpload={(file) => studio.uploadRef(file, 'left_profile')}
             onRemove={() => studio.uploadRef(null, 'left_profile')}
@@ -155,7 +155,7 @@ export function CharacterModePanel({
             preview={studio.wardrobeRefPreview}
             onUpload={(file) => studio.uploadRef(file, 'wardrobe')}
             onRemove={() => studio.uploadRef(null, 'wardrobe')}
-            isOutfit
+            Icon={TShirt}
           />
         </div>
       </section>
