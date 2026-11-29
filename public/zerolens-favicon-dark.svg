@@ -1,36 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
-  <!-- Solid background for light tabbars transparency safety guards -->
-  <circle cx="80" cy="80" r="80" fill="#0a0a0a"/>
-  
-  <!-- Outer aperture ring -->
-  <circle cx="80" cy="80" r="72" fill="none" stroke="#AADD00" stroke-width="5"/>
-  <!-- Aperture blade tick marks (8 blades) -->
-  <g stroke="#AADD00" stroke-width="1.5" opacity="0.35">
-    <line x1="80" y1="8" x2="80" y2="20"/>
-    <line x1="80" y1="140" x2="80" y2="152"/>
-    <line x1="8" y1="80" x2="20" y2="80"/>
-    <line x1="140" y1="80" x2="152" y2="80"/>
-    <line x1="30.7" y1="30.7" x2="39.2" y2="39.2"/>
-    <line x1="120.8" y1="120.8" x2="129.3" y2="129.3"/>
-    <line x1="129.3" y1="30.7" x2="120.8" y2="39.2"/>
-    <line x1="39.2" y1="120.8" x2="30.7" y2="129.3"/>
-  </g>
-  <!-- Inner aperture ring (subtle) -->
-  <circle cx="80" cy="80" r="56" fill="none" stroke="#AADD00" stroke-width="1" opacity="0.2"/>
-  <!-- Aperture blade arcs — 6 blades creating hexagonal opening -->
-  <g fill="none" stroke="#AADD00" stroke-width="1" opacity="0.18">
-    <path d="M80 24 A56 56 0 0 1 128.5 52"/>
-    <path d="M128.5 52 A56 56 0 0 1 128.5 108"/>
-    <path d="M128.5 108 A56 56 0 0 1 80 136"/>
-    <path d="M80 136 A56 56 0 0 1 31.5 108"/>
-    <path d="M31.5 108 A56 56 0 0 1 31.5 52"/>
-    <path d="M31.5 52 A56 56 0 0 1 80 24"/>
-  </g>
-  <!-- Z letterform — bold, centered, inscribed -->
-  <line x1="50" y1="52" x2="110" y2="52" stroke="#AADD00" stroke-width="8" stroke-linecap="round"/>
-  <line x1="110" y1="52" x2="50" y2="108" stroke="#AADD00" stroke-width="8" stroke-linecap="round"/>
-  <line x1="50" y1="108" x2="110" y2="108" stroke="#AADD00" stroke-width="8" stroke-linecap="round"/>
-  
-  <!-- Lens recording glint REC dot top-right -->
-  <circle cx="116" cy="50" r="4.5" fill="#FF3333" opacity="0.9"/>
+  <!-- Full-bleed dark rounded badge with safe outer padding so edges never clip at 16x16 or 32x32 -->
+  <rect x="0" y="0" width="160" height="160" rx="36" fill="#0A0B0E"/>
+
+  <!-- Subtle radial lens depth -->
+  <circle cx="80" cy="80" r="62" fill="#11141B"/>
+
+  <!-- Bold outer aperture ring inset cleanly inside 11% safe margin (r=58, outer edge=62.25) -->
+  <circle cx="80" cy="80" r="58" fill="none" stroke="#D5FF40" stroke-width="8.5"/>
+
+  <!-- Bold geometric Z centered with crisp contrast at 16px & 32px -->
+  <path d="M55 56 H105 L55 104 H105" fill="none" stroke="#D5FF40" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Cleanly separated red REC indicator dot on top-right aperture rim -->
+  <circle cx="121" cy="39" r="8" fill="#FF3B5C" stroke="#0A0B0E" stroke-width="3"/>
 </svg>
