@@ -1,11 +1,32 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Lightning, Cpu, LockKey, Sparkle, Cube, PaintBrushBroad } from '@phosphor-icons/react';
+import { Lightning, Cpu, LockKey, Sparkle, PaintBrushBroad } from '@phosphor-icons/react';
 import { useAppStore } from '../../../store';
 import { useAvatarStudio } from '../../../hooks/useAvatarStudio';
 import { useShorts } from '../../../hooks/useShorts';
 import { getFreeImagesRemaining } from '../../../utils/freeTierTracker';
 import { getApiUrl } from '../../../config/apiConfig';
-import { UPCOMING_AVATAR_MODELS } from '../avatarStudioConstants';
+
+const STRICT_NO_TEXT_RULE =
+  'CRITICAL RULE: Render ZERO text, ZERO words, ZERO letters, ZERO numbers, ZERO captions, ZERO banners, ZERO labels, ZERO titles, ZERO watermarks, and ZERO logos anywhere in the image.';
+
+/**
+ * Detects when the user pasted an external / complete prompt (e.g. from ChatGPT, Gemini, Claude)
+ * so we pass ONLY their prompt into the payload with zero wrapper or default settings.
+ */
+export function isExternalPromptText(rawText = '') {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.length >= 140) return true;
+  if (trimmed.includes('\n') && trimmed.length >= 60) return true;
+  if (
+    /\b(character sheet|reference sheet|turnaround|three[- ]panel|3[- ]panel|orthographic|front view|side view|back view|split panel|establishing shot|aspect ratio|--ar\b|negative prompt|camera:|lighting:|composition:)/i.test(
+      trimmed
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export function useAvatarStudioState() {
   const userProfile = useAppStore((state) => state.userProfile);
@@ -83,36 +104,40 @@ export function useAvatarStudioState() {
     return cloudProjects.reduce((acc, p) => acc + ((p.items || []).length || 0), 0);
   }, [activeCloudProject, cloudProjects]);
 
-  // Active production studio tab: 'character' | 'location' | 'prop'
+  // Active production tab: 'character' | 'location' | 'prop'
   const [activeMode, setActiveMode] = useState('character');
 
   // Master hook
   const studio = useAvatarStudio(userId);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
 
-  // Character Form State (supports Person, Animal/Creature, and Custom/External Prompts)
-  const [characterSubjectType, setCharacterSubjectType] = useState('human');
+  // Shared canvas ratio & exact-prompt toggle
+  const [aspectRatio, setAspectRatio] = useState('16:9');
+  const [exactPromptMode, setExactPromptMode] = useState(false);
+
+  // Character State (clean & minimal)
+  const [characterSubjectType, setCharacterSubjectType] = useState('human'); // 'human' | 'animal' | 'custom'
   const [characterName, setCharacterName] = useState('');
   const [characterAge, setCharacterAge] = useState('');
   const [characterHeight, setCharacterHeight] = useState('');
   const [wardrobeNotes, setWardrobeNotes] = useState('');
 
-  // Location State
+  // Location State — defaults strictly to 'auto' (never injects 35mm or unrequested presets)
   const [locationName, setLocationName] = useState('');
   const [locationDesc, setLocationDesc] = useState('');
   const [selectedLocationPreset, setSelectedLocationPreset] = useState('');
-  const [locationStyle, setLocationStyle] = useState('cinematic');
+  const [locationStyle, setLocationStyle] = useState('auto');
   const [locationLighting, setLocationLighting] = useState('auto');
   const [locationRefPreview, setLocationRefPreview] = useState('');
   const [locationRefUrl, setLocationRefUrl] = useState('');
   const [isUploadingLocationRef, setIsUploadingLocationRef] = useState(false);
 
-  // Prop State
+  // Prop State — defaults strictly to 'auto'
   const [propName, setPropName] = useState('');
   const [propMaterial, setPropMaterial] = useState('');
   const [propDesc, setPropDesc] = useState('');
   const [selectedPropPreset, setSelectedPropPreset] = useState('');
-  const [propStyle, setPropStyle] = useState('studio');
+  const [propStyle, setPropStyle] = useState('auto');
   const [propRefPreview, setPropRefPreview] = useState('');
   const [propRefUrl, setPropRefUrl] = useState('');
   const [isUploadingPropRef, setIsUploadingPropRef] = useState(false);
@@ -122,8 +147,8 @@ export function useAvatarStudioState() {
     setSavedToProjectBoxOk(false);
   }, [studio.generatedImage]);
 
-  // Engine selection
-  const [selectedEngine, setSelectedEngine] = useState(() => (!isAdmin ? 'banana2' : 'banana'));
+  // Engine selection — Nano Banana 2.1 (2K) default
+  const [selectedEngine, setSelectedEngine] = useState('banana2');
 
   const isFreeEligible = !isAdmin && selectedEngine === 'banana2' && freeImagesRemaining > 0;
   const requiredCredits = isFreeEligible
@@ -150,19 +175,19 @@ export function useAvatarStudioState() {
   const hasCredits = isAdmin || isFreeEligible || userCredits >= requiredCredits;
   const canGenerate = !studio.generating && !isUploading;
 
-  const ENGINES = useMemo(() => {
-    const activeList = [
+  const ENGINES = useMemo(
+    () => [
       {
         id: 'banana2',
         name: 'Nano Banana 2.1',
-        shortName: 'Nano Banana 2.1',
-        badge: isFreeEligible ? 'FREE' : '2 cr',
+        shortName: 'Nano 2.1 · 2K',
+        badge: isFreeEligible ? 'FREE · 2K' : '2K · 2 cr',
         badgeColor: isFreeEligible
           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
-          : 'bg-white/[0.08] text-emerald-300 border-emerald-500/30',
+          : 'bg-white/[0.08] text-[#D5FF40] border-[#D5FF40]/35',
         desc: isFreeEligible
-          ? `Free Trial (${freeImagesRemaining}/3 left) · 2 cr after`
-          : 'Fast photorealistic turnaround · 2 cr',
+          ? `Free Trial (${freeImagesRemaining}/3 left) · True 2K resolution`
+          : 'True 2K photorealistic sheet · 2 cr',
         icon: Lightning,
         iconColor: 'text-[#D5FF40]',
         comingSoon: false,
@@ -170,12 +195,23 @@ export function useAvatarStudioState() {
       {
         id: 'banana',
         name: 'Nano Banana 2 Pro',
-        shortName: 'NB2 Pro',
-        badge: '5 cr',
+        shortName: 'NB2 Pro · 2K',
+        badge: '2K · 5 cr',
         badgeColor: 'bg-[#D5FF40]/20 text-[#D5FF40] border-[#D5FF40]/45',
-        desc: '2K master fidelity and micro-texture detail',
+        desc: '2K master fidelity and fine skin/fabric detail',
         icon: Cpu,
         iconColor: 'text-[#D5FF40]',
+        comingSoon: false,
+      },
+      {
+        id: 'seedream5',
+        name: 'Seedream 5.0 Pro',
+        shortName: 'Seedream 5 · 2K',
+        badge: '2K · 4 cr',
+        badgeColor: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/40',
+        desc: '2K multi-reference & stylised sheet engine',
+        icon: PaintBrushBroad,
+        iconColor: 'text-fuchsia-300',
         comingSoon: false,
       },
       {
@@ -191,35 +227,13 @@ export function useAvatarStudioState() {
         iconColor: !isAdmin ? 'text-amber-300' : 'text-cyan-300',
         comingSoon: false,
       },
-      {
-        id: 'seedream5',
-        name: 'Seedream 5.0 Pro',
-        shortName: 'Seedream 5',
-        badge: '4 cr',
-        badgeColor: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/40',
-        desc: '2K prompt & multi-ref sheet engine (with or without refs)',
-        icon: PaintBrushBroad,
-        iconColor: 'text-fuchsia-300',
-        comingSoon: false,
-      },
-      ...UPCOMING_AVATAR_MODELS.map((slot) => ({
-        ...slot,
-        badgeColor: 'bg-white/[0.06] text-[#9CA3AF] border-white/[0.12]',
-        icon: Cube,
-        iconColor: 'text-[#7E828E]',
-      })),
-    ];
-    return activeList;
-  }, [isFreeEligible, freeImagesRemaining, isAdmin]);
+    ],
+    [isFreeEligible, freeImagesRemaining, isAdmin]
+  );
 
   const activeEngineObj = ENGINES.find((e) => e.id === selectedEngine) || ENGINES[0];
 
   const handleSelectEngine = (engineId) => {
-    const found = ENGINES.find((e) => e.id === engineId);
-    if (found?.comingSoon) {
-      useAppStore.getState().showToast?.(`${found.name} slot is ready and will be unlocked soon.`, 'info');
-      return;
-    }
     if (engineId === 'gpt2' && !isAdmin) {
       useAppStore.getState().showToast?.('ChatGPT 2.5 is a Pro feature. Upgrade to unlock.', 'info');
       useAppStore.getState().setActiveTab('pricing');
@@ -243,7 +257,6 @@ export function useAvatarStudioState() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isEngineMenuOpen]);
 
-  // Open Project Box filtered to current mode or pick directly into a reference slot
   const handleOpenProjectBox = useCallback(() => {
     const cat =
       activeMode === 'location'
@@ -291,7 +304,6 @@ export function useAvatarStudioState() {
     [openProjectVault, studio, characterName, locationName, propName]
   );
 
-  // Also listen to global 'zerolens:project-box-use-ref' when user opens Project Box from Header and clicks "Use"
   useEffect(() => {
     const onProjectBoxUse = (e) => {
       const detail = e?.detail;
@@ -331,7 +343,6 @@ export function useAvatarStudioState() {
     return () => window.removeEventListener('zerolens:project-box-use-ref', onProjectBoxUse);
   }, [activeMode, studio, characterName, locationName, propName]);
 
-  // Compute smart default asset names ("Character 1", "Character 2", "Location 1", "Prop 1", etc.)
   const getNextDefaultSaveName = useCallback(
     (targetCategory = null) => {
       const cat =
@@ -362,7 +373,6 @@ export function useAvatarStudioState() {
     [activeMode, activeCloudProject, locationName, propName, characterName]
   );
 
-  // Save generated image directly into Cloud Project Box (/api/project-box)
   const saveGeneratedToProjectBox = useCallback(
     async (explicitUrl = null, explicitName = null, explicitCategory = null) => {
       const targetUrl = explicitUrl || studio.generatedImage;
@@ -372,7 +382,6 @@ export function useAvatarStudioState() {
       try {
         let targetProject = activeCloudProject;
 
-        // Auto-create a default Movie Project Box if user doesn't have one yet
         if (!targetProject) {
           const createRes = await fetch(getApiUrl('/api/project-box/projects'), {
             method: 'POST',
@@ -380,7 +389,7 @@ export function useAvatarStudioState() {
             body: JSON.stringify({
               userId: projectBoxUserId,
               title: 'Studio Production',
-              description: 'Characters, sheets, locations, and props from Avatar Studio',
+              description: 'Characters, sheets, locations, and props from Avatar Character',
             }),
           });
           const createData = await createRes.json();
@@ -505,19 +514,19 @@ export function useAvatarStudioState() {
     e.target.value = '';
   };
 
+  // --- CHARACTER GENERATION ---
   const handleGenerateCharacter = async () => {
     if (studio.generating || isUploading) return;
 
     const anyRefAttached = Boolean(
       hasUploadedPhoto || studio.leftProfileRefUrl || studio.wardrobeRefUrl
     );
-    if (!anyRefAttached && !wardrobeNotes.trim() && !characterName.trim()) {
+    const rawDesc = wardrobeNotes.trim();
+
+    if (!anyRefAttached && !rawDesc) {
       useAppStore
         .getState()
-        .showToast?.(
-          'Enter a character/creature prompt (or paste from ChatGPT/Gemini/Claude) or upload a reference image.',
-          'warning'
-        );
+        .showToast?.('Enter a character prompt or upload a reference image first.', 'warning');
       return;
     }
 
@@ -531,81 +540,70 @@ export function useAvatarStudioState() {
       return;
     }
 
-    const rawDesc = wardrobeNotes.trim();
-    const looksLikeFullExternalPrompt =
-      characterSubjectType === 'custom' ||
-      rawDesc.length >= 160 ||
-      /\b(character sheet|reference sheet|turnaround|three[- ]panel|3[- ]panel|orthographic|front view|side view|back view|split panel)\b/i.test(
-        rawDesc
-      );
+    const usePureExternalPrompt =
+      Boolean(rawDesc) &&
+      (exactPromptMode || characterSubjectType === 'custom' || isExternalPromptText(rawDesc));
 
-    const defaultTitle =
-      characterSubjectType === 'animal'
-        ? 'Creature Sheet'
-        : characterSubjectType === 'custom'
-        ? 'Character Sheet'
-        : 'Studio Character';
-    const name = characterName.trim() || defaultTitle;
-    const age = characterAge.trim();
-    const height = characterHeight.trim();
+    // If an external prompt is pasted (or Exact Prompt mode is selected), carry ONLY the prompt into the payload
+    if (usePureExternalPrompt) {
+      await studio.generateBoard({
+        boardType: 'CHARACTER',
+        model: selectedEngine,
+        aspectRatio,
+        isFreeTier: isFreeEligible,
+        additionalContext: rawDesc,
+        boardMeta: {
+          rawPrompt: true,
+        },
+        refImageUrl: studio.refImageUrl || '',
+        leftProfileRefUrl: studio.leftProfileRefUrl || '',
+        wardrobeRefUrl: studio.wardrobeRefUrl || '',
+        propRefUrl: '',
+      });
+      return;
+    }
 
-    let masterTurnaroundContext = '';
-    let boardTypeToSend = 'CHARACTER';
-    let rawPromptFlag = false;
-
-    if (looksLikeFullExternalPrompt && rawDesc) {
-      boardTypeToSend = 'CUSTOM';
-      rawPromptFlag = true;
-      const specBits = [
-        characterName.trim() ? `Subject Name: ${characterName.trim()}` : '',
-        age ? `${characterSubjectType === 'animal' ? 'Species/Type' : 'Style/Age'}: ${age}` : '',
-        height ? `${characterSubjectType === 'animal' ? 'Scale/Size' : 'Scale/Height'}: ${height}` : '',
-      ].filter(Boolean);
-      const refHint = anyRefAttached
-        ? '\nMaintain strict visual consistency with the provided reference image(s).'
-        : '';
-      masterTurnaroundContext = `${rawDesc}${specBits.length ? `\n\n${specBits.join(' · ')}` : ''}${refHint}`;
-    } else if (characterSubjectType === 'animal') {
-      rawPromptFlag = true;
-      const speciesDesc = rawDesc || name;
-      const speciesLine = [
-        age ? `Species/Breed: ${age}` : '',
-        height ? `Size/Scale: ${height}` : '',
-      ]
-        .filter(Boolean)
-        .join('  |  ');
-      masterTurnaroundContext = `Premium 3-panel animal / creature character reference sheet, wide 16:9 layout on a seamless neutral light gray studio background, with a clean caption bar beneath the panels.
-Subject: ${speciesDesc}${speciesLine ? ` (${speciesLine})` : ''}.
-Three vertical turnaround panels of the EXACT SAME subject with 100% consistent anatomy, fur/scales/feathers, color markings, eye color, and proportions:
-- Panel 1 (Left, Close-Up): Detailed head & face portrait showing eyes, snout/beak/features, and surface texture under soft studio key light.
-- Panel 2 (Center, Front / 3-4 View): Full-body front three-quarter standing view showing complete silhouette, limbs/paws/wings, and natural stance.
-- Panel 3 (Right, Side / Back View): Full-body side-profile or rear view showing tail, spine/coat markings, and complete body proportions.
-${anyRefAttached ? 'Use the attached reference image(s) as the strict visual source of truth for the creature/animal design and markings.\n' : ''}Caption area under the panels in crisp modern sans-serif typography: "${name.toUpperCase()}"${speciesLine ? ` — "${speciesLine.toUpperCase()}"` : ''} — "CLOSE-UP  /  FRONT  /  SIDE-BACK".
-8K photorealistic or high-craft concept studio quality, clean studio lighting, no human body proportions unless explicitly described, no watermarks, no logos.`;
+    // Clean, text-free 3-panel Character / Creature Sheet (zero banners, zero labels, zero invented age/height)
+    let cleanSheetPrompt = '';
+    if (characterSubjectType === 'animal') {
+      const subjectLine = rawDesc || characterName.trim() || 'Detailed creature/animal';
+      cleanSheetPrompt = `High-resolution 3-panel creature/animal turnaround reference sheet on a clean seamless light gray studio background.
+Subject: ${subjectLine}.
+Three evenly spaced vertical panels of the exact same subject with 100% consistent anatomy, markings, surface texture, and proportions:
+- Left Panel: Detailed close-up head portrait under soft studio light.
+- Center Panel: Full-body front three-quarter standing view showing complete silhouette.
+- Right Panel: Full-body side/back view showing rear profile and tail/markings.
+${anyRefAttached ? 'Match the exact design, colors, and features from the provided reference image(s).\n' : ''}Photorealistic studio lighting, crisp textures, clean minimal presentation.
+${STRICT_NO_TEXT_RULE}`;
     } else {
-      const resolvedAge = age || '26';
-      const resolvedHeight = height || "5'9\"";
-      const outfitOrSubject = rawDesc || 'Neutral contemporary studio outfit';
-      masterTurnaroundContext = `Premium cinematic character reference sheet, wide 16:9 layout on a seamless neutral light gray studio background, with a clean caption area under the images.
-Three vertical panels. Panel 1 (Left, Close-up): extreme close-up headshot looking at the camera, neutral relaxed expression, natural skin texture, soft cinematic key light. Panel 2 (Center, Front View): full-body front view of ${name} (age ${resolvedAge}, height ${resolvedHeight}) standing upright, head to footwear, ${anyRefAttached ? `wearing ${outfitOrSubject}` : `appearance & styling: ${outfitOrSubject}`}. Panel 3 (Right, Back View): full-body back view, showing hairstyle, posture, and the complete back of the outfit.
-Caption area under the panels, crisp modern sans-serif typography, three clearly different font sizes: a large bold title with the exact text "${name.toUpperCase()}"; below it a medium line with the exact text "AGE ${resolvedAge}  |  HEIGHT ${resolvedHeight}"; below that a small light line with the exact text "CLOSE-UP  /  FRONT  /  BACK". Text is spelled exactly as given, aligned left, dark charcoal on light gray.
-Cinematic production quality: 8K detail, 85mm portrait lens, soft three-point studio lighting, subtle film grain, identical character identity across all three views. No watermarks, no logos, no extra text beyond the caption lines.`;
+      const subjectDesc = rawDesc
+        ? anyRefAttached
+          ? `Outfit & styling: ${rawDesc}.`
+          : `Character appearance & outfit: ${rawDesc}.`
+        : anyRefAttached
+        ? 'Preserve the exact clothing, hairstyle, and likeness from the provided reference image(s).'
+        : 'Contemporary realistic character in clean minimalist studio attire.';
+
+      cleanSheetPrompt = `High-resolution 3-panel character turnaround reference sheet on a clean seamless light gray studio background.
+${anyRefAttached ? 'Use the provided reference image(s) as the strict identity source — preserve the exact face, hairstyle, skin tone, proportions, and outfit across all three panels.\n' : ''}${subjectDesc}
+Three clean vertical panels with generous spacing:
+- Left Panel (approx. 45% width): Close-up head-and-shoulders portrait looking directly at the camera with a calm neutral expression.
+- Center Panel (approx. 27.5% width): Full-body front view standing upright from head to footwear.
+- Right Panel (approx. 27.5% width): Full-body back view at the exact same scale showing back of hair, outfit, and footwear.
+Soft three-point studio lighting, natural realistic proportions, ultra-sharp facial and fabric detail, nothing cropped.
+${STRICT_NO_TEXT_RULE}`;
     }
 
     await studio.generateBoard({
-      boardType: boardTypeToSend,
+      boardType: 'CHARACTER',
       model: selectedEngine,
-      aspectRatio: '16:9',
+      aspectRatio,
       isFreeTier: isFreeEligible,
-      additionalContext: masterTurnaroundContext,
+      additionalContext: cleanSheetPrompt,
       boardMeta: {
-        name,
-        age: age || '',
-        height: height || '',
-        outfit: rawDesc,
+        rawPrompt: true,
         subjectType: characterSubjectType,
-        rawPrompt: rawPromptFlag,
-        style: 'Ultra Realistic',
+        ...(characterName.trim() ? { name: characterName.trim() } : {}),
       },
       refImageUrl: studio.refImageUrl || '',
       leftProfileRefUrl: studio.leftProfileRefUrl || '',
@@ -614,8 +612,17 @@ Cinematic production quality: 8K detail, 85mm portrait lens, soft three-point st
     });
   };
 
+  // --- LOCATION GENERATION ---
   const handleGenerateLocation = async () => {
     if (studio.generating || isUploading) return;
+
+    const desc = locationDesc.trim();
+    if (!desc && !locationRefUrl) {
+      useAppStore
+        .getState()
+        .showToast?.('Enter a location prompt or upload a reference image first.', 'warning');
+      return;
+    }
 
     if (!hasCredits) {
       useAppStore
@@ -627,60 +634,53 @@ Cinematic production quality: 8K detail, 85mm portrait lens, soft three-point st
       return;
     }
 
-    const desc = locationDesc.trim();
-    if (!desc && !locationRefUrl) {
-      useAppStore
-        .getState()
-        .showToast?.('Enter a location prompt, select a preset, or upload a mood reference first.', 'warning');
+    const usePureExternalPrompt =
+      Boolean(desc) &&
+      locationLighting === 'auto' &&
+      (exactPromptMode || isExternalPromptText(desc));
+
+    // External prompt pasted -> carry ONLY the prompt into the payload (zero 35mm, zero defaults, zero text banners)
+    if (usePureExternalPrompt) {
+      await studio.generateBoard({
+        boardType: 'LOCATION',
+        model: selectedEngine,
+        aspectRatio,
+        isFreeTier: isFreeEligible,
+        additionalContext: desc,
+        boardMeta: {
+          rawPrompt: true,
+        },
+        refImageUrl: locationRefUrl || '',
+        leftProfileRefUrl: '',
+        rightProfileRefUrl: '',
+        wardrobeRefUrl: '',
+        propRefUrl: '',
+      });
       return;
     }
 
-    const name = locationName.trim() || 'Cinematic Location';
+    const lightingMap = {
+      daylight: 'Natural daylight illumination.',
+      golden_hour: 'Warm low-angle golden hour sunlight.',
+      moody_night: 'Atmospheric night lighting with realistic shadows and ambient glow.',
+      overcast_fog: 'Soft diffused overcast light with subtle atmospheric mist.',
+    };
+    const optionalLighting = lightingMap[locationLighting] || '';
+    const sceneVision = desc || 'Clean establishing environment matching the provided mood reference';
 
-    let stylePrompt = '';
-    if (locationStyle === 'cinematic') {
-      stylePrompt =
-        'Aesthetic: Masterful 35mm Panavision anamorphic cinematography, fine organic film grain, rich shadow roll-off, widescreen panoramic depth.';
-    } else if (locationStyle === 'realistic') {
-      stylePrompt =
-        'Aesthetic: Hyperrealistic ultra-high resolution photography, pristine digital medium-format sensor, razor-sharp architectural edge clarity, real-world textures.';
-    } else if (locationStyle === 'period70s') {
-      stylePrompt =
-        'Aesthetic: Authentic vintage period film photography (1970s-1980s Kodak cinema aesthetic), warm nostalgic color saturation, analog film softness, subtle halation.';
-    }
-
-    let lightingPrompt = '';
-    if (locationLighting === 'golden_hour') {
-      lightingPrompt =
-        'Lighting & Atmosphere: Low-angle warm golden hour sunlight, long cinematic shadows, warm atmospheric haze.';
-    } else if (locationLighting === 'moody_night') {
-      lightingPrompt =
-        'Lighting & Atmosphere: Moody nocturnal ambiance, deep obsidian shadow pockets, atmospheric wet surface reflections, soft streetlamp/neon glow.';
-    } else if (locationLighting === 'overcast_fog') {
-      lightingPrompt =
-        'Lighting & Atmosphere: Soft shadowless overcast diffusion, cool volumetric mist and ground fog, moody stillness.';
-    }
-
-    const sceneVision = desc || 'Atmospheric cinematic establishing environment matching the mood reference';
-    const masterLocationPrompt = `Cinematic location reference sheet, master wide 16:9 establishing shot with a slim caption bar under the image.
-Scene & Location Vision: ${sceneVision}.
-${stylePrompt ? stylePrompt + '\n' : ''}${lightingPrompt ? lightingPrompt + '\n' : ''}Hyperrealistic spatial depth, monumental scale, authentic physical materials, photorealistic environment textures, film-grade color grading, 8K detail.
-Caption bar under the image, crisp modern sans-serif typography, three clearly different font sizes: a large bold title with the exact text "${name.toUpperCase()}"; below it a medium line with the exact text "${locationStyle === 'period70s' ? 'PERIOD 1970S' : locationStyle === 'realistic' ? 'HYPERREALISTIC' : 'CINEMATIC 35MM'}  |  ${locationLighting === 'auto' ? 'NATURAL LIGHT' : locationLighting.replace('_', ' ').toUpperCase()}"; below that a small light line with the exact text "ESTABLISHING PLATE  /  16:9". Text is spelled exactly as given, aligned left.
-STRICT NEGATIVE EXCLUSIONS: NO people, NO characters, NO silhouettes of people, completely empty deserted scene. NO watermarks, NO logos, NO extra text beyond the caption lines, NO split panels.`;
+    const cleanLocationPrompt = `High-resolution wide establishing location scene: ${sceneVision}.
+${optionalLighting ? `${optionalLighting}\n` : ''}${locationRefUrl ? 'Match the architectural mood, palette, and atmosphere of the reference image.\n' : ''}Photorealistic materials, natural spatial depth, single unified frame, completely empty scene with NO people or silhouettes, NO split panels.
+${STRICT_NO_TEXT_RULE}`;
 
     await studio.generateBoard({
       boardType: 'LOCATION',
       model: selectedEngine,
-      aspectRatio: '16:9',
+      aspectRatio,
       isFreeTier: isFreeEligible,
-      additionalContext: masterLocationPrompt,
+      additionalContext: cleanLocationPrompt,
       boardMeta: {
-        name,
-        setting: sceneVision,
-        era: locationStyle === 'period70s' ? '1970s Vintage Period' : 'Contemporary Cinematic',
-        timeOfDay: locationLighting,
-        weather: locationStyle,
-        colorPalette: locationStyle,
+        rawPrompt: true,
+        ...(locationName.trim() ? { name: locationName.trim() } : {}),
       },
       refImageUrl: locationRefUrl || '',
       leftProfileRefUrl: '',
@@ -690,8 +690,17 @@ STRICT NEGATIVE EXCLUSIONS: NO people, NO characters, NO silhouettes of people, 
     });
   };
 
+  // --- PROP GENERATION ---
   const handleGenerateProp = async () => {
     if (studio.generating || isUploading) return;
+
+    const desc = propDesc.trim();
+    if (!desc && !propRefUrl) {
+      useAppStore
+        .getState()
+        .showToast?.('Enter a prop prompt or upload a reference image first.', 'warning');
+      return;
+    }
 
     if (!hasCredits) {
       useAppStore
@@ -703,45 +712,42 @@ STRICT NEGATIVE EXCLUSIONS: NO people, NO characters, NO silhouettes of people, 
       return;
     }
 
-    const desc = propDesc.trim();
-    if (!desc && !propRefUrl) {
-      useAppStore.getState().showToast?.('Enter a prop description, pick a preset, or upload a reference first.', 'warning');
+    const usePureExternalPrompt =
+      Boolean(desc) && (exactPromptMode || isExternalPromptText(desc));
+
+    if (usePureExternalPrompt) {
+      await studio.generateBoard({
+        boardType: 'OBJECT',
+        model: selectedEngine,
+        aspectRatio,
+        isFreeTier: isFreeEligible,
+        additionalContext: desc,
+        boardMeta: {
+          rawPrompt: true,
+        },
+        refImageUrl: '',
+        leftProfileRefUrl: '',
+        rightProfileRefUrl: '',
+        wardrobeRefUrl: '',
+        propRefUrl: propRefUrl || '',
+      });
       return;
     }
 
-    const name = propName.trim() || 'Production Prop';
-    const material = propMaterial.trim();
-
-    let stylePrompt = '';
-    if (propStyle === 'studio') {
-      stylePrompt =
-        'Aesthetic: Ultra-clean high-end commercial studio product photography. Pristine finish, soft diffused studio lighting, razor-sharp edge fidelity.';
-    } else if (propStyle === 'cinematic') {
-      stylePrompt =
-        'Aesthetic: Movie production prop, authentic battle-worn weathering, realistic patina, subtle surface micro-scratches, tactile physical history.';
-    } else if (propStyle === 'scifi') {
-      stylePrompt =
-        'Aesthetic: Futuristic sci-fi hardware, titanium and carbon composite materials, subtle luminescent LED micro-indicators, aerospace ergonomics.';
-    }
-
-    const materialText = material ? `Materials & Finish: ${material}.\n` : '';
-    const resolvedPropDesc = desc || 'High-detail hero prop matching the uploaded reference';
-
-    const masterPropPrompt = `Photorealistic production studio prop photography. Isolated entirely on a seamless neutral light gray studio background.
-${stylePrompt ? stylePrompt + '\n' : ''}${materialText}Prop Specifications & Details: ${resolvedPropDesc}.
-Lighting: Professional soft 3-point studio lighting with subtle soft ground shadow. Complete profile clearly visible with microscopic surface texture fidelity.
-STRICT NEGATIVE EXCLUSIONS: Absolutely NO human hands, NO person holding it, NO people, NO text, NO labels, NO logos, NO watermarks, NO character turnaround, NO multiple panels, clean pristine isolated studio prop asset on seamless neutral light gray background.`;
+    const resolvedPropDesc = desc || 'High-detail studio prop matching the uploaded reference';
+    const cleanPropPrompt = `High-resolution studio prop photograph of ${resolvedPropDesc}, isolated cleanly on a seamless neutral light gray studio background.
+${propRefUrl ? 'Match the exact object design, materials, and form factor of the reference image.\n' : ''}Soft three-point studio lighting with subtle natural floor shadow, crisp edges, authentic material texture. Completely isolated object with NO human hands, NO people, and NO split panels.
+${STRICT_NO_TEXT_RULE}`;
 
     await studio.generateBoard({
       boardType: 'OBJECT',
       model: selectedEngine,
-      aspectRatio: '16:9',
+      aspectRatio,
       isFreeTier: isFreeEligible,
-      additionalContext: masterPropPrompt,
+      additionalContext: cleanPropPrompt,
       boardMeta: {
-        name,
-        material,
-        brandStyle: resolvedPropDesc,
+        rawPrompt: true,
+        ...(propName.trim() ? { name: propName.trim() } : {}),
       },
       refImageUrl: '',
       leftProfileRefUrl: '',
@@ -774,6 +780,10 @@ STRICT NEGATIVE EXCLUSIONS: Absolutely NO human hands, NO person holding it, NO 
     studio,
     isGalleryOpen,
     setIsGalleryOpen,
+    aspectRatio,
+    setAspectRatio,
+    exactPromptMode,
+    setExactPromptMode,
     characterSubjectType,
     setCharacterSubjectType,
     hasCharacterPromptInput,

@@ -1,122 +1,58 @@
-import { Film, Camera, Calendar, Sparkles, Sun, Eye, Layers, Package, Cpu } from 'lucide-react';
-
-export const UPCOMING_AVATAR_MODELS = [
-  {
-    id: 'upcoming_model_2',
-    name: 'Model Slot 05',
-    shortName: 'Slot 05',
-    badge: 'Soon',
-    desc: 'Reserved engine slot for upcoming model integration',
-    comingSoon: true,
-  },
-];
-
 export const LOCATION_QUICK_INSPIRATIONS = [
   {
     name: 'Neo-Tokyo Rain Alley',
     prompt:
-      'Rain-soaked asphalt, high-contrast neon signs, steaming street vents, reflective puddles, layered holographic billboards, towering cyberpunk skyscrapers in midnight drizzle',
+      'Rain-soaked asphalt alley at night, reflective puddles, soft neon shop signs, misty street steam, deep architectural perspective',
   },
   {
-    name: 'Brutalist Concrete Hall',
+    name: 'Minimal Concrete Gallery',
     prompt:
-      'Monumental raw concrete monoliths, dramatic raking light cutting through dusty air, geometric angular architecture, vast empty atrium',
+      'Spacious minimalist concrete atrium, tall skylights casting soft natural daylight beams, clean architectural geometry',
   },
   {
-    name: 'Fog-Shrouded Blackwood',
+    name: 'Misty Pine Forest',
     prompt:
-      'Gnarled bare pine trees emerging from heavy white ground fog, cold moonlight piercing damp mist, eerie stillness, mossy boulders',
+      'Tall pine trees emerging from soft morning ground fog, diffused silver daylight filtering through canopy, mossy forest floor',
   },
   {
-    name: 'Tuscan Sunset Terrace',
+    name: 'Sunset Stone Terrace',
     prompt:
-      'Rolling golden hills, cypress trees silhouetted against warm violet-peach sunset, rustic stone terrace with lantern glow, vast panoramic horizon',
+      'Warm limestone terrace overlooking rolling hills at golden hour, soft amber horizon light, calm atmospheric depth',
   },
   {
-    name: 'Sahara Dunes at Dusk',
+    name: 'Desert Dunes at Dusk',
     prompt:
-      'Endless rippling desert sand ridges, low raking warm sunlight, fine blowing dust particles, vast dramatic horizon, complete silence',
-  },
-];
-
-export const LOCATION_STYLES = [
-  {
-    id: 'cinematic',
-    label: 'Cinematic 35mm',
-    desc: 'Panavision anamorphic film stock, organic fine grain, rich shadows',
-    icon: Film,
-  },
-  {
-    id: 'realistic',
-    label: 'Hyperrealistic',
-    desc: 'Ultra-clean digital sensor, razor-sharp architectural clarity',
-    icon: Camera,
-  },
-  {
-    id: 'period70s',
-    label: 'Period 1970s',
-    desc: 'Vintage analog Kodak tone, warm nostalgic roll-off, retro cinema',
-    icon: Calendar,
+      'Rippling desert sand dunes under warm low-angle dusk light, clean horizon line, natural wind-carved ridges',
   },
 ];
 
 export const LOCATION_LIGHTING_CHOICES = [
-  { id: 'auto', label: 'Auto (From Prompt)', icon: Sparkles },
-  { id: 'golden_hour', label: 'Golden Hour', icon: Sun },
-  { id: 'moody_night', label: 'Moody Night', icon: Eye },
-  { id: 'overcast_fog', label: 'Overcast & Fog', icon: Layers },
-];
-
-export const PROP_STYLES = [
-  {
-    id: 'studio',
-    label: 'Studio Product',
-    desc: 'Ultra-clean commercial macro lighting, seamless studio isolation',
-    icon: Package,
-  },
-  {
-    id: 'cinematic',
-    label: 'Movie Prop',
-    desc: 'Production prop, authentic battle-worn patina and subtle wear',
-    icon: Film,
-  },
-  {
-    id: 'scifi',
-    label: 'Sci-Fi Hardware',
-    desc: 'Titanium and carbon composite, glowing LED micro-circuitry',
-    icon: Cpu,
-  },
+  { id: 'auto', label: 'Follow Prompt' },
+  { id: 'daylight', label: 'Natural Daylight' },
+  { id: 'golden_hour', label: 'Golden Hour' },
+  { id: 'moody_night', label: 'Night' },
+  { id: 'overcast_fog', label: 'Soft Overcast' },
 ];
 
 export const PROP_SUGGESTIONS = [
   {
-    name: 'Tactical Blaster',
-    material: 'Matte Black Polymer & Carbon Fiber',
-    desc: 'Sleek modular combat sidearm with integrated red targeting laser',
+    name: 'Tactical Sidearm',
+    desc: 'Sleek matte-black modular sci-fi sidearm with carbon-fiber grip and subtle indicator light',
   },
   {
-    name: 'Vintage 35mm Camera',
-    material: 'Brushed Aluminum & Vulcanite Grip',
-    desc: 'Vintage mechanical rangefinder camera with coated glass 50mm f/1.4 lens',
+    name: 'Brass Compass',
+    desc: 'Weathered antique brass expedition compass with beveled glass dial and engraved housing',
   },
   {
     name: 'Cyber Katana',
-    material: 'Damascus Titanium & G10 Composite',
-    desc: 'Futuristic curved blade with etched micro-circuitry and matte black hilt',
+    desc: 'Curved titanium blade with subtle etched circuitry and wrapped matte-black hilt',
   },
   {
-    name: 'Antique Pocket Watch',
-    material: 'Engraved 18K Yellow Gold & Enamel Dial',
-    desc: 'Victorian open-face pocket watch with exposed tourbillon escapement mechanism',
+    name: 'Leather Satchel',
+    desc: 'Hand-stitched cognac full-grain leather messenger bag with brushed brass buckles',
   },
   {
-    name: 'Vintage Cruiser Bicycle',
-    material: 'Chrome Plating, Sage Enamel & Tan Leather',
-    desc: 'Classic 1960s steel-frame city commuter bicycle with leather sprung saddle',
-  },
-  {
-    name: 'Sci-Fi Holo-Communicator',
-    material: 'Titanium Casing & Holographic Emitter',
-    desc: 'Handheld holographic disk with glowing blue optical projector array',
+    name: 'Holo Communicator',
+    desc: 'Compact brushed-titanium handheld puck emitter with clean glass lens surface',
   },
 ];

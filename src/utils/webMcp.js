@@ -23,9 +23,9 @@ const ZEROLENS_WORKFLOWS = [
   {
     id: 'avatar',
     type: 'studio-route',
-    path: '/avatar-studio',
-    title: 'Avatar Studio',
-    description: 'Design and animate AI characters and talking avatars.'
+    path: '/avatar-character',
+    title: 'Avatar Character',
+    description: 'Create 2K character sheets, location plates, and isolated studio props.'
   },
   {
     id: 'cinematic-studio',

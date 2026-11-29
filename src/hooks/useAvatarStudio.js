@@ -44,7 +44,7 @@ export function useAvatarStudio(userId = 'anon') {
     };
 
     // --- GENERATION ENGINE SELECTION ---
-    const [activeModel, setActiveModel] = useState('gpt2'); // 'gpt2' or 'banana'
+    const [activeModel, setActiveModel] = useState('banana2'); // 'banana2', 'banana', 'seedream5', 'gpt2'
 
     // --- ASPECT RATIO SELECTION ---
     const [aspectRatio, setAspectRatio] = useState('16:9'); // '9:16', '16:9', '1:1'
@@ -280,13 +280,6 @@ export function useAvatarStudio(userId = 'anon') {
         }
 
         const isCharBoard = activeBoard === 'CHARACTER';
-        if (isCharBoard) {
-            const age = (boardMeta.age || '').toString().trim();
-            if (!age) {
-                setError('Age is required to save character.');
-                return;
-            }
-        }
 
         setSaving(true);
         setSavedOk(false);
@@ -295,8 +288,8 @@ export function useAvatarStudio(userId = 'anon') {
             const assetType = isCharBoard ? 'character' : 'image';
             const age = (boardMeta.age || '').toString().trim();
             const assetName = isCharBoard
-                ? `NAME: ${name.toUpperCase()}, AGE: ${age}`
-                : `${name.toUpperCase()} — ${activeBoard} Board`;
+                ? (age ? `${name} (${age})` : name)
+                : `${name} - ${activeBoard}`;
 
             if (supabase) {
                 const { error: dbErr } = await supabase

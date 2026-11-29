@@ -14,12 +14,12 @@ export default function TurntableTopControls({
   }
 
   return (
-    <div className="absolute top-3.5 right-3.5 z-30 flex items-center gap-2 font-sans">
+    <div className="flex items-center gap-2 font-sans">
       {generatedImage ? (
         <button
           type="button"
           onClick={onBackToStage}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-b from-[#1A1F2E] to-[#10141F] hover:from-[#22283B] hover:to-[#151A28] border border-white/[0.14] shadow-[0_3px_0_#05070B,inset_0_1px_0_rgba(255,255,255,0.12)] active:translate-y-[1px] text-xs font-bold text-white transition-all cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#07090D]/90 hover:bg-[#141824] border border-white/[0.12] shadow-[inset_0_2px_6px_rgba(0,0,0,0.85),0_8px_24px_rgba(0,0,0,0.5)] backdrop-blur-xl text-[11px] font-bold text-white transition-colors cursor-pointer"
         >
           <ArrowLeft className="size-3.5 text-[#D5FF40]" />
           <span>Back to Stage</span>

@@ -333,7 +333,7 @@ export default function createRouter(deps) {
                 
             }
 
-            const { imageBase64, maskBase64, prompt, referenceImage, userId, model = 'gemini' } = req.body;
+            const { imageBase64, maskBase64, openaiMaskBase64, prompt, referenceImage, userId, model = 'gemini' } = req.body;
             if (!imageBase64 || !maskBase64) {
                 return res.status(400).json({ error: 'Base image and mask image are required.' });
             }
@@ -550,7 +550,9 @@ export default function createRouter(deps) {
                 console.log(`[Inpaint] Calling OpenAI edit API with model: ${targetModel}...`);
 
                 const imageFile = await toFile(imageBuffer, 'image.png');
-                const maskFile = await toFile(maskBuffer, 'mask.png');
+                // OpenAI needs an RGBA mask where transparent pixels = edit region
+                const oaiMaskBuffer = openaiMaskBase64 ? await toBuffer(openaiMaskBase64) : maskBuffer;
+                const maskFile = await toFile(oaiMaskBuffer, 'mask.png', { type: 'image/png' });
 
                 const imagesList = [imageFile];
                 if (referenceImage) {

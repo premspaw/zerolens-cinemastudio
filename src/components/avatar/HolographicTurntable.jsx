@@ -2,13 +2,45 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, FolderPlus, Check, CheckCircle2, Loader2 } from 'lucide-react';
 import { InpaintEditor } from '../common/InpaintEditor';
-import { resolveUrl } from '../../config/apiConfig';
+import { resolveUrl, getApiUrl } from '../../config/apiConfig';
+import { AvatarStudioHeader } from '../avatarStudio/components/AvatarStudioHeader';
 import { useTurntableState } from './turntable/hooks/useTurntableState';
 import TurntableTopControls from './turntable/components/TurntableTopControls';
 import TurntableLoadingState from './turntable/components/TurntableLoadingState';
 import TurntableGeneratedView from './turntable/components/TurntableGeneratedView';
 import TurntableStageViews from './turntable/components/TurntableStageViews';
 import TurntablePromptFooter from './turntable/components/TurntablePromptFooter';
+
+function triggerDirectImageDownload(rawUrl, rawName = 'character-sheet') {
+  if (!rawUrl) return;
+  const cleanSlug =
+    String(rawName || 'character-sheet')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'character-sheet';
+  const filename = `zerolens-${cleanSlug}-${Date.now()}.png`;
+
+  if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) {
+    const a = document.createElement('a');
+    a.href = rawUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return;
+  }
+
+  const downloadUrl = getApiUrl(
+    `/api/proxy-image?url=${encodeURIComponent(rawUrl)}&download=${encodeURIComponent(filename)}`
+  );
+  const a = document.createElement('a');
+  a.href = downloadUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
 
 export default function HolographicTurntable({
   generating,
@@ -22,6 +54,13 @@ export default function HolographicTurntable({
   savedToProjectBoxOk = false,
   activeProjectTitle = '',
   onOpenProjectBox,
+  cloudProjects = [],
+  activeCloudProject = null,
+  onSelectCloudProject,
+  projectAssetCount = 0,
+  setIsGalleryOpen,
+  galleryCount = 0,
+  userCredits = 0,
   setGeneratedImage,
   setActivePrompt,
   userId = 'anon',
@@ -42,15 +81,12 @@ export default function HolographicTurntable({
     promptOpen,
     setPromptOpen,
     statusIndex,
-    tilt,
     activeStatuses,
     activeOrbitCards,
     cardCount,
     handlePrevCard,
     handleNextCard,
     copyPrompt,
-    handleMouseMove,
-    handleMouseLeave,
   } = useTurntableState({
     generating,
     generatedImage,
@@ -105,63 +141,53 @@ export default function HolographicTurntable({
     }
   };
 
+  const handleDownloadCard = (char) => {
+    if (!char?.image) return;
+    triggerDirectImageDownload(char.rawUrl || char.image, char.name);
+  };
+
   const modalFieldLabel =
     effectiveCategory === 'location'
-      ? 'Location Name (Optional)'
+      ? 'Location Name'
       : effectiveCategory === 'prop'
-      ? 'Prop Name (Optional)'
-      : 'Character Name (Optional)';
+      ? 'Prop Name'
+      : 'Character Name';
 
   return (
-    <div className="flex-1 flex flex-col rounded-3xl overflow-hidden relative min-h-[500px] bg-gradient-to-b from-[#111520] via-[#0B0E15] to-[#06080D] border border-white/[0.1] shadow-[0_24px_70px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)] select-none font-sans">
-      {/* Main 3D Stage Viewport */}
-      <div
-        className="flex-1 flex flex-col items-center justify-center relative overflow-hidden p-3 sm:p-5"
-        style={{ perspective: '1400px' }}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-      >
-        {/* 3D Perspective Studio Floor Grid + Overhead Rim Spotlight */}
-        <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
-          <div
-            className="absolute -top-28 left-1/2 -translate-x-1/2 w-[680px] h-[300px] rounded-full opacity-75"
-            style={{
-              background:
-                'radial-gradient(ellipse at center, rgba(213,255,64,0.14) 0%, rgba(0,255,135,0.04) 45%, transparent 72%)',
-            }}
-          />
-
-          <div
-            className="absolute inset-x-[-25%] bottom-[-32%] h-[72%] opacity-[0.16]"
-            style={{
-              transform: 'perspective(760px) rotateX(68deg)',
-              backgroundImage:
-                'linear-gradient(to right, rgba(213,255,64,0.38) 1px, transparent 1px), linear-gradient(to bottom, rgba(213,255,64,0.28) 1px, transparent 1px)',
-              backgroundSize: '56px 56px',
-              maskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
-              WebkitMaskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
-            }}
-          />
-
-          <div
-            className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[420px] sm:w-[560px] h-[96px] rounded-full border border-[#D5FF40]/20 shadow-[0_0_50px_rgba(213,255,64,0.08),inset_0_0_30px_rgba(213,255,64,0.08)]"
-            style={{ transform: 'rotateX(72deg)' }}
+    <div className="flex-1 flex flex-col rounded-3xl overflow-hidden relative min-h-0 bg-gradient-to-b from-[#111520] via-[#0B0E15] to-[#06080D] border border-white/[0.1] shadow-[0_24px_70px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)] select-none font-sans">
+      {/* Unified Overlay Bar Inside the Big Stage Box (Left: Project Box / History / Shorts · Right: 3D Deck / Grid Wall / Spotlight) */}
+      <div className="absolute top-3.5 inset-x-3.5 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="pointer-events-auto">
+          <AvatarStudioHeader
+            part="actions"
+            activeMode={activeMode}
+            onOpenProjectBox={onOpenProjectBox}
+            cloudProjects={cloudProjects}
+            activeCloudProject={activeCloudProject}
+            onSelectCloudProject={onSelectCloudProject}
+            projectAssetCount={projectAssetCount}
+            setIsGalleryOpen={setIsGalleryOpen}
+            galleryCount={galleryCount}
+            userCredits={userCredits}
           />
         </div>
 
-        {/* Top Stage Controls */}
-        <TurntableTopControls
-          generatedImage={generatedImage}
-          onBackToStage={() => {
-            setInspectedCategory(null);
-            setGeneratedImage('');
-          }}
-          stageView={stageView}
-          setStageView={setStageView}
-          cardCount={activeOrbitCards.length}
-        />
+        <div className="pointer-events-auto ml-auto">
+          <TurntableTopControls
+            generatedImage={generatedImage}
+            onBackToStage={() => {
+              setInspectedCategory(null);
+              setGeneratedImage('');
+            }}
+            stageView={stageView}
+            setStageView={setStageView}
+            cardCount={activeOrbitCards.length}
+          />
+        </div>
+      </div>
 
-        {/* STATE 1: Active Generation in Progress */}
+      {/* Main Stage Viewport */}
+      <div className="flex-1 flex flex-col items-center justify-center relative overflow-hidden p-3 sm:p-5 pt-16 sm:pt-16 min-h-0">
         {generating && (
           <TurntableLoadingState
             activeMode={activeMode}
@@ -170,14 +196,12 @@ export default function HolographicTurntable({
           />
         )}
 
-        {/* STATE 2: Finished / Inspected Asset on 3D Pedestal */}
         {!generating && generatedImage && (
           <TurntableGeneratedView
             generatedImage={generatedImage}
             activeMode={activeMode}
             effectiveCategory={effectiveCategory}
             defaultSaveName={defaultSaveName}
-            tilt={tilt}
             setIsExpanded={setIsExpanded}
             setInpaintOpen={setInpaintOpen}
             saveToProjectBox={saveToProjectBox}
@@ -189,7 +213,6 @@ export default function HolographicTurntable({
           />
         )}
 
-        {/* STATE 3: 3D Stage & User Creations */}
         {!generating && !generatedImage && (
           <TurntableStageViews
             stageView={stageView}
@@ -201,13 +224,13 @@ export default function HolographicTurntable({
             handlePrevCard={handlePrevCard}
             handleNextCard={handleNextCard}
             onSelectCard={handleSelectCard}
+            onDownloadCard={handleDownloadCard}
             onOpenProjectBox={onOpenProjectBox}
             onOpenGallery={onOpenGallery}
           />
         )}
       </div>
 
-      {/* Error Banner & Collapsible Prompt */}
       <TurntablePromptFooter
         error={error}
         generating={generating}
@@ -218,7 +241,7 @@ export default function HolographicTurntable({
         copyPrompt={copyPrompt}
       />
 
-      {/* Full-Screen Master Canvas Inspection Modal */}
+      {/* Fullscreen Preview */}
       <AnimatePresence>
         {isExpanded && generatedImage && (
           <motion.div
@@ -226,14 +249,13 @@ export default function HolographicTurntable({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setIsExpanded(false)}
-            className="fixed inset-0 z-50 bg-black/95 backdrop-blur-2xl flex flex-col items-center justify-center p-4 sm:p-8 gap-4 overflow-hidden select-auto"
+            className="fixed inset-0 z-50 bg-black/95 backdrop-blur-xl flex flex-col items-center justify-center p-4 sm:p-8 gap-4 overflow-hidden select-auto"
           >
             <button
               type="button"
               onClick={() => setIsExpanded(false)}
               aria-label="Close fullscreen preview"
-              className="absolute top-5 right-5 size-10 rounded-xl bg-white/10 hover:bg-[#D5FF40] text-white hover:text-[#090B0F] flex items-center justify-center transition-colors z-50 border border-white/20 shadow-2xl cursor-pointer"
-              title="Close Fullscreen"
+              className="absolute top-5 right-5 size-10 rounded-xl bg-white/10 hover:bg-[#D5FF40] text-white hover:text-[#0A0B0E] flex items-center justify-center transition-colors z-50 border border-white/15 cursor-pointer"
             >
               <X className="size-5" />
             </button>
@@ -245,11 +267,10 @@ export default function HolographicTurntable({
               <img
                 src={resolveUrl(generatedImage)}
                 alt="Full resolution generated asset"
-                className="max-w-full max-h-[78dvh] w-auto h-auto object-contain rounded-2xl border border-white/20 shadow-[0_0_100px_rgba(213,255,64,0.15)]"
+                className="max-w-full max-h-[80dvh] w-auto h-auto object-contain rounded-xl border border-white/15"
               />
             </div>
 
-            {/* Bottom Save-to-Project Bar inside Fullscreen Inspect */}
             <div
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-xl flex flex-col items-center gap-2 z-50"
@@ -262,24 +283,24 @@ export default function HolographicTurntable({
                     saveToProjectBox?.(generatedImage, chosen, effectiveCategory);
                     setModalShowSavePrompt(false);
                   }}
-                  className="w-full rounded-2xl border border-[#D5FF40]/50 bg-[#0E121B]/95 p-2.5 flex flex-col sm:flex-row sm:items-center gap-2 shadow-2xl"
+                  className="w-full rounded-xl border border-[#D5FF40]/45 bg-[#12151E] p-2.5 flex flex-col sm:flex-row sm:items-center gap-2"
                 >
-                  <label className="text-[11px] font-bold text-[#D5FF40] shrink-0 px-1">
-                    {modalFieldLabel}:
+                  <label className="text-xs font-semibold text-[#D5FF40] shrink-0 px-1">
+                    {modalFieldLabel}
                   </label>
                   <input
                     type="text"
                     autoFocus
                     value={modalSaveName}
                     onChange={(e) => setModalSaveName(e.target.value)}
-                    placeholder={`Default: ${defaultSaveName}`}
-                    className="flex-1 min-w-0 bg-[#07090D] border border-white/[0.14] rounded-xl px-3 py-1.5 text-xs text-white placeholder:text-[#7E8596] focus:outline-none focus:border-[#D5FF40]"
+                    placeholder={defaultSaveName}
+                    className="flex-1 min-w-0 bg-[#08090D] border border-white/[0.12] rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-[#7E828E] focus:outline-none focus:border-[#D5FF40]"
                   />
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="submit"
                       disabled={savingToProjectBox}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl bg-gradient-to-b from-[#E5FF73] to-[#C8F135] px-3.5 py-1.5 text-xs font-extrabold text-[#090B0F] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#D5FF40] px-3.5 py-1.5 text-xs font-bold text-[#0A0B0E] cursor-pointer"
                     >
                       {savingToProjectBox ? (
                         <Loader2 className="size-3.5 animate-spin" />
@@ -291,7 +312,8 @@ export default function HolographicTurntable({
                     <button
                       type="button"
                       onClick={() => setModalShowSavePrompt(false)}
-                      className="size-8 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-white flex items-center justify-center cursor-pointer"
+                      aria-label="Cancel"
+                      className="size-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-white flex items-center justify-center cursor-pointer"
                     >
                       <X className="size-3.5" />
                     </button>
@@ -302,10 +324,10 @@ export default function HolographicTurntable({
                   type="button"
                   disabled={savingToProjectBox || savedToProjectBoxOk}
                   onClick={() => setModalShowSavePrompt(true)}
-                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                     savedToProjectBoxOk
                       ? 'bg-emerald-500/20 border border-emerald-400/50 text-[#00FF87]'
-                      : 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] hover:brightness-105 text-[#090B0F] shadow-[0_3px_0_#6E8B10]'
+                      : 'bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E]'
                   }`}
                 >
                   {savedToProjectBoxOk ? (
@@ -327,14 +349,13 @@ export default function HolographicTurntable({
         )}
       </AnimatePresence>
 
-      {/* Inpaint Brush Editor Modal */}
+      {/* Brush Retouch Modal — passes both onDone and onSave */}
       {inpaintOpen && generatedImage && (
         <InpaintEditor
-          isOpen={inpaintOpen}
           onClose={() => setInpaintOpen(false)}
           imageUrl={generatedImage}
           userId={userId}
-          onSave={(newImgUrl) => {
+          onDone={(newImgUrl) => {
             setGeneratedImage(newImgUrl);
             setInpaintOpen(false);
           }}

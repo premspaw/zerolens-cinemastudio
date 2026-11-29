@@ -1,4 +1,5 @@
 import express from 'express';
+import { GoogleGenAI } from '@google/genai';
 import {fetchAllowedProxyResource} from '../utils/safeProxy.js';
 import { v4 as uuidv4 } from 'uuid';
 import fetch from 'node-fetch';
@@ -112,10 +113,11 @@ export default function createRouter(deps) {
                 return res.status(400).json({ error: 'Board type is required.' });
             }
 
-            // 1. Charge credits conditionally (5 credits for Nano Banana Pro, 2 for Nano Banana 2, 3 for GPT Image 2)
-            const isBananaPro = model === 'banana' || model === 'banana-pro';
-            const isBanana2 = model === 'banana2' || model === 'banana-2' || model === 'nb2' || model === 'nano-banana-2-lite';
+            // 1. Charge credits conditionally (5 credits for Nano Banana Pro, 2 for Nano Banana 2.1, 3 for GPT Image 2)
+            const isBananaPro = model === 'banana' || model === 'banana-pro' || model === 'gemini-3-pro-image-preview';
+            const isBanana2 = model === 'banana2' || model === 'banana-2' || model === 'nb2' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1' || model === 'nano-banana-2-lite';
             const isSeedream = model === 'seedream5' || model === 'seedream-5-pro';
+            const isRawPrompt = boardType === 'CUSTOM' || Boolean(boardMeta?.rawPrompt);
             const requiredCredits = isSeedream ? 4 : isBananaPro ? 5 : isBanana2 ? 2 : 3;
 
             const seedreamRefs = [refImageUrl, leftProfileRefUrl, rightProfileRefUrl, wardrobeRefUrl, propRefUrl]
@@ -143,7 +145,7 @@ export default function createRouter(deps) {
 
             // 2. Build the master prompt
             let prompt = buildBoardPrompt(boardType, additionalContext, model, boardMeta);
-            if (!hasRefImage) {
+            if (!hasRefImage && !isRawPrompt) {
                 // Remove reference image requirements/mentions in prompt templates
                 prompt = prompt
                     .replace(/Use the uploaded image\(s\) as the ONLY identity reference\./gi, '')
@@ -164,16 +166,19 @@ export default function createRouter(deps) {
                     .replace(/uploaded references/gi, 'description parameters')
                     .replace(/uploaded reference/gi, 'description parameters')
                     .replace(/uploaded image/gi, 'description')
-                    .replace(/# IDENTITY LOCK[\s\S]*?(?=##|$)/gi, '') // Remove identity lock details if no reference photo is uploaded
+                    .replace(/# IDENTITY LOCK[\s\S]*?(?=##|$)/gi, '')
                     .replace(/## FACE ANALYSIS[\s\S]*?(?=##|$)/gi, '')
                     .replace(/## IDENTITY CONSISTENCY[\s\S]*?(?=##|$)/gi, '')
                     .replace(/## MULTI-REFERENCE MODE[\s\S]*?(?=##|$)/gi, '')
                     .replace(/## PRIORITY ORDER[\s\S]*?(?=IDENTITY LOCK:|$)/gi, '')
                     .replace(/IDENTITY LOCK: MAXIMUM \| FACIAL CONSISTENCY: 100% \| CHARACTER CONSISTENCY: 100% \| NO IDENTITY DRIFT \| NO BEAUTIFICATION \| NO FACE REINTERPRETATION/gi, '');
             }
-            if (aspectRatio && aspectRatio !== '1:1') {
-                prompt += `\n\nEnsure the final output has a composition matching a ${aspectRatio} widescreen cinematic aspect ratio.`;
+            if (!isRawPrompt && aspectRatio && aspectRatio !== '1:1') {
+                prompt += `\n\nCompose cleanly for a ${aspectRatio} aspect ratio with strictly NO text, NO captions, NO banners, and NO labels on the image.`;
             }
+
+            // Enforce clean text-free output at the model instruction layer without polluting the user's saved/displayed prompt
+            const modelPrompt = `${prompt}\n\nIMPORTANT: Do NOT render any text, words, letters, numbers, captions, banners, camera/lens labels, titles, or watermarks anywhere on the image.`;
 
             console.log(`[Avatar Board] Assembled Prompt for ${boardType} [${model}] [Aspect: ${aspectRatio}]: \n"${prompt.substring(0, 150)}..."`);
 
@@ -196,7 +201,7 @@ export default function createRouter(deps) {
                 const hfAllowedRatios = ['auto', '1:1', '4:3', '16:9', '3:2', '21:9', '3:4', '9:16', '2:3'];
                 const targetKieRatio = kieAllowedRatios.includes(aspectRatio) ? aspectRatio : '16:9';
                 const targetHfRatio = hfAllowedRatios.includes(aspectRatio) ? aspectRatio : '16:9';
-                const cleanSeedreamPrompt = String(prompt || '').trim().slice(0, 4900);
+                const cleanSeedreamPrompt = String(modelPrompt || '').trim().slice(0, 4900);
                 if (cleanSeedreamPrompt.length < 4) {
                     throw new Error('Please enter a prompt description (at least 4 characters) for Seedream 5.0 Pro.');
                 }
@@ -316,14 +321,23 @@ export default function createRouter(deps) {
                 r2Url = await storageService.uploadToGCS(sdBuffer, outputFileName, 'image/png');
             } else if (isBananaPro || isBanana2) {
                 const apiKey = await resolveGoogleApiKey(req, userId, true);
-                const activeModel = isBananaPro ? 'gemini-3-pro-image-preview' : 'gemini-nano-banana-2.1';
+                const isLiteModel = model === 'nano-banana-2-lite' || model === 'nb2-lite';
+                const activeModel = isBananaPro
+                    ? 'gemini-3-pro-image-preview'
+                    : isLiteModel
+                    ? 'gemini-3.1-flash-lite-image'
+                    : 'gemini-nano-banana-2.1';
+                const targetImageSize = isLiteModel ? '1K' : '2K';
+                const resolvedAspectRatio = ['1:1', '16:9', '9:16', '3:4', '4:3'].includes(aspectRatio)
+                    ? aspectRatio
+                    : '16:9';
 
                 const imageParts = [];
                 const urlsToFetch = [];
                 if (refImageUrl) urlsToFetch.push({ type: boardType === 'LOCATION' ? 'location atmosphere' : boardType === 'OBJECT' ? 'prop reference' : 'character likeness', url: refImageUrl });
-                if (leftProfileRefUrl && boardType === 'CHARACTER') urlsToFetch.push({ type: 'left profile likeness', url: leftProfileRefUrl });
-                if (rightProfileRefUrl && boardType === 'CHARACTER') urlsToFetch.push({ type: 'right profile likeness', url: rightProfileRefUrl });
-                if (wardrobeRefUrl && boardType === 'CHARACTER') urlsToFetch.push({ type: 'wardrobe reference', url: wardrobeRefUrl });
+                if (leftProfileRefUrl && (boardType === 'CHARACTER' || boardType === 'CUSTOM')) urlsToFetch.push({ type: 'left profile likeness', url: leftProfileRefUrl });
+                if (rightProfileRefUrl && (boardType === 'CHARACTER' || boardType === 'CUSTOM')) urlsToFetch.push({ type: 'right profile likeness', url: rightProfileRefUrl });
+                if (wardrobeRefUrl && (boardType === 'CHARACTER' || boardType === 'CUSTOM')) urlsToFetch.push({ type: 'wardrobe reference', url: wardrobeRefUrl });
                 if (propRefUrl) urlsToFetch.push({ type: 'prop reference', url: propRefUrl });
 
                 await Promise.all(urlsToFetch.map(async (item) => {
@@ -336,31 +350,33 @@ export default function createRouter(deps) {
                     }
                 }));
 
-                // Prepend visual anchoring guidelines tailored to the active production mode
-                let multiRefNotes = '';
-                if (boardType === 'LOCATION') {
-                    if (refImageUrl) multiRefNotes += `- The reference image represents the architectural style, environmental atmosphere, lighting mood, and color grade of the location.\n`;
-                } else if (boardType === 'OBJECT') {
-                    if (propRefUrl || refImageUrl) multiRefNotes += `- The reference image represents the product prop design, materials, geometry, and surface finishes.\n`;
-                } else {
-                    if (refImageUrl) multiRefNotes += `- The main face image represents the character's facial likeness, identity, and features from the front.\n`;
-                    if (leftProfileRefUrl) multiRefNotes += `- The left profile image represents the character's facial likeness and features from the left profile side.\n`;
-                    if (rightProfileRefUrl) multiRefNotes += `- The right profile image represents the character's facial likeness and features from the right profile side.\n`;
-                    if (wardrobeRefUrl) multiRefNotes += `- The wardrobe reference image represents the wardrobe/outfit styling, garments, and details.\n`;
-                    if (propRefUrl) multiRefNotes += `- The prop reference image represents key prop/accessory design and detailing.\n`;
-                }
-
-                if (multiRefNotes) {
+                // Only prepend reference anchoring notes for guided (non-raw) prompts
+                if (!isRawPrompt) {
+                    let multiRefNotes = '';
                     if (boardType === 'LOCATION') {
-                        prompt = `[Visual Atmosphere Reference Notes:\n${multiRefNotes}Match the architectural styling, environmental lighting, and aesthetic mood of the reference image for this cinematic location scene. The scene must be completely empty, vacant, and deserted with NO humans or people present.]\n\n${prompt}`;
+                        if (refImageUrl) multiRefNotes += `- The reference image represents the architectural style, environmental atmosphere, lighting mood, and color grade of the location.\n`;
                     } else if (boardType === 'OBJECT') {
-                        prompt = `[Visual Prop Reference Notes:\n${multiRefNotes}Match the prop design, materials, and form factor of the reference image. Remember: isolated on a neutral light gray studio background, no text, no hands.]\n\n${prompt}`;
+                        if (propRefUrl || refImageUrl) multiRefNotes += `- The reference image represents the product prop design, materials, geometry, and surface finishes.\n`;
                     } else {
-                        prompt = `[Dynamic Visual Source Anchoring Guidelines:\n${multiRefNotes}Please visually synthesize all provided reference images seamlessly while maintaining the character identity (matching profile angles if provided), outfit, and prop aesthetics exactly as pictured in the respective reference images across all turnaround panels.]\n\n${prompt}`;
+                        if (refImageUrl) multiRefNotes += `- The main face image represents the character's facial likeness, identity, and features from the front.\n`;
+                        if (leftProfileRefUrl) multiRefNotes += `- The left profile image represents the character's facial likeness and features from the left profile side.\n`;
+                        if (rightProfileRefUrl) multiRefNotes += `- The right profile image represents the character's facial likeness and features from the right profile side.\n`;
+                        if (wardrobeRefUrl) multiRefNotes += `- The wardrobe reference image represents the wardrobe/outfit styling, garments, and details.\n`;
+                        if (propRefUrl) multiRefNotes += `- The prop reference image represents key prop/accessory design and detailing.\n`;
+                    }
+
+                    if (multiRefNotes) {
+                        if (boardType === 'LOCATION') {
+                            prompt = `[Visual Atmosphere Reference Notes:\n${multiRefNotes}Match the architectural styling, environmental lighting, and aesthetic mood of the reference image for this location scene. Keep the scene empty with no people and no text.]\n\n${prompt}`;
+                        } else if (boardType === 'OBJECT') {
+                            prompt = `[Visual Prop Reference Notes:\n${multiRefNotes}Match the prop design, materials, and form factor of the reference image. Isolated on a neutral light gray studio background with no text or hands.]\n\n${prompt}`;
+                        } else {
+                            prompt = `[Dynamic Visual Source Anchoring Guidelines:\n${multiRefNotes}Maintain the exact character identity, outfit, and prop aesthetics shown in the reference images across all panels, with zero text or labels.]\n\n${prompt}`;
+                        }
                     }
                 }
 
-                const parts = [...imageParts, { text: prompt }];
+                const parts = [...imageParts, { text: modelPrompt }];
 
                 const safetySettings = [
                     { category: "HARM_CATEGORY_IMAGE_HATE", threshold: "OFF" },
@@ -376,35 +392,75 @@ export default function createRouter(deps) {
                 const generationBody = JSON.stringify({
                     contents: [{ role: 'user', parts }],
                     safetySettings,
-                    generationConfig: { 
-                        responseModalities: ["IMAGE", "TEXT"],
+                    generationConfig: {
+                        maxOutputTokens: 8192,
+                        responseModalities: ["TEXT", "IMAGE"],
                         imageConfig: {
-                            aspectRatio: aspectRatio === '1:1' ? '1:1' : aspectRatio === '16:9' ? '16:9' : aspectRatio === '9:16' ? '9:16' : '1:1',
-                            imageSize: isBananaPro ? '2K' : '1K'
-                        },
-                        thinkingConfig: {
-                            thinkingLevel: "MINIMAL"
+                            aspectRatio: resolvedAspectRatio,
+                            imageSize: targetImageSize,
+                            personGeneration: "ALLOW_ALL"
                         }
                     }
                 });
 
-                // Helper to perform the call against Vertex AI or AI Studio
+                let b64 = null;
+                let result = null;
+                const tokenCheck = await getVertexToken().catch(() => null);
+                const canUseVertex = Boolean(VERTEX_KEY || apiKey === 'VERTEX_AI_CLIENT' || tokenCheck);
+                const studioKey = (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || process.env.VITE_GOOGLE_API_KEY);
+
+                // 1. Primary: Vertex AI GoogleGenAI SDK (supports true 2K imageSize on gemini-nano-banana-2.1 & gemini-3-pro-image-preview)
+                if (canUseVertex && VERTEX_PROJECT_ID) {
+                    try {
+                        const authOptions = {};
+                        if (VERTEX_KEY) {
+                            if (typeof VERTEX_KEY === 'string') authOptions.keyFilename = VERTEX_KEY;
+                            else authOptions.credentials = VERTEX_KEY;
+                        }
+                        const ai = new GoogleGenAI({
+                            vertexai: true,
+                            project: VERTEX_PROJECT_ID,
+                            location: 'global',
+                            googleAuthOptions: authOptions
+                        });
+                        console.log(`[Avatar Board] [Vertex AI SDK PRIMARY] Calling ${activeModel} (location: global, aspectRatio: ${resolvedAspectRatio}, imageSize: ${targetImageSize})`);
+                        const sdkResp = await ai.models.generateContent({
+                            model: activeModel,
+                            contents: [{ role: 'user', parts }],
+                            config: {
+                                maxOutputTokens: 8192,
+                                temperature: 1,
+                                topP: 0.95,
+                                safetySettings,
+                                responseModalities: ['TEXT', 'IMAGE'],
+                                imageConfig: {
+                                    aspectRatio: resolvedAspectRatio,
+                                    imageSize: targetImageSize,
+                                    personGeneration: 'ALLOW_ALL'
+                                }
+                            }
+                        });
+                        result = sdkResp;
+                        b64 = sdkResp?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData?.data || null;
+                    } catch (sdkErr) {
+                        console.warn(`[Avatar Board] [Vertex AI SDK] ${activeModel} failed (${sdkErr.message}), trying REST endpoint...`);
+                    }
+                }
+
+                // Helper for direct REST fallback (Vertex AI v1beta1 or Google AI Studio)
                 const executeGeneration = async (useVertex) => {
                     let ep = '';
                     const hdrs = { 'Content-Type': 'application/json' };
                     if (useVertex) {
                         const token = await getVertexToken();
                         if (!token) throw new Error('Vertex AI authentication token could not be acquired.');
-                        // Vertex AI hosts gemini-nano-banana-2.1 at location: global
-                        const vertexModel = 'gemini-nano-banana-2.1';
-                        ep = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vertexModel}:generateContent`;
+                        ep = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${activeModel}:generateContent`;
                         hdrs['Authorization'] = `Bearer ${token}`;
-                        console.log(`[Avatar Board] [Vertex AI PRIMARY] Calling model ${vertexModel} (location: global, 2K)`);
+                        console.log(`[Avatar Board] [Vertex AI REST] Calling model ${activeModel} (location: global, imageSize: ${targetImageSize})`);
                     } else {
-                        const studioKey = (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || process.env.VITE_GOOGLE_API_KEY);
                         if (!studioKey) throw new Error('No Google AI Studio API key configured.');
-                        ep = `https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-2.1:generateContent?key=${studioKey}`;
-                        console.log(`[Avatar Board] [AI Studio FALLBACK] Calling model gemini-nano-banana-2.1 via API Key`);
+                        ep = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${studioKey}`;
+                        console.log(`[Avatar Board] [AI Studio FALLBACK] Calling model ${activeModel} (imageSize: ${targetImageSize})`);
                     }
 
                     const resp = await fetch(ep, {
@@ -416,51 +472,45 @@ export default function createRouter(deps) {
                     return { ok: resp.ok, status: resp.status, data: resJson };
                 };
 
-                let result = null;
-                const tokenCheck = await getVertexToken().catch(() => null);
-                const canUseVertex = Boolean(VERTEX_KEY || apiKey === 'VERTEX_AI_CLIENT' || tokenCheck);
-                const studioKey = (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || process.env.VITE_GOOGLE_API_KEY);
-
-                // 1. Try Vertex AI first whenever credentials exist
-                if (canUseVertex) {
-                    try {
-                        const res = await executeGeneration(true);
-                        if (res.ok && res.data?.candidates?.[0]?.content?.parts?.some(p => p.inlineData)) {
-                            result = res.data;
-                        } else {
-                            console.warn('[Avatar Board] Vertex AI generation response not successful:', JSON.stringify(res.data).slice(0, 300));
-                            // Fallback to AI Studio if available
-                            if (studioKey) {
-                                console.log('[Avatar Board] Attempting fallback to Google AI Studio...');
-                                const studioRes = await executeGeneration(false);
-                                if (studioRes.ok) result = studioRes.data;
-                                else result = res.data; // keep vertex error if both fail
-                            } else {
+                // 2. Fallback: Vertex REST -> AI Studio REST if SDK didn't yield inlineData
+                if (!b64) {
+                    if (canUseVertex) {
+                        try {
+                            const res = await executeGeneration(true);
+                            if (res.ok && res.data?.candidates?.[0]?.content?.parts?.some(p => p.inlineData)) {
                                 result = res.data;
+                            } else {
+                                console.warn('[Avatar Board] Vertex AI REST response not successful:', JSON.stringify(res.data).slice(0, 300));
+                                if (studioKey) {
+                                    console.log('[Avatar Board] Attempting fallback to Google AI Studio...');
+                                    const studioRes = await executeGeneration(false);
+                                    if (studioRes.ok) result = studioRes.data;
+                                    else if (!result) result = res.data;
+                                } else if (!result) {
+                                    result = res.data;
+                                }
+                            }
+                        } catch (vertexErr) {
+                            console.warn('[Avatar Board] Vertex AI REST invocation error:', vertexErr.message);
+                            if (studioKey) {
+                                const studioRes = await executeGeneration(false);
+                                result = studioRes.data;
+                            } else if (!result) {
+                                throw vertexErr;
                             }
                         }
-                    } catch (vertexErr) {
-                        console.warn('[Avatar Board] Vertex AI invocation error:', vertexErr.message);
-                        if (studioKey) {
-                            console.log('[Avatar Board] Falling back to Google AI Studio after Vertex exception...');
-                            const studioRes = await executeGeneration(false);
-                            result = studioRes.data;
-                        } else {
-                            throw vertexErr;
-                        }
+                    } else if (studioKey) {
+                        console.log('[Avatar Board] Vertex credentials not found in env, attempting Google AI Studio...');
+                        const studioRes = await executeGeneration(false);
+                        result = studioRes.data;
                     }
-                } else {
-                    // 2. Vertex credentials not found on this server, try AI Studio
-                    console.log('[Avatar Board] Vertex credentials not found in env, attempting Google AI Studio...');
-                    const studioRes = await executeGeneration(false);
-                    result = studioRes.data;
                 }
 
-                if (!result) {
+                if (!result && !b64) {
                     throw new Error("Failed to receive generation response from either Vertex AI or AI Studio.");
                 }
 
-                if (result.promptFeedback?.blockReason) {
+                if (!b64 && result?.promptFeedback?.blockReason) {
                     const reason = result.promptFeedback.blockReason;
                     console.error('[Avatar Board] Google API prompt feedback block:', JSON.stringify(result.promptFeedback));
                     if (reason === 'OTHER') {
@@ -470,15 +520,17 @@ export default function createRouter(deps) {
                     }
                 }
 
-                const candidate = result.candidates?.[0];
-                if (candidate && candidate.finishReason === 'SAFETY') {
+                const candidate = result?.candidates?.[0];
+                if (!b64 && candidate && candidate.finishReason === 'SAFETY') {
                     throw new Error("SAFETY_REFUSAL: The creative prompt was blocked by safety filters.");
                 }
 
-                const b64 = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+                if (!b64) {
+                    b64 = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+                }
                 if (!b64) {
                     console.error('[Avatar Board] Google API error response:', JSON.stringify(result));
-                    throw new Error(result.error?.message || "Google API returned no image candidates");
+                    throw new Error(result?.error?.message || "Google API returned no image candidates");
                 }
 
                 const buffer = Buffer.from(b64, 'base64');
@@ -490,8 +542,8 @@ export default function createRouter(deps) {
                 // Trigger GPT Image 2 image generation (Force official client to prevent OpenRouter proxying)
                 const openai = getOpenAIClient(true);
                 
-                 // Prepend visual likeness/subject description for GPT Image 2 if any reference photo is provided
-                 if (boardType === 'CHARACTER' && (refImageUrl || leftProfileRefUrl || rightProfileRefUrl || wardrobeRefUrl || propRefUrl)) {
+                 // Prepend visual likeness/subject description for GPT Image 2 if any reference photo is provided (guided mode only)
+                 if (!isRawPrompt && boardType === 'CHARACTER' && (refImageUrl || leftProfileRefUrl || rightProfileRefUrl || wardrobeRefUrl || propRefUrl)) {
                     try {
                         console.log('[Avatar Board] Intercepting gpt-image-2 request to extract character visual details using gpt-4o vision...');
                         
@@ -538,9 +590,9 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                     } catch (visionErr) {
                         console.warn('[Avatar Board] Warning: Failed to extract visual likeness via OpenAI Vision:', visionErr.message);
                     }
-                } else if (boardType === 'LOCATION' && refImageUrl) {
-                    prompt = `[Atmosphere Reference Guidance: Use the architectural mood, lighting, and environmental tone of the attached image as inspiration for the cinematic location. Maintain an empty environment with no people.]\n\n${prompt}`;
-                } else if (boardType === 'OBJECT' && (propRefUrl || refImageUrl)) {
+                } else if (!isRawPrompt && boardType === 'LOCATION' && refImageUrl) {
+                    prompt = `[Atmosphere Reference Guidance: Use the architectural mood, lighting, and environmental tone of the attached image as inspiration for the location. Maintain an empty environment with no people and no text.]\n\n${prompt}`;
+                } else if (!isRawPrompt && boardType === 'OBJECT' && (propRefUrl || refImageUrl)) {
                     prompt = `[Prop Reference Guidance: Use the prop design, materials, and form factor of the attached image. Present isolated on a seamless neutral light gray background with soft floor shadow, no text.]\n\n${prompt}`;
                 }
 
@@ -590,7 +642,7 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                     response = await openai.images.edit({
                         model: 'gpt-image-2',
                         image: imagesList.length > 1 ? imagesList : imageFile,
-                        prompt,
+                        prompt: `${prompt}\n\nIMPORTANT: Do NOT render any text, words, letters, numbers, captions, banners, labels, or watermarks on the image.`,
                         size: gptSize,
                         n: 1
                     });
@@ -598,7 +650,7 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                     console.log('[Avatar Board] Querying OpenAI GPT Image 2 (Generate)...');
                     response = await openai.images.generate({
                         model: 'gpt-image-2',
-                        prompt,
+                        prompt: `${prompt}\n\nIMPORTANT: Do NOT render any text, words, letters, numbers, captions, banners, labels, or watermarks on the image.`,
                         quality: 'high',
                         size: gptSize,
                         n: 1

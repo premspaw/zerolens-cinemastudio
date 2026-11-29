@@ -5,79 +5,45 @@ import {
   Trash,
   TShirt,
   UserCircle,
-  CalendarBlank,
-  Ruler,
   Broom,
   FolderOpen,
-  Cube,
   PawPrint,
   Sparkle,
 } from '@phosphor-icons/react';
+import { isExternalPromptText } from '../hooks/useAvatarStudioState';
+import { cn } from '../../../lib/utils';
 
-function ReferencePedestalCard({
-  title,
-  subtitle,
-  preview,
-  onUpload,
-  onRemove,
-  onPickFromBox,
-  isOutfit = false,
-}) {
+function ReferenceSlot({ title, preview, onUpload, onRemove, isOutfit = false }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between text-xs font-semibold text-[#C0C2B8]">
+      <div className="flex items-center justify-between text-[11px] font-semibold text-[#C0C2B8]">
         <span className="truncate">{title}</span>
-        {preview ? (
-          <CheckCircle weight="fill" className="size-3.5 text-[#00FF87] shrink-0" />
-        ) : (
-          <button
-            type="button"
-            onClick={onPickFromBox}
-            title={`Pick ${title} from Project Box`}
-            className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#D5FF40]/90 hover:text-[#D5FF40] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D5FF40] rounded shrink-0"
-          >
-            <FolderOpen weight="bold" className="size-3" />
-            <span>Box</span>
-          </button>
-        )}
+        {preview && <CheckCircle weight="fill" className="size-3.5 text-[#00FF87] shrink-0" />}
       </div>
 
       {preview ? (
-        <div className="relative w-full h-24 rounded-2xl border border-[#D5FF40]/60 bg-[#07090D] overflow-hidden shadow-[0_6px_18px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.18)] group">
+        <div className="relative w-full h-24 rounded-2xl border border-[#D5FF40]/50 bg-[#08090D] overflow-hidden shadow-[0_6px_18px_rgba(0,0,0,0.6)]">
           <img src={preview} alt={title} className="w-full h-full object-cover" />
-          <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
-          <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onPickFromBox}
-              aria-label={`Replace ${title} from Project Box`}
-              title="Replace from Project Box"
-              className="size-6 rounded-lg bg-black/80 hover:bg-[#D5FF40] text-white hover:text-[#090B0F] border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <FolderOpen weight="bold" className="size-3" />
-            </button>
-            <button
-              type="button"
-              onClick={onRemove}
-              aria-label={`Remove ${title}`}
-              title={`Remove ${title}`}
-              className="size-6 rounded-lg bg-black/80 hover:bg-red-600 text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <Trash weight="bold" className="size-3" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`Remove ${title}`}
+            title={`Remove ${title}`}
+            className="absolute top-1.5 right-1.5 size-6 rounded-lg bg-black/80 hover:bg-red-600 text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <Trash weight="bold" className="size-3" />
+          </button>
         </div>
       ) : (
-        <label className="relative w-full h-24 rounded-2xl bg-gradient-to-b from-[#171B26] to-[#0E1119] hover:from-[#1D2230] hover:to-[#121621] border border-white/[0.09] hover:border-[#D5FF40]/55 shadow-[0_4px_0_#06080C,0_10px_22px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[1px] active:shadow-[0_2px_0_#06080C] flex flex-col items-center justify-center p-2 cursor-pointer transition-all text-center group">
-          <div className="size-8 rounded-xl bg-[#090B10] border border-[#D5FF40]/30 shadow-[inset_0_2px_4px_rgba(0,0,0,0.8),0_2px_8px_rgba(213,255,64,0.12)] text-[#D5FF40] flex items-center justify-center mb-1 group-hover:scale-105 transition-transform">
+        <label className="w-full h-24 rounded-2xl bg-gradient-to-b from-[#1A1E2B] to-[#0F121B] hover:from-[#222738] hover:to-[#131724] border border-white/[0.09] hover:border-[#D5FF40]/55 shadow-[0_4px_0_#06080C,0_10px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.09)] active:translate-y-[1px] active:shadow-[0_2px_0_#06080C] flex flex-col items-center justify-center p-2 cursor-pointer transition-all text-center focus-within:ring-2 focus-within:ring-[#D5FF40]">
+          <div className="size-9 rounded-xl bg-gradient-to-b from-[#E5FF73] to-[#BCE826] text-[#0A0B0E] shadow-[0_3px_0_#6E8B10,inset_0_1px_0_rgba(255,255,255,0.6)] flex items-center justify-center mb-1.5">
             {isOutfit ? (
-              <TShirt weight="duotone" className="size-4" />
+              <TShirt weight="fill" className="size-[18px]" />
             ) : (
-              <CameraPlus weight="duotone" className="size-4" />
+              <CameraPlus weight="fill" className="size-[18px]" />
             )}
           </div>
-          <span className="text-[11px] font-bold text-white leading-tight">{title}</span>
-          <span className="text-[10px] text-[#8E95A8] mt-0.5 leading-tight">{subtitle}</span>
+          <span className="text-[11px] font-bold text-white">Upload</span>
           <input
             type="file"
             accept="image/*"
@@ -93,64 +59,40 @@ function ReferencePedestalCard({
     </div>
   );
 }
-
 const SUBJECT_MODES = [
   { id: 'human', label: 'Person', icon: UserCircle },
-  { id: 'animal', label: 'Animal / Creature', icon: PawPrint },
-  { id: 'custom', label: 'Custom Prompt', icon: Sparkle },
+  { id: 'animal', label: 'Animal', icon: PawPrint },
+  { id: 'custom', label: 'Exact Prompt', icon: Sparkle },
 ];
 
-const QUICK_TAGS_BY_MODE = {
-  human: [
-    'Minimal Techwear',
-    'Tailored Charcoal Suit',
-    'Leather Bomber',
-    'Wide Pleated Trousers',
-    'Clean Sneakers',
-  ],
-  animal: [
-    'Golden Retriever Puppy',
-    'Majestic Bengal Tiger',
-    'Cybernetic Wolf',
-    'Baby Dragon with Iridescent Scales',
-    'Fluffy Ginger Cat',
-  ],
-  custom: [
-    '3-Panel Pixar Mascot Turnaround',
-    'Anime Mecha Pilot Character Sheet',
-    'Stylized Claymation Toy Sheet',
-    'Sci-Fi Alien Explorer Sheet',
-    'Fantasy Armored Knight Turnaround',
-  ],
+const QUICK_IDEAS = {
+  human: ['Minimal Techwear', 'Charcoal Suit', 'Leather Jacket', 'Casual Streetwear'],
+  animal: ['Golden Retriever', 'Bengal Tiger', 'Cybernetic Wolf', 'Ginger Cat'],
+  custom: ['3D Mascot Sheet', 'Anime Character Turnaround', 'Sci-Fi Armor Sheet'],
 };
 
 export function CharacterModePanel({
   studio,
   characterSubjectType = 'human',
   setCharacterSubjectType,
-  characterName,
-  setCharacterName,
-  characterAge,
-  setCharacterAge,
-  characterHeight,
-  setCharacterHeight,
   wardrobeNotes,
   setWardrobeNotes,
+  exactPromptMode = false,
+  setExactPromptMode,
   onPickFromProjectBox,
 }) {
   const isAnimal = characterSubjectType === 'animal';
   const isCustom = characterSubjectType === 'custom';
-  const quickTags = QUICK_TAGS_BY_MODE[characterSubjectType] || QUICK_TAGS_BY_MODE.human;
+  const autoDetectedExternal = isExternalPromptText(wardrobeNotes);
+  const isPurePromptActive = isCustom || exactPromptMode || autoDetectedExternal;
+  const quickTags = QUICK_IDEAS[characterSubjectType] || QUICK_IDEAS.human;
 
   return (
-    <div className="space-y-4 font-sans">
-      {/* Subject Mode Switcher: Person | Animal / Creature | Custom Prompt */}
+    <div className="space-y-5 font-sans">
+      {/* 1. Subject Type */}
       <section className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-white">Sheet Type</span>
-          <span className="text-[10.5px] text-[#8E95A8]">Prompt-only or with reference</span>
-        </div>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]">
+        <span className="text-xs font-bold text-white block">Sheet Mode</span>
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#08090D] border border-white/[0.07]">
           {SUBJECT_MODES.map((mode) => {
             const Icon = mode.icon;
             const active = characterSubjectType === mode.id;
@@ -158,12 +100,17 @@ export function CharacterModePanel({
               <button
                 key={mode.id}
                 type="button"
-                onClick={() => setCharacterSubjectType?.(mode.id)}
-                className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer truncate ${
+                onClick={() => {
+                  setCharacterSubjectType?.(mode.id);
+                  if (mode.id === 'custom') setExactPromptMode?.(true);
+                  else setExactPromptMode?.(false);
+                }}
+                className={cn(
+                  'py-1.5 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
                   active
-                    ? 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#6E8B10]'
-                    : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04]'
-                }`}
+                    ? 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] border border-transparent shadow-[0_2px_0_#6E8B10]'
+                    : 'text-[#9CA3AF] hover:text-white border border-transparent'
+                )}
               >
                 <Icon weight={active ? 'fill' : 'duotone'} className="size-3.5 shrink-0" />
                 <span className="truncate">{mode.label}</span>
@@ -173,126 +120,70 @@ export function CharacterModePanel({
         </div>
       </section>
 
-      {/* 1. Optional Reference Photos */}
-      <section className="space-y-2 pt-1 border-t border-white/[0.06]">
+      {/* 2. Optional Reference Photos */}
+      <section className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-white">
-            Reference Images <span className="text-[#8E95A8] font-normal">(Optional)</span>
+            Reference Photos <span className="text-[#7E828E] font-normal">(Optional)</span>
           </span>
-          <span className="text-[10.5px] text-[#8E95A8]">Upload or generate from prompt</span>
+          <button
+            type="button"
+            onClick={() => onPickFromProjectBox?.(!studio.refPreview ? 'front' : !studio.leftProfileRefPreview ? 'side' : 'wardrobe')}
+            title="Pick from Project Box"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gradient-to-b from-[#1C2536] to-[#111724] hover:from-[#232E42] border border-[#D5FF40]/40 shadow-[0_2px_0_#07090E] active:translate-y-[1px] text-[11px] font-bold text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+          >
+            <FolderOpen weight="fill" className="size-3.5 text-[#D5FF40]" />
+            <span>Project Box</span>
+          </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <ReferencePedestalCard
-            title={isAnimal ? 'Subject' : 'Front'}
-            subtitle="Optional Ref"
+        <div className="grid grid-cols-3 gap-2.5">
+          <ReferenceSlot
+            title={isAnimal ? 'Subject' : 'Face'}
             preview={studio.refPreview}
             onUpload={(file) => studio.uploadRef(file, 'character')}
             onRemove={() => studio.uploadRef(null, 'character')}
-            onPickFromBox={() => onPickFromProjectBox?.('front')}
           />
-          <ReferencePedestalCard
+          <ReferenceSlot
             title="Side"
-            subtitle="Optional"
             preview={studio.leftProfileRefPreview}
             onUpload={(file) => studio.uploadRef(file, 'left_profile')}
             onRemove={() => studio.uploadRef(null, 'left_profile')}
-            onPickFromBox={() => onPickFromProjectBox?.('side')}
           />
-          <ReferencePedestalCard
-            title={isAnimal || isCustom ? 'Style / Gear' : 'Outfit'}
-            subtitle="Optional"
+          <ReferenceSlot
+            title={isAnimal || isCustom ? 'Style' : 'Outfit'}
             preview={studio.wardrobeRefPreview}
             onUpload={(file) => studio.uploadRef(file, 'wardrobe')}
             onRemove={() => studio.uploadRef(null, 'wardrobe')}
-            onPickFromBox={() => onPickFromProjectBox?.('wardrobe')}
             isOutfit
           />
         </div>
       </section>
 
-      {/* 2. Single-Row Optional Identity Specs */}
-      <section className="space-y-1.5 pt-1 border-t border-white/[0.06]">
-        <div className="grid grid-cols-3 gap-2">
-          <div className="space-y-1 min-w-0">
-            <label
-              htmlFor="char-name-input"
-              className="text-[11px] font-medium text-[#9CA3AF] flex items-center gap-1 truncate"
-            >
-              <UserCircle weight="duotone" className="size-3.5 text-[#D5FF40] shrink-0" />
-              <span className="truncate">Name</span>
-            </label>
-            <input
-              id="char-name-input"
-              type="text"
-              value={characterName}
-              onChange={(e) => setCharacterName(e.target.value)}
-              placeholder={isAnimal ? 'Rex / Fenrir' : isCustom ? 'Optional' : 'Lead Character'}
-              className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-2.5 py-2 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors"
-            />
-          </div>
-
-          <div className="space-y-1 min-w-0">
-            <label
-              htmlFor="char-age-input"
-              className="text-[11px] font-medium text-[#9CA3AF] flex items-center gap-1 truncate"
-            >
-              <CalendarBlank weight="duotone" className="size-3.5 text-[#D5FF40] shrink-0" />
-              <span className="truncate">{isAnimal ? 'Species' : isCustom ? 'Style' : 'Age'}</span>
-            </label>
-            <input
-              id="char-age-input"
-              type="text"
-              value={characterAge}
-              onChange={(e) => setCharacterAge(e.target.value)}
-              placeholder={isAnimal ? 'Wolf / Cat' : isCustom ? '3D / Anime' : '26'}
-              className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-2.5 py-2 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors"
-            />
-          </div>
-
-          <div className="space-y-1 min-w-0">
-            <label
-              htmlFor="char-height-input"
-              className="text-[11px] font-medium text-[#9CA3AF] flex items-center gap-1 truncate"
-            >
-              <Ruler weight="duotone" className="size-3.5 text-[#D5FF40] shrink-0" />
-              <span className="truncate">{isAnimal || isCustom ? 'Scale' : 'Height'}</span>
-            </label>
-            <input
-              id="char-height-input"
-              type="text"
-              value={characterHeight}
-              onChange={(e) => setCharacterHeight(e.target.value)}
-              placeholder={isAnimal ? 'Medium' : isCustom ? '16:9 Sheet' : '175 cm'}
-              className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-2.5 py-2 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Expanded Character / Creature / External Prompt Box */}
-      <section className="space-y-2 pt-1 border-t border-white/[0.06]">
-        <div className="flex items-center justify-between">
-          <label htmlFor="char-wardrobe-notes" className="text-xs font-bold text-white flex items-center gap-1.5">
-            <Sparkle weight="duotone" className="size-3.5 text-[#D5FF40]" />
-            <span>
-              {isAnimal
-                ? 'Animal / Creature Prompt'
-                : isCustom
-                ? 'Custom / External Character Sheet Prompt'
-                : 'Character & Wardrobe Prompt'}
-            </span>
+      {/* 3. Prompt */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="char-wardrobe-notes" className="text-xs font-bold text-white">
+            {isCustom ? 'Exact Prompt' : 'Character Prompt'}
           </label>
-          {wardrobeNotes && (
-            <button
-              type="button"
-              onClick={() => setWardrobeNotes('')}
-              className="text-xs text-[#8E95A8] hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
-            >
-              <Broom weight="bold" className="size-3.5" />
-              <span>Clear</span>
-            </button>
-          )}
+
+          <div className="flex items-center gap-2">
+            {wardrobeNotes.trim() && isPurePromptActive && (
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30">
+                Direct Prompt Only
+              </span>
+            )}
+            {wardrobeNotes && (
+              <button
+                type="button"
+                onClick={() => setWardrobeNotes('')}
+                className="text-xs text-[#9CA3AF] hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <Broom weight="bold" className="size-3.5" />
+                <span>Clear</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <textarea
@@ -301,43 +192,32 @@ export function CharacterModePanel({
           onChange={(e) => setWardrobeNotes(e.target.value)}
           placeholder={
             isAnimal
-              ? 'Describe the animal or creature (fur/scales, markings, eyes, collar/armor) or paste any prompt from ChatGPT, Gemini, or Claude...'
+              ? 'Describe the animal or paste an external prompt'
               : isCustom
-              ? 'Paste your full prompt from ChatGPT, Gemini, or Claude — or describe any out-of-the-box character, mascot, robot, or creature sheet...'
-              : 'Describe character appearance, clothing, silhouette & accessories — or paste a full character sheet prompt from ChatGPT, Gemini, or Claude...'
+              ? 'Paste any external prompt. Only your prompt will be sent.'
+              : 'Describe character appearance and clothing, or paste a full prompt'
           }
           rows={6}
-          className="w-full min-h-[148px] sm:min-h-[160px] bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)] rounded-xl p-3 text-xs sm:text-[13px] text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors resize-y leading-relaxed text-pretty"
+          className="w-full min-h-[156px] bg-[#08090D] border border-white/[0.09] rounded-xl p-3 text-xs sm:text-[13px] text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors resize-y leading-relaxed text-pretty"
         />
 
-        <div className="flex flex-wrap gap-1.5">
-          {quickTags.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() =>
-                setWardrobeNotes((prev) => (prev ? `${prev.trim()}, ${tag}` : tag))
-              }
-              className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-gradient-to-b from-[#1A1E2B] to-[#12151F] hover:from-[#23293A] hover:to-[#171B28] text-[#C0C2B8] hover:text-[#D5FF40] border border-white/[0.08] hover:border-[#D5FF40]/40 shadow-[0_2px_0_#06080C] active:translate-y-[1px] transition-all cursor-pointer"
-            >
-              + {tag}
-            </button>
-          ))}
-        </div>
+        {!isPurePromptActive && (
+          <div className="flex flex-wrap gap-1.5">
+            {quickTags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() =>
+                  setWardrobeNotes((prev) => (prev ? `${prev.trim()}, ${tag}` : tag))
+                }
+                className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#141720] hover:bg-[#1C202D] text-[#C0C2B8] hover:text-[#D5FF40] border border-white/[0.07] transition-colors cursor-pointer"
+              >
+                + {tag}
+              </button>
+            ))}
+          </div>
+        )}
       </section>
-
-      {/* 3-Panel Turnaround Rig Output Summary */}
-      <div className="p-2.5 rounded-2xl bg-gradient-to-b from-[#151924] to-[#0E1119] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_4px_12px_rgba(0,0,0,0.35)] flex items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2">
-          <Cube weight="duotone" className="size-4 text-[#D5FF40] shrink-0" />
-          <span className="text-white font-semibold">
-            {isCustom ? 'Custom Sheet Output' : '3-Panel Turnaround Sheet'}
-          </span>
-        </div>
-        <span className="text-[11px] font-medium text-[#8E95A8]">
-          {isCustom ? '16:9 · 2K Ready' : 'Close-Up · Front · Back'}
-        </span>
-      </div>
     </div>
   );
 }

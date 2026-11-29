@@ -61,6 +61,7 @@ export function useTurntableState({
                 : '3-Panel Turnaround'),
             archetype: (item.type || 'SHEET').toUpperCase(),
             image: resolveUrl(item.output_url),
+            rawUrl: item.output_url,
             prompt: item.prompt || '',
             isUserGen: true,
           }))

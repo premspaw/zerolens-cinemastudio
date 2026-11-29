@@ -3,7 +3,6 @@ import {
   Maximize2,
   Wand2,
   FolderPlus,
-  FolderOpen,
   CheckCircle2,
   Loader2,
   Download,
@@ -18,14 +17,12 @@ export default function TurntableGeneratedView({
   activeMode,
   effectiveCategory,
   defaultSaveName,
-  tilt,
   setIsExpanded,
   setInpaintOpen,
   saveToProjectBox,
   savingToProjectBox,
   savedToProjectBoxOk,
   activeProjectTitle,
-  onOpenProjectBox,
   downloadImage,
 }) {
   const [showNameBar, setShowNameBar] = useState(false);
@@ -47,10 +44,10 @@ export default function TurntableGeneratedView({
 
   const fieldLabel =
     resolvedMode === 'location'
-      ? 'Location Name (Optional)'
+      ? 'Location Name'
       : resolvedMode === 'prop'
-      ? 'Prop Name (Optional)'
-      : 'Character Name (Optional)';
+      ? 'Prop Name'
+      : 'Character Name';
 
   const placeholderName =
     defaultSaveName ||
@@ -74,73 +71,52 @@ export default function TurntableGeneratedView({
   };
 
   return (
-    <div className="z-20 w-full max-w-4xl flex flex-col items-center gap-3.5 font-sans">
-      {/* 3D Tilted Beveled Glass Frame */}
-      <div
-        className="relative w-full max-h-[56dvh] rounded-3xl overflow-hidden border border-[#D5FF40]/45 bg-[#06080C]/95 shadow-[0_28px_80px_rgba(0,0,0,0.85),0_0_40px_rgba(213,255,64,0.12),inset_0_1px_0_rgba(255,255,255,0.22)] group flex items-center justify-center transition-transform duration-200 ease-out"
-        style={{
-          transform: `rotateX(${tilt.y}deg) rotateY(${tilt.x}deg)`,
-          transformStyle: 'preserve-3d',
-        }}
-      >
+    <div className="z-20 w-full max-w-5xl flex flex-col items-center gap-3.5 font-sans">
+      <div className="relative w-full max-h-[60dvh] rounded-2xl overflow-hidden border border-white/[0.12] bg-[#08090C] flex items-center justify-center">
         <img
           src={resolveUrl(generatedImage)}
           alt={
             resolvedMode === 'location'
-              ? 'Generated Cinematic Location'
+              ? 'Generated Location'
               : resolvedMode === 'prop'
-              ? 'Generated Studio Prop'
+              ? 'Generated Prop'
               : 'Generated Character Sheet'
           }
-          className="max-w-full max-h-[56dvh] w-auto h-auto object-contain object-center"
+          className="max-w-full max-h-[60dvh] w-auto h-auto object-contain object-center"
         />
 
-        {/* Mode Pill */}
-        <div className="absolute top-3.5 left-3.5 flex items-center gap-2 bg-[#090B10]/85 backdrop-blur-md border border-white/[0.14] px-3 py-1 rounded-xl shadow-lg">
-          <span className="size-2 rounded-full bg-[#D5FF40] shadow-[0_0_8px_#D5FF40]" />
-          <span className="text-[11px] font-bold text-white">
-            {resolvedMode === 'location'
-              ? '16:9 Location Plate'
-              : resolvedMode === 'prop'
-              ? 'Isolated Studio Prop'
-              : 'Character Reference Sheet'}
-          </span>
-        </div>
-
-        {/* Fullscreen Expand Button */}
         <button
           type="button"
           onClick={() => setIsExpanded(true)}
-          aria-label="Inspect full screen"
-          className="absolute top-3.5 right-3.5 size-9 rounded-xl bg-[#090B10]/85 hover:bg-[#D5FF40] text-white hover:text-[#090B0F] transition-colors flex items-center justify-center border border-white/20 shadow-xl cursor-pointer"
-          title="Inspect Full Screen"
+          aria-label="Inspect Fullscreen"
+          className="absolute top-3 right-3 size-9 rounded-lg bg-[#141720]/90 hover:bg-[#D5FF40] text-white hover:text-[#0A0B0E] transition-colors flex items-center justify-center border border-white/15 cursor-pointer"
+          title="Fullscreen"
         >
           <Maximize2 className="size-4" />
         </button>
       </div>
 
-      {/* Inline Optional Name Prompt when Saving to Project */}
       {showNameBar && !savedToProjectBoxOk && (
         <form
           onSubmit={handleConfirmSave}
-          className="w-full max-w-2xl rounded-2xl border border-[#D5FF40]/45 bg-[#0E121B]/95 p-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.75)] flex flex-col sm:flex-row sm:items-center gap-2 select-auto"
+          className="w-full max-w-xl rounded-xl border border-[#D5FF40]/40 bg-[#12151E] p-2.5 flex flex-col sm:flex-row sm:items-center gap-2 select-auto"
         >
-          <label className="text-[11px] font-bold text-[#D5FF40] shrink-0 px-1">
-            {fieldLabel}:
+          <label className="text-xs font-semibold text-[#D5FF40] shrink-0 px-1">
+            {fieldLabel}
           </label>
           <input
             type="text"
             autoFocus
             value={customAssetName}
             onChange={(e) => setCustomAssetName(e.target.value)}
-            placeholder={`Default: ${placeholderName}`}
-            className="flex-1 min-w-0 bg-[#07090D] border border-white/[0.12] rounded-xl px-3 py-1.5 text-xs text-white placeholder:text-[#7E8596] focus:outline-none focus:border-[#D5FF40]"
+            placeholder={placeholderName}
+            className="flex-1 min-w-0 bg-[#08090D] border border-white/[0.12] rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-[#7E828E] focus:outline-none focus:border-[#D5FF40]"
           />
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="submit"
               disabled={savingToProjectBox}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl bg-gradient-to-b from-[#E5FF73] to-[#C8F135] hover:brightness-105 px-3.5 py-1.5 text-xs font-extrabold text-[#090B0F] cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#D5FF40] hover:bg-[#C0EC2B] px-3.5 py-1.5 text-xs font-bold text-[#0A0B0E] cursor-pointer"
             >
               {savingToProjectBox ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -152,8 +128,8 @@ export default function TurntableGeneratedView({
             <button
               type="button"
               onClick={() => setShowNameBar(false)}
-              aria-label="Cancel save"
-              className="size-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white/70 hover:text-white flex items-center justify-center cursor-pointer"
+              aria-label="Cancel"
+              className="size-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
             >
               <X className="size-3.5" />
             </button>
@@ -161,9 +137,7 @@ export default function TurntableGeneratedView({
         </form>
       )}
 
-      {/* Tactile 3D Action Dock */}
-      <div className="w-full max-w-2xl flex flex-wrap items-center justify-center gap-2">
-        {/* Primary: Save to Project */}
+      <div className="w-full max-w-xl flex flex-wrap items-center justify-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -173,10 +147,10 @@ export default function TurntableGeneratedView({
           }}
           disabled={savingToProjectBox || savedToProjectBoxOk}
           className={cn(
-            'flex-1 min-w-[170px] flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-extrabold transition-all cursor-pointer',
+            'flex-1 min-w-[160px] flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-bold transition-colors cursor-pointer',
             savedToProjectBoxOk
               ? 'bg-emerald-500/20 border border-emerald-400/50 text-[#00FF87]'
-              : 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] hover:brightness-105 text-[#090B0F] border-t border-white/60 shadow-[0_3px_0_#6E8B10,0_10px_22px_rgba(213,255,64,0.22)] active:translate-y-[1px] active:shadow-[0_1px_0_#6E8B10]'
+              : 'bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E]'
           )}
         >
           {savingToProjectBox ? (
@@ -195,32 +169,20 @@ export default function TurntableGeneratedView({
           </span>
         </button>
 
-        {onOpenProjectBox && (
-          <button
-            type="button"
-            onClick={onOpenProjectBox}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl bg-gradient-to-b from-[#1A1F2E] to-[#10141F] hover:from-[#22283B] hover:to-[#151A28] border border-white/[0.12] shadow-[0_3px_0_#05070B,inset_0_1px_0_rgba(255,255,255,0.1)] active:translate-y-[1px] text-white text-xs font-bold transition-all cursor-pointer"
-          >
-            <FolderOpen className="size-3.5 text-[#D5FF40]" />
-            <span>Open Project</span>
-          </button>
-        )}
-
         <button
           type="button"
           onClick={() => setInpaintOpen(true)}
-          className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl bg-gradient-to-b from-[#1A1F2E] to-[#10141F] hover:from-[#22283B] hover:to-[#151A28] border border-white/[0.12] shadow-[0_3px_0_#05070B,inset_0_1px_0_rgba(255,255,255,0.1)] active:translate-y-[1px] text-white text-xs font-bold transition-all cursor-pointer"
+          className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl bg-[#141720] hover:bg-[#1B1F2B] border border-white/[0.1] text-white text-xs font-semibold transition-colors cursor-pointer"
         >
           <Wand2 className="size-3.5 text-[#D5FF40]" />
-          <span>Brush Retouch</span>
+          <span>Retouch</span>
         </button>
 
         <button
           type="button"
           onClick={downloadImage}
-          aria-label="Download PNG"
-          title="Download High-Res PNG"
-          className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl bg-gradient-to-b from-[#1A1F2E] to-[#10141F] hover:from-[#22283B] hover:to-[#151A28] border border-white/[0.12] shadow-[0_3px_0_#05070B,inset_0_1px_0_rgba(255,255,255,0.1)] active:translate-y-[1px] text-white hover:text-[#D5FF40] text-xs font-bold transition-all cursor-pointer"
+          aria-label="Download Image"
+          className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl bg-[#141720] hover:bg-[#1B1F2B] border border-white/[0.1] text-white hover:text-[#D5FF40] text-xs font-semibold transition-colors cursor-pointer"
         >
           <Download className="size-3.5" />
           <span>Download</span>

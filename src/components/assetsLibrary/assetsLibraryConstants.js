@@ -88,6 +88,6 @@ export const STUDIO_FILTER_OPTIONS = [
   { id: 'marketing', label: 'Marketing Studio', icon: '🚀' },
   { id: 'ugc', label: 'UGC Studio', icon: '📱' },
   { id: 'remix', label: 'Remix Studio', icon: '🔄' },
-  { id: 'avatar', label: 'Avatar Studio', icon: '👤' },
+  { id: 'avatar', label: 'Avatar Character', icon: '👤' },
 ];
 

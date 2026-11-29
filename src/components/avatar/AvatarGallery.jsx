@@ -136,7 +136,7 @@ export default function AvatarGallery({
                   <Images weight="duotone" className="size-5 text-[#D5FF40]" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-white truncate">Avatar Gallery</h3>
+                  <h3 className="text-sm font-bold text-white truncate">Character History</h3>
                   <p className="text-xs text-[#9CA3AF] tabular-nums">
                     {gallery.length} saved generations
                   </p>

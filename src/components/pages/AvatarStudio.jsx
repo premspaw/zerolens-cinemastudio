@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { SlidersHorizontal, MonitorPlay } from '@phosphor-icons/react';
+import { SlidersHorizontal, ImageSquare } from '@phosphor-icons/react';
 import HolographicTurntable from '../avatar/HolographicTurntable';
 import AvatarGallery from '../avatar/AvatarGallery';
 import { useAvatarStudioState } from '../avatarStudio/hooks/useAvatarStudioState';
@@ -8,6 +8,7 @@ import { CharacterModePanel } from '../avatarStudio/components/CharacterModePane
 import { LocationModePanel } from '../avatarStudio/components/LocationModePanel';
 import { PropModePanel } from '../avatarStudio/components/PropModePanel';
 import { AvatarEngineBar } from '../avatarStudio/components/AvatarEngineBar';
+import { cn } from '../../lib/utils';
 
 export default function AvatarStudio() {
   const state = useAvatarStudioState();
@@ -20,65 +21,64 @@ export default function AvatarStudio() {
   }, [state.studio.generating, state.studio.generatedImage]);
 
   return (
-    <div className="flex flex-col h-full bg-[#080A0F] text-white overflow-hidden font-sans pb-16 lg:pb-0">
-
-      {/* Mobile Pane Switcher (< lg) */}
-      <div className="lg:hidden px-3 py-2 border-b border-white/[0.08] bg-[#0B0D14] shrink-0">
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]">
+    <div className="flex flex-col h-full bg-[#080A0F] text-white overflow-hidden font-sans pb-14 lg:pb-0">
+      {/* Mobile Switcher (< lg) */}
+      <div className="lg:hidden px-3 py-2 border-b border-white/[0.08] bg-[#0E1016] shrink-0">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#08090D] border border-white/[0.07]">
           <button
             type="button"
             onClick={() => setMobilePane('controls')}
-            className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            className={cn(
+              'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
               mobilePane === 'controls'
-                ? 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#769412]'
+                ? 'bg-[#D5FF40] text-[#0A0B0E]'
                 : 'text-[#9CA3AF] hover:text-white'
-            }`}
+            )}
           >
             <SlidersHorizontal weight="bold" className="size-4" />
-            <span>Configure</span>
+            <span>Setup</span>
           </button>
           <button
             type="button"
             onClick={() => setMobilePane('preview')}
-            className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            className={cn(
+              'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
               mobilePane === 'preview'
-                ? 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#769412]'
+                ? 'bg-[#D5FF40] text-[#0A0B0E]'
                 : 'text-[#9CA3AF] hover:text-white'
-            }`}
+            )}
           >
-            <MonitorPlay weight="bold" className="size-4" />
-            <span>3D Stage</span>
+            <ImageSquare weight="bold" className="size-4" />
+            <span>Stage</span>
           </button>
         </div>
       </div>
 
-      {/* Main Studio Split Layout */}
+      {/* Main Split Layout */}
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
-        {/* Left Side: Sculpted 3D Inspector Console */}
+        {/* Left Inspector */}
         <aside
-          className={`${
-            mobilePane === 'controls' ? 'flex' : 'hidden'
-          } lg:flex w-full lg:w-[420px] border-r border-white/[0.08] bg-gradient-to-b from-[#10131D] to-[#0A0C12] shadow-[12px_0_36px_rgba(0,0,0,0.45)] flex-col flex-1 lg:flex-none min-h-0 shrink-0 z-10`}
+          className={cn(
+            mobilePane === 'controls' ? 'flex' : 'hidden',
+            'lg:flex w-full lg:w-[392px] border-r border-white/[0.08] bg-[#0F1117] flex-col flex-1 lg:flex-none min-h-0 shrink-0 z-10'
+          )}
         >
           <AvatarStudioHeader
             part="tabs"
             activeMode={state.activeMode}
             setActiveMode={state.setActiveMode}
           />
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 custom-scrollbar">
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-5 custom-scrollbar">
             {state.activeMode === 'character' && (
               <CharacterModePanel
                 studio={state.studio}
                 characterSubjectType={state.characterSubjectType}
                 setCharacterSubjectType={state.setCharacterSubjectType}
-                characterName={state.characterName}
-                setCharacterName={state.setCharacterName}
-                characterAge={state.characterAge}
-                setCharacterAge={state.setCharacterAge}
-                characterHeight={state.characterHeight}
-                setCharacterHeight={state.setCharacterHeight}
                 wardrobeNotes={state.wardrobeNotes}
                 setWardrobeNotes={state.setWardrobeNotes}
+                exactPromptMode={state.exactPromptMode}
+                setExactPromptMode={state.setExactPromptMode}
                 onPickFromProjectBox={state.handlePickFromProjectBox}
               />
             )}
@@ -90,16 +90,12 @@ export default function AvatarStudio() {
                 setLocationRefUrl={state.setLocationRefUrl}
                 studio={state.studio}
                 handleLocationRefUpload={state.handleLocationRefUpload}
-                locationStyle={state.locationStyle}
-                setLocationStyle={state.setLocationStyle}
                 locationLighting={state.locationLighting}
                 setLocationLighting={state.setLocationLighting}
-                selectedLocationPreset={state.selectedLocationPreset}
-                setSelectedLocationPreset={state.setSelectedLocationPreset}
                 locationDesc={state.locationDesc}
                 setLocationDesc={state.setLocationDesc}
-                locationName={state.locationName}
-                setLocationName={state.setLocationName}
+                exactPromptMode={state.exactPromptMode}
+                setExactPromptMode={state.setExactPromptMode}
                 onPickFromProjectBox={state.handlePickFromProjectBox}
               />
             )}
@@ -111,22 +107,15 @@ export default function AvatarStudio() {
                 setPropRefUrl={state.setPropRefUrl}
                 studio={state.studio}
                 handlePropRefUpload={state.handlePropRefUpload}
-                propStyle={state.propStyle}
-                setPropStyle={state.setPropStyle}
-                selectedPropPreset={state.selectedPropPreset}
-                setSelectedPropPreset={state.setSelectedPropPreset}
                 propDesc={state.propDesc}
                 setPropDesc={state.setPropDesc}
-                propName={state.propName}
-                setPropName={state.setPropName}
-                propMaterial={state.propMaterial}
-                setPropMaterial={state.setPropMaterial}
+                exactPromptMode={state.exactPromptMode}
+                setExactPromptMode={state.setExactPromptMode}
                 onPickFromProjectBox={state.handlePickFromProjectBox}
               />
             )}
           </div>
 
-          {/* Sticky Bottom Model Selector & Generate CTA */}
           <AvatarEngineBar
             isAdmin={state.isAdmin}
             freeImagesRemaining={state.freeImagesRemaining}
@@ -138,38 +127,25 @@ export default function AvatarStudio() {
             selectedEngine={state.selectedEngine}
             handleSelectEngine={state.handleSelectEngine}
             activeEngineObj={state.activeEngineObj}
+            aspectRatio={state.aspectRatio}
+            setAspectRatio={state.setAspectRatio}
             activeMode={state.activeMode}
             handleGenerateCharacter={state.handleGenerateCharacter}
             handleGenerateLocation={state.handleGenerateLocation}
             handleGenerateProp={state.handleGenerateProp}
             studio={state.studio}
             isUploading={state.isUploading}
-            hasUploadedPhoto={state.hasUploadedPhoto}
             requiredCredits={state.requiredCredits}
           />
         </aside>
 
-        {/* Right Side: 3D Stage & Turntable */}
+        {/* Right Side: Single Unified Big Stage Box (with Overlay Controls Inside) */}
         <main
-          className={`${
-            mobilePane === 'preview' ? 'flex' : 'hidden'
-          } lg:flex flex-1 flex-col min-h-0 bg-[#06080C] p-3 sm:p-4 pt-[68px] sm:pt-[68px] overflow-hidden relative`}
+          className={cn(
+            mobilePane === 'preview' ? 'flex' : 'hidden',
+            'lg:flex flex-1 flex-col min-h-0 bg-[#06080C] p-2.5 sm:p-3.5 overflow-hidden'
+          )}
         >
-          <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-40">
-            <AvatarStudioHeader
-              part="actions"
-              activeMode={state.activeMode}
-              setActiveMode={state.setActiveMode}
-              onOpenProjectBox={state.handleOpenProjectBox}
-              cloudProjects={state.cloudProjects}
-              activeCloudProject={state.activeCloudProject}
-              onSelectCloudProject={state.handleSelectCloudProject}
-              projectAssetCount={state.projectAssetCount}
-              setIsGalleryOpen={state.setIsGalleryOpen}
-              galleryCount={state.studio.gallery.length}
-              userCredits={state.userCredits}
-            />
-          </div>
           <HolographicTurntable
             generating={state.studio.generating}
             generatedImage={state.studio.generatedImage}
@@ -182,6 +158,13 @@ export default function AvatarStudio() {
             savedToProjectBoxOk={state.savedToProjectBoxOk}
             activeProjectTitle={state.activeCloudProject?.title || ''}
             onOpenProjectBox={state.handleOpenProjectBox}
+            cloudProjects={state.cloudProjects}
+            activeCloudProject={state.activeCloudProject}
+            onSelectCloudProject={state.handleSelectCloudProject}
+            projectAssetCount={state.projectAssetCount}
+            setIsGalleryOpen={state.setIsGalleryOpen}
+            galleryCount={state.studio.gallery.length}
+            userCredits={state.userCredits}
             setGeneratedImage={state.studio.setGeneratedImage}
             setActivePrompt={state.studio.setActivePrompt}
             userId={state.userId}
@@ -192,7 +175,7 @@ export default function AvatarStudio() {
         </main>
       </div>
 
-      {/* Slide-Out History Drawer */}
+      {/* History Drawer */}
       <AvatarGallery
         isOpen={state.isGalleryOpen}
         onClose={() => state.setIsGalleryOpen(false)}

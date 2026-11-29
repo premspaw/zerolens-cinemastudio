@@ -224,6 +224,8 @@ const PATH_TO_TAB_ALIASES = {
   '/avatar': 'avatar',
   '/avatar-studio': 'avatar',
   '/avatarstudio': 'avatar',
+  '/avatar-character': 'avatar',
+  '/character-sheet': 'avatar',
   '/cinematic-studio': 'cinematic-studio',
   '/cinema-studio': 'cinematic-studio',
   '/studio': 'studio',
