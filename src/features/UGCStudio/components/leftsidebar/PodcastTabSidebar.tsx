@@ -1,9 +1,10 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Volume2, User, Package, X, Upload, Wand2, Loader2, FileText, Search, AlertCircle, RotateCcw } from 'lucide-react';
+import { Volume2, X, Upload, Wand2, Loader2, FileText, Search, AlertCircle, RotateCcw } from 'lucide-react';
 import { useUGC } from '../../context/UGCContext';
 import { VOICES } from '../../constants/sceneTemplates';
 import { resolveUrl } from '../../../../config/apiConfig';
+import { Ugc3DPersonIcon, Ugc3DProductIcon, Ugc3DToolsIcon } from '../UGC3DIcons';
 
 export function PodcastTabSidebar() {
   const {
@@ -52,42 +53,42 @@ export function PodcastTabSidebar() {
 
   return (
     <div className="space-y-3.5 font-sans">
-      <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
-        <Volume2 className="size-3.5 text-[#c8f135]" /> Podcast Assets
-      </h2>
+      <section className="rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/95 to-[#0B0D14]/95 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(0,0,0,0.4)] space-y-2.5">
+        <h2 className="text-xs font-semibold tracking-tight text-white flex items-center gap-2">
+          <Ugc3DToolsIcon className="size-6" />
+          <span>Podcast Assets</span>
+        </h2>
 
-      <div className="grid grid-cols-3 gap-2">
-        {[
-          { label: 'Host 1', value: podcastHost1Img, target: 'podcastHost1' as const, icon: User, voiceVal: host1Voice, setVoice: setHost1Voice, clearFn: () => setPodcastHost1Img(null) },
-          { label: 'Host 2', value: podcastHost2Img, target: 'podcastHost2' as const, icon: User, voiceVal: host2Voice, setVoice: setHost2Voice, clearFn: () => setPodcastHost2Img(null) },
-          { label: 'Product', value: podcastProductImg, target: 'podcastProduct' as const, icon: Package, voiceVal: null, setVoice: null, clearFn: () => { setPodcastProductImg(null); setProductAnalysis(null); setProductScanError(null); } },
-        ].map(({ label, value, target, icon: Icon, voiceVal, setVoice, clearFn }) => (
-          <div className="space-y-1" key={target}>
-            <div className="relative group h-20 sm:h-24 bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
-              <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, target)} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
-              {value ? (
-                <>
-                  <img src={resolveUrl(value.url)} alt={label} className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={ev => {
-                      ev.stopPropagation();
-                      ev.preventDefault();
-                      clearFn?.();
-                    }}
-                    aria-label={`Remove ${label} image`}
-                    className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </>
-              ) : (
-                <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
-                  <Icon className="size-4" />
-                </div>
-              )}
-            </div>
-            <p className="text-[10px] text-center font-medium text-neutral-400">{label}</p>
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { label: 'Host 1', value: podcastHost1Img, target: 'podcastHost1' as const, Icon3D: Ugc3DPersonIcon, voiceVal: host1Voice, setVoice: setHost1Voice, clearFn: () => setPodcastHost1Img(null) },
+            { label: 'Host 2', value: podcastHost2Img, target: 'podcastHost2' as const, Icon3D: Ugc3DPersonIcon, voiceVal: host2Voice, setVoice: setHost2Voice, clearFn: () => setPodcastHost2Img(null) },
+            { label: 'Product', value: podcastProductImg, target: 'podcastProduct' as const, Icon3D: Ugc3DProductIcon, voiceVal: null, setVoice: null, clearFn: () => { setPodcastProductImg(null); setProductAnalysis(null); setProductScanError(null); } },
+          ].map(({ label, value, target, Icon3D, voiceVal, setVoice, clearFn }) => (
+            <div className="space-y-1.5" key={target}>
+              <div className="relative group h-20 sm:h-24 bg-gradient-to-b from-[#131722] to-[#080A10] border border-white/[0.09] rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/45 transition-all flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+                <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, target)} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
+                {value ? (
+                  <>
+                    <img src={resolveUrl(value.url)} alt={label} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={ev => {
+                        ev.stopPropagation();
+                        ev.preventDefault();
+                        clearFn?.();
+                      }}
+                      aria-label={`Remove ${label} image`}
+                      className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </>
+                ) : (
+                  <Icon3D className="size-9 group-hover:scale-105" />
+                )}
+              </div>
+              <p className="text-[10.5px] text-center font-medium text-neutral-300">{label}</p>
             {setVoice && (
               <select
                 value={voiceVal || ''}
@@ -101,7 +102,8 @@ export function PodcastTabSidebar() {
             )}
           </div>
         ))}
-      </div>
+        </div>
+      </section>
 
       {/* Voice Sample Upload — Podcast */}
       <section className="space-y-2 border-t border-white/[0.07] pt-3">

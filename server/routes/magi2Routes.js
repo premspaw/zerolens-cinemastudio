@@ -92,6 +92,7 @@ export default function createMagi2Router(deps = {}) {
   const {
     requireAuth,
     consumeCredits,
+    claimOrCreateSpend,
     refundCredits,
     resolveToPublicUrl,
     uploadImageToSupabase,
@@ -270,8 +271,10 @@ export default function createMagi2Router(deps = {}) {
         hasRefVideo,
         refVideoDuration: effectiveRefVideoDuration,
       });
-      if (userId && typeof consumeCredits === 'function') {
-        const spendRes = await consumeCredits(userId, creditCost, 'studio_magi2_generation', {
+      const creditReasonCharged = String(req.body?.creditReason || 'studio_magi2_generation').trim() || 'studio_magi2_generation';
+      const chargeFn = typeof claimOrCreateSpend === 'function' ? claimOrCreateSpend : consumeCredits;
+      if (userId && typeof chargeFn === 'function') {
+        const spendRes = await chargeFn(userId, creditCost, creditReasonCharged, {
           engine: 'magi-2',
           provider: 'tein',
           mode: resolvedMode,

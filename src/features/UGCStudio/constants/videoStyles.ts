@@ -183,6 +183,20 @@ export const SCENE_STYLES: Record<string, SceneStyle> = {
     promptModifier:
       'hands-on tactile product demonstration, hands interacting smoothly, swatching texture, lifting product into key light',
   },
+  asmr_skincare: {
+    name: '🧴 ASMR Skincare (SFX Only)',
+    group: 'Product Focus',
+    description: 'Calm macro skincare texture & application, pure foley, no music',
+    promptModifier:
+      'completely calm unhurried ASMR skincare ritual, macro close-up of exact bottle/dropper/pump dispensing real texture onto skin, gentle slow circular spread and soft finger-tap absorption, peaceful natural morning light, pure subtle diegetic foley only, zero music',
+  },
+  asmr_calm: {
+    name: '🤫 Calm ASMR Product (SFX Only)',
+    group: 'Product Focus',
+    description: 'Peaceful sensory product handling with pure sound effects and zero music',
+    promptModifier:
+      'completely calm tactile ASMR product showcase, slow deliberate hands-on interaction revealing real materials and textures, soft natural daylight, crisp subtle diegetic handling sound effects only, calm room silence, zero music or score',
+  },
   floating_hero: {
     name: '✨ Floating Hero Shot',
     group: 'Product Focus',
@@ -311,10 +325,22 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     instruction: 'Keep every frame focused on the exact product, its packaging, and only the hands needed to demonstrate it; do not show the creator’s face or unrelated scenery. Build a varied product-only montage from useful wide, close, and macro views that demonstrate real features and handling. Carry the supplied dialogue as one continuous, exact voice-over across visual cuts. Do not invent extra claims, labels, or on-screen text.',
   },
   {
+    id: 'pov_hands_on',
+    label: 'POV First-Person Hands',
+    description: 'Authentic first-person eye-level view looking down at hands using the product.',
+    instruction: 'Film strictly from a natural first-person POV (creator’s own eye-level looking slightly down at their hands and the real product). Do not cut to third-person talking-head angles unless explicitly requested. Show natural two-hand coordination: picking up, turning to catch natural window light on labels/materials, opening or operating the real closure, and demonstrating the primary physical use. Allow subtle organic smartphone handheld breathing sway. Keep hands anatomically stable (5 natural fingers per hand) and product proportions locked. Audio uses supplied voiceover if present, or completely calm crisp tactile handling foley if silent — NO MUSIC, score, melody, or beat.',
+  },
+  {
     id: 'unboxing_asmr',
     label: 'Unboxing ASMR',
     description: 'Product-matched reveal with realistic handling sounds and no music.',
     instruction: `Create a detailed, product-specific ASMR reveal using the exact product appearance, packaging, materials, and scale in the references and product scan. Plan one readable physical sequence across the full clip: begin with the real package or product already visible; open only the closure that actually exists; remove only visible or reasonably implied protective wrapping; reveal the exact item; then handle it once to show its most relevant visible detail. Match the actions to the product category: unfold and feel fabric for clothing, open and inspect real components for electronics, or reveal the item and show its actual texture for beauty or food products. Never invent a box, seal, accessory, ingredient, label, or product feature. If packaging is not shown or described, do not fabricate an unboxing package; make a tactile product reveal from the real item instead. Keep one continuous action path with stable hands, fingers, product shape, packaging, labels, and screen direction; no morphing, duplicated or disappearing objects, extra hands, jump-ahead reveals, or reversed actions. Use calm overhead or close handheld framing and natural light. Audio contains only the supplied script, if any, delivered softly without ad-libs, plus subtle, synchronized diegetic handling foley such as a realistic paper crinkle, flap, tear, cap turn, or gentle set-down when that action is visible. NO MUSIC, score, melody, beat, or added ambient soundtrack.`,
+  },
+  {
+    id: 'asmr_calm_camera',
+    label: 'Calm ASMR · SFX Only (No Music)',
+    description: 'Slow, peaceful macro & close tactile shots with pure foley and zero music.',
+    instruction: 'Direct a completely calm, unhurried sensory ASMR sequence (~5s tranquil beats). Use softly drifting close-up and macro smartphone framing in warm natural window light. Every hand and product movement is slow, gentle, and physically grounded — dispensing, pouring, opening, brushing, tapping, or setting down the exact item once without rushing or repeating. Maintain peaceful room quietness punctuated ONLY by crisp, subtle, realistic diegetic sound effects synchronized to visible contact (soft glass click, gentle pump, liquid drop, crisp wrapper crinkle, fabric brush, ceramic tap). If no spoken script is supplied, include ZERO speech or whispers. Strictly NO MUSIC, NO score, NO melody, NO beat, and NO artificial soundtrack.',
   },
 ];
 
@@ -362,30 +388,32 @@ Return only the final video-generation prompt. Do not return analysis, a checkli
 
 // ─── Shared realism block injected into every preset ────────────────────────
 const REALISM_BLOCK = `
-HYPER-REALISM RULES (non-negotiable for every creator face shot):
-- Keep supplied speech clearly in the foreground. Add only quiet, realistic sound effects synchronized to visible actions underneath the voice; lower effects during spoken words. NO MUSIC, score, melody, or beat.
-- Shot on a smartphone (iPhone rear camera). Handheld, slightly imperfect framing. NOT cinematic.
-- Creator's skin: visible skin pores, natural skin texture, subtle imperfections, no smoothing, no beauty filter, no makeup.
-- Natural home lighting only: window light, overhead LED, or ambient room light. Never studio lighting.
-- NO cinematic elements: no 85mm portrait compression, no creamy bokeh, no lens flares, no film grain.
-- REAL-WORLD PHYSICS: liquids pour and splash under gravity; fabrics drape naturally; objects have solid weight.
-- When creator is on-screen (face visible): MUST lip-sync the dialogue exactly, word-for-word, to camera.
-- When shot is B-roll / close-up / product shot (no face): dialogue continues as VOICE-OVER in background.
-- ALL dialogue in this scene MUST be fully spoken. Do not skip, shorten, or paraphrase any word.
-- Do NOT describe mouth actions (sipping, eating) simultaneously with lip-sync. Separate them: act first → lower to camera → speak.`;
+HYPER-REALISM RULES (non-negotiable):
+- Audio truth: If spoken dialogue is supplied, keep speech clearly in the foreground and duck subtle action-matched sound effects underneath words. If NO dialogue is supplied (or in Pure ASMR / Calm SFX mode), include ZERO speech or voiceover — use ONLY quiet, crisp, realistic diegetic sound effects matched to visible hand/product contact over calm room silence. Strictly NO MUSIC, score, melody, or beat in any mode.
+- Shot on a smartphone (iPhone rear camera). Handheld, organic framing. NOT commercial studio cinema.
+- Creator's skin & hands: visible skin pores, natural skin texture, realistic knuckles and nails, no beauty filter, no plastic smoothing, stable 5-finger anatomy.
+- Natural lighting only: soft window daylight, warm bathroom vanity LED, or ambient room light.
+- REAL-WORLD PHYSICS: liquids pour, bead, and absorb under gravity; packaging flaps fold along real creases; fabrics drape naturally; objects carry real physical weight.
+- When creator is visibly speaking: word-accurate lip-sync to camera. When shot is POV / hands-on / B-roll: voice continues smoothly off-camera (if dialogue exists) with zero mouth movement.`;
 
 // ─── Shared timecode instruction ─────────────────────────────────────────────
 function timecodeInstruction(durationSec: number, cameraPresetId = 'multi_angle'): string {
   if (cameraPresetId === 'natural_flow') {
     return 'Use a natural flowing phone-camera rhythm. Gentle camera movement and a motivated reframing are welcome; no fixed tripod look, forced angle changes, or mandatory cut schedule.';
   }
-  const step = cameraPresetId === 'fast_cuts' ? 2 : cameraPresetId === 'unboxing_asmr' ? 5 : cameraPresetId === 'product_montage' ? 3 : 4;
+  const step = cameraPresetId === 'fast_cuts'
+    ? 2
+    : (cameraPresetId === 'unboxing_asmr' || cameraPresetId === 'asmr_calm_camera' || cameraPresetId === 'pov_hands_on')
+    ? 5
+    : cameraPresetId === 'product_montage'
+    ? 3
+    : 4;
   const segs: string[] = [];
   for (let t = 0; t < durationSec; t += step) {
     segs.push(`[${t}-${Math.min(t + step, durationSec)}s]`);
   }
   return `Partition this scene into sequential shots using EXACTLY this timecode structure: ${segs.join(' ... ')} ...
-Write each timecode block as ONE continuous paragraph integrating: visual description + camera movement + dialogue delivery + sound effects. Cut only on these motivated beats and keep the voice continuous across all visual changes.
+Write each timecode block as ONE continuous paragraph integrating: visual description + camera movement + dialogue/SFX audio direction. Cut only on these motivated beats.
 DO NOT use subheaders (Shot:, Camera:, Dialogue:, Audio:). Everything in one paragraph per block.`;
 }
 
@@ -410,6 +438,13 @@ CONTINUITY LOCK: Treat all clips as one full ad. Scene one establishes creator, 
 OUTPUT: Return only the finished, detailed video prompt with the requested timecoded beats. No preamble, analysis, markdown headings, alternative versions, or instructions to another AI. Be specific enough for a video model to stage the scene without guessing.`;
 
 export const MULTI_REF_VOICE_DELIVERY: Record<string, string> = {
+  pov_product: 'Voice: natural, close first-person voiceover at a calm conversational pace if dialogue is supplied; if no dialogue is supplied, keep completely silent with crisp tactile product foley only and zero music.',
+  asmr_skincare: 'Audio/Voice: completely calm ASMR mode — if no dialogue is supplied, strictly ZERO speech and 100% subtle skincare foley only (dropper click, soft pump, gentle skin patting) with NO music; if dialogue is supplied, deliver in an intimate, unhurried, peaceful whisper/soft tone.',
+  asmr_calm_sfx: 'Audio/Voice: 100% calm sensory SFX-only mode — if no dialogue is supplied, strictly ZERO speech, ZERO voiceover, and ZERO music; use only quiet, crisp, realistic diegetic product handling sounds over calm room silence.',
+  fit_check: 'Audio/Voice: fast, stylish wardrobe-to-mirror tactile energy — if dialogue is supplied, brisk confident conversational delivery; if silent B-roll, crisp hanger slide, cloth rustle, footsteps, and zero music.',
+  texture_lab: 'Audio/Voice: calm, tactile macro luxury tone — if silent, pure close-mic texture/dispense/swipe foley with zero speech and zero music.',
+  hero_showcase: 'Audio/Voice: controlled brand-film elegance on phone camera — if silent, subtle surface contact and rim-lit handling foley only, zero music.',
+  pack_order: 'Audio/Voice: crisp small-business order-packing ASMR — tissue wrap, box fold, tape seal, and gentle stack foley with zero music.',
   talking_testimonial: 'Voice: warm, close, candid conversational delivery at a natural medium pace; small thought pauses, sincere emphasis, no presenter voice.',
   product_demo: 'Voice: clear, helpful step-by-step delivery at a measured medium pace; leave a short beat before each key feature, confident but not salesy.',
   unboxing_hook: 'Voice: curious and intimate at first, with a brief anticipatory pause before the reveal; brighten naturally on the reaction, never forced hype.',
@@ -424,6 +459,255 @@ export const MULTI_REF_VOICE_DELIVERY: Record<string, string> = {
 };
 
 export const MULTI_SHOT_PRESETS: MultiShotPreset[] = [
+  // ── 0A. POV Product Hands-On ──────────────────────────────────────────────
+  {
+    id: 'pov_product',
+    label: 'POV Product Hands-On',
+    emoji: '👆',
+    description: 'First-person eye-level hands inspecting, opening & using the exact product',
+    buildPrompt(ctx) {
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'pov_hands_on' } = ctx;
+      const product = refMappings.product || '<IMAGE_REF_1>';
+      const location = refMappings.location || '';
+      const hasDialog = Boolean(dialog && dialog.trim());
+      return `You are a master first-person POV UGC product director.
+Write a production-ready video prompt for Scene ${sceneIdx + 1} of ${totalScenes} (${sceneDurationSec}s).
+
+${hasDialog ? `DIALOGUE THIS SCENE (carry as smooth off-camera first-person voiceover, verbatim): "${dialog}"` : 'AUDIO MODE: SILENT SPEECH / CALM SFX ONLY — Do NOT include any spoken words or voiceover.'}
+PRODUCT: ${productDetails || 'consumer product'}
+PRODUCT REF: ${product} (lock exact shape, label typography, color, closure, and physical scale)
+${location ? `LOCATION REF: ${location} — match this surface and ambient room lighting.` : 'Setting: Clean everyday table, kitchen counter, vanity, or desk in soft natural daylight.'}
+
+${firstFrameRule(refMappings, sceneIdx)}
+REFERENCE TAGS IN USE:
+${instructions.join('\n')}
+
+POV DIRECTOR BRIEF:
+- Strict first-person eye-level POV looking slightly downward at two natural human hands interacting with the real product. Keep the creator's face off-camera unless a mirror reflection naturally fits.
+- Read the product scan carefully: perform ONLY physically accurate actions that match its real container, closure, or material ([0-5s] pick up and tilt into natural window light so label and form read clearly; [5-10s] open/activate/dispense or demonstrate the core physical mechanism once smoothly; [10-${sceneDurationSec}s] tactile close inspection and steady hero settle).
+- Organic smartphone handheld breathing motion, realistic finger grip and weight, zero duplicated items or morphing labels.
+- Sound design: ${hasDialog ? 'clear natural voiceover foregrounded with subtle tactile handling foley underneath' : 'completely calm room atmosphere with crisp, subtle, realistic diegetic handling foley ONLY (gentle grip, click, twist, pour, fabric brush, or soft set-down)'}. Strictly NO MUSIC, score, melody, or beat.
+
+${timecodeInstruction(sceneDurationSec, cameraPresetId === 'auto' ? 'pov_hands_on' : cameraPresetId)}
+${REALISM_BLOCK}
+
+Return ONLY the final prompt text with timecodes. No preamble.`;
+    }
+  },
+
+  // ── 0B. ASMR Skincare (Calm · SFX Only) ───────────────────────────────────
+  {
+    id: 'asmr_skincare',
+    label: 'ASMR Skincare (Calm · SFX Only)',
+    emoji: '🧴',
+    description: 'Peaceful macro dispense, real serum/cream texture & gentle tap absorption — pure SFX, no music',
+    buildPrompt(ctx) {
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'asmr_calm_camera' } = ctx;
+      const creator = refMappings.character || '';
+      const product = refMappings.product || '<IMAGE_REF_1>';
+      const location = refMappings.location || '';
+      const hasDialog = Boolean(dialog && dialog.trim());
+      return `You are the world's best ASMR Skincare & Calm Beauty Ritual director.
+Write a tranquil, hyper-realistic sensory video prompt for Scene ${sceneIdx + 1} of ${totalScenes} (${sceneDurationSec}s).
+
+${hasDialog ? `SOFT DIALOGUE THIS SCENE (intimate calm delivery, verbatim): "${dialog}"` : 'AUDIO MODE: 100% PURE CALM ASMR FOLEY ONLY — ZERO spoken words, ZERO whispers, ZERO voiceover.'}
+SKINCARE PRODUCT: ${productDetails || 'skincare serum, cream, cleanser, or lotion'}
+PRODUCT REF: ${product} (preserve exact bottle/tube/jar shape, cap/dropper/pump, color, and label)
+${creator ? `CREATOR REF: ${creator} (natural bare skin with visible pores, zero beauty filter)` : 'Subject: Natural bare skin (back of hand or cheek) with real visible pores and soft morning glow.'}
+${location ? `LOCATION REF: ${location}` : 'Setting: Serene sunlit bathroom counter or stone vanity with warm morning window light and calm shadows.'}
+
+${firstFrameRule(refMappings, sceneIdx)}
+REFERENCE TAGS IN USE:
+${instructions.join('\n')}
+
+ASMR SKINCARE RITUAL BRIEF:
+- Completely calm, unhurried, meditative pacing across three 5-second beats:
+  * [0-5s] Close tactile shot of hands gently lifting ${product} and operating its actual dispenser (unscrewing glass dropper, pressing matte pump, or opening jar lid — never invent a dispenser that isn't on the product).
+  * [5-10s] Macro close-up dispensing one realistic bead/droplet of the actual product texture (translucent serum drop, rich cream ribbon, or gel) onto real skin, catching soft natural window light.
+  * [10-${sceneDurationSec}s] Slow, soothing circular spread and gentle fingertip patting as the formula absorbs into real skin, finishing on a calm dewy glow and resting bottle hero shot.
+- Sound design: Peaceful quiet room tone with ONLY crisp, delicate, realistic diegetic skincare foley synchronized to visible contact (subtle glass clink, soft pump click, gentle liquid drop, quiet skin patting, soft ceramic set-down). Strictly NO MUSIC, NO background score, NO melody, NO beat.
+
+${timecodeInstruction(sceneDurationSec, cameraPresetId === 'auto' ? 'asmr_calm_camera' : cameraPresetId)}
+${REALISM_BLOCK}
+
+Return ONLY the final prompt text with timecodes. No preamble.`;
+    }
+  },
+
+  // ── 0C. Calm Product ASMR (SFX Only · No Music · Universal Category) ──────
+  {
+    id: 'asmr_calm_sfx',
+    label: 'Calm Product ASMR (SFX Only)',
+    emoji: '🤫',
+    description: 'Universal calm sensory showcase for any product — pure handling sound effects, zero music',
+    buildPrompt(ctx) {
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'asmr_calm_camera' } = ctx;
+      const product = refMappings.product || '<IMAGE_REF_1>';
+      const location = refMappings.location || '';
+      const hasDialog = Boolean(dialog && dialog.trim());
+      return `You are a master Calm Sensory ASMR Product Director.
+Write a peaceful, tactile, physically grounded video prompt for Scene ${sceneIdx + 1} of ${totalScenes} (${sceneDurationSec}s).
+
+${hasDialog ? `CALM VOICEOVER THIS SCENE (soft, unhurried, verbatim): "${dialog}"` : 'AUDIO MODE: 100% PURE SOUND EFFECTS ONLY — ZERO speech, ZERO voiceover, ZERO music. Completely calm.'}
+PRODUCT: ${productDetails || 'featured product'}
+PRODUCT REF: ${product} (keep exact form factor, packaging, material, color, and branding 100% locked)
+${location ? `LOCATION REF: ${location}` : 'Setting: Quiet, uncluttered natural wood, linen, or stone surface bathed in soft natural window daylight.'}
+
+${firstFrameRule(refMappings, sceneIdx)}
+REFERENCE TAGS IN USE:
+${instructions.join('\n')}
+
+CALM ASMR PRODUCT BRIEF:
+- Analyze the exact product category and physical affordances from the product scan:
+  * Food / Cereal / Instant Noodles / Beverage: crisp pouch/lid opening, dry pour or warm steam wisp, gentle stir or spoon lift, calm plated presentation.
+  * Tech / Gadget / Everyday Carry: gentle finger glide across matte chassis, tactile button/hinge click, clean port/screen wake, steady desk rest.
+  * Home / Candle / Lifestyle / Apparel / Jewelry: soft fabric brush, lid lift, light catching metal/glass facets, calm placement in space.
+- Stage one unhurried, continuous 3-beat physical progression ([0-5s] calm tactile arrival & first touch; [5-10s] primary sensory interaction / pour / open / texture macro; [10-${sceneDurationSec}s] satisfying settle & quiet hero hold). Never rush, loop, or invent packaging that isn't visible.
+- Sound design: Completely calm atmosphere with ONLY authentic, subtle, close-mic diegetic handling foley matched frame-accurately to visible actions. Strictly NO MUSIC, NO background melody, NO score, NO rhythmic beat, NO artificial hype.
+
+${timecodeInstruction(sceneDurationSec, cameraPresetId === 'auto' ? 'asmr_calm_camera' : cameraPresetId)}
+${REALISM_BLOCK}
+
+Return ONLY the final prompt text with timecodes. No preamble.`;
+    }
+  },
+
+  // ── 0D. Fit & Fabric Check (Clothing, Ethnic Wear, Fashion) ──────────────
+  {
+    id: 'fit_check',
+    label: 'Fit & Fabric Check',
+    emoji: '👕',
+    description: 'Fast, stylish wardrobe-to-mirror fit check, fabric pinch/drape & walk (incl. saree/kurta)',
+    buildPrompt(ctx) {
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'fast_cuts' } = ctx;
+      const creator = refMappings.character || '<IMAGE_REF_0>';
+      const product = refMappings.product || '<IMAGE_REF_1>';
+      const location = refMappings.location || '';
+      const hasDialog = Boolean(dialog && dialog.trim());
+      return `You are a specialist Apparel, Ethnic Wear & Fit-Check UGC Director.
+Write a crisp, tactile video prompt for Scene ${sceneIdx + 1} of ${totalScenes} (${sceneDurationSec}s).
+
+${hasDialog ? `DIALOGUE THIS SCENE (speak verbatim): "${dialog}"` : 'AUDIO MODE: SILENT SPEECH / FOLEY ONLY — No speech, no voiceover, mouth closed whenever face is visible.'}
+GARMENT / PRODUCT: ${productDetails || 'clothing or fashion piece'}
+CREATOR REF: ${creator}
+GARMENT REF: ${product} (lock exact true fabric color in even daylight, print, neckline, border/zari, sleeve, and drape)
+${location ? `LOCATION REF: ${location}` : 'Setting: Clean sunlit bedroom wardrobe, doorway, or wooden floor with even natural daylight for true color accuracy.'}
+
+${firstFrameRule(refMappings, sceneIdx)}
+REFERENCE TAGS IN USE:
+${instructions.join('\n')}
+
+FIT & FABRIC CHECK BRIEF:
+- Choreograph fast, tactile 1.5-2s cuts: hanger pull & shake-out -> close-up finger pinch/stretch showing real weave & stitching (or saree/kurta pallu/dupatta flow & border detail) -> full-length mirror fit-check -> low-angle walking shot proving drape and comfort -> clean final garment/full-look hero hold (last 0.5s nearly still).
+- Sound design: crisp hanger slide, cloth rustle, zipper/button click, footsteps — NO music.
+
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
+${REALISM_BLOCK}
+
+Return ONLY the final prompt text with timecodes. No preamble.`;
+    }
+  },
+
+  // ── 0E. Texture & Detail Lab ──────────────────────────────────────────────
+  {
+    id: 'texture_lab',
+    label: 'Texture & Detail Lab',
+    emoji: '🔬',
+    description: 'Magazine-grade tactile macro swipes & material close-ups balanced with wide context',
+    buildPrompt(ctx) {
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
+      const product = refMappings.product || '<IMAGE_REF_1>';
+      const location = refMappings.location || '';
+      const hasDialog = Boolean(dialog && dialog.trim());
+      return `You are a tactile Texture & Detail Lab UGC Director.
+Write a production-ready video prompt for Scene ${sceneIdx + 1} of ${totalScenes} (${sceneDurationSec}s).
+
+${hasDialog ? `DIALOGUE THIS SCENE (verbatim): "${dialog}"` : 'AUDIO MODE: SILENT SPEECH / FOLEY ONLY — Zero speech, zero voiceover, pure tactile foley only, NO music.'}
+PRODUCT: ${productDetails || 'product'}
+PRODUCT REF: ${product} (lock exact texture, finish, cap/closure, and label)
+${location ? `LOCATION REF: ${location}` : 'Setting: Clean stone, glass, or sunlit wood surface with soft directional side light for texture relief.'}
+
+${firstFrameRule(refMappings, sceneIdx)}
+REFERENCE TAGS IN USE:
+${instructions.join('\n')}
+
+TEXTURE LAB BRIEF:
+- Balance rich macro detail (max 35% of runtime) with clear scale context: wide/medium context hook -> side-lit macro texture -> hand swipe/press/dispense -> medium in-hand use -> second macro from a fresh angle -> clean stable 0.5s hero hold.
+- Sound design: close tactile swipe, click, drop, or brush foley only — NO music.
+
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
+${REALISM_BLOCK}
+
+Return ONLY the final prompt text with timecodes. No preamble.`;
+    }
+  },
+
+  // ── 0F. Hero Product Film ─────────────────────────────────────────────────
+  {
+    id: 'hero_showcase',
+    label: 'Hero Product Film',
+    emoji: '🏆',
+    description: 'Aesthetic, rim-lit phone-real product showcase with slow orbit & hand interaction',
+    buildPrompt(ctx) {
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
+      const product = refMappings.product || '<IMAGE_REF_1>';
+      const location = refMappings.location || '';
+      const hasDialog = Boolean(dialog && dialog.trim());
+      return `You are a Hero Product Film UGC Director (aesthetic, controlled, phone-real — never CGI).
+Write a production-ready video prompt for Scene ${sceneIdx + 1} of ${totalScenes} (${sceneDurationSec}s).
+
+${hasDialog ? `DIALOGUE THIS SCENE (verbatim): "${dialog}"` : 'AUDIO MODE: SILENT SPEECH / FOLEY ONLY — Zero speech, zero voiceover, subtle foley only, NO music.'}
+PRODUCT: ${productDetails || 'hero product'}
+PRODUCT REF: ${product} (exact shape, proportions, finish, and label locked)
+${location ? `LOCATION REF: ${location}` : 'Setting: Tasteful marble, warm wood, glass, or linen surface in controlled natural directional rim light.'}
+
+${firstFrameRule(refMappings, sceneIdx)}
+REFERENCE TAGS IN USE:
+${instructions.join('\n')}
+
+HERO PRODUCT FILM BRIEF:
+- Sequence: dramatic natural light reveal hook -> slow 30-degree orbit -> natural hand enters frame and lifts ${product} -> close tactile feature interaction -> low-angle hero -> final stable hero frame with soft rim light (last 0.5s nearly still).
+- Sound design: subtle glass/stone contact, cap click, gentle set-down — NO music.
+
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
+${REALISM_BLOCK}
+
+Return ONLY the final prompt text with timecodes. No preamble.`;
+    }
+  },
+
+  // ── 0G. Pack With Me (Order Packing ASMR) ─────────────────────────────────
+  {
+    id: 'pack_order',
+    label: 'Pack With Me (Order ASMR)',
+    emoji: '🛍️',
+    description: 'Satisfying small-business order packing: tissue wrap, box placement, card & seal',
+    buildPrompt(ctx) {
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'fast_cuts' } = ctx;
+      const product = refMappings.product || '<IMAGE_REF_1>';
+      const hasDialog = Boolean(dialog && dialog.trim());
+      return `You are an Instagram-trending "Pack With Me" Order Packing UGC Director.
+Write a crisp, satisfying video prompt for Scene ${sceneIdx + 1} of ${totalScenes} (${sceneDurationSec}s).
+
+${hasDialog ? `DIALOGUE THIS SCENE (verbatim): "${dialog}"` : 'AUDIO MODE: SILENT SPEECH / FOLEY ONLY — Zero speech, zero voiceover, crisp packing foley only, NO music.'}
+PRODUCT: ${productDetails || 'product'}
+PRODUCT REF: ${product} (exact product shape, color, and label locked; use clean unbranded tissue/mailer box matching product palette — zero readable text on generic thank-you card)
+
+${firstFrameRule(refMappings, sceneIdx)}
+REFERENCE TAGS IN USE:
+${instructions.join('\n')}
+
+PACK WITH ME BRIEF:
+- Crisp 1.4-2s cuts mixing locked top-down flat lay with side-profile hand angles: product & unbranded packing slip on clean table -> crisp tissue wrap fold -> gently nestling ${product} into clean mailer box -> placing unbranded thank-you card -> smooth tape/sticker seal -> closed box hero hold (last 0.5s nearly still).
+- Sound design: crisp tissue crinkle, cardboard fold, card slide, tape pull, box pat — NO music.
+
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
+${REALISM_BLOCK}
+
+Return ONLY the final prompt text with timecodes. No preamble.`;
+    }
+  },
+
   // ── 1. Food & Beverage Review ─────────────────────────────────────────────
   {
     id: 'food_beverage_review',
@@ -834,11 +1118,13 @@ Return ONLY the final prompt text with timecodes. No preamble.`;
 
 export const BROLL_PRESETS = [
   { id: 'broll_auto', emoji: '✨', label: 'Auto-Detect Action' },
+  { id: 'broll_pov', emoji: '👆', label: 'POV Hands-On' },
   { id: 'broll_unboxing', emoji: '📦', label: 'Detailed Unboxing' },
+  { id: 'broll_asmr_skincare', emoji: '🧴', label: 'ASMR Skincare (SFX Only)' },
+  { id: 'broll_asmr_calm', emoji: '🤫', label: 'Calm ASMR (No Music)' },
   { id: 'broll_usage', emoji: '🖐️', label: 'Product Usage / Demo' },
-  { id: 'broll_street', emoji: '🎤', label: 'Street Interview' },
-  { id: 'broll_skincare', emoji: '🧴', label: 'Skincare Routine' },
   { id: 'broll_food', emoji: '🍔', label: 'Food & Cooking' },
   { id: 'broll_fashion', emoji: '👗', label: 'Fashion & Styling' },
-  { id: 'broll_tech', emoji: '💻', label: 'Tech & Gadgets' }
+  { id: 'broll_tech', emoji: '💻', label: 'Tech & Gadgets' },
+  { id: 'broll_street', emoji: '🎤', label: 'Street Interview' },
 ];

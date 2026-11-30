@@ -96,7 +96,14 @@ export default function TurntableGeneratedView({
         </button>
       </div>
 
-      <p className="-mt-1 text-center text-[11px] text-[#7E828E] text-pretty">Your Best Videos Start Here. Save this sheet to keep your character consistent in every shot.</p>
+      <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#10131C]/90 border border-white/[0.08] text-[11px] text-[#9CA3AF]">
+        <span className="px-1.5 py-0.5 rounded-md bg-[#D5FF40]/15 text-[#D5FF40] text-[10px] font-bold uppercase tracking-wider shrink-0">
+          Note
+        </span>
+        <span className="text-pretty">
+          Make your best assets here to create your best videos — save this sheet to keep your look consistent in every shot.
+        </span>
+      </div>
 
       {showNameBar && !savedToProjectBoxOk && (
         <form

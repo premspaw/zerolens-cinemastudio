@@ -244,7 +244,7 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
         method: 'POST',
         headers,
         body: JSON.stringify({
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId,
           parts: [{
             text: `You are an expert UGC Script Strategist. Carefully learn and adopt the writing skill, style, frameworks, and rules from the uploaded script documents below.
@@ -296,7 +296,7 @@ Return a crisp, high-impact, structured playbook (under 350 words) so the script
         method: 'POST',
         headers,
         body: JSON.stringify({
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId,
           parts: [{ text: "API Connection Test. Respond with 'OK' if you can hear me." }]
         })

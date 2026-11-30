@@ -2,6 +2,7 @@ import express from 'express';
 import { readFileSync, rmSync } from 'fs';
 import { generateCarousel as generateCarouselHTML } from '../../services/carouselGenerator.js';
 import { editsRenderQueue } from '../lib/editsQueue.js';
+import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
 import { isValidUuid } from '../utils/validateUuid.js';
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
@@ -9,6 +10,7 @@ import { createUtilityAuth } from '../utils/utilityAuth.js';
 export default function createRouter(deps) {
     const router = express.Router();
     const utilityAuth = createUtilityAuth(deps.requireAuth);
+    const activeImageQueue = deps.imageGenerationQueue || defaultImageGenerationQueue;
     const {
         uploadImageToSupabase,
         saveLocalAsset,
@@ -67,6 +69,13 @@ export default function createRouter(deps) {
     const MAX_RETRIES = 2; // Retry up to 2 times on timeout
 
     router.post('/carousel/generate-images', utilityAuth, async (req, res) => {
+        const routeController = new AbortController();
+        const onCarouselClose = () => {
+            if (!res.writableFinished) {
+                routeController.abort(new Error('Client cancelled carousel image generation'));
+            }
+        };
+        res.on('close', onCarouselClose);
         try {
             const { prompts, userId, brand, model: modelEngine } = req.body;
             if (!Array.isArray(prompts) || prompts.length === 0)
@@ -83,6 +92,7 @@ export default function createRouter(deps) {
 
             const slides = [];
             for (let i = 0; i < prompts.length; i++) {
+                if (routeController.signal.aborted) break;
                 const { prompt, slideId } = prompts[i];
                 console.log(`[Carousel-${targetModel}] Slide ${i + 1}/${prompts.length}: ${slideId}`);
                 console.log(`[Carousel-${targetModel}] Prompt length: ${prompt?.length || 0} chars`);
@@ -91,6 +101,8 @@ export default function createRouter(deps) {
                 const startTime = Date.now();
 
                 try {
+                    imageBuffer = await activeImageQueue.run(async () => {
+                    let slideBuf;
                     if (isNanoBanana) {
                         const apiKey = await resolveGoogleApiKey(req, targetUserId, false);
                         const token = await getVertexToken().catch(() => null);
@@ -186,7 +198,7 @@ export default function createRouter(deps) {
                             throw new Error(`No image generated for slide ${i}`);
                         }
                         
-                        imageBuffer = Buffer.from(inlineData.data, 'base64');
+                        slideBuf = Buffer.from(inlineData.data, 'base64');
                     } else {
                         let retries = 0;
                         let lastError;
@@ -211,15 +223,15 @@ export default function createRouter(deps) {
                                     n:       1,
                                     size:    '1024x1536',
                                     quality: 'medium',
-                                });
+                                }, { signal: routeController.signal });
 
                                 const b64 = imgResp.data?.[0]?.b64_json;
                                 const url = imgResp.data?.[0]?.url;
                                 if (b64) {
-                                    imageBuffer = Buffer.from(b64, 'base64');
+                                    slideBuf = Buffer.from(b64, 'base64');
                                 } else if (url) {
-                                    const r = await fetch(url);
-                                    imageBuffer = Buffer.from(await r.arrayBuffer());
+                                    const r = await fetch(url, { signal: routeController.signal });
+                                    slideBuf = Buffer.from(await r.arrayBuffer());
                                 } else {
                                     throw new Error(`No image data for slide ${i}`);
                                 }
@@ -246,15 +258,21 @@ export default function createRouter(deps) {
                             }
                         }
                         
-                        if (!imageBuffer && lastError) {
+                        if (!slideBuf && lastError) {
                             throw lastError;
                         }
                     }
+                    return slideBuf;
+                    }, {
+                        userId: safeId,
+                        label: `carousel:${targetModel}:${i + 1}`,
+                        signal: routeController.signal,
+                    });
 
                     const elapsed = Date.now() - startTime;
                     console.log(`[Carousel-${targetModel}] Slide ${i + 1} generated in ${elapsed}ms`);
 
-                    const filename = `users/${userId || 'anon'}/marketing/generated/${targetModel}_${safeId}_${Date.now()}_${i}.jpeg`;
+                    const filename = `users/${safeId}/marketing/generated/${targetModel}_${safeId}_${Date.now()}_${i}.jpeg`;
                     let uploaded;
                     try {
                         uploaded = await storageService.uploadToGCS(imageBuffer, filename, 'image/jpeg', MARKETING_BUCKET);
@@ -378,10 +396,15 @@ export default function createRouter(deps) {
                 }
             }
 
-            res.json({ slides });
+            if (!res.headersSent) res.json({ slides });
         } catch (err) {
             console.error('[Carousel-Generate]', err.message);
-            res.status(500).json({ error: err.message });
+            if (err?.retryAfter && !res.headersSent) {
+                res.setHeader('Retry-After', String(err.retryAfter));
+            }
+            if (!res.headersSent) res.status(err.status || 500).json({ error: err.message });
+        } finally {
+            res.off('close', onCarouselClose);
         }
     });
 

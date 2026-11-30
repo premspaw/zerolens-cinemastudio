@@ -1,12 +1,21 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Camera, User, Package, MapPin, X, Search, Loader2, Film, Sparkles, Volume2,
-  Upload, Wand2, FileText, Video, Play, BrainCircuit, Plus, ChevronDown, AlertCircle, RotateCcw
+  X, Search, Loader2, Film, Sparkles, Volume2,
+  Upload, Wand2, FileText, Video, Play, Plus, ChevronDown, AlertCircle, RotateCcw
 } from 'lucide-react';
 import { useUGC, KnowledgeBaseEntry } from '../../context/UGCContext';
 import { resolveUrl } from '../../../../config/apiConfig';
 import { UGCOnboardingGuide } from '../UGCOnboardingGuide';
+import {
+  Ugc3DPersonIcon,
+  Ugc3DProductIcon,
+  Ugc3DStageIcon,
+  Ugc3DRefsStackIcon,
+  Ugc3DScanIcon,
+  Ugc3DToolsIcon,
+  Ugc3DDnaIcon,
+} from '../UGC3DIcons';
 import { SidebarBottomBar } from './SidebarBottomBar';
 
 export function DefaultUgcSidebar() {
@@ -72,12 +81,19 @@ export function DefaultUgcSidebar() {
     testApiConnection,
     isTestingApi,
     isUploadingKB,
-    handleKBUpload
+    handleKBUpload,
+    attachedRefImages,
+    setAttachedRefImages,
+    videoGenMode,
+    setVideoGenMode,
+    videoResolution,
+    setVideoResolution,
   } = ugc;
   const { trainedStrategy, setTrainedStrategy } = ugc as any;
 
   const [toolsOpen, setToolsOpen] = React.useState(false);
   const [viralDnaOpen, setViralDnaOpen] = React.useState(false);
+  const [extraRefsOpen, setExtraRefsOpen] = React.useState(false);
   const [activeToolTab, setActiveToolTab] = React.useState<'motion' | 'voice' | 'blueprint'>('motion');
   const effectiveToolTab = activeToolTab === 'blueprint' && leftPanelMode !== 'video' ? 'motion' : activeToolTab;
   const activeToolCount = [
@@ -86,7 +102,35 @@ export function DefaultUgcSidebar() {
     leftPanelMode === 'video' && Boolean(sourceVideo),
   ].filter(Boolean).length;
 
-  const uploadedRefCount = [characterImg, productImg, locationImg].filter(Boolean).length;
+  const baseSlotCount = [characterImg, productImg, locationImg].filter(Boolean).length;
+  const extraRefCount = (attachedRefImages || []).length;
+  const uploadedRefCount = baseSlotCount + extraRefCount;
+  const isTenRefEngine = videoGenMode === 'magi-2' || videoGenMode === 'seedance-2.5';
+  const activeMaxRefs = isTenRefEngine ? 10 : 4;
+  const remainingTenSlots = Math.max(0, 10 - uploadedRefCount);
+
+  const handleExtraRefFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.currentTarget.value = '';
+    if (!files.length) return;
+    const allowedCount = Math.max(0, 10 - uploadedRefCount);
+    if (allowedCount <= 0) {
+      showToast?.('Maximum 10 reference images reached.', 'info');
+      return;
+    }
+    const chosen = files.slice(0, allowedCount);
+    const urls = chosen.map((file) => URL.createObjectURL(file));
+    const nextTotal = uploadedRefCount + urls.length;
+    setAttachedRefImages((prev) => [...prev, ...urls].slice(0, Math.max(1, 10 - baseSlotCount)));
+    setExtraRefsOpen(true);
+    if (nextTotal > 4 && videoGenMode !== 'magi-2' && videoGenMode !== 'seedance-2.5') {
+      setVideoGenMode('magi-2');
+      if (nextTotal === 10 && videoResolution === '720p') setVideoResolution('1080p');
+      showToast?.(`Switched to Magi 2 for ${nextTotal} reference images (Seedance 2.5 also supports up to 10)!`, 'info');
+    } else if (nextTotal === 10 && videoGenMode === 'magi-2' && videoResolution === '720p') {
+      setVideoResolution('1080p');
+    }
+  };
   const isGalleryBusy = Boolean(isGeneratingImage || isGeneratingVideo || isGeneratingMontageImg || thIsGeneratingImg);
   const isStep3Or4 = onboardingStep === 3 || onboardingStep === 4;
 
@@ -99,24 +143,25 @@ export function DefaultUgcSidebar() {
       {isMobile && (onboardingStep === 1 || onboardingStep === 2) && (
         <UGCOnboardingGuide inlineMobile />
       )}
-      <section className="rounded-xl md:rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-2 md:p-3 transition-all duration-500">
-      <div className="flex items-center justify-between w-full mb-1.5 md:mb-2 gap-2">
-        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
-          <Camera className="size-3.5 text-[#c8f135]" /> Reference Assets
+      <section className="rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/95 to-[#0B0D14]/95 p-2.5 md:p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(0,0,0,0.42)] transition-all duration-300">
+      <div className="flex items-center justify-between w-full mb-2.5 gap-2">
+        <h2 className="text-xs font-semibold tracking-tight text-white flex items-center gap-2">
+          <Ugc3DRefsStackIcon className="size-6" active={uploadedRefCount > 0} />
+          <span>Reference Assets</span>
         </h2>
         <div className="flex items-center gap-1.5 shrink-0">
           {isMobile && !onboardingStep && (
             <button
               type="button"
               onClick={startOnboardingGuide}
-              className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-neutral-300 hover:text-[#c8f135] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-neutral-300 hover:text-[#D5FF40] cursor-pointer"
             >
-              <Sparkles className="size-2.5 text-[#c8f135]" />
+              <Sparkles className="size-2.5 text-[#D5FF40]" />
               <span>Guide</span>
             </button>
           )}
-          <span className="text-[10px] font-medium tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-md border border-[#c8f135]/20 font-mono">
-            {isMobile ? `${uploadedRefCount}/3` : getImageCost()}
+          <span className="text-[10px] font-semibold tabular-nums text-[#D5FF40] bg-[#D5FF40]/10 px-2 py-0.5 rounded-lg border border-[#D5FF40]/25 font-mono">
+            {uploadedRefCount}/{activeMaxRefs}
           </span>
           <button
             type="button"
@@ -135,22 +180,19 @@ export function DefaultUgcSidebar() {
         </div>
       </div>
 
-      {!isMobile && (
-        <p className="mb-2.5 text-[11px] text-neutral-400">Slots: 1 Person, 2 Product, 3 Stage, 4 Scene-specific</p>
-      )}
-      {/* Three fixed identity/product/location references; Image 4 is scene-specific in Multi-Ref video mode. */}
-      <div className="grid grid-cols-3 items-start gap-1.5 md:gap-2">
+      {/* Three sculpted 3D studio slots: Person, Product, Stage */}
+      <div className="grid grid-cols-3 items-start gap-2">
         {/* Person */}
         <div
-          className={`space-y-1 rounded-xl transition-all duration-500 ease-out ${
+          className={`space-y-1.5 rounded-xl transition-all duration-300 ease-out ${
             onboardingStep === 1
-              ? 'ring-2 ring-[#c8f135]/85 shadow-[0_0_22px_rgba(200,241,53,0.22)] bg-[#c8f135]/[0.05] p-1 -m-1'
+              ? 'ring-2 ring-[#D5FF40]/85 shadow-[0_0_22px_rgba(213,255,64,0.22)] bg-[#D5FF40]/[0.05] p-1 -m-1'
               : onboardingStep === 2
                 ? 'opacity-45 blur-[1px] hover:opacity-90 hover:blur-0'
                 : ''
           }`}
         >
-          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${characterImg ? 'border border-[#c8f135]/40' : onboardingStep === 1 ? 'border border-[#c8f135]/70' : 'border border-dashed border-white/[0.15]'}`}>
+          <div className={`relative group h-24 md:h-auto md:aspect-square rounded-xl overflow-hidden cursor-pointer transition-all duration-200 flex items-center justify-center touch-manipulation bg-gradient-to-b from-[#131722] to-[#080A10] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${characterImg ? 'border border-[#D5FF40]/45' : onboardingStep === 1 ? 'border border-[#D5FF40]/70' : 'border border-white/[0.09] hover:border-[#D5FF40]/45'}`}>
             <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'character')} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
             {characterImg ? (
               <>
@@ -165,35 +207,30 @@ export function DefaultUgcSidebar() {
                 </button>
               </>
             ) : (
-              <div className={`flex flex-col items-center gap-1 transition-colors ${onboardingStep === 1 ? 'text-[#c8f135]' : 'text-neutral-400 group-hover:text-[#c8f135]'}`}>
-                <User className="size-5 md:size-4" />
-                <span className="text-[11px] font-medium md:hidden">Person</span>
-                {onboardingStep === 1 && (
-                  <span className="text-[9px] font-semibold text-[#c8f135]/90 px-1 text-center leading-tight">
-                    Selfie / Gallery
-                  </span>
-                )}
+              <div className="flex flex-col items-center gap-1">
+                <Ugc3DPersonIcon className="size-9 md:size-10 group-hover:scale-105" active={onboardingStep === 1} />
+                <span className="text-[10.5px] font-medium text-neutral-300 md:hidden">Person</span>
               </div>
             )}
           </div>
-          <p className={`hidden md:block text-[10px] text-center font-medium ${onboardingStep === 1 ? 'text-[#c8f135] font-semibold' : 'text-neutral-300'}`}>1. Person</p>
+          <p className={`hidden md:block text-[10.5px] text-center font-medium ${onboardingStep === 1 ? 'text-[#D5FF40] font-semibold' : 'text-neutral-300'}`}>Person</p>
         </div>
 
         {/* Product */}
         <div
-          className={`space-y-1 rounded-xl transition-all duration-500 ease-out ${
+          className={`space-y-1.5 rounded-xl transition-all duration-300 ease-out ${
             onboardingStep === 2
-              ? 'ring-2 ring-[#c8f135]/85 shadow-[0_0_22px_rgba(200,241,53,0.22)] bg-[#c8f135]/[0.05] p-1 -m-1'
+              ? 'ring-2 ring-[#D5FF40]/85 shadow-[0_0_22px_rgba(213,255,64,0.22)] bg-[#D5FF40]/[0.05] p-1 -m-1'
               : onboardingStep === 1
                 ? 'opacity-45 blur-[1px] hover:opacity-90 hover:blur-0'
                 : ''
           }`}
         >
-          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${productImg ? 'border border-[#c8f135]/40' : onboardingStep === 2 ? 'border border-[#c8f135]/70' : 'border border-dashed border-white/[0.15]'}`}>
+          <div className={`relative group h-24 md:h-auto md:aspect-square rounded-xl overflow-hidden cursor-pointer transition-all duration-200 flex items-center justify-center touch-manipulation bg-gradient-to-b from-[#131722] to-[#080A10] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${productImg ? 'border border-[#D5FF40]/45' : onboardingStep === 2 ? 'border border-[#D5FF40]/70' : 'border border-white/[0.09] hover:border-[#D5FF40]/45'}`}>
             <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'product')} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
             {productImg ? (
               <>
-                <img src={resolveUrl(productImg.url)} alt="Product" className="w-full h-full object-contain" />
+                <img src={resolveUrl(productImg.url)} alt="Product" className="w-full h-full object-contain p-1" />
                 <button
                   type="button"
                   onClick={(ev) => {
@@ -210,29 +247,24 @@ export function DefaultUgcSidebar() {
                 </button>
               </>
             ) : (
-              <div className={`flex flex-col items-center gap-1 transition-colors ${onboardingStep === 2 ? 'text-[#c8f135]' : 'text-neutral-400 group-hover:text-[#c8f135]'}`}>
-                <Package className="size-5 md:size-4" />
-                <span className="text-[11px] font-medium md:hidden">Product</span>
-                {onboardingStep === 2 && (
-                  <span className="text-[9px] font-semibold text-[#c8f135]/90 px-1 text-center leading-tight">
-                    Upload Product
-                  </span>
-                )}
+              <div className="flex flex-col items-center gap-1">
+                <Ugc3DProductIcon className="size-9 md:size-10 group-hover:scale-105" active={onboardingStep === 2} />
+                <span className="text-[10.5px] font-medium text-neutral-300 md:hidden">Product</span>
               </div>
             )}
           </div>
-          <p className={`hidden md:block text-[10px] text-center font-medium ${onboardingStep === 2 ? 'text-[#c8f135] font-semibold' : 'text-neutral-300'}`}>2. Product</p>
+          <p className={`hidden md:block text-[10.5px] text-center font-medium ${onboardingStep === 2 ? 'text-[#D5FF40] font-semibold' : 'text-neutral-300'}`}>Product</p>
         </div>
 
         {/* Stage */}
         <div
-          className={`space-y-1 transition-all duration-500 ease-out ${
+          className={`space-y-1.5 transition-all duration-300 ease-out ${
             onboardingStep === 1 || onboardingStep === 2
               ? 'opacity-45 blur-[1px] hover:opacity-90 hover:blur-0'
               : ''
           }`}
         >
-          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${locationImg ? 'border border-[#c8f135]/40' : 'border border-dashed border-white/[0.15]'}`}>
+          <div className={`relative group h-24 md:h-auto md:aspect-square rounded-xl overflow-hidden cursor-pointer transition-all duration-200 flex items-center justify-center touch-manipulation bg-gradient-to-b from-[#131722] to-[#080A10] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${locationImg ? 'border border-[#D5FF40]/45' : 'border border-white/[0.09] hover:border-[#D5FF40]/45'}`}>
             <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'location')} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
             {locationImg ? (
               <>
@@ -247,14 +279,86 @@ export function DefaultUgcSidebar() {
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-neutral-400 group-hover:text-[#c8f135] transition-colors">
-                <MapPin className="size-5 md:size-4" />
-                <span className="text-[11px] font-medium md:hidden">Stage</span>
+              <div className="flex flex-col items-center gap-1">
+                <Ugc3DStageIcon className="size-9 md:size-10 group-hover:scale-105" />
+                <span className="text-[10.5px] font-medium text-neutral-300 md:hidden">Stage</span>
               </div>
             )}
           </div>
-          <p className="hidden md:block text-[10px] text-center font-medium text-neutral-300">3. Stage</p>
+          <p className="hidden md:block text-[10.5px] text-center font-medium text-neutral-300">Stage</p>
         </div>
+      </div>
+
+      {/* Clean Additional Reference Photos Strip (Slots 4–10, zero clutter text) */}
+      <div className="mt-2.5 pt-2.5 border-t border-white/[0.06]">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setExtraRefsOpen((prev) => !prev)}
+            className="flex items-center gap-2 text-left text-[11px] font-semibold text-neutral-200 hover:text-white transition-colors cursor-pointer"
+          >
+            <Ugc3DRefsStackIcon className="size-5" active={extraRefCount > 0} />
+            <span>More Photos</span>
+            {extraRefCount > 0 && (
+              <span className="rounded-md bg-[#D5FF40]/12 border border-[#D5FF40]/25 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#D5FF40] tabular-nums">
+                +{extraRefCount}
+              </span>
+            )}
+          </button>
+
+          {remainingTenSlots > 0 && (
+            <label className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] hover:border-[#D5FF40]/45 hover:bg-[#D5FF40]/12 px-2.5 py-1 text-[10.5px] font-semibold text-neutral-200 hover:text-[#D5FF40] cursor-pointer transition-colors">
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleExtraRefFiles}
+                className="hidden"
+              />
+              <Plus className="size-3 text-[#D5FF40]" />
+              <span>Add</span>
+            </label>
+          )}
+        </div>
+
+        {(extraRefsOpen || extraRefCount > 0) && extraRefCount > 0 && (
+          <div className="mt-2 space-y-1.5">
+            {uploadedRefCount > 4 && !isTenRefEngine && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVideoGenMode('magi-2');
+                  if (uploadedRefCount === 10 && videoResolution === '720p') setVideoResolution('1080p');
+                }}
+                className="w-full flex items-center justify-between rounded-lg border border-[#D5FF40]/30 bg-[#D5FF40]/10 px-2.5 py-1 text-[10px] font-semibold text-[#D5FF40] hover:bg-[#D5FF40]/18 cursor-pointer transition-colors"
+              >
+                <span>4/{uploadedRefCount} Active</span>
+                <span>Unlock {uploadedRefCount} on Magi 2</span>
+              </button>
+            )}
+            <div className="grid grid-cols-4 gap-1.5">
+              {attachedRefImages.map((refUrl, idx) => {
+                const slotNum = baseSlotCount + idx + 1;
+                return (
+                  <div key={`${refUrl.slice(0, 36)}_${idx}`} className="relative group aspect-square rounded-lg overflow-hidden border border-white/[0.12] bg-[#080A10]">
+                    <img src={resolveUrl(refUrl)} alt={`Ref ${slotNum}`} className="w-full h-full object-cover" />
+                    <span className="absolute bottom-0.5 left-0.5 rounded bg-black/80 px-1 py-0.2 font-mono text-[8.5px] font-bold text-[#D5FF40] tabular-nums">
+                      #{slotNum}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedRefImages((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label={`Remove reference ${slotNum}`}
+                      className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/85 hover:bg-red-500 text-white flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                    >
+                      <X className="size-2.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Mobile full-width Scan Product status / error + retry CTA directly under 3-slot grid */}
@@ -306,34 +410,37 @@ export function DefaultUgcSidebar() {
         }`}
       >
       {/* Product Scan section (on mobile, shows notes once scanned; button lives under Product slot) */}
-      <section className={`space-y-2.5 rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-3 ${isMobile && !productAnalysis ? 'hidden' : ''}`}>
-        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
-          <Search className="size-3.5 text-[#c8f135]" /> Product Scan
-        </h2>
-        {!isMobile && (
-          <button
-            type="button"
-            onClick={() => void analyzeProduct()}
-            disabled={isAnalyzing || !productImg}
-            className={`w-full py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
-              isAnalyzing
-                ? 'bg-neutral-800 text-neutral-300 cursor-not-allowed'
-                : !productImg
-                ? 'bg-neutral-800/50 text-neutral-600 cursor-not-allowed border border-white/[0.05]'
-                : productScanError
-                ? 'bg-rose-500/15 border border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
-                : 'bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#c8f135] hover:bg-[#c8f135] hover:text-black'
-            }`}
-          >
-            {isAnalyzing ? (
-              <><Loader2 className="size-3.5 animate-spin text-[#c8f135]" /> Scanning Product...</>
-            ) : productScanError ? (
-              <><RotateCcw className="size-3.5" /> Retry Product Scan</>
-            ) : (
-              <><Search className="size-3.5" /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>
-            )}
-          </button>
-        )}
+      <section className={`space-y-2 rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/90 to-[#0B0D14]/90 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${isMobile && !productAnalysis ? 'hidden' : ''}`}>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold tracking-tight text-white flex items-center gap-2">
+            <Ugc3DScanIcon className="size-6" active={Boolean(productAnalysis)} />
+            <span>Product Scan</span>
+          </h2>
+          {!isMobile && (
+            <button
+              type="button"
+              onClick={() => void analyzeProduct()}
+              disabled={isAnalyzing || !productImg}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                isAnalyzing
+                  ? 'bg-neutral-800 text-neutral-300 cursor-not-allowed'
+                  : !productImg
+                  ? 'bg-white/[0.04] text-neutral-500 cursor-not-allowed border border-white/[0.06]'
+                  : productScanError
+                  ? 'bg-rose-500/15 border border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
+                  : 'bg-[#D5FF40]/14 border border-[#D5FF40]/35 text-[#D5FF40] hover:bg-[#D5FF40] hover:text-[#08090C]'
+              }`}
+            >
+              {isAnalyzing ? (
+                <><Loader2 className="size-3 animate-spin" /> Scanning</>
+              ) : productScanError ? (
+                <><RotateCcw className="size-3" /> Retry</>
+              ) : (
+                <><Search className="size-3" /> {productAnalysis ? 'Re-Scan' : 'Scan'}</>
+              )}
+            </button>
+          )}
+        </div>
 
         {!isMobile && productScanError && !isAnalyzing && (
           <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200">
@@ -343,10 +450,10 @@ export function DefaultUgcSidebar() {
         )}
 
         {productAnalysis && (
-          <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="rounded-xl border border-[#c8f135]/20 bg-[#c8f135]/[0.04] px-2.5 py-2">
-            <p className="text-xs font-medium text-[#eaff9d]">{productAnalysis.productName || 'Product scan ready'}</p>
+          <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="rounded-xl border border-[#D5FF40]/20 bg-[#D5FF40]/[0.04] px-2.5 py-2">
+            <p className="text-xs font-medium text-[#eaff9d]">{productAnalysis.productName || 'Product Ready'}</p>
             <details className="mt-1">
-              <summary className="cursor-pointer text-[11px] font-medium text-neutral-400 hover:text-white">Show scan notes</summary>
+              <summary className="cursor-pointer text-[11px] font-medium text-neutral-400 hover:text-white">Scan Notes</summary>
               <div className="mt-2 space-y-2">
                 {productAnalysis.description && <p className="text-[11px] text-neutral-300 leading-relaxed line-clamp-3">{productAnalysis.description}</p>}
                 {productAnalysis.keyBenefits?.length ? (
@@ -361,35 +468,31 @@ export function DefaultUgcSidebar() {
             </details>
           </motion.div>
         )}
-
-        {!isMobile && !productImg && (
-          <p className="text-[11px] text-neutral-500 text-center">Upload a product image first</p>
-        )}
       </section>
 
       {/* 1. Image Generator (top optional foldable card on mobile) */}
       {isMobile && <SidebarBottomBar />}
 
       {/* 2. Combined Reference Tools Dropdown (Motion Reference, Voice Sample, Viral Video Clone) */}
-      <motion.div layout className="overflow-hidden rounded-2xl border border-white/[0.07] bg-neutral-900/70">
+      <motion.div layout className="overflow-hidden rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/90 to-[#0B0D14]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
         <button
           type="button"
           aria-expanded={toolsOpen}
           onClick={() => setToolsOpen(prev => !prev)}
-          className="flex w-full items-center gap-2.5 md:gap-3 px-2.5 py-2 md:p-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
+          className="flex w-full items-center gap-2.5 px-2.5 py-2.5 md:p-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
         >
-          <span className="flex size-8 md:size-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-neutral-950 text-[#c8f135]">
-            <Film className="size-3.5 md:size-4" />
-          </span>
+          <Ugc3DToolsIcon className="size-8" active={activeToolCount > 0} />
           <span className="min-w-0 flex-1">
             <span className="block text-xs font-semibold text-white">Reference Tools</span>
-            <span className="mt-0.5 block text-[11px] text-neutral-400 truncate">
-              Motion, voice sample{leftPanelMode === 'video' ? ' & video clone' : ''}
+            <span className="mt-0.5 block text-[10.5px] text-neutral-400 truncate">
+              Motion, Voice{leftPanelMode === 'video' ? ', Video Clone' : ''}
             </span>
           </span>
-          <span className={`text-[10px] font-medium shrink-0 ${activeToolCount > 0 ? 'text-[#c8f135]' : 'text-neutral-400'}`}>
-            {activeToolCount > 0 ? `${activeToolCount} Ready` : 'Optional'}
-          </span>
+          {activeToolCount > 0 && (
+            <span className="rounded-md bg-[#D5FF40]/12 border border-[#D5FF40]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[#D5FF40] shrink-0 tabular-nums">
+              {activeToolCount} Active
+            </span>
+          )}
           <motion.span animate={{ rotate: toolsOpen ? 180 : 0 }} className="text-neutral-400">
             <ChevronDown className="size-4" />
           </motion.span>
@@ -736,25 +839,25 @@ export function DefaultUgcSidebar() {
       </motion.div>
 
       {/* 3. Viral DNA Strategy — Optional & foldable (collapsed by default) */}
-      <motion.div layout className="overflow-hidden rounded-2xl border border-white/[0.07] bg-neutral-900/70">
+      <motion.div layout className="overflow-hidden rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/90 to-[#0B0D14]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
         <button
           type="button"
           aria-expanded={viralDnaOpen}
           onClick={() => setViralDnaOpen(prev => !prev)}
-          className="flex w-full items-center gap-2.5 md:gap-3 px-2.5 py-2 md:p-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
+          className="flex w-full items-center gap-2.5 px-2.5 py-2.5 md:p-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
         >
-          <span className="flex size-8 md:size-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-neutral-950 text-[#c8f135]">
-            <BrainCircuit className="size-3.5 md:size-4" />
-          </span>
+          <Ugc3DDnaIcon className="size-8" active={Boolean(trainedStrategy || knowledgeBase.length > 0)} />
           <span className="min-w-0 flex-1">
-            <span className="block text-xs font-semibold text-white">Viral DNA Strategy</span>
-            <span className="mt-0.5 block text-[11px] text-neutral-400 truncate">
-              Upload script skills to match hook &amp; pacing
+            <span className="block text-xs font-semibold text-white">Viral DNA</span>
+            <span className="mt-0.5 block text-[10.5px] text-neutral-400 truncate">
+              Custom Hook &amp; Pacing Skills
             </span>
           </span>
-          <span className={`text-[10px] font-medium shrink-0 ${trainedStrategy || knowledgeBase.length > 0 ? 'text-[#c8f135]' : 'text-neutral-400'}`}>
-            {isTraining ? 'Learning...' : trainedStrategy ? 'Active' : knowledgeBase.length > 0 ? `${knowledgeBase.length} File${knowledgeBase.length > 1 ? 's' : ''}` : 'Optional'}
-          </span>
+          {(isTraining || trainedStrategy || knowledgeBase.length > 0) && (
+            <span className="rounded-md bg-[#D5FF40]/12 border border-[#D5FF40]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[#D5FF40] shrink-0 tabular-nums">
+              {isTraining ? 'Learning' : trainedStrategy ? 'Active' : `${knowledgeBase.length} File${knowledgeBase.length > 1 ? 's' : ''}`}
+            </span>
+          )}
           <motion.span animate={{ rotate: viralDnaOpen ? 180 : 0 }} className="text-neutral-400">
             <ChevronDown className="size-4" />
           </motion.span>

@@ -90,7 +90,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             parts: [{ text: podcastPrompt }],
-            model: 'gemini-3.8-flash',
+            model: 'gemini-4-hydrogen',
             userId: currentUserId,
             generationConfig: {
               responseMimeType: "application/json",
@@ -217,7 +217,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           parts: [{ text: prompt }],
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId,
           generationConfig: {
             responseMimeType: "application/json",
@@ -330,7 +330,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           parts: [{ text: prompt }],
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId,
           generationConfig: {
             responseMimeType: "application/json",
@@ -430,7 +430,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
                 { inlineData: { mimeType, data: base64Data } },
                 { text: aiPrompt }
               ],
-              model: 'gemini-3.8-flash',
+              model: 'gemini-4-hydrogen',
               userId: currentUserId
             })
           });
@@ -464,7 +464,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           parts: [{ text: prompt }],
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId
         })
       });
@@ -486,24 +486,42 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
 
   const resolveRefTags = (sceneRefImgUrl?: string | null, sceneOverride?: SplitScene, includeMultiRefs = true) => {
     const {
-      characterImg, productImg, locationImg, attachedRefImages, splitScenes, activeSplitTab,
+      characterImg, productImg, locationImg, attachedRefImage, attachedRefImages, splitScenes, activeSplitTab, videoGenMode,
     } = ctxRef.current;
     const mappings: Record<string, string> = {};
+    const isTenRef = videoGenMode === 'magi-2' || videoGenMode === 'seedance-2.5';
+    const maxTotal = isTenRef ? 10 : 4;
 
     // Standardized Tag Contracts:
     // Image 1 (<IMAGE_REF_0>): Person / Character identity reference
     // Image 2 (<IMAGE_REF_1>): Product packaging & details reference
     // Image 3 (<IMAGE_REF_2>): Stage / Location / Room background reference
+    // Image 4..10 (<IMAGE_REF_3>..<IMAGE_REF_9>): Extra product/angle/scene references in the same UGC context
     if (includeMultiRefs && characterImg?.url) mappings.character = '<IMAGE_REF_0>';
     if (includeMultiRefs && productImg?.url) mappings.product = '<IMAGE_REF_1>';
     if (includeMultiRefs && locationImg?.url) mappings.location = '<IMAGE_REF_2>';
 
-    if (includeMultiRefs && (sceneOverride || splitScenes.length > 0)) {
-      const sc = sceneOverride || splitScenes[activeSplitTab];
-      const customSceneRefs = sc?.refImages || (sc?.refImage ? [sc.refImage] : []);
-      if (customSceneRefs.length) mappings.custom_0 = '<IMAGE_REF_3>';
-    } else if (includeMultiRefs) {
-      if (attachedRefImages.length) mappings.custom_0 = '<IMAGE_REF_3>';
+    const baseCount = [
+      includeMultiRefs && characterImg?.url,
+      includeMultiRefs && productImg?.url,
+      includeMultiRefs && locationImg?.url,
+    ].filter(Boolean).length;
+    const maxExtra = Math.max(0, maxTotal - baseCount);
+
+    if (includeMultiRefs && maxExtra > 0) {
+      let rawExtraRefs: string[] = [];
+      if (sceneOverride || splitScenes.length > 0) {
+        const sc = sceneOverride || splitScenes[activeSplitTab];
+        const customSceneRefs = sc?.refImages || (sc?.refImage ? [sc.refImage] : []);
+        rawExtraRefs = Array.from(new Set([...customSceneRefs, ...(attachedRefImages || [])].filter(Boolean)));
+      } else {
+        rawExtraRefs = Array.from(
+          new Set([...(attachedRefImage ? [attachedRefImage] : []), ...(attachedRefImages || [])].filter(Boolean))
+        );
+      }
+      rawExtraRefs.slice(0, maxExtra).forEach((_, idx) => {
+        mappings[`custom_${idx}`] = `<IMAGE_REF_${3 + idx}>`;
+      });
     }
 
     return mappings;
@@ -511,10 +529,18 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
 
   const getMultimodalParts = async (sceneRefImgUrl?: string | null, sceneOverride?: SplitScene, includeMultiRefs = true) => {
     const {
-      characterImg, productImg, locationImg, generatedImg, attachedRefImage, attachedRefImages, splitScenes, activeSplitTab, fetchImageAsBlob, resolveRefTags,
+      characterImg, productImg, locationImg, generatedImg, attachedRefImage, attachedRefImages, splitScenes, activeSplitTab, fetchImageAsBlob, resolveRefTags, videoGenMode,
     } = ctxRef.current;
     const imagesToConvert: { tag: string; url: string }[] = [];
     const refMappings = resolveRefTags(sceneRefImgUrl, sceneOverride, includeMultiRefs);
+    const isTenRef = videoGenMode === 'magi-2' || videoGenMode === 'seedance-2.5';
+    const maxTotal = isTenRef ? 10 : 4;
+    const baseCount = [
+      includeMultiRefs && characterImg?.url,
+      includeMultiRefs && productImg?.url,
+      includeMultiRefs && locationImg?.url,
+    ].filter(Boolean).length;
+    const maxExtra = Math.max(0, maxTotal - baseCount);
 
     // 1. Start Frame / First Frame Reference (<FIRST_FRAME>)
     const effectiveStartFrame = sceneRefImgUrl || (!includeMultiRefs ? (attachedRefImage || characterImg?.url) : null) || generatedImg || null;
@@ -537,14 +563,24 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
       imagesToConvert.push({ tag: refMappings.location, url: locationImg.url });
     }
 
-    // 5. Custom Scene / Global References
-    if (includeMultiRefs && (sceneOverride || splitScenes.length > 0)) {
-      const sc = sceneOverride || splitScenes[activeSplitTab];
-      const customSceneRefs = sc?.refImages || (sc?.refImage ? [sc.refImage] : []);
-      const firstSceneRef = customSceneRefs[0];
-      if (firstSceneRef && refMappings.custom_0) imagesToConvert.push({ tag: refMappings.custom_0, url: firstSceneRef });
-    } else if (includeMultiRefs) {
-      if (attachedRefImages[0] && refMappings.custom_0) imagesToConvert.push({ tag: refMappings.custom_0, url: attachedRefImages[0] });
+    // 5. Custom Scene / Global Extra Angle References (<IMAGE_REF_3>..<IMAGE_REF_9>)
+    if (includeMultiRefs && maxExtra > 0) {
+      let rawExtraRefs: string[] = [];
+      if (sceneOverride || splitScenes.length > 0) {
+        const sc = sceneOverride || splitScenes[activeSplitTab];
+        const customSceneRefs = sc?.refImages || (sc?.refImage ? [sc.refImage] : []);
+        rawExtraRefs = Array.from(new Set([...customSceneRefs, ...(attachedRefImages || [])].filter(Boolean)));
+      } else {
+        rawExtraRefs = Array.from(
+          new Set([...(attachedRefImage ? [attachedRefImage] : []), ...(attachedRefImages || [])].filter(Boolean))
+        );
+      }
+      rawExtraRefs.slice(0, maxExtra).forEach((extraUrl, idx) => {
+        const tag = refMappings[`custom_${idx}`];
+        if (extraUrl && tag) {
+          imagesToConvert.push({ tag, url: extraUrl });
+        }
+      });
     }
 
     const parts: any[] = [];
@@ -616,9 +652,10 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
     totalScenes: number;
     refMappings: Record<string, string>;
     cameraDirection?: string;
+    demoPresetId?: string;
   }) => {
     const {
-      scenes, voice, selectedSceneStyle, videoOutputMode, selectedCameraPreset, getProductCategory,
+      selectedSceneStyle, videoOutputMode, selectedCameraPreset, selectedMultiShotPreset, getProductCategory,
     } = ctxRef.current;
     const styleInfo = params.VIDEO_STYLES[params.selectedVideoStyle] || params.VIDEO_STYLES.calm;
     const sceneStyle = params.SCENE_STYLES && params.selectedSceneStyle ? params.SCENE_STYLES[params.selectedSceneStyle] : null;
@@ -627,43 +664,75 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
     const creatorTag = mappings.character || '<CREATOR_REF>';
     const productTag = mappings.product || '<PRODUCT_REF>';
     const locationTag = mappings.location || '<LOCATION_REF>';
+    const extraCustomTags = Object.keys(mappings)
+      .filter((k) => k.startsWith('custom_'))
+      .map((k) => mappings[k])
+      .filter(Boolean);
+
+    const activeDemoId = params.demoPresetId || selectedMultiShotPreset || 'auto';
+    const matchedPreset = activeDemoId !== 'auto'
+      ? MULTI_SHOT_PRESETS.find((p) => p.id === activeDemoId)
+      : null;
+    const hasSpokenDialog = Boolean(params.dialog && params.dialog.trim());
+    const isCalmSfxMode =
+      !hasSpokenDialog ||
+      activeDemoId === 'asmr_skincare' ||
+      activeDemoId === 'asmr_calm_sfx' ||
+      params.selectedSceneStyle === 'asmr_skincare' ||
+      params.selectedSceneStyle === 'asmr_calm';
 
     const category = getProductCategory(params.productDetails);
     let categoryGuidelines = '';
-    if (category === 'food_beverage') {
+    if (matchedPreset) {
+      categoryGuidelines = `SELECTED UGC TEMPLATE (${matchedPreset.label}):
+${matchedPreset.buildPrompt({
+  dialog: params.dialog || '',
+  sceneIdx: params.sceneIdx,
+  totalScenes: params.totalScenes,
+  sceneDurationSec: 15,
+  productDetails: params.productDetails || '',
+  instructions: params.instructions,
+  refMappings: params.refMappings,
+  selectedSceneStyle: params.selectedSceneStyle || selectedSceneStyle,
+  cameraPresetId: selectedCameraPreset,
+  SCENE_STYLES: params.SCENE_STYLES || SCENE_STYLES,
+})}`;
+    } else if (category === 'food_beverage') {
       categoryGuidelines = `UGC DIRECTOR CATEGORY GUIDELINES (Food & Beverage):
-- Highlight sensory freshness, pouring liquid flow, crisp packaging details, or mouth-watering product close-ups.
-- The camera shot must focus closely on the food/drink items to make them look delicious and styled.
-- Creator performance: Relatable, happy, taking a sip/bite or holding the product naturally.`;
+- Highlight sensory freshness, pouring liquid or dry crisp texture, real packaging details, and mouth-watering close-ups.
+- Creator performance: ${hasSpokenDialog ? 'Relatable, happy, holding or tasting naturally between spoken beats.' : 'Calm POV/hands-on sensory preparation with crisp pouring/opening foley only and zero music.'}`;
     } else if (category === 'lifestyle') {
       categoryGuidelines = `UGC DIRECTOR CATEGORY GUIDELINES (Lifestyle / Beauty / Fashion):
-- Focus on seamless product integration in a daily routine (e.g., applying to skin, wearing in movement, placing on a clean dresser).
-- The environment should feel authentic, clean, and premium (bathroom, cozy bedroom, natural light cafe).
-- Creator performance: Friendly, intimate, talking to camera like a friend sharing a routine.`;
+- Focus on seamless tactile product integration in a calm daily ritual (dispensing onto skin, feeling fabric weave, placing on sunlit vanity).
+- Creator performance: ${hasSpokenDialog ? 'Friendly, intimate, speaking naturally to camera.' : 'Completely calm ASMR hands-on ritual with pure subtle handling sound effects and zero music.'}`;
     } else {
-      categoryGuidelines = `UGC DIRECTOR CATEGORY GUIDELINES (General Product & Tech):
-- Focus on practical demonstration, unboxing details, or ergonomics (e.g. demonstrating a specific feature, holding to show texture/materials, active usage on desk).
-- Visuals must emphasize design quality, clean desk/hand setup, and clear functionality.
-- Creator performance: Informative, natural, highlighting benefits clearly.`;
+      categoryGuidelines = `UGC DIRECTOR CATEGORY GUIDELINES (General Product, POV & Tech):
+- Focus on practical hands-on demonstration, accurate packaging/closure mechanics, and tactile material close-ups.
+- Creator performance: ${hasSpokenDialog ? 'Informative, natural, highlighting real visible features.' : 'Completely calm first-person/hands-on showcase with realistic handling foley only and zero music.'}`;
     }
+
+    const dialogueDirective = hasSpokenDialog
+      ? `DIALOGUE (speak verbatim once):
+"${params.dialog}"`
+      : `AUDIO & SILENCE LOCK (NO DIALOGUE SUPPLIED — CALM SFX-ONLY MODE):
+Do NOT include any spoken words, whispers, or voiceover. Direct a completely calm visual sequence scored ONLY by subtle, crisp, realistic diegetic product/hand sound effects over peaceful room tone. Strictly NO MUSIC, score, melody, or beat.`;
 
     return `${UGC_VIDEO_PROMPT_SYSTEM}
 
-You are the UGC video director writing one scene prompt. Think about visual pacing, useful camera angles, product truth, and a creator demonstrating the product naturally.
+You are the UGC video director writing one scene prompt. Think deeply about physical product mechanics, sensory texture, believable camera framing, and ${isCalmSfxMode ? 'completely calm ASMR/SFX-only atmosphere with zero music' : 'natural creator demonstration'}.
 You are writing the video prompt for Scene ${params.sceneIdx + 1} of ${params.totalScenes} in a UGC ad.
 CAMERA TREATMENT: ${params.cameraDirection || getCameraPreset(selectedCameraPreset, videoOutputMode === 'multi-ref').instruction}
 
-DIALOGUE:
-"${params.dialog}"
+${dialogueDirective}
 
-PRODUCT DETAILS:
+PRODUCT DETAILS & PHYSICAL SCAN:
 "${params.productDetails || 'consumer product'}"
 
 PERFORMANCE STYLE:
-"${styleInfo.name} — ${styleInfo.modifier || 'natural, authentic'}"
+"${isCalmSfxMode && !hasSpokenDialog ? 'Calm & Tactile Sensory ASMR — slow, unhurried, peaceful hands-on movements, zero music' : `${styleInfo.name} — ${styleInfo.modifier || 'natural, authentic'}`}"
 
 VISUAL STYLE PRESET:
-"${sceneStyle ? sceneStyle.name : 'Normal Talking'} — ${sceneStyle ? sceneStyle.promptModifier : 'direct-to-camera'}"
+"${sceneStyle ? sceneStyle.name : 'Natural UGC'} — ${sceneStyle ? sceneStyle.promptModifier : 'authentic smartphone framing'}"
 
 The attached images correspond to these tags:
 ${params.instructions.join('\n')}
@@ -671,18 +740,18 @@ ${params.instructions.join('\n')}
 ${categoryGuidelines}
 
 CRITICAL MULTI-REFERENCE INSTRUCTIONS:
-- You must keep the character's face, hair, and clothing consistent with ${creatorTag}. Refer to ${creatorTag} to describe the creator's features.
-- If ${mappings.product} is provided, describe the product based on its visual features in ${productTag}.
-- If ${mappings.location} is provided, describe the setting based on the location details in ${locationTag}.
+- ${mappings.character ? `Keep the character's face, hair, and clothing consistent with ${creatorTag}.` : 'If hands appear, keep natural 5-finger human hands consistent throughout.'}
+- If ${mappings.product} is provided, lock exact product shape, closure, colors, and labels from ${productTag}. Never invent unseen boxes or seals.
+- If ${mappings.location} is provided, match the setting in ${locationTag}.
+${extraCustomTags.length > 0 ? `- Extra UGC Angle/Detail References (${extraCustomTags.join(', ')}): Analyze these additional photos in the EXACT SAME UGC context (e.g., back/side packaging, open lid/applicator, texture swatch, close-up detail, or lifestyle styling) and naturally incorporate their authentic details into the visual action.` : ''}
 - If <FIRST_FRAME> is provided:
-  * For Scene 1: The starting frame of this scene's video must begin with the visual layout/static state of <FIRST_FRAME>.
-  * For subsequent scenes: Pick up visually from the previous scene's state, but keep the styling consistent with <FIRST_FRAME> if applicable.
+  * For Scene 1: Begin from the visual state of <FIRST_FRAME>.
+  * For subsequent scenes: Continue smoothly from the previous scene's state.
 
 PROMPT FORMAT:
-Generate a detailed, production-ready prompt describing the video scene. Use timecoded beats when the camera treatment calls for angle changes.
+Generate one detailed, production-ready paragraph (or timecoded paragraphs if camera treatment calls for beats).
 - Avoid using bullet points or headers like 'Shot:', 'Camera:', or 'Dialogue:'.
-- Describe the environment, the camera movement, the creator's actions and facial expression.
-- Match lip sync when the creator is visibly speaking; if a camera treatment uses product inserts, continue the same voice as uninterrupted voice-over.
+- ${hasSpokenDialog ? 'Match lip sync when the creator is visibly speaking; carry voiceover smoothly during close product inserts.' : 'Include ZERO speech; describe subtle synchronized handling sound effects only and explicitly forbid music.'}
 - Ensure natural real-world physics, gravity, and material weight.
 
 Return ONLY the final prompt text. No preamble, no explanation, no markdown quotes around the paragraph.`;
@@ -730,7 +799,16 @@ Return ONLY the final prompt text. No preamble, no explanation, no markdown quot
 
       const productKnowledge = await ensureProductKnowledge();
       const cameraPreset = getCameraPreset(selectedCameraPreset, videoOutputMode === 'multi-ref');
-      const { parts, instructions, refMappings } = await getMultimodalParts(sc.refImage, sc, videoOutputMode === 'multi-ref');
+      const useAllRefs =
+        videoOutputMode === 'multi-ref' ||
+        ctxRef.current.videoGenMode === 'magi-2' ||
+        ctxRef.current.videoGenMode === 'seedance-2.5' ||
+        (ctxRef.current.attachedRefImages || []).length > 0;
+      const { parts, instructions, refMappings } = await getMultimodalParts(
+        videoOutputMode === 'multi-ref' ? null : sc.refImage,
+        sc,
+        useAllRefs
+      );
 
       const aiPrompt = buildMultiReferencePrompt({
         dialog: sc.dialog,
@@ -754,7 +832,7 @@ Return ONLY the final prompt text. No preamble, no explanation, no markdown quot
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           parts,
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId
         })
       });
@@ -826,7 +904,12 @@ Return ONLY the final prompt text. No preamble, no explanation, no markdown quot
         // In Multi-Ref, per-scene uploads are additional visual refs (<IMAGE_REF_3>),
         // not a replacement first frame or creator identity. Continuity frames are
         // supplied by the prior rendered clip during generation.
-        const { parts, instructions, refMappings } = await getMultimodalParts(multiRef ? null : sc.refImage, sc, multiRef);
+        const includeSceneMultiRefs =
+          multiRef ||
+          ctxRef.current.videoGenMode === 'magi-2' ||
+          ctxRef.current.videoGenMode === 'seedance-2.5' ||
+          (ctxRef.current.attachedRefImages || []).length > 0;
+        const { parts, instructions, refMappings } = await getMultimodalParts(multiRef ? null : sc.refImage, sc, includeSceneMultiRefs);
 
         // Detect category dynamically
         const category = detectUgcCategory(
@@ -842,19 +925,37 @@ Return ONLY the final prompt text. No preamble, no explanation, no markdown quot
 
         // Use the selected director preset as the actual prompt brief. This keeps
         // category, unboxing, routine, fashion, and interview styles distinct.
-        const detectedPresetId = category === 'food_beverage'
-          ? 'food_beverage_review'
-          : category === 'skincare'
-            ? 'skincare_routine'
-            : category === 'fashion'
-              ? 'fashion_styling'
-              : category === 'clinic_service'
-                ? 'street_interview'
-                : category === 'fitness_supplements'
-                  ? 'high_energy_hook'
-                  : locationImg
-                    ? 'location_showcase'
-                    : 'lifestyle_product';
+        const hasSceneDialog = Boolean(sc.dialog && sc.dialog.trim());
+        const recommendedCat = promptProductAnalysis?.recommendedCategory || '';
+        const detectedPresetId = !hasSceneDialog
+          ? (category === 'skincare' || category === 'asmr_skincare' || recommendedCat === 'asmr_skincare'
+              ? 'asmr_skincare'
+              : category === 'unboxing' || recommendedCat === 'unboxing_hook'
+                ? 'unboxing_hook'
+                : category === 'pov_product' || recommendedCat === 'pov_product'
+                  ? 'pov_product'
+                  : 'asmr_calm_sfx')
+          : category === 'asmr_skincare'
+            ? 'asmr_skincare'
+            : category === 'asmr_calm_sfx'
+              ? 'asmr_calm_sfx'
+              : category === 'pov_product'
+                ? 'pov_product'
+                : category === 'unboxing'
+                  ? 'unboxing_hook'
+                  : category === 'food_beverage'
+                    ? 'food_beverage_review'
+                    : category === 'skincare'
+                      ? 'skincare_routine'
+                      : category === 'fashion'
+                        ? 'fashion_styling'
+                        : category === 'clinic_service'
+                          ? 'street_interview'
+                          : category === 'fitness_supplements'
+                            ? 'high_energy_hook'
+                            : locationImg
+                              ? 'location_showcase'
+                              : 'lifestyle_product';
         const activePresetId = presetId === 'auto' ? detectedPresetId : presetId;
         const activePreset = MULTI_SHOT_PRESETS.find(preset => preset.id === activePresetId)
           || MULTI_SHOT_PRESETS.find(preset => preset.id === 'lifestyle_product')!;
@@ -914,7 +1015,7 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
         const response = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ parts, model: 'gemini-3.8-flash', userId: currentUserId })
+          body: JSON.stringify({ parts, model: 'gemini-4-hydrogen', userId: currentUserId })
         });
         if (!response.ok) throw new Error(`Prompt gen failed for scene ${idx + 1}: ${response.status}`);
         const data = await response.json();

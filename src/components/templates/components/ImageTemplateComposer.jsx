@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
   Gauge,
   Slash,
+  RotateCcw,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
@@ -72,6 +73,9 @@ export function ImageTemplateComposer({
   handleGenerate,
   placeholder,
   slashScope = null,
+  shorts = null,
+  onTopUpShorts = null,
+  onClearChat = null,
 }) {
   const supportsAdvanced = Boolean(activeModelMeta?.supportsAdvanced);
   const resolvedCost = activeCost ?? activeModelMeta?.cost ?? 1;
@@ -167,10 +171,10 @@ export function ImageTemplateComposer({
         </div>
       )}
 
-      {/* Top Row: Compact Setting Pills above the Chat Bar */}
+      {/* Top Row: Compact Setting Pills + Chat Actions (New Chat, Shorts, Slash Prompts) above the Chat Bar */}
       <div
         ref={composerToolbarRef}
-        className="relative flex flex-nowrap items-center gap-1.5 px-0.5"
+        className="relative flex flex-wrap items-center gap-1.5 px-0.5"
       >
         {/* Model Dropdown Pill */}
         <div className="relative">
@@ -513,27 +517,54 @@ export function ImageTemplateComposer({
           </div>
         )}
 
-        {/* Slash Prompts Trigger Pill (Personal Image Chat) */}
-        {slashScope && (
-          <button
-            type="button"
-            onClick={() => {
-              setOpenDropdown(null);
-              setSlashDismissedValue(null);
-              setSlashManualOpen((prev) => !prev);
-            }}
-            aria-label="Open prompt shortcuts"
-            title="Browse / prompt shortcuts"
-            className={cn(
-              'ml-auto h-7 px-2 rounded-lg border text-[10.5px] sm:text-xs font-bold flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0',
-              isSlashMenuOpen
-                ? 'bg-[#D5FF40] border-[#D5FF40] text-[#0A0B0E]'
-                : 'bg-[#14161D] border-white/[0.1] hover:border-[#D5FF40]/60 text-[#D5FF40]'
+        {/* Right-aligned Utility Actions above the Chat Bar (New Chat, Shorts Balance, / Prompts) */}
+        {(onClearChat || (typeof shorts === 'number' && onTopUpShorts) || slashScope) && (
+          <div className="ml-auto flex items-center gap-1.5 shrink-0">
+            {onClearChat && (
+              <button
+                type="button"
+                onClick={onClearChat}
+                className="h-7 px-2 sm:px-2.5 rounded-lg bg-[#14161D] hover:bg-white/[0.08] border border-white/[0.1] hover:border-white/[0.22] text-[11px] sm:text-xs font-semibold text-neutral-200 hover:text-white flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0"
+                title="Start a new image chat"
+              >
+                <RotateCcw size={11} className="shrink-0" />
+                <span>New Chat</span>
+              </button>
             )}
-          >
-            <Slash size={10} className="stroke-[2.5] shrink-0" />
-            <span>Prompts</span>
-          </button>
+
+            {typeof shorts === 'number' && onTopUpShorts && (
+              <button
+                type="button"
+                onClick={onTopUpShorts}
+                className="h-7 px-2 sm:px-2.5 rounded-lg bg-[#14161D] hover:border-[#D5FF40]/60 border border-white/[0.1] text-[11px] sm:text-xs font-mono font-bold text-[#D5FF40] flex items-center gap-0.5 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0"
+                title="Shorts balance"
+              >
+                <span>{shorts}⚡</span>
+              </button>
+            )}
+
+            {slashScope && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenDropdown(null);
+                  setSlashDismissedValue(null);
+                  setSlashManualOpen((prev) => !prev);
+                }}
+                aria-label="Open prompt shortcuts"
+                title="Browse / prompt shortcuts"
+                className={cn(
+                  'h-7 px-2.5 rounded-lg border text-[11px] sm:text-xs font-bold tracking-tight flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0',
+                  isSlashMenuOpen
+                    ? 'bg-[#D5FF40] border-[#D5FF40] text-[#0A0B0E]'
+                    : 'bg-[#14161D] border-[#D5FF40]/30 hover:border-[#D5FF40]/70 text-[#D5FF40]'
+                )}
+              >
+                <Slash size={11} className="stroke-[2.5] shrink-0" />
+                <span>Prompts</span>
+              </button>
+            )}
+          </div>
         )}
       </div>
 

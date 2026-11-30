@@ -99,41 +99,50 @@ export function SlashCommandMenu({
       )}
     >
       {/* Header */}
-      <div className="px-3 py-2 border-b border-white/[0.08] bg-[#171A26] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
+      <div className="px-3.5 py-2.5 border-b border-white/[0.08] bg-[#171A26] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <span
             className={cn(
-              'w-5 h-5 rounded-md flex items-center justify-center shrink-0 border',
+              'w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border',
               isRose
                 ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
                 : 'bg-[#D5FF40]/15 border-[#D5FF40]/35 text-[#D5FF40]'
             )}
           >
-            <Slash size={11} className="stroke-[2.5]" />
+            <Slash size={12} className="stroke-[2.5]" />
           </span>
-          <span className="text-[11px] font-black uppercase tracking-wider text-white truncate">
-            {scope === 'personal' ? 'Personal Image Prompts' : 'Marketing Slash Prompts'}
-          </span>
-          {normalizedQuery && (
-            <span className="text-[10px] font-mono text-zinc-400 truncate">
-              /{normalizedQuery}
+          <div className="min-w-0 flex items-baseline gap-2">
+            <span className="text-[13.5px] sm:text-[14px] font-bold tracking-[-0.01em] text-white truncate">
+              {scope === 'personal' ? 'Slash Prompts' : 'Marketing Slash Prompts'}
             </span>
-          )}
+            {normalizedQuery && (
+              <span
+                className={cn(
+                  'text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded-md truncate',
+                  isRose
+                    ? 'bg-rose-500/15 text-rose-300'
+                    : 'bg-[#D5FF40]/12 text-[#D5FF40]'
+                )}
+              >
+                /{normalizedQuery}
+              </span>
+            )}
+          </div>
         </div>
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onClose?.()}
-          className="w-6 h-6 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+          className="w-6 h-6 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           aria-label="Close slash commands"
         >
-          <X size={12} />
+          <X size={13} />
         </button>
       </div>
 
       {/* Category Filter Pills (shown when not typing a search filter) */}
       {!normalizedQuery && (
-        <div className="px-2.5 py-1.5 border-b border-white/[0.06] bg-[#141722] flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <div className="px-3 py-2 border-b border-white/[0.06] bg-[#141722] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {categories.map((cat) => {
             const active = activeTab === cat.id;
             return (
@@ -143,11 +152,11 @@ export function SlashCommandMenu({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setActiveTab(cat.id)}
                 className={cn(
-                  'shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer touch-manipulation',
+                  'shrink-0 px-3 py-1 rounded-lg text-[12px] font-semibold tracking-[-0.01em] transition-colors cursor-pointer touch-manipulation',
                   active
                     ? isRose
                       ? 'bg-rose-500 text-white'
-                      : 'bg-[#D5FF40] text-[#0A0B0E]'
+                      : 'bg-[#D5FF40] text-[#0A0B0E] font-bold'
                     : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300'
                 )}
               >
@@ -159,10 +168,10 @@ export function SlashCommandMenu({
       )}
 
       {/* Command List */}
-      <div className="max-h-[240px] sm:max-h-[270px] overflow-y-auto overscroll-contain custom-scrollbar p-1.5 space-y-1">
+      <div className="max-h-[280px] sm:max-h-[320px] overflow-y-auto overscroll-contain custom-scrollbar p-2 space-y-1">
         {filteredCommands.length === 0 ? (
-          <div className="py-5 px-3 text-center text-xs text-zinc-400">
-            No prompt shortcut matches <span className="font-mono text-white">/{normalizedQuery}</span>
+          <div className="py-6 px-3 text-center text-xs text-zinc-400">
+            No prompt shortcut matches <span className="font-mono font-semibold text-white">/{normalizedQuery}</span>
           </div>
         ) : (
           filteredCommands.map((item, idx) => {
@@ -177,34 +186,36 @@ export function SlashCommandMenu({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onSelect?.(item)}
                 className={cn(
-                  'w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer touch-manipulation',
+                  'w-full px-3 py-2.5 rounded-xl text-left flex items-center justify-between gap-3 transition-colors cursor-pointer touch-manipulation',
                   isHighlighted
                     ? isRose
-                      ? 'bg-rose-500/20 border border-rose-400/45'
-                      : 'bg-[#D5FF40]/15 border border-[#D5FF40]/45'
+                      ? 'bg-rose-500/18 border border-rose-400/45'
+                      : 'bg-[#D5FF40]/14 border border-[#D5FF40]/45'
                     : 'hover:bg-white/[0.06] border border-transparent'
                 )}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[14px] sm:text-[15px] font-bold tracking-[-0.015em] text-white leading-tight truncate">
+                      {item.label}
+                    </span>
                     <span
                       className={cn(
-                        'font-mono text-xs font-extrabold shrink-0',
-                        isRose ? 'text-rose-300' : 'text-[#D5FF40]'
+                        'font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded-md shrink-0 leading-none',
+                        isRose
+                          ? 'bg-rose-500/15 text-rose-300'
+                          : 'bg-[#D5FF40]/12 text-[#D5FF40]'
                       )}
                     >
                       {item.command}
                     </span>
-                    <span className="text-[11px] font-semibold text-white truncate">
-                      {item.label}
-                    </span>
                   </div>
-                  <p className="text-[10.5px] text-zinc-400 truncate mt-0.5">
+                  <p className="text-[11px] font-normal text-zinc-400/90 leading-snug truncate mt-1">
                     {item.desc}
                   </p>
                 </div>
                 <Sparkles
-                  size={12}
+                  size={13}
                   className={cn(
                     'shrink-0 opacity-70',
                     isRose ? 'text-rose-300' : 'text-[#D5FF40]'
@@ -217,8 +228,8 @@ export function SlashCommandMenu({
       </div>
 
       {/* Subtle Footer Hint */}
-      <div className="px-3 py-1.5 border-t border-white/[0.06] bg-[#10121B] flex items-center justify-between text-[10px] text-zinc-400">
-        <span>Tap a command + attach photo → Generate</span>
+      <div className="px-3.5 py-2 border-t border-white/[0.06] bg-[#10121B] flex items-center justify-between text-[10.5px] text-zinc-500">
+        <span>Tap a prompt + attach photo → Generate</span>
         <span className="font-mono hidden sm:inline">↑↓ · Tab · Esc</span>
       </div>
     </div>

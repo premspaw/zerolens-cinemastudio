@@ -76,6 +76,26 @@ export const UGC_CATEGORY_TEMPLATES: Record<string, UGCCategoryTemplate> = {
     instruction:
       'Creator opening the app on screen, a key feature demo with genuine reaction, a problem being solved, ending on a clear call-to-action beat.',
   },
+  pov_product: {
+    name: 'POV Product Hands-On',
+    instruction:
+      'First-person eye-level POV looking down at natural hands picking up, inspecting, opening, and using the exact product with realistic tactile handling and crisp foley.',
+  },
+  unboxing: {
+    name: 'Complete Product Unboxing',
+    instruction:
+      'Complete physical unboxing arc: establish exact package/closure, open cleanly without inventing unseen wrappers, lift/reveal the product, inspect texture/labels, and finish on a steady hero hold with realistic handling foley and no music.',
+  },
+  asmr_skincare: {
+    name: 'ASMR Skincare (Calm · SFX Only)',
+    instruction:
+      'Completely calm, unhurried macro skincare ritual: gentle dropper/pump/jar dispense, real serum/cream texture bead on skin, slow circular spread and soft finger-tap absorption, ending on dewy calm skin. Pure subtle diegetic foley only, zero music.',
+  },
+  asmr_calm_sfx: {
+    name: 'Calm Product ASMR (SFX Only · No Music)',
+    instruction:
+      'Completely calm sensory showcase focused on tactile hands-on interaction with the exact product: slow deliberate reveal, texture/material close-up, and natural physical use. 100% pure subtle diegetic sound effects only, zero music, calm silence between foley.',
+  },
 };
 
 // ── 2. Auto-detect category from product text ─────────────────────────────────
@@ -86,13 +106,17 @@ export function detectUgcCategory(
   context: string
 ): string {
   const text = `${productName || ''} ${description || ''} ${context}`.toLowerCase();
-  if (/serum|cream|skincare|lotion|cosmetic|lipstick|makeup|spf|sunscreen/.test(text))
+  if (/asmr.*skin|skin.*asmr/.test(text)) return 'asmr_skincare';
+  if (/unbox|sealed box|rigid box|gift box|packaging reveal/.test(text)) return 'unboxing';
+  if (/\bpov\b|first[- ]person|point of view/.test(text)) return 'pov_product';
+  if (/\basmr\b|calm sfx|no music|sound effects only/.test(text)) return 'asmr_calm_sfx';
+  if (/serum|cream|skincare|lotion|cosmetic|lipstick|makeup|spf|sunscreen|cleanser|toner|moisturizer/.test(text))
     return 'skincare';
   if (/dress|outfit|apparel|shirt|jacket|shoe|sneaker|fashion|wear|clothing/.test(text))
     return 'fashion';
   if (/phone|gadget|headphone|charger|laptop|device|electronic|earbuds/.test(text))
     return 'tech';
-  if (/food|drink|snack|coffee|tea|juice|beverage|brew|protein bar|smoothie/.test(text))
+  if (/food|drink|snack|coffee|tea|juice|beverage|brew|protein bar|smoothie|cereal|noodle|maggi/.test(text))
     return 'food_beverage';
   if (/protein|supplement|gym|fitness|workout|whey|pre-workout|creatine/.test(text))
     return 'fitness_supplements';

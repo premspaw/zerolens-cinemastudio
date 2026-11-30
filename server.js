@@ -548,6 +548,7 @@ if (!globalThis.File) {
 // -------------------------------------------------------------
 import { resolveRedisUrl, isRedisReachable, createBullRedisConnection } from './server/lib/redisConfig.js';
 import { editsRenderQueue } from './server/lib/editsQueue.js';
+import { imageGenerationQueue } from './server/lib/imageGenerationQueue.js';
 import { globalPipelineBQueue } from './server/pipeline-b/queue/jobQueue.js';
 
 const REDIS_URL = resolveRedisUrl({ allowLocalDefault: process.env.NODE_ENV !== 'production' });
@@ -571,6 +572,10 @@ if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000))
     try {
         const { Queue, Worker } = await import('bullmq');
         const redisConn = await createBullRedisConnection(REDIS_URL);
+        // BullMQ Workers execute blocking commands (BZPOPMIN/BRPOPLPUSH) and MUST NOT share
+        // the same ioredis connection as Queues or get/set status calls.
+        const imageWorkerConn = redisConn.duplicate();
+        const videoWorkerConn = redisConn.duplicate();
         isRedisConnected = true;
         let imageWorker = null;
         let videoWorker = null;
@@ -582,15 +587,20 @@ if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000))
             videoQueue = null;
             try { imageWorker?.close?.().catch(() => {}); } catch (_) {}
             try { videoWorker?.close?.().catch(() => {}); } catch (_) {}
+            try { imageWorkerConn?.disconnect?.(); } catch (_) {}
+            try { videoWorkerConn?.disconnect?.(); } catch (_) {}
             try { redisConn?.disconnect?.(); } catch (_) {}
         };
-        redisConn.on('error', (err) => {
+        const handleRedisConnError = (label) => (err) => {
             const msg = err?.message || String(err);
-            console.warn('[REDIS] Error:', msg);
+            console.warn(`[REDIS:${label}] Error:`, msg);
             if (/max number of clients|max clients/i.test(msg)) {
                 disableServerRedis(msg);
             }
-        });
+        };
+        redisConn.on('error', handleRedisConnError('main'));
+        imageWorkerConn.on('error', handleRedisConnError('image-worker'));
+        videoWorkerConn.on('error', handleRedisConnError('video-worker'));
         process.once('SIGTERM', () => disableServerRedis('SIGTERM'));
         process.once('SIGINT', () => disableServerRedis('SIGINT'));
 
@@ -632,7 +642,9 @@ if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000))
             const { reqBody } = job.data;
             console.log(`[WORKER] Starting image job ${job.id} for model ${reqBody.model}`);
             await updateJobStatus(job.id, 'processing');
-            const mockReq = { body: reqBody };
+            const workerController = new AbortController();
+            const workerTimeout = setTimeout(() => workerController.abort(new Error('Image worker timed out after 150s')), 150000);
+            const mockReq = { body: reqBody, _generationSignal: workerController.signal };
             let finalUrl = null;
             let workerError = null;
             const mockRes = { 
@@ -645,7 +657,12 @@ if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000))
                 headersSent: false 
             };
             try {
-                await handleGoogle(mockReq, mockRes);
+                const mLower = String(reqBody.model || '').toLowerCase();
+                if (mLower.includes('gpt') || mLower.includes('sunburst') || mLower.includes('flare') || mLower.includes('dall') || mLower.includes('openai')) {
+                    await handleOpenAI(mockReq, mockRes);
+                } else {
+                    await handleGoogle(mockReq, mockRes);
+                }
                 if (!finalUrl && !workerError) {
                     throw new Error("AI Engine finished without returning a result or an error message.");
                 }
@@ -655,9 +672,11 @@ if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000))
                 console.error(`[WORKER] Image job ${job.id} failed:`, err.message);
                 await updateJobStatus(job.id, 'failed', null, err.message);
                 throw err;
+            } finally {
+                clearTimeout(workerTimeout);
             }
             return { url: finalUrl };
-        }, { connection: redisConn, concurrency: CONCURRENCY });
+        }, { connection: imageWorkerConn, concurrency: CONCURRENCY });
 
         videoWorker = new Worker('video-generation', async (job) => {
             const { reqBody } = job.data;
@@ -671,18 +690,24 @@ if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000))
                 } else if (provider === 'omni' || (reqBody.engine && reqBody.engine.toLowerCase().includes('omni'))) {
                     const port = process.env.PORT || 3002;
                     const omniPayload = {
+                        ...reqBody,
                         prompt: reqBody.prompt,
-                        image: reqBody.firstFrame || null,
+                        motionPrompt: reqBody.motionPrompt || reqBody.prompt,
+                        image: reqBody.image || reqBody.firstFrame || null,
                         lastFrame: reqBody.lastFrame || null,
                         duration: Number(reqBody.duration) || 6,
-                        aspect_ratio: reqBody.aspectRatio || reqBody.aspect_ratio || '16:9',
+                        aspectRatio: reqBody.aspectRatio || reqBody.aspect_ratio || '9:16',
+                        aspect_ratio: reqBody.aspectRatio || reqBody.aspect_ratio || '9:16',
                         resolution: reqBody.resolution || '720p',
-                        generate_audio: Boolean(reqBody.generateAudio),
+                        generateAudio: reqBody.generateAudio !== undefined ? Boolean(reqBody.generateAudio) : Boolean(reqBody.generate_audio ?? true),
+                        generate_audio: reqBody.generateAudio !== undefined ? Boolean(reqBody.generateAudio) : Boolean(reqBody.generate_audio ?? true),
                         userId: reqBody.userId
                     };
+                    const workerHeaders = { 'Content-Type': 'application/json' };
+                    if (job.data?.authHeader) workerHeaders['Authorization'] = job.data.authHeader;
                     const resp = await fetch(`http://127.0.0.1:${port}/api/omni-i2v`, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: workerHeaders,
                         body: JSON.stringify(omniPayload)
                     });
                     const d = await resp.json();
@@ -708,7 +733,7 @@ if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000))
                 await updateJobStatus(job.id, 'failed', null, err.message);
                 throw err;
             }
-        }, { connection: redisConn, concurrency: CONCURRENCY });
+        }, { connection: videoWorkerConn, concurrency: CONCURRENCY });
 
         console.log('[QUEUE] ✅ Redis connected. BullMQ workers active.');
     } catch (e) {
@@ -1863,6 +1888,8 @@ const deps = {
     getGeminiClient,
     client,
     imageQueue,
+    imageGenerationQueue,
+    fetchAllowedProxyResource,
     videoQueue,
     updateJobStatus,
     getJobStatus,
@@ -2147,7 +2174,10 @@ app.get('/api/queue/health', async (req, res) => {
             ok: true,
             redisConnected: isRedisConnected,
             queues: {
-                imageGeneration: imgCounts ? { mode: 'bullmq-redis', ...imgCounts } : { mode: 'direct-fallback' },
+                imageGeneration: {
+                    ...imageGenerationQueue.getStats(),
+                    bullmq: imgCounts ? { mode: 'bullmq-redis', ...imgCounts } : { mode: 'direct-fallback' },
+                },
                 videoGeneration: vidCounts ? { mode: 'bullmq-redis', ...vidCounts } : { mode: 'direct-fallback' },
                 pipelineB: pipelineBMetrics,
                 motionTransfer: motionTransferMetrics,

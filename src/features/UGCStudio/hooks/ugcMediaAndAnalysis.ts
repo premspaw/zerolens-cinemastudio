@@ -154,7 +154,7 @@ export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<
             },
             { text: 'Analyze this reference video as a remix blueprint, up to 30 seconds. Do not identify or describe the person’s identity, age, gender, ethnicity, face, hair, or clothing; a separate creator reference will define the new person. Return: (1) characterActions: a concise, sequential, time-coded breakdown of physical actions, hand gestures, facial expressions, framing, camera movement, scene changes, visible product/object use, and notable setting/light cues that should guide a remake; (2) script: transcribe every audible spoken word in order, preserving speaker turns when clear; mark genuinely uncertain words rather than inventing them; (3) toneSummary: describe the story structure, hook/payoff/CTA if present, pacing, vocal delivery, and overall mood. Do not claim the uploaded person’s exact voice can be cloned. Return only JSON with characterActions, script, and toneSummary.' }
           ],
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           generationConfig: {
             responseMimeType: "application/json",
             responseSchema: {
@@ -211,7 +211,7 @@ export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<
           },
           { text: 'Analyze this short UGC motion reference. Transcribe the exact audible dialogue. Describe sequential, time-coded body and hand movements, facial expressions, camera framing and movement, and visible product interaction. Do not describe the person’s identity or appearance; the uploaded creator, product, and location references replace those assets. Summarize the tone and pacing. Return JSON with characterActions, script, and toneSummary.' }
         ],
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         generationConfig: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -366,15 +366,20 @@ export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<
       const imagePart = targetImg.file instanceof Blob
         ? { inlineData: { data: await resizeImage(targetImg.file, 1400), mimeType: 'image/jpeg' } }
         : await fileToGenerativePart(imageSource);
-      const productPrompt = `You are an expert product analyst and UGC marketing strategist. Deeply analyze this product image and extract every detail you can observe or reasonably infer.
+      const productPrompt = `You are an expert UGC Product Director, Packaging Physicist, and ASMR Sensory Strategist. Deeply analyze this product image and extract every observable physical, tactile, and marketing detail. Never invent unseen boxes, seals, or claims.
 
 Return a detailed JSON with:
-- "productName": The exact product name or best guess
-- "description": A rich, detailed 4-6 sentence description covering appearance and likely materials or ingredients
-- "keyBenefits": Array of 4-6 specific benefits or selling points
+- "productName": The exact product name visible on the label, or most accurate physical description
+- "description": A rich 4-6 sentence physical & functional description covering exact shape, color, label/typography, materials, and visible texture
+- "packagingAndClosure": Exact visible container/closure mechanics (e.g., "frosted glass dropper bottle with rubber pipette", "matte pump tube", "hinged rigid cardboard box", "tear-notch pouch", "unboxed garment fabric", "matte aluminum gadget chassis")
+- "surfaceAndTexture": Tactile & sensory qualities (e.g., "viscous golden serum droplet", "whipped matte cream", "crisp woven cotton", "condensation-beaded aluminum can", "smooth anodized metal")
+- "recommendedCategory": Best-fit UGC template category from: "asmr_skincare" | "unboxing_hook" | "pov_product" | "asmr_calm_sfx" | "food_beverage_review" | "fashion_styling" | "product_demo" | "lifestyle_product"
+- "asmrFoleyCues": Array of 3-5 realistic, calm diegetic handling sound effects matching the actual physical item (e.g., ["soft glass dropper click", "gentle serum patting on skin", "quiet bottle set-down on ceramic"])
+- "heroInteraction": One clear, physically plausible 10-15s hands-on/POV action sequence tailored to this exact item
+- "keyBenefits": Array of 4-6 grounded benefits or selling points supported by visible packaging/product type
 - "targetAudience": Who this product is ideal for
-- "useCases": Array of 3-4 occasions or use cases
-- "tags": Array of 6-10 descriptive keywords for search and categorization`;
+- "useCases": Array of 3-4 realistic occasions or daily ritual moments
+- "tags": Array of 6-10 descriptive keywords for categorization`;
       const generationConfig = {
         responseMimeType: 'application/json',
         responseSchema: {
@@ -382,12 +387,17 @@ Return a detailed JSON with:
           properties: {
             productName: { type: 'STRING' },
             description: { type: 'STRING' },
+            packagingAndClosure: { type: 'STRING' },
+            surfaceAndTexture: { type: 'STRING' },
+            recommendedCategory: { type: 'STRING' },
+            asmrFoleyCues: { type: 'ARRAY', items: { type: 'STRING' } },
+            heroInteraction: { type: 'STRING' },
             keyBenefits: { type: 'ARRAY', items: { type: 'STRING' } },
             targetAudience: { type: 'STRING' },
             useCases: { type: 'ARRAY', items: { type: 'STRING' } },
             tags: { type: 'ARRAY', items: { type: 'STRING' } },
           },
-          required: ['productName', 'description', 'keyBenefits', 'targetAudience', 'useCases', 'tags'],
+          required: ['productName', 'description', 'packagingAndClosure', 'surfaceAndTexture', 'recommendedCategory', 'asmrFoleyCues', 'heroInteraction', 'keyBenefits', 'targetAudience', 'useCases', 'tags'],
         },
       };
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -403,7 +413,7 @@ Return a detailed JSON with:
         headers,
         body: JSON.stringify({
           parts: [imagePart, { text: productPrompt }],
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           fastProductScan: true,
           userId: currentUserId,
           generationConfig,
@@ -441,11 +451,16 @@ Return a detailed JSON with:
       setProductAnalysis(result);
       setProductScanError?.(null);
 
-      // Build a rich, comprehensive product context string for the script generator
+      // Build a rich, comprehensive product context string for the script & prompt generators
       if (result.description) {
         const parts: string[] = [];
         if (result.productName) parts.push(`PRODUCT: ${result.productName}`);
         parts.push(`DESCRIPTION: ${result.description}`);
+        if (result.packagingAndClosure) parts.push(`PACKAGING & CLOSURE: ${result.packagingAndClosure}`);
+        if (result.surfaceAndTexture) parts.push(`TEXTURE & MATERIAL: ${result.surfaceAndTexture}`);
+        if (result.recommendedCategory) parts.push(`RECOMMENDED UGC CATEGORY: ${result.recommendedCategory}`);
+        if (result.heroInteraction) parts.push(`HERO HANDS-ON SEQUENCE: ${result.heroInteraction}`);
+        if (result.asmrFoleyCues?.length) parts.push(`CALM DIEGETIC SFX CUES: ${result.asmrFoleyCues.join(', ')}`);
         if (result.keyBenefits?.length) parts.push(`KEY BENEFITS: ${result.keyBenefits.join(' | ')}`);
         if (result.targetAudience) parts.push(`TARGET AUDIENCE: ${result.targetAudience}`);
         if (result.useCases?.length) parts.push(`USE CASES: ${result.useCases.join(', ')}`);
@@ -485,6 +500,11 @@ Return a detailed JSON with:
     const lines = [
       analysis.productName ? `PRODUCT: ${analysis.productName}` : '',
       analysis.description ? `DESCRIPTION: ${analysis.description}` : '',
+      analysis.packagingAndClosure ? `PACKAGING & CLOSURE: ${analysis.packagingAndClosure}` : '',
+      analysis.surfaceAndTexture ? `TEXTURE & MATERIAL: ${analysis.surfaceAndTexture}` : '',
+      analysis.recommendedCategory ? `RECOMMENDED UGC CATEGORY: ${analysis.recommendedCategory}` : '',
+      analysis.heroInteraction ? `HERO HANDS-ON SEQUENCE: ${analysis.heroInteraction}` : '',
+      analysis.asmrFoleyCues?.length ? `CALM DIEGETIC SFX CUES: ${analysis.asmrFoleyCues.join(', ')}` : '',
       analysis.keyBenefits?.length ? `KEY BENEFITS: ${analysis.keyBenefits.join(' | ')}` : '',
       analysis.targetAudience ? `TARGET AUDIENCE: ${analysis.targetAudience}` : '',
       analysis.useCases?.length ? `USE CASES: ${analysis.useCases.join(', ')}` : '',
@@ -526,14 +546,14 @@ Return a detailed JSON with:
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           parts: [imagePart, { text: locationPrompt }],
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId,
         }),
       });
       let data: any;
       if (response.status === 401 || response.status === 403) {
         const direct = await getAI().models.generateContent({
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           contents: [{ role: 'user', parts: [imagePart, { text: locationPrompt }] }],
         });
         data = { text: direct.text };
@@ -707,7 +727,7 @@ Return a detailed JSON with:
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           parts: [{ text: prompt }],
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId,
           generationConfig: {
             responseMimeType: "application/json",

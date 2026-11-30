@@ -27,6 +27,11 @@ import { fileToGenerativePart, resizeImage } from '../utils/imageUtils';
 import { getApiUrl } from '../../../config/apiConfig';
 import { GoogleGenAI } from "@google/genai";
 import { useAppStore } from '../../../store';
+import {
+  isExternalUgcVideoEngine,
+  getUgcVideoSpendReason,
+  runUgcExternalVideoEngine,
+} from '../utils/ugcExternalVideoEngines';
 
 // Local helper to upload file to GCS via server API
 const uploadToSupabase = async (blob: Blob, type: 'image' | 'video', promptText: string, userId?: string | null) => {
@@ -137,9 +142,10 @@ export const MontagePanel: React.FC = () => {
     // duration * (veo_fast rate). Fast rate is 10s audio off, 12s audio on
     const duration = parseInt(montageDuration);
     const unitCost = getCurrentCost(true);
+    const montageSpendReason = getUgcVideoSpendReason(videoGenMode);
 
     if (!isAdmin && !isGlobalAdmin) {
-      const spendRes = await spend('veo_fast', unitCost as any);
+      const spendRes = await spend(montageSpendReason as any, unitCost as any);
       if (!spendRes || !spendRes.success) {
         showToast(`Insufficient Credits: You need ${unitCost} Shorts to generate video.`, 'error');
         useAppStore.getState().setActiveTab('pricing');
@@ -183,35 +189,54 @@ export const MontagePanel: React.FC = () => {
       const customKey = getApiKey();
       if (customKey) headers['x-admin-trial-key'] = customKey;
 
-      const resp = await fetch(getApiUrl('/api/omni-i2v'), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          image: imageToSend || undefined,
-          motionPrompt: option.prompt.substring(0, 1000),
-          duration: duration,
+      let finalMontageUrl = '';
+      if (isExternalUgcVideoEngine(videoGenMode)) {
+        finalMontageUrl = await runUgcExternalVideoEngine({
+          engine: videoGenMode,
+          prompt: `${option.prompt.substring(0, 1000)} AUDIO MIX: Crisp, calm diegetic product foley synchronized to visible actions only. NO MUSIC, score, melody, or beat.`,
+          firstFrame: imageToSend || undefined,
+          referenceImages: imageToSend ? [imageToSend] : [],
+          duration,
           aspectRatio: aspectRatio === '1:1' ? '9:16' : aspectRatio,
           resolution: videoResolution || '720p',
-          model: 'gemini-omni-1.2-flash',
           userId: currentUserId,
           generateAudio: montageAudioEnabled,
-          creditReason: 'veo_fast'
-        })
-      });
+          creditCost: unitCost,
+          headers,
+          onProgress: setVideoProgressMsg,
+        });
+      } else {
+        const resp = await fetch(getApiUrl('/api/omni-i2v'), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            image: imageToSend || undefined,
+            motionPrompt: option.prompt.substring(0, 1000),
+            duration: duration,
+            aspectRatio: aspectRatio === '1:1' ? '9:16' : aspectRatio,
+            resolution: videoResolution || '720p',
+            model: 'gemini-omni-1.2-flash',
+            userId: currentUserId,
+            generateAudio: montageAudioEnabled,
+            creditReason: 'veo_fast'
+          })
+        });
 
-      const data = await resp.json();
-      if (!resp.ok) throw new Error('Creator Studio could not create your video. Please try again.');
-      if (!data.videoUrl) throw new Error('Creator Studio could not create your video. Please try again.');
+        const data = await resp.json();
+        if (!resp.ok) throw new Error('Creator Studio could not create your video. Please try again.');
+        if (!data.videoUrl) throw new Error('Creator Studio could not create your video. Please try again.');
+        finalMontageUrl = data.videoUrl;
+      }
 
       setMontageGeneratedImg('');
       updateGalleryItem(placeholderMontageVidId, {
-        url: data.videoUrl,
+        url: finalMontageUrl,
         loading: false,
         prompt: option.prompt
       });
       addToTimeline({
         id: `montage-${Date.now()}`,
-        url: data.videoUrl,
+        url: finalMontageUrl,
         start: 0,
         end: duration,
         duration: duration,
@@ -223,7 +248,7 @@ export const MontagePanel: React.FC = () => {
       setShowMontageOptions(false);
       return;
     } catch (e: any) {
-      if (!isAdmin && !isGlobalAdmin) refund('veo_fast', unitCost as any);
+      if (!isAdmin && !isGlobalAdmin) refund(montageSpendReason as any, unitCost as any);
       handleApiError(e, 'Montage video generation');
       const errMsg = e instanceof Error ? e.message : String(e);
       let displayError = errMsg;
@@ -278,12 +303,12 @@ export const MontagePanel: React.FC = () => {
                 {/* Video Engine Selector Pill */}
                 <div className="relative shrink-0">
                   <select
-                    value={videoGenMode || 'omni-flash-1.2'}
+                    value={videoGenMode === 'seedance-fast' ? 'seedance-2.5' : (videoGenMode || 'omni-flash-1.2')}
                     onChange={e => setVideoGenMode(e.target.value as any)}
                     className="appearance-none bg-cyan-500/10 border border-cyan-500/30 hover:border-cyan-500/60 rounded-lg pl-6 pr-5 py-1 text-[7.5px] font-mono text-cyan-300 uppercase tracking-wider cursor-pointer transition-all focus:outline-none"
                   >
                     <option value="omni-flash-1.2" className="bg-[#0c0c0c] text-white">⚡ OMNI FLASH 1.2</option>
-                    <option value="seedance-fast" className="bg-[#0c0c0c] text-white">⚡ SEEDANCE 2.0 FAST (15s)</option>
+                    <option value="magi-2" className="bg-[#0c0c0c] text-white">✨ MAGI 2 (15s/30s)</option>
                     <option value="seedance-2.5" className="bg-[#0c0c0c] text-white">✨ SEEDANCE 2.5 PRO (15s/30s)</option>
                   </select>
                   <Zap size={7} className="absolute left-1.5 top-1/2 -translate-y-1/2 text-cyan-400 pointer-events-none" />

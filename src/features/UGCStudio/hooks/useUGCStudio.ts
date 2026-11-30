@@ -286,7 +286,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
   const [thGeneratedImg, setThGeneratedImg] = useState<string>('');
   const [thGeneratedVideo, setThGeneratedVideo] = useState<string>('');
   const [thScript, setThScript] = useState<string>('');
-  const [thEngine, setThEngine] = useState<'omni-flash-1.2' | 'omni-flash'>('omni-flash-1.2');
+  const [thEngine, setThEngine] = useState<'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'seedance-2.5'>('omni-flash-1.2');
   const [thAnimation, setThAnimation] = useState<string>('none');
   const [thIsGeneratingImg, setThIsGeneratingImg] = useState(false);
   const [thIsGeneratingVideo, setThIsGeneratingVideo] = useState(false);
@@ -492,7 +492,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
   const [selectedCameraPreset, setSelectedCameraPreset] = useState('auto');
   const [chatTab, setChatTab] = useState<'script' | 'video'>('script');
   const [isChatCollapsed, setIsChatCollapsed] = useState(false);
-  const [videoGenMode, setVideoGenMode] = useState<'omni-flash-1.2' | 'omni-flash' | 'seedance-fast' | 'seedance-2.5' | 'montage'>('omni-flash-1.2');
+  const [videoGenMode, setVideoGenMode] = useState<'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'seedance-fast' | 'seedance-2.5' | 'montage'>('omni-flash-1.2');
   const [showVideoMontageOptions, setShowVideoMontageOptions] = useState(false);
   const [showLiveGuide, setShowLiveGuide] = useState(false);
   const [showPromptDropdown, setShowPromptDropdown] = useState(false);
@@ -605,7 +605,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
 
   const handleScriptModelChange = (model: 'omni' = 'omni') => {
     setScriptModel('omni');
-    setVideoGenMode('omni-flash-1.2');
+    setVideoGenMode(prev => (prev === 'magi-2' || prev === 'seedance-2.5') ? prev : 'omni-flash-1.2');
     const prior = parseUgcDurationSec(scriptDuration, 15);
     const snapped = Math.min(40, Math.max(10, Math.round(prior / 5) * 5));
     setScriptDuration(`${snapped} seconds`);
@@ -634,8 +634,11 @@ export function useUGCStudio(isPageVisible: boolean = true) {
   }, [showTemplates]);
 
   useEffect(() => {
-    if (videoGenMode === 'seedance-2.5') {
-      if (durationSeconds !== '15' && durationSeconds !== '30') {
+    if (videoGenMode === 'seedance-2.5' || videoGenMode === 'magi-2') {
+      if (durationSeconds !== '10' && durationSeconds !== '15' && durationSeconds !== '30') {
+        setDurationSeconds('15');
+      }
+      if (videoGenMode === 'magi-2' && videoResolution === '720p' && durationSeconds === '30') {
         setDurationSeconds('15');
       }
     } else if (videoGenMode === 'seedance-fast') {
@@ -649,7 +652,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
         setDurationSeconds('15');
       }
     }
-  }, [videoGenMode]);
+  }, [videoGenMode, videoResolution]);
 
   useEffect(() => {
     setThDuration('10');

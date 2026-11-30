@@ -6,10 +6,12 @@ import fetch from 'node-fetch';
 import { buildBoardPrompt } from '../services/avatarPromptBuilder.js';
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
+import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
     const utilityAuth = createUtilityAuth(deps.requireAuth);
+    const activeImageQueue = deps.imageGenerationQueue || defaultImageGenerationQueue;
     const {
         supabaseAdmin,
         supabase,
@@ -92,6 +94,41 @@ export default function createRouter(deps) {
     router.post(['/avatar/generate-board', '/generate-board'], utilityAuth, async (req, res) => {
         const userId = req.utilityUser?.id || req.body?.userId;
         let creditsCharged = 0;
+        let refundedOnce = false;
+        let settled = false;
+        const routeController = new AbortController();
+        let timedOut = false;
+        const hardTimeoutMs = 200000;
+        const timeoutHandle = setTimeout(() => {
+            timedOut = true;
+            routeController.abort(new Error('Character sheet generation timed out after 200s'));
+        }, hardTimeoutMs);
+
+        const ensureBoardRefund = async () => {
+            if (refundedOnce || creditsCharged <= 0 || !userId) return;
+            refundedOnce = true;
+            const amount = creditsCharged;
+            creditsCharged = 0;
+            try {
+                if (typeof refundCredits === 'function') {
+                    await refundCredits(userId, amount, 'avatar_board_refund');
+                } else if (typeof consumeCredits === 'function') {
+                    await consumeCredits(userId, -amount, 'avatar_board_refund');
+                }
+            } catch (refErr) {
+                console.warn('[Avatar generate-board] Refund failed:', refErr.message);
+            }
+        };
+
+        const onClientClose = () => {
+            if (!settled && !res.writableFinished) {
+                console.warn(`[Avatar Board] Client disconnected/cancelled before completion for user ${userId}`);
+                routeController.abort(new Error('Client cancelled character sheet generation'));
+                ensureBoardRefund().catch(() => {});
+            }
+        };
+        res.on('close', onClientClose);
+
         try {
             const {
                 boardType,
@@ -182,7 +219,9 @@ export default function createRouter(deps) {
 
             console.log(`[Avatar Board] Assembled Prompt for ${boardType} [${model}] [Aspect: ${aspectRatio}]: \n"${prompt.substring(0, 150)}..."`);
 
-            let r2Url = '';
+            let r2Url = await activeImageQueue.run(
+                async () => {
+                    let r2Url = '';
 
             if (isSeedream) {
                 const publicRefs = [];
@@ -237,6 +276,7 @@ export default function createRouter(deps) {
                                 Authorization: `Bearer ${kieApiKey}`,
                             },
                             body: JSON.stringify({ model: kieModel, input: kieInput }),
+                            signal: routeController.signal,
                         });
                         const createData = await createResp.json().catch(() => ({}));
                         const taskId = createData?.data?.taskId;
@@ -246,9 +286,16 @@ export default function createRouter(deps) {
 
                         const pollDeadline = Date.now() + 180_000;
                         while (Date.now() < pollDeadline) {
+                            if (routeController.signal.aborted) {
+                                throw new Error('Character sheet generation cancelled.');
+                            }
                             await new Promise((r) => setTimeout(r, 2000));
+                            if (routeController.signal.aborted) {
+                                throw new Error('Character sheet generation cancelled.');
+                            }
                             const pollResp = await fetch(`https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, {
                                 headers: { Authorization: `Bearer ${kieApiKey}` },
+                                signal: routeController.signal,
                             });
                             const pollData = await pollResp.json().catch(() => ({}));
                             const taskState = pollData?.data?.state;
@@ -681,6 +728,15 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                 r2Url = await storageService.uploadToGCS(buffer, outputFileName, 'image/png');
             }
 
+                    return r2Url;
+                },
+                {
+                    userId,
+                    label: `avatar-board:${boardType}:${model}`,
+                    signal: routeController.signal,
+                }
+            );
+
             // 5. Insert generation details into Supabase database
             const client = supabaseAdmin || supabase;
             if (client) {
@@ -728,25 +784,35 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                 }
             }
 
-            res.json({
-                success: true,
-                outputUrl: r2Url,
-                prompt: prompt
-            });
-        } catch (err) {
-            console.error('[Avatar generate-board error]:', err);
-            if (creditsCharged > 0 && userId) {
-                try {
-                    if (typeof refundCredits === 'function') {
-                        await refundCredits(userId, creditsCharged, 'avatar_board_refund');
-                    } else if (typeof consumeCredits === 'function') {
-                        await consumeCredits(userId, -creditsCharged, 'avatar_board_refund');
-                    }
-                } catch (refErr) {
-                    console.warn('[Avatar generate-board] Refund failed:', refErr.message);
-                }
+            settled = true;
+            creditsCharged = 0;
+            if (!res.headersSent) {
+                res.json({
+                    success: true,
+                    outputUrl: r2Url,
+                    prompt: prompt
+                });
             }
-            res.status(err.status || 500).json({ error: err.message });
+        } catch (err) {
+            console.error('[Avatar generate-board error]:', err.message);
+            await ensureBoardRefund();
+            if (err?.retryAfter && !res.headersSent) {
+                res.setHeader('Retry-After', String(err.retryAfter));
+            }
+            if (timedOut && !res.headersSent) {
+                settled = true;
+                return res.status(504).json({
+                    error: 'Character sheet generation timed out. Your Shorts credits were refunded automatically — please retry.',
+                    code: 'generation_timeout',
+                });
+            }
+            if (!res.headersSent) {
+                settled = true;
+                res.status(err.status || 500).json({ error: err.message });
+            }
+        } finally {
+            clearTimeout(timeoutHandle);
+            res.off('close', onClientClose);
         }
     });
 
@@ -784,6 +850,7 @@ Limit the entire description to under 300 words. Do not refer to the images as "
             const resp = await fetch('https://api.higgsfield.ai/models/higgsfield/ai-influencer/options', {
                 method: 'GET',
                 headers,
+                signal: AbortSignal.timeout(15000),
             });
             if (!resp.ok) {
                 const errText = await resp.text().catch(() => '');
@@ -808,7 +875,40 @@ Limit the entire description to under 300 words. Do not refer to the images as "
     router.post('/ai-influencer/generate', utilityAuth, async (req, res) => {
         const userId = req.utilityUser?.id || req.body?.userId;
         let creditsCharged = 0;
+        let aiRefundedOnce = false;
+        let aiSettled = false;
+        const aiController = new AbortController();
+        let aiTimedOut = false;
+        const aiTimeoutHandle = setTimeout(() => {
+            aiTimedOut = true;
+            aiController.abort(new Error('AI Influencer generation timed out after 200s'));
+        }, 200000);
         const REQUIRED_CREDITS = 2;
+
+        const ensureAiRefund = async () => {
+            if (aiRefundedOnce || creditsCharged <= 0 || !userId) return;
+            aiRefundedOnce = true;
+            const amount = creditsCharged;
+            creditsCharged = 0;
+            try {
+                if (typeof refundCredits === 'function') {
+                    await refundCredits(userId, amount, 'ai_influencer_refund');
+                } else if (typeof consumeCredits === 'function') {
+                    await consumeCredits(userId, -amount, 'ai_influencer_refund');
+                }
+            } catch (refErr) {
+                console.warn('[AI Influencer] Refund failed:', refErr.message);
+            }
+        };
+
+        const onAiClientClose = () => {
+            if (!aiSettled && !res.writableFinished) {
+                console.warn(`[AI Influencer] Client disconnected/cancelled before completion for user ${userId}`);
+                aiController.abort(new Error('Client cancelled AI Influencer generation'));
+                ensureAiRefund().catch(() => {});
+            }
+        };
+        res.on('close', onAiClientClose);
 
         try {
             if (!userId) {
@@ -927,31 +1027,40 @@ Limit the entire description to under 300 words. Do not refer to the images as "
             });
 
             console.log(`[AI Influencer] Calling higgsfield/ai-influencer (tier: ${rawTier}, items: ${item_image_urls.length}, identity: ${Boolean(image_url)})...`);
-            const hfResult = await higgsfield.subscribe('higgsfield/ai-influencer', {
-                input: inputPayload,
-                withPolling: true,
-            });
+            const r2Url = await activeImageQueue.run(
+                async () => {
+                    const hfResult = await higgsfield.subscribe('higgsfield/ai-influencer', {
+                        input: inputPayload,
+                        withPolling: true,
+                    });
 
-            const outUrl =
-                hfResult?.images?.[0]?.url ||
-                (typeof hfResult?.images?.[0] === 'string' ? hfResult.images[0] : '') ||
-                hfResult?.result?.images?.[0]?.url ||
-                hfResult?.data?.images?.[0]?.url ||
-                '';
+                    const outUrl =
+                        hfResult?.images?.[0]?.url ||
+                        (typeof hfResult?.images?.[0] === 'string' ? hfResult.images[0] : '') ||
+                        hfResult?.result?.images?.[0]?.url ||
+                        hfResult?.data?.images?.[0]?.url ||
+                        '';
 
-            if (!outUrl) {
-                console.error('[AI Influencer] Unexpected Higgsfield response:', JSON.stringify(hfResult).slice(0, 400));
-                throw new Error('AI Influencer returned no image.');
-            }
+                    if (!outUrl) {
+                        console.error('[AI Influencer] Unexpected Higgsfield response:', JSON.stringify(hfResult).slice(0, 400));
+                        throw new Error('AI Influencer returned no image.');
+                    }
 
-            const imgResp = await fetch(outUrl);
-            if (!imgResp.ok) {
-                throw new Error(`Failed to download AI Influencer sheet (${imgResp.status}).`);
-            }
-            const imgBuffer = await imgResp.buffer();
-            const outputKey = `outputs/ai-influencer/${userId}/${uuidv4()}.png`;
-            console.log(`[AI Influencer] Uploading 2K sheet to R2: ${outputKey}`);
-            const r2Url = await storageService.uploadToGCS(imgBuffer, outputKey, 'image/png');
+                    const imgResp = await fetch(outUrl, { signal: aiController.signal });
+                    if (!imgResp.ok) {
+                        throw new Error(`Failed to download AI Influencer sheet (${imgResp.status}).`);
+                    }
+                    const imgBuffer = await imgResp.buffer();
+                    const outputKey = `outputs/ai-influencer/${userId}/${uuidv4()}.png`;
+                    console.log(`[AI Influencer] Uploading 2K sheet to R2: ${outputKey}`);
+                    return await storageService.uploadToGCS(imgBuffer, outputKey, 'image/png');
+                },
+                {
+                    userId,
+                    label: `ai-influencer:${rawTier}`,
+                    signal: aiController.signal,
+                }
+            );
 
             // Log generation in Supabase avatar_generations for History drawer
             const client = supabaseAdmin || supabase;
@@ -982,27 +1091,37 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                 }
             }
 
-            return res.json({
-                success: true,
-                outputUrl: r2Url,
-                tier: rawTier,
-                seed,
-                variation_index,
-            });
-        } catch (err) {
-            console.error('[AI Influencer generate error]:', err);
-            if (creditsCharged > 0 && userId) {
-                try {
-                    if (typeof refundCredits === 'function') {
-                        await refundCredits(userId, creditsCharged, 'ai_influencer_refund');
-                    } else if (typeof consumeCredits === 'function') {
-                        await consumeCredits(userId, -creditsCharged, 'ai_influencer_refund');
-                    }
-                } catch (refErr) {
-                    console.warn('[AI Influencer] Refund failed:', refErr.message);
-                }
+            aiSettled = true;
+            creditsCharged = 0;
+            if (!res.headersSent) {
+                return res.json({
+                    success: true,
+                    outputUrl: r2Url,
+                    tier: rawTier,
+                    seed,
+                    variation_index,
+                });
             }
-            return res.status(err.status || 500).json({ error: err.message || 'AI Influencer generation failed.' });
+        } catch (err) {
+            console.error('[AI Influencer generate error]:', err.message);
+            await ensureAiRefund();
+            if (err?.retryAfter && !res.headersSent) {
+                res.setHeader('Retry-After', String(err.retryAfter));
+            }
+            if (aiTimedOut && !res.headersSent) {
+                aiSettled = true;
+                return res.status(504).json({
+                    error: 'AI Influencer generation timed out. Your Shorts credits were refunded automatically — please retry.',
+                    code: 'generation_timeout',
+                });
+            }
+            if (!res.headersSent) {
+                aiSettled = true;
+                return res.status(err.status || 500).json({ error: err.message || 'AI Influencer generation failed.' });
+            }
+        } finally {
+            clearTimeout(aiTimeoutHandle);
+            res.off('close', onAiClientClose);
         }
     });
 

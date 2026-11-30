@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, Image as ImageIcon, Layers, Loader2, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
+import { Camera, Layers, Loader2, Sparkles, Wand2 } from 'lucide-react';
 import { useImageTemplateRemix } from '../templates/hooks/useImageTemplateRemix';
 import { ImageTemplateTurnCard } from '../templates/components/ImageTemplateTurnCard';
 import { ImageTemplateComposer } from '../templates/components/ImageTemplateComposer';
@@ -141,151 +141,85 @@ export default function ImageChatPage() {
 
   return (
     <div className="h-full w-full bg-[#07080B] text-white flex flex-col relative overflow-hidden">
-      {/* Studio Backdrop: Hero 3D dotted stage on first visit -> clean darkroom gallery canvas once images appear */}
+      {/* Studio Backdrop: Persistent 3D perspective dotted floor & breathing gradient stage lighting */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {/* 1. First-Time Empty-State 3D Dotted Floor & Lime Stage Glow (fades smoothly once images arrive) */}
         <div
           className={`absolute inset-0 transition-opacity duration-700 ${
-            hasGeneratedTurns ? 'opacity-0' : 'opacity-100'
+            hasGeneratedTurns ? 'opacity-80' : 'opacity-100'
           }`}
         >
+          {/* Top slowly drifting lime-emerald stage gradient */}
           <div
-            className="zl-orb-breathe absolute -top-24 left-1/2 -translate-x-1/2 w-[140%] sm:w-[920px] h-[420px] sm:h-[520px] rounded-full"
+            className="zl-gradient-drift-a absolute -top-28 inset-x-0 mx-auto w-[140%] sm:w-[980px] h-[440px] sm:h-[560px] rounded-full blur-2xl"
             style={{
               background:
-                'radial-gradient(50% 50% at 50% 45%, rgba(213, 255, 64, 0.14) 0%, rgba(0, 255, 135, 0.06) 38%, rgba(7, 8, 11, 0) 74%)',
+                'radial-gradient(50% 50% at 50% 45%, rgba(213, 255, 64, 0.24) 0%, rgba(0, 255, 135, 0.12) 42%, rgba(7, 8, 11, 0) 75%)',
             }}
           />
+
+          {/* Mid-stage counter-drifting teal-emerald aurora veil */}
           <div
-            className="absolute -bottom-32 left-1/2 -translate-x-1/2 w-[130%] sm:w-[980px] h-[380px] rounded-full opacity-90"
+            className="zl-gradient-drift-a absolute top-[20%] inset-x-0 mx-auto w-[125%] sm:w-[820px] h-[340px] sm:h-[420px] rounded-full blur-3xl"
+            style={{
+              animationDelay: '-8s',
+              background:
+                'radial-gradient(50% 50% at 50% 50%, rgba(16, 185, 129, 0.14) 0%, rgba(56, 189, 248, 0.08) 44%, rgba(7, 8, 11, 0) 75%)',
+            }}
+          />
+
+          {/* Bottom slowly drifting indigo-lime ambient gradient */}
+          <div
+            className="zl-gradient-drift-b absolute -bottom-36 inset-x-0 mx-auto w-[135%] sm:w-[1040px] h-[420px] sm:h-[460px] rounded-full blur-2xl"
             style={{
               background:
-                'radial-gradient(55% 55% at 50% 60%, rgba(99, 102, 241, 0.12) 0%, rgba(213, 255, 64, 0.05) 42%, rgba(7, 8, 11, 0) 75%)',
+                'radial-gradient(55% 55% at 50% 60%, rgba(99, 102, 241, 0.22) 0%, rgba(213, 255, 64, 0.11) 46%, rgba(7, 8, 11, 0) 76%)',
             }}
           />
 
           {/* Subtle overhead dot-matrix veil */}
           <div
-            className="absolute inset-0 opacity-[0.18]"
+            className="absolute inset-0 opacity-[0.26]"
             style={{
-              backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.34) 1px, transparent 1px)',
+              backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.42) 1px, transparent 1px)',
               backgroundSize: '24px 24px',
-              maskImage: 'radial-gradient(ellipse 80% 55% at 50% 28%, #000 10%, transparent 78%)',
-              WebkitMaskImage: 'radial-gradient(ellipse 80% 55% at 50% 28%, #000 10%, transparent 78%)',
+              maskImage: 'radial-gradient(ellipse 85% 65% at 50% 30%, #000 15%, transparent 82%)',
+              WebkitMaskImage: 'radial-gradient(ellipse 85% 65% at 50% 30%, #000 15%, transparent 82%)',
             }}
           />
 
-          {/* 3D Perspective Studio Floor Grid */}
+          {/* 3D Perspective Studio Dotted Floor Grid (continuously drifting) */}
           <div
-            className="absolute inset-x-[-20%] bottom-[-8%] h-[58%] sm:h-[62%]"
+            className="absolute inset-x-[-20%] bottom-[-8%] h-[60%] sm:h-[64%]"
             style={{
               maskImage:
-                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 42%, rgba(0,0,0,0.45) 85%, transparent 100%)',
+                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.95) 38%, rgba(0,0,0,0.6) 85%, transparent 100%)',
               WebkitMaskImage:
-                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 42%, rgba(0,0,0,0.45) 85%, transparent 100%)',
+                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.95) 38%, rgba(0,0,0,0.6) 85%, transparent 100%)',
             }}
           >
             <div
               className="zl-perspective-grid w-full h-[140%]"
               style={{
                 backgroundImage:
-                  'radial-gradient(circle, rgba(213, 255, 64, 0.34) 1.25px, transparent 1.25px), linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px)',
+                  'radial-gradient(circle, rgba(213, 255, 64, 0.48) 1.4px, transparent 1.4px), linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px)',
                 backgroundSize: '32px 32px, 64px 64px, 64px 64px',
                 transformOrigin: '50% 20%',
               }}
             />
           </div>
 
-          {/* Soft horizon light seam */}
+          {/* Soft glowing lime horizon seam */}
           <div
-            className="absolute inset-x-0 top-[46%] h-px opacity-30"
+            className="absolute inset-x-0 top-[46%] h-px opacity-45"
             style={{
               background:
-                'linear-gradient(90deg, transparent 5%, rgba(213, 255, 64, 0.35) 50%, transparent 95%)',
-            }}
-          />
-        </div>
-
-        {/* 2. Active Gallery Darkroom Backdrop (fades in after images appear — clean architectural framing without distracting dots) */}
-        <div
-          className={`absolute inset-0 transition-opacity duration-700 ${
-            hasGeneratedTurns ? 'opacity-100' : 'opacity-0'
-          }`}
-        >
-          {/* Soft neutral gallery spotlight behind generated artwork */}
-          <div
-            className="absolute inset-x-0 top-0 h-full"
-            style={{
-              background:
-                'radial-gradient(65% 50% at 50% 36%, rgba(255, 255, 255, 0.035) 0%, rgba(99, 102, 241, 0.035) 42%, rgba(7, 8, 11, 0) 78%)',
-            }}
-          />
-          {/* Subtle architectural darkroom framing lines around outer edges only */}
-          <div
-            className="absolute inset-0 opacity-[0.45]"
-            style={{
-              backgroundImage:
-                'linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px)',
-              backgroundSize: '48px 48px',
-              maskImage:
-                'radial-gradient(ellipse 68% 68% at 50% 48%, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.85) 100%)',
-              WebkitMaskImage:
-                'radial-gradient(ellipse 68% 68% at 50% 48%, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.85) 100%)',
-            }}
-          />
-          {/* Warm subtle ambient bounce from bottom chat bar */}
-          <div
-            className="absolute inset-x-0 bottom-0 h-44"
-            style={{
-              background:
-                'radial-gradient(50% 100% at 50% 100%, rgba(213, 255, 64, 0.055) 0%, transparent 72%)',
+                'linear-gradient(90deg, transparent 5%, rgba(213, 255, 64, 0.48) 50%, transparent 95%)',
             }}
           />
         </div>
       </div>
 
       <div className="relative z-10 w-full h-full flex flex-col min-h-0">
-        {/* Top Header Bar */}
-        <div className="shrink-0 border-b border-white/[0.07] bg-[#07080B]/75 backdrop-blur-xl">
-          <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-[#D5FF40]/12 border border-[#D5FF40]/30 flex items-center justify-center shrink-0">
-              <ImageIcon size={16} className="text-[#D5FF40]" />
-            </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-sm sm:text-base font-black uppercase tracking-wide text-white truncate">
-                Image
-              </h1>
-              <span className="text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30 shrink-0">
-                Chat
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {turns.length > 0 && (
-              <button
-                type="button"
-                onClick={handleClearChat}
-                className="px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.12] text-[11px] font-bold text-neutral-300 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation active:scale-95"
-                title="Start a new image chat"
-              >
-                <RotateCcw size={11} />
-                <span>New Chat</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleTopUpShorts}
-              className="px-2.5 py-1 rounded-full bg-neutral-900/90 hover:border-[#D5FF40]/50 border border-white/[0.1] text-[11px] font-mono font-bold text-[#D5FF40] transition-colors cursor-pointer touch-manipulation"
-              title="Shorts balance"
-            >
-              {shorts}⚡
-            </button>
-          </div>
-          </div>
-        </div>
-
         {/* Scrollable Chat Thread / Empty State */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
           <div className="w-full max-w-4xl mx-auto min-h-full flex flex-col px-3 sm:px-6 py-2.5 sm:py-4 space-y-3 sm:space-y-4">
@@ -337,7 +271,7 @@ export default function ImageChatPage() {
                   </motion.div>
 
                   {/* Big Animated Hero Display Headline */}
-                  <motion.h2
+                  <motion.h1
                     initial={{ opacity: 0, y: 16 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
@@ -363,7 +297,7 @@ export default function ImageChatPage() {
                         </AnimatePresence>
                       </span>
                     </span>
-                  </motion.h2>
+                  </motion.h1>
 
                   {/* Concise How-To Subtitle */}
                   <motion.p
@@ -460,6 +394,9 @@ export default function ImageChatPage() {
           handleGenerate={handleGenerate}
           placeholder="Type / for prompts, or describe any image..."
           slashScope="personal"
+          shorts={shorts}
+          onTopUpShorts={handleTopUpShorts}
+          onClearChat={turns.length > 0 ? handleClearChat : null}
         />
           </div>
         </div>

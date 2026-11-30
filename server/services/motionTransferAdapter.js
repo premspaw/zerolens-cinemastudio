@@ -166,9 +166,16 @@ export function createMotionTransferAdapter(deps = {}) {
    * Slot 1: Vertex AI Video Vision (gemini-4-carbon) with native function calling (`submit_motion_analysis`)
    * and automatic 429/RESOURCE_EXHAUSTED fallback across Vertex models.
    */
-  async function analyzeSourceVideo({ videoBuffer, mimeType = 'video/mp4', mode, durationSec, model }) {
+  async function analyzeSourceVideo({ videoBuffer, mimeType = 'video/mp4', mode, durationSec, creativeBrief = '', taggedAssets = '', model }) {
+    const intentBlock = creativeBrief
+      ? ` USER_PROMPT: "${creativeBrief}".`
+      : '';
+    const assetsBlock = taggedAssets
+      ? ` TAGGED_ASSETS: ${taggedAssets}.`
+      : '';
     const userText =
-      `Analyze this ${durationSec.toFixed(1)}-second source video for ZeroLens mode="${mode}". ` +
+      `Analyze this ${durationSec.toFixed(1)}-second source video for ZeroLens mode="${mode}".${assetsBlock}${intentBlock} ` +
+      `Pay close attention to what the user requested in USER_PROMPT and how each tagged asset interacts with the video's subjects, hands, objects, and background. ` +
       `Divide 0.0 to ${durationSec.toFixed(1)}s into contiguous 2-4s mechanical beats, select optimal clean_plate_timestamps, ` +
       `and call submit_motion_analysis with the complete structured telemetry.`;
 
@@ -292,7 +299,7 @@ export function createMotionTransferAdapter(deps = {}) {
   /**
    * Slot 2: Vertex AI Face / Subject / Object Photo Forensics (gemini-4-neon + native tool calling).
    */
-  async function inspectSubjectPhotos({ imageItems, mode, model }) {
+  async function inspectSubjectPhotos({ imageItems, mode, creativeBrief = '', model }) {
     const parts = [];
     imageItems.forEach((item, idx) => {
       parts.push({ text: `Reference Photo Index ${idx}:` });
@@ -303,8 +310,9 @@ export function createMotionTransferAdapter(deps = {}) {
         },
       });
     });
+    const briefLine = creativeBrief ? ` User goal/prompt: "${creativeBrief}".` : '';
     parts.push({
-      text: `Inspect these ${imageItems.length} reference photos for ZeroLens mode="${mode}". Call submit_subject_forensics with the complete Identity/Object Lock.`,
+      text: `Inspect these ${imageItems.length} reference photos for ZeroLens mode="${mode}".${briefLine} Call submit_subject_forensics with the complete Identity/Object Lock.`,
     });
 
     const candidates = [...new Set([model, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-carbon'].filter(Boolean))];

@@ -1,0 +1,45 @@
+{
+  "engine": "magic2",
+  "label": "Magic 2",
+  "mode": "broll_montage",
+  "durations": [5, 8, 10, 12, 15],
+  "defaultDuration": 10,
+  "aspect": "9:16",
+  "maxRefs": 4,
+  "audio": { "speech": false, "music": false, "foley": true },
+  "presets": [
+    { "id": "asmr", "label": "ASMR Tactile", "tagline": "Slow, satisfying, sound-led", "avgShotSec": [2, 3], "macroCapPct": 35 },
+    { "id": "unboxing", "label": "Unboxing Reveal", "tagline": "Anticipation to reward", "avgShotSec": [1.6, 2], "macroCapPct": 20 },
+    { "id": "routine", "label": "Routine / GRWM", "tagline": "Believable daily ritual", "avgShotSec": [1.7, 2], "macroCapPct": 20 },
+    { "id": "fit_check", "label": "Fit & Fabric Check", "tagline": "Fast, stylish, tactile", "avgShotSec": [1.2, 1.8], "macroCapPct": 20, "categories": ["clothing", "fashion"] },
+    { "id": "texture_lab", "label": "Texture & Detail Lab", "tagline": "Premium macro with context", "avgShotSec": [1.7, 2], "macroCapPct": 35 },
+    { "id": "in_use", "label": "In-Use Lifestyle", "tagline": "Real life, real moment", "avgShotSec": [1.7, 2.1], "macroCapPct": 20 },
+    { "id": "hero_showcase", "label": "Hero Product Film", "tagline": "Aesthetic, glossy, controlled", "avgShotSec": [1.7, 2.1], "macroCapPct": 20 },
+    { "id": "pack_order", "label": "Pack With Me", "tagline": "Satisfying order packing", "avgShotSec": [1.2, 1.6], "macroCapPct": 20, "autoPick": false }
+  ],
+  "categories": [
+    { "id": "skincare", "label": "Skincare", "recommended": ["asmr", "routine", "texture_lab"] },
+    { "id": "makeup", "label": "Makeup", "recommended": ["routine", "texture_lab", "unboxing"] },
+    { "id": "haircare", "label": "Haircare", "recommended": ["routine", "asmr", "in_use"] },
+    { "id": "fragrance", "label": "Fragrance", "recommended": ["hero_showcase", "asmr", "unboxing"] },
+    { "id": "clothing", "label": "Clothing", "recommended": ["fit_check", "texture_lab", "in_use"] },
+    { "id": "fashion", "label": "Fashion", "recommended": ["fit_check", "in_use", "hero_showcase"] },
+    { "id": "footwear", "label": "Footwear", "recommended": ["unboxing", "in_use", "hero_showcase"] },
+    { "id": "jewelry_watches", "label": "Jewelry & Watches", "recommended": ["hero_showcase", "unboxing", "asmr"] },
+    { "id": "bags_accessories", "label": "Bags & Accessories", "recommended": ["in_use", "unboxing", "hero_showcase"] },
+    { "id": "food_beverage", "label": "Food & Beverage", "recommended": ["asmr", "unboxing", "in_use"] },
+    { "id": "supplements_wellness", "label": "Supplements & Wellness", "recommended": ["routine", "asmr", "in_use"] },
+    { "id": "tech_gadgets", "label": "Tech & Gadgets", "recommended": ["unboxing", "hero_showcase", "in_use"] },
+    { "id": "home_kitchen", "label": "Home & Kitchen", "recommended": ["in_use", "asmr", "hero_showcase"] },
+    { "id": "fitness_gear", "label": "Fitness Gear", "recommended": ["in_use", "unboxing", "hero_showcase"] },
+    { "id": "generic", "label": "Other", "recommended": ["hero_showcase", "unboxing", "in_use"] }
+  ],
+  "shotCountByDuration": { "5": [3, 3], "8": [4, 5], "10": [5, 6], "12": [6, 7], "15": [7, 9] },
+  "rules": {
+    "maxConsecutiveSameSize": 2,
+    "minShotSizes": 3,
+    "minAngles": 3,
+    "faceVisibleMaxShare": 0.33,
+    "endHoldSec": 0.5
+  }
+}

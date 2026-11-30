@@ -22,6 +22,7 @@ import {
   ScanLine,
   Wand2,
   Film,
+  Package,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
@@ -265,6 +266,7 @@ export default function MotionTransferStudio() {
 
   const { shorts, refresh: refreshShorts } = useShorts();
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const openProjectVault = useAppStore((s) => s.openProjectVault);
   const hasMotionTransferAccess = canAccessStudioFeature('motion_transfer', userProfile, isAdmin);
 
   // Mobile responsive view toggle ('create' | 'stage')
@@ -313,6 +315,15 @@ export default function MotionTransferStudio() {
   const objInputRef = useRef(null);
   const engineDropdownRef = useRef(null);
   const resDropdownRef = useRef(null);
+  const promptTextareaRef = useRef(null);
+
+  useEffect(() => {
+    const el = promptTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextH = Math.min(280, Math.max(76, el.scrollHeight));
+    el.style.height = `${nextH}px`;
+  }, [creativeBrief]);
 
   useEffect(() => {
     if (!engineMenuOpen && !resMenuOpen) return;
@@ -526,10 +537,74 @@ export default function MotionTransferStudio() {
     });
   };
 
+  const handlePickFromProjectBox = (target, initialCategory) => {
+    openProjectVault?.(initialCategory, async (item) => {
+      if (!item?.url) return;
+      const limit = target === 'location' ? 3 : target === 'character2' || target === 'object' ? 4 : 8;
+      const setter =
+        target === 'location'
+          ? setLocationPhotos
+          : target === 'character2'
+          ? setCharacter2Photos
+          : target === 'object'
+          ? setObjectPhotos
+          : setCharacterPhotos;
+
+      let hydratedFile = null;
+      try {
+        const res = await fetch(item.url);
+        if (res.ok) {
+          const blob = await res.blob();
+          const ext = (blob.type && blob.type.split('/')[1]) || 'png';
+          const safeName = String(item.name || target).replace(/[^a-zA-Z0-9_-]/g, '_') || target;
+          hydratedFile = new File([blob], `${safeName}.${ext}`, { type: blob.type || 'image/png' });
+        }
+      } catch {
+        // Server will hydrate remoteUrl directly if browser CORS blocks fetch
+      }
+
+      setter((prev) => {
+        if (prev.length >= limit) return prev;
+        if (prev.some((existing) => existing.previewUrl === item.url)) return prev;
+        return [
+          ...prev,
+          {
+            id: `vault_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            file: hydratedFile,
+            remoteUrl: item.url,
+            previewUrl: item.url,
+            name: item.name || '',
+          },
+        ];
+      });
+
+      if (
+        target === 'character' &&
+        (item.category === 'character_sheet' || /sheet|turnaround|3-view/i.test(item.name || ''))
+      ) {
+        setIsCharacterSheet(true);
+      }
+
+      if (target === 'location' && item.name) {
+        setLocationBrief((prev) => (prev.trim() ? prev : item.name));
+      }
+    });
+  };
+
   const hasAnySwapInput =
     characterPhotos.length > 0 ||
     locationPhotos.length > 0 ||
-    objectPhotos.length > 0;
+    objectPhotos.length > 0 ||
+    Boolean(locationBrief.trim()) ||
+    Boolean(creativeBrief.trim());
+
+  const insertPromptTag = (tag) => {
+    setCreativeBrief((prev) => {
+      const trimmed = prev.trimEnd();
+      if (!trimmed) return `${tag} `;
+      return `${trimmed} ${tag} `;
+    });
+  };
 
   const handleGenerate = async (overrideOpts = {}) => {
     if (!hasMotionTransferAccess) {
@@ -546,7 +621,7 @@ export default function MotionTransferStudio() {
       return;
     }
     if (!hasAnySwapInput) {
-      showToast?.('Add at least 1 Character, Location, or Object photo.', 'error');
+      showToast?.('Add a Character, Location, or Object photo — or write a prompt describing what you want.', 'error');
       return;
     }
 
@@ -561,10 +636,22 @@ export default function MotionTransferStudio() {
     try {
       const form = new FormData();
       form.append('source_video', sourceVideo.file);
-      characterPhotos.forEach((p) => form.append('character_images', p.file));
-      character2Photos.forEach((p) => form.append('character_2_images', p.file));
-      locationPhotos.forEach((p) => form.append('location_images', p.file));
-      objectPhotos.forEach((p) => form.append('object_images', p.file));
+      characterPhotos.forEach((p) => {
+        if (p.file) form.append('character_images', p.file);
+        else if (p.remoteUrl) form.append('character_image_urls', p.remoteUrl);
+      });
+      character2Photos.forEach((p) => {
+        if (p.file) form.append('character_2_images', p.file);
+        else if (p.remoteUrl) form.append('character_2_image_urls', p.remoteUrl);
+      });
+      locationPhotos.forEach((p) => {
+        if (p.file) form.append('location_images', p.file);
+        else if (p.remoteUrl) form.append('location_image_urls', p.remoteUrl);
+      });
+      objectPhotos.forEach((p) => {
+        if (p.file) form.append('object_images', p.file);
+        else if (p.remoteUrl) form.append('object_image_urls', p.remoteUrl);
+      });
       if (locationBrief.trim()) form.append('location_brief', locationBrief.trim());
       if (videoScan?.character_count) {
         form.append('detected_character_count', String(videoScan.character_count));
@@ -598,7 +685,7 @@ export default function MotionTransferStudio() {
       });
       const data = await resp.json();
       if (!resp.ok || !data?.ok) {
-        throw new Error(data?.error || 'Failed to launch pipeline.');
+        throw new Error(data?.error || 'Failed to start video generation.');
       }
 
       setActiveJob(data.job);
@@ -606,9 +693,9 @@ export default function MotionTransferStudio() {
       setOpenDrawer(null);
       setMobileView('stage');
       refreshShorts?.();
-      showToast?.('Pipeline started!', 'success');
+      showToast?.('Video generation started!', 'success');
     } catch (err) {
-      showToast?.(err.message || 'Could not start pipeline.', 'error');
+      showToast?.(err.message || 'Could not start video generation.', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -800,33 +887,33 @@ export default function MotionTransferStudio() {
          ══════════════════════════════════════════════════════════════ */}
       <aside
         className={cn(
-          'w-full md:w-[375px] lg:w-[405px] flex-1 min-h-0 md:flex-none md:shrink-0 md:h-full flex flex-col border-r border-white/[0.08] bg-gradient-to-b from-[#0B0E15] via-[#080A10] to-[#06070B] overflow-hidden',
+          'w-full md:w-[375px] lg:w-[400px] flex-1 min-h-0 md:flex-none md:shrink-0 md:h-full flex flex-col border-r border-white/[0.08] bg-[#090A0D] overflow-hidden',
           mobileView === 'stage' && 'hidden md:flex'
         )}
       >
-        {/* 1. FIXED TOP CARD: SOURCE VIDEO (Constant — Never Scrolls Away) */}
-        <div className="shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#090C13]/95 z-10 space-y-2.5">
+        {/* 1. FIXED TOP CARD: SOURCE VIDEO (Cinema Studio Obsidian Glass) */}
+        <div className="shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#090A0D] z-10 space-y-2.5">
           {!hasMotionTransferAccess && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#D5FF40]/40 bg-gradient-to-r from-[#1A2310] to-[#10151D] px-3 py-2 text-xs">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#c8f135]/35 bg-[#c8f135]/[0.07] px-3 py-2 text-xs">
               <div className="min-w-0">
-                <p className="font-extrabold text-[#D5FF40]">Studio Master Exclusive (₹2,499+)</p>
-                <p className="text-[11px] text-neutral-300 truncate">Unlock Character, Scene &amp; Prop Motion Transfer</p>
+                <p className="font-extrabold text-[#c8f135]">Studio Master Exclusive (₹2,499+)</p>
+                <p className="text-[11px] text-zinc-300 truncate">Unlock Character, Scene &amp; Prop Motion Transfer</p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab?.('pricing')}
-                className="shrink-0 rounded-lg bg-[#D5FF40] px-2.5 py-1.5 text-[11px] font-extrabold text-[#08090C] hover:brightness-105 cursor-pointer"
+                className="shrink-0 rounded-lg bg-[#c8f135] px-2.5 py-1.5 text-[11px] font-extrabold text-black hover:bg-[#d6f556] cursor-pointer"
               >
                 Upgrade
               </button>
             </div>
           )}
-          <div className="rounded-2xl bg-gradient-to-br from-[#10202E] via-[#0C141E] to-[#090C12] border border-sky-400/35 p-2.5 sm:p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_28px_rgba(0,0,0,0.55)] space-y-2">
+          <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <SourceVideo3DIcon className="size-8" />
-                <span className="text-xs font-extrabold text-white">Source Video</span>
-                <span className="px-1.5 py-0.5 rounded-md bg-sky-400/15 border border-sky-400/25 text-[10px] font-mono font-bold text-sky-200 tabular-nums">
+                <SourceVideo3DIcon className="size-7" />
+                <span className="text-xs font-bold text-white">Source Video</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[10px] font-mono font-semibold text-zinc-400 tabular-nums">
                   {sourceVideo ? `${sourceVideo.duration}s` : '4–30s'}
                 </span>
               </div>
@@ -837,7 +924,7 @@ export default function MotionTransferStudio() {
                     type="button"
                     aria-label="Replace source video"
                     onClick={() => videoInputRef.current?.click()}
-                    className="px-2 py-1 rounded-lg bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/30 text-sky-200 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition"
+                    className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200 text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer transition"
                   >
                     <RefreshCw className="size-3" /> Change
                   </button>
@@ -849,7 +936,7 @@ export default function MotionTransferStudio() {
                       setVideoScan(null);
                       setCharacter2Photos([]);
                     }}
-                    className="p-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 cursor-pointer transition"
+                    className="p-1 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 border border-white/[0.08] hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 cursor-pointer transition"
                   >
                     <Trash2 className="size-3.5" />
                   </button>
@@ -861,28 +948,28 @@ export default function MotionTransferStudio() {
               <button
                 type="button"
                 onClick={() => videoInputRef.current?.click()}
-                className="w-full h-28 sm:h-32 rounded-xl border border-dashed border-sky-400/40 hover:border-sky-300/80 bg-[#060A10]/90 hover:bg-[#09111B] flex flex-col items-center justify-center gap-1.5 transition cursor-pointer group"
+                className="w-full h-24 sm:h-28 rounded-xl border border-dashed border-white/[0.12] hover:border-[#c8f135]/55 bg-black/55 hover:bg-black/75 flex flex-col items-center justify-center gap-1.5 transition cursor-pointer group"
               >
-                <div className="size-10 rounded-2xl bg-sky-400/15 border border-sky-400/35 flex items-center justify-center group-hover:scale-105 transition-transform shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
-                  <UploadCloud className="size-5 text-sky-300" />
+                <div className="size-9 rounded-xl bg-white/[0.05] border border-white/[0.1] group-hover:border-[#c8f135]/45 flex items-center justify-center group-hover:scale-105 transition">
+                  <UploadCloud className="size-4 text-[#c8f135]" />
                 </div>
-                <span className="text-xs font-bold text-sky-100">Upload Video</span>
+                <span className="text-xs font-semibold text-zinc-200 group-hover:text-white">Upload Video</span>
               </button>
             ) : (
               <div className="space-y-1.5">
-                <div className="relative h-28 sm:h-32 w-full rounded-xl overflow-hidden bg-black border border-sky-400/25">
+                <div className="relative h-28 w-full rounded-xl overflow-hidden bg-black border border-white/[0.1]">
                   <video src={sourceVideo.previewUrl} controls muted className="w-full h-full object-contain" />
                 </div>
                 <div className="flex items-center justify-between gap-1.5 text-[10px]">
-                  <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-neutral-300 font-mono tabular-nums">
+                  <span className="px-2 py-0.5 rounded-md bg-white/[0.05] text-zinc-400 font-mono tabular-nums">
                     {sourceVideo.width}×{sourceVideo.height}
                   </span>
                   {isScanningVideo ? (
-                    <span className="px-2 py-0.5 rounded-md bg-sky-400/15 text-sky-200 flex items-center gap-1">
-                      <Loader2 className="size-3 animate-spin" /> Scanning
+                    <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-zinc-300 flex items-center gap-1">
+                      <Loader2 className="size-3 animate-spin text-[#c8f135]" /> Scanning
                     </span>
                   ) : videoScan?.character_count ? (
-                    <span className="px-2 py-0.5 rounded-md bg-sky-400/15 border border-sky-400/30 text-sky-200 font-bold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#d9ff52] font-bold tabular-nums">
                       {videoScan.character_count === 1 ? '1 Person' : `${videoScan.character_count} People`}
                     </span>
                   ) : null}
@@ -892,23 +979,32 @@ export default function MotionTransferStudio() {
           </div>
         </div>
 
-        {/* Scrollable Middle Controls: ONLY Person, Location, Object */}
+        {/* Scrollable Middle Controls: Cinema Studio Unified Obsidian Cards */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5 custom-scrollbar">
 
-          {/* 2. SLOT A: PERSON / FACE & COSTUME (Visual Code-Drawn Silhouettes, Minimal Text) */}
-          <div className="rounded-2xl bg-gradient-to-br from-[#1A2411] via-[#10160B] to-[#090C08] border border-[#C8F135]/35 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_26px_rgba(0,0,0,0.5)] space-y-2.5">
+          {/* 2. SLOT A: PERSON */}
+          <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <SubjectPortrait3DIcon className="size-8" />
-                <span className="text-xs font-extrabold text-white">Person</span>
+                <SubjectPortrait3DIcon className="size-7" />
+                <span className="text-xs font-bold text-white">Person</span>
                 {characterPhotos.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-[#C8F135]/15 text-[#D5FF40] text-[10px] font-mono font-bold tabular-nums">
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#c8f135]/15 text-[#d9ff52] text-[10px] font-mono font-bold tabular-nums">
                     {characterPhotos.length}
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handlePickFromProjectBox('character', 'character_sheet')}
+                  title="Pick Character Sheet or Character from Project Box"
+                  className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] hover:border-[#c8f135]/40 text-[#d9ff52] text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
+                >
+                  <Package className="size-3 text-[#c8f135]" />
+                  <span>Box</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setIsCharacterSheet((v) => !v)}
@@ -916,8 +1012,8 @@ export default function MotionTransferStudio() {
                   className={cn(
                     'px-2 py-1 rounded-lg border text-[10px] font-bold transition cursor-pointer',
                     isCharacterSheet
-                      ? 'bg-[#C8F135] text-black border-[#EAFF8A]'
-                      : 'bg-white/[0.05] text-neutral-300 border-white/[0.12] hover:border-[#C8F135]/45'
+                      ? 'bg-[#c8f135] text-black border-[#c8f135]'
+                      : 'bg-white/[0.05] text-zinc-400 border-white/[0.08] hover:text-white hover:border-white/[0.18]'
                   )}
                 >
                   3-View
@@ -926,7 +1022,7 @@ export default function MotionTransferStudio() {
                   <button
                     type="button"
                     onClick={() => setShowSecondPerson(true)}
-                    className="px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-[#C8F135]/15 border border-white/[0.12] hover:border-[#C8F135]/40 text-neutral-200 text-[10px] font-bold cursor-pointer transition"
+                    className="px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white text-[10px] font-bold cursor-pointer transition"
                   >
                     +2nd
                   </button>
@@ -934,23 +1030,22 @@ export default function MotionTransferStudio() {
               </div>
             </div>
 
-            {/* Code-Drawn Visual Person Cards / Uploaded Thumbnails */}
+            {/* Person Cards */}
             <div className={cn('grid gap-2', hasSecondPersonSlot ? 'grid-cols-2' : 'grid-cols-1')}>
-              {/* PERSON 1 VISUAL SLOT */}
-              <div className="rounded-xl border border-[#C8F135]/30 bg-[#070A06]/85 p-2">
+              <div className="rounded-xl border border-white/[0.08] bg-black/55 p-2">
                 {characterPhotos.length === 0 ? (
                   <button
                     type="button"
                     onClick={() => charInputRef.current?.click()}
-                    className="w-full py-2.5 flex flex-col items-center justify-center gap-1 rounded-lg hover:bg-[#C8F135]/[0.06] transition cursor-pointer group"
+                    className="w-full py-2 flex flex-col items-center justify-center gap-1 rounded-lg hover:bg-white/[0.03] transition cursor-pointer group"
                   >
                     <div className="relative group-hover:scale-105 transition-transform">
-                      <PersonFigureGraphic accent="#D5FF40" />
-                      <span className="absolute -bottom-0.5 -right-0.5 size-4 rounded-full bg-[#C8F135] text-black flex items-center justify-center shadow">
+                      <PersonFigureGraphic accent="#c8f135" />
+                      <span className="absolute -bottom-0.5 -right-0.5 size-4 rounded-full bg-[#c8f135] text-black flex items-center justify-center shadow">
                         <Plus className="size-3 stroke-[3]" />
                       </span>
                     </div>
-                    <span className="text-[11px] font-bold text-[#E6FF70]">
+                    <span className="text-[11px] font-semibold text-zinc-300 group-hover:text-white">
                       {hasSecondPersonSlot ? 'Person 1' : 'Add Person'}
                     </span>
                   </button>
@@ -958,7 +1053,7 @@ export default function MotionTransferStudio() {
                   <div className="space-y-1.5">
                     <div className={cn('grid gap-1.5', hasSecondPersonSlot ? 'grid-cols-2' : 'grid-cols-4')}>
                       {characterPhotos.map((p) => (
-                        <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-[#C8F135]/40 bg-black">
+                        <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/[0.14] bg-black">
                           <img src={p.previewUrl} alt="Person 1" className="w-full h-full object-cover" />
                           <button
                             type="button"
@@ -975,7 +1070,7 @@ export default function MotionTransferStudio() {
                           type="button"
                           aria-label="Add another person photo"
                           onClick={() => charInputRef.current?.click()}
-                          className="aspect-square rounded-lg border border-dashed border-[#C8F135]/40 hover:border-[#C8F135] bg-black/40 flex items-center justify-center text-[#D5FF40] cursor-pointer transition"
+                          className="aspect-square rounded-lg border border-dashed border-white/[0.15] hover:border-[#c8f135]/60 bg-black/40 flex items-center justify-center text-zinc-400 hover:text-[#c8f135] cursor-pointer transition"
                         >
                           <Plus className="size-4" />
                         </button>
@@ -985,37 +1080,46 @@ export default function MotionTransferStudio() {
                 )}
               </div>
 
-              {/* PERSON 2 VISUAL SLOT (Shown when 2 People Detected or +2nd Clicked) */}
               {hasSecondPersonSlot && (
-                <div className="rounded-xl border border-[#C8F135]/25 bg-[#070A06]/85 p-2 relative">
-                  {character2Photos.length === 0 && !(videoScan?.character_count >= 2) && (
+                <div className="rounded-xl border border-white/[0.08] bg-black/55 p-2 relative">
+                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-10">
                     <button
                       type="button"
-                      aria-label="Hide second person slot"
-                      onClick={() => setShowSecondPerson(false)}
-                      className="absolute top-1.5 right-1.5 p-0.5 rounded text-neutral-500 hover:text-white cursor-pointer z-10"
+                      title="Pick Person 2 from Project Box"
+                      onClick={() => handlePickFromProjectBox('character2', 'character_sheet')}
+                      className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] text-[#d9ff52] text-[9.5px] font-bold flex items-center gap-0.5 cursor-pointer"
                     >
-                      <Trash2 className="size-2.5" />
+                      <Package className="size-2.5 text-[#c8f135]" /> Box
                     </button>
-                  )}
+                    {character2Photos.length === 0 && !(videoScan?.character_count >= 2) && (
+                      <button
+                        type="button"
+                        aria-label="Hide second person slot"
+                        onClick={() => setShowSecondPerson(false)}
+                        className="p-0.5 rounded text-zinc-500 hover:text-white cursor-pointer"
+                      >
+                        <Trash2 className="size-2.5" />
+                      </button>
+                    )}
+                  </div>
                   {character2Photos.length === 0 ? (
                     <button
                       type="button"
                       onClick={() => char2InputRef.current?.click()}
-                      className="w-full py-2.5 flex flex-col items-center justify-center gap-1 rounded-lg hover:bg-[#C8F135]/[0.06] transition cursor-pointer group"
+                      className="w-full py-2 flex flex-col items-center justify-center gap-1 rounded-lg hover:bg-white/[0.03] transition cursor-pointer group"
                     >
                       <div className="relative group-hover:scale-105 transition-transform">
-                        <PersonFigureGraphic accent="#A3E635" secondary />
-                        <span className="absolute -bottom-0.5 -right-0.5 size-4 rounded-full bg-[#A3E635] text-black flex items-center justify-center shadow">
+                        <PersonFigureGraphic accent="#a1a1aa" secondary />
+                        <span className="absolute -bottom-0.5 -right-0.5 size-4 rounded-full bg-zinc-200 text-black flex items-center justify-center shadow">
                           <Plus className="size-3 stroke-[3]" />
                         </span>
                       </div>
-                      <span className="text-[11px] font-bold text-lime-200">Person 2</span>
+                      <span className="text-[11px] font-semibold text-zinc-300 group-hover:text-white">Person 2</span>
                     </button>
                   ) : (
                     <div className="grid grid-cols-2 gap-1.5">
                       {character2Photos.map((p) => (
-                        <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-lime-400/40 bg-black">
+                        <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/[0.14] bg-black">
                           <img src={p.previewUrl} alt="Person 2" className="w-full h-full object-cover" />
                           <button
                             type="button"
@@ -1032,7 +1136,7 @@ export default function MotionTransferStudio() {
                           type="button"
                           aria-label="Add another person 2 photo"
                           onClick={() => char2InputRef.current?.click()}
-                          className="aspect-square rounded-lg border border-dashed border-lime-400/40 bg-black/40 flex items-center justify-center text-lime-300 cursor-pointer"
+                          className="aspect-square rounded-lg border border-dashed border-white/[0.15] hover:border-[#c8f135]/60 bg-black/40 flex items-center justify-center text-zinc-400 hover:text-[#c8f135] cursor-pointer"
                         >
                           <Plus className="size-4" />
                         </button>
@@ -1044,130 +1148,221 @@ export default function MotionTransferStudio() {
             </div>
           </div>
 
-          {/* 3. SLOT B: LOCATION (Code-Drawn Scene Tile, Minimal Text) */}
-          <div className="rounded-2xl bg-gradient-to-br from-[#0E222B] via-[#0A151C] to-[#070B10] border border-cyan-400/30 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_10px_26px_rgba(0,0,0,0.5)] space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Location3DIcon className="size-8" />
-                <span className="text-xs font-extrabold text-white">Location</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => locInputRef.current?.click()}
-                className="px-2.5 py-1 rounded-lg bg-cyan-400/15 hover:bg-cyan-400/25 border border-cyan-400/35 text-cyan-200 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition shrink-0"
-              >
-                <Plus className="size-3" /> Photo
-              </button>
-            </div>
-
-            {locationPhotos.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => locInputRef.current?.click()}
-                className="w-full rounded-xl border border-dashed border-cyan-400/30 hover:border-cyan-400/65 bg-[#060A0E]/85 py-2 px-3 flex items-center justify-center gap-2.5 transition cursor-pointer group"
-              >
-                <div className="group-hover:scale-105 transition-transform">
-                  <SceneLandscapeGraphic />
+          {/* 3 & 4. SLOTS B & C: LOCATION + OBJECT SIDE BY SIDE (Cinema Studio Obsidian Glass) */}
+          <div className="grid grid-cols-2 gap-2.5">
+            {/* LOCATION */}
+            <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 flex flex-col justify-between gap-2 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Location3DIcon className="size-6" />
+                  <span className="text-[11.5px] font-bold text-white truncate">Location</span>
                 </div>
-                <span className="text-[11px] font-bold text-cyan-200">Add Scene</span>
-              </button>
-            ) : (
-              <div className="grid grid-cols-3 gap-2">
-                {locationPhotos.map((p) => (
-                  <div key={p.id} className="relative aspect-video rounded-lg overflow-hidden border border-cyan-400/35 bg-black">
-                    <img src={p.previewUrl} alt="Location" className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      aria-label="Remove location photo"
-                      onClick={() => setLocationPhotos((prev) => prev.filter((item) => item.id !== p.id))}
-                      className="absolute top-1 right-1 p-1 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
-                    >
-                      <Trash2 className="size-2.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <input
-              type="text"
-              value={locationBrief}
-              onChange={(e) => setLocationBrief(e.target.value)}
-              placeholder="Place name (optional)"
-              className="w-full rounded-xl bg-[#060A0E]/90 border border-cyan-400/20 focus:border-cyan-400/60 px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-neutral-500 focus:outline-none"
-            />
-          </div>
-
-          {/* 4. SLOT C: OBJECT (Code-Drawn Prop Tile, Minimal Text) */}
-          <div className="rounded-2xl bg-gradient-to-br from-[#261B0E] via-[#16100A] to-[#0B0907] border border-amber-400/30 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_10px_26px_rgba(0,0,0,0.5)] space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <ObjectCube3DIcon className="size-8" />
-                <span className="text-xs font-extrabold text-white">Object</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => objInputRef.current?.click()}
-                className="px-2.5 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition shrink-0"
-              >
-                <Plus className="size-3" /> Photo
-              </button>
-            </div>
-
-            {objectPhotos.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => objInputRef.current?.click()}
-                className="w-full rounded-xl border border-dashed border-amber-400/30 hover:border-amber-400/65 bg-[#090705]/85 py-2 px-3 flex items-center justify-center gap-2.5 transition cursor-pointer group"
-              >
-                <div className="group-hover:scale-105 transition-transform">
-                  <PropItemGraphic />
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handlePickFromProjectBox('location', 'location')}
+                    title="Pick Location from Project Box"
+                    className="px-1.5 py-0.5 rounded-lg bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] hover:border-[#c8f135]/40 text-[#d9ff52] text-[10px] font-bold flex items-center gap-0.5 cursor-pointer transition"
+                  >
+                    <Package className="size-2.5 text-[#c8f135]" />
+                    <span>Box</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => locInputRef.current?.click()}
+                    title="Upload Location Photo"
+                    className="p-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer transition"
+                  >
+                    <Plus className="size-3" />
+                  </button>
                 </div>
-                <span className="text-[11px] font-bold text-amber-200">Add Object</span>
-              </button>
-            ) : (
-              <div className="grid grid-cols-4 gap-2">
-                {objectPhotos.map((p) => (
-                  <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-amber-400/35 bg-black">
-                    <img src={p.previewUrl} alt="Object" className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      aria-label="Remove object photo"
-                      onClick={() => setObjectPhotos((prev) => prev.filter((item) => item.id !== p.id))}
-                      className="absolute top-1 right-1 p-1 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
-                    >
-                      <Trash2 className="size-2.5" />
-                    </button>
-                  </div>
-                ))}
               </div>
-            )}
-          </div>
 
-          {/* Compact Optional Note */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowExtraNote((v) => !v)}
-              className="text-[11px] font-semibold text-neutral-400 hover:text-white flex items-center gap-1 cursor-pointer"
-            >
-              {showExtraNote ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-              <span>Note</span>
-            </button>
-            {showExtraNote && (
-              <textarea
-                rows={2}
-                value={creativeBrief}
-                onChange={(e) => setCreativeBrief(e.target.value)}
-                placeholder="Optional note..."
-                className="mt-1.5 w-full rounded-xl bg-[#0B0E15] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#C8F135]/50 resize-none"
+              {locationPhotos.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => locInputRef.current?.click()}
+                  className="w-full rounded-xl border border-dashed border-white/[0.1] hover:border-[#c8f135]/45 bg-black/55 py-2 px-2 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+                >
+                  <div className="group-hover:scale-105 transition-transform">
+                    <SceneLandscapeGraphic />
+                  </div>
+                  <span className="text-[10.5px] font-semibold text-zinc-300 group-hover:text-white">Add Scene</span>
+                </button>
+              ) : (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {locationPhotos.map((p) => (
+                    <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/[0.14] bg-black">
+                      <img src={p.previewUrl} alt="Location" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        aria-label="Remove location photo"
+                        onClick={() => setLocationPhotos((prev) => prev.filter((item) => item.id !== p.id))}
+                        className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
+                      >
+                        <Trash2 className="size-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <input
+                type="text"
+                value={locationBrief}
+                onChange={(e) => setLocationBrief(e.target.value)}
+                placeholder="Place (optional)"
+                className="w-full rounded-lg bg-black/60 border border-white/[0.08] focus:border-[#c8f135]/55 px-2 py-1 text-[11px] text-white placeholder:text-zinc-500 focus:outline-none"
               />
-            )}
+            </div>
+
+            {/* OBJECT */}
+            <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 flex flex-col justify-between gap-2 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ObjectCube3DIcon className="size-6" />
+                  <span className="text-[11.5px] font-bold text-white truncate">Object</span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handlePickFromProjectBox('object', 'prop')}
+                    title="Pick Prop / Object from Project Box"
+                    className="px-1.5 py-0.5 rounded-lg bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] hover:border-[#c8f135]/40 text-[#d9ff52] text-[10px] font-bold flex items-center gap-0.5 cursor-pointer transition"
+                  >
+                    <Package className="size-2.5 text-[#c8f135]" />
+                    <span>Box</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => objInputRef.current?.click()}
+                    title="Upload Object Photo"
+                    className="p-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer transition"
+                  >
+                    <Plus className="size-3" />
+                  </button>
+                </div>
+              </div>
+
+              {objectPhotos.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => objInputRef.current?.click()}
+                  className="w-full flex-1 rounded-xl border border-dashed border-white/[0.1] hover:border-[#c8f135]/45 bg-black/55 py-2 px-2 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+                >
+                  <div className="group-hover:scale-105 transition-transform">
+                    <PropItemGraphic />
+                  </div>
+                  <span className="text-[10.5px] font-semibold text-zinc-300 group-hover:text-white">Add Object</span>
+                </button>
+              ) : (
+                <div className="grid grid-cols-2 gap-1.5 flex-1 content-start">
+                  {objectPhotos.map((p) => (
+                    <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/[0.14] bg-black">
+                      <img src={p.previewUrl} alt="Object" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        aria-label="Remove object photo"
+                        onClick={() => setObjectPhotos((prev) => prev.filter((item) => item.id !== p.id))}
+                        className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
+                      >
+                        <Trash2 className="size-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 5. SCENE PROMPT BOX (Matches Cinema Studio PromptStudio) */}
+          <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="size-3.5 text-[#c8f135]" />
+                <span className="text-xs font-semibold text-neutral-200">Scene Prompt</span>
+              </div>
+              <span className="text-[10px] text-zinc-500">Click @ to tag</span>
+            </div>
+
+            <div className="flex items-center gap-1 flex-wrap">
+              <button
+                type="button"
+                onClick={() => insertPromptTag('@Video')}
+                className={cn(
+                  'px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer',
+                  sourceVideo
+                    ? 'bg-[#c8f135]/12 border-[#c8f135]/40 text-[#d9ff52] hover:bg-[#c8f135]/20'
+                    : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
+                )}
+              >
+                @Video
+              </button>
+              <button
+                type="button"
+                onClick={() => insertPromptTag('@Person')}
+                className={cn(
+                  'px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer',
+                  characterPhotos.length > 0
+                    ? 'bg-[#c8f135]/12 border-[#c8f135]/40 text-[#d9ff52] hover:bg-[#c8f135]/20'
+                    : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
+                )}
+              >
+                @Person
+              </button>
+              {(hasSecondPersonSlot || character2Photos.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => insertPromptTag('@Person2')}
+                  className={cn(
+                    'px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer',
+                    character2Photos.length > 0
+                      ? 'bg-[#c8f135]/12 border-[#c8f135]/40 text-[#d9ff52] hover:bg-[#c8f135]/20'
+                      : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
+                  )}
+                >
+                  @Person2
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => insertPromptTag('@Location')}
+                className={cn(
+                  'px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer',
+                  locationPhotos.length > 0 || locationBrief.trim()
+                    ? 'bg-[#c8f135]/12 border-[#c8f135]/40 text-[#d9ff52] hover:bg-[#c8f135]/20'
+                    : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
+                )}
+              >
+                @Location
+              </button>
+              <button
+                type="button"
+                onClick={() => insertPromptTag('@Object')}
+                className={cn(
+                  'px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer',
+                  objectPhotos.length > 0
+                    ? 'bg-[#c8f135]/12 border-[#c8f135]/40 text-[#d9ff52] hover:bg-[#c8f135]/20'
+                    : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
+                )}
+              >
+                @Object
+              </button>
+            </div>
+
+            <textarea
+              ref={promptTextareaRef}
+              rows={3}
+              value={creativeBrief}
+              onChange={(e) => setCreativeBrief(e.target.value)}
+              placeholder="Describe what you want (e.g. Put @Person in @Location holding @Object while keeping @Video motion & lighting)..."
+              className="w-full min-h-[76px] max-h-[280px] overflow-y-auto custom-scrollbar rounded-xl bg-black/60 border border-white/[0.08] focus:border-[#c8f135]/55 px-2.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none resize-none leading-relaxed transition-[height] duration-150"
+            />
           </div>
         </div>
 
-        {/* ── PINNED BOTTOM ACTION DOCK (Always Visible — Zero Scrolling Needed!) ── */}
-        <div className="shrink-0 p-3 border-t border-white/[0.09] bg-[#080A10]/95 shadow-[0_-12px_32px_rgba(0,0,0,0.75)] space-y-2 z-20">
+        {/* ── PINNED BOTTOM ACTION DOCK (Cinema Studio SidePanelFooter Style) ── */}
+        <div className="shrink-0 p-3 border-t border-white/[0.08] bg-[#090A0D] space-y-2 z-20">
           {/* 1. TOP ROW: Active Swap Chips + Shorts Balance (Above Model & Resolution) */}
           <div className="flex items-center justify-between gap-2 text-[10.5px] px-0.5">
             <div className="flex items-center gap-1 flex-wrap min-w-0">
@@ -1293,14 +1488,17 @@ export default function MotionTransferStudio() {
             </div>
           </div>
 
-          {/* 3D Beveled Primary Generate CTA */}
-          <motion.button
+          {/* Cinema Studio Sleek Primary CTA */}
+          <button
             type="button"
-            whileHover={{ y: -1 }}
-            whileTap={{ y: 2 }}
             disabled={isSubmitting || !sourceVideo || !hasAnySwapInput}
             onClick={() => handleGenerate()}
-            className="w-full h-12 rounded-2xl border border-[#EAFF8A]/80 bg-gradient-to-b from-[#E7FF78] via-[#C8F135] to-[#94BC12] text-[#08090C] font-extrabold text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_4px_0_#5C7A06,0_10px_28px_rgba(200,241,53,0.3)] active:shadow-[0_1px_0_#5C7A06] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-2 transition cursor-pointer"
+            className={cn(
+              'w-full h-12 px-5 rounded-2xl text-sm font-bold tracking-tight flex items-center justify-center gap-2.5 transition-all active:scale-[0.99] select-none',
+              !isSubmitting && sourceVideo && hasAnySwapInput
+                ? 'bg-[#c8f135] hover:bg-[#d6f556] text-black shadow-[0_8px_24px_rgba(200,241,53,0.22)] cursor-pointer'
+                : 'bg-white/[0.08] text-neutral-500 border border-white/[0.06] cursor-not-allowed shadow-none'
+            )}
           >
             {isSubmitting ? (
               <>
@@ -1316,55 +1514,85 @@ export default function MotionTransferStudio() {
                 </span>
               </>
             )}
-          </motion.button>
+          </button>
         </div>
       </aside>
 
       {/* ══════════════════════════════════════════════════════════════
-          RIGHT STAGE: 5-CIRCLE CONNECTED PIPELINE + FINAL VIDEO + R2 VAULT
+          RIGHT STAGE: COMPACT PIPELINE + LIVE FRAME/VIDEO OUTPUT + VAULT
          ══════════════════════════════════════════════════════════════ */}
       <main
         className={cn(
-          'flex-1 min-w-0 min-h-0 md:h-full overflow-y-auto overscroll-contain p-3.5 sm:p-5 lg:p-6 space-y-5 custom-scrollbar',
+          'flex-1 min-w-0 min-h-0 md:h-full overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-3 custom-scrollbar bg-[#07080A]',
           mobileView === 'create' && 'hidden md:block'
         )}
       >
-        {/* 1. COOL 5-CIRCLE CONNECTED ANIMATED PIPELINE */}
-        <section className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-gradient-to-br from-[#141928] via-[#0C101A] to-[#080A10] p-4 sm:p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_20px_50px_rgba(0,0,0,0.65)] space-y-5">
-          {/* Top Status Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="size-2.5 rounded-full bg-[#D5FF40] shadow-[0_0_10px_#D5FF40]" />
-              <h2 className="text-xs sm:text-sm font-extrabold text-white">
-                {activeJob?.status === 'completed'
-                  ? 'Finished'
-                  : activeJob?.status === 'failed'
-                  ? 'Paused · Try Again'
-                  : isRunning
-                  ? PIPELINE_NODES[Math.min(4, Math.max(0, activeFiveIdx))]?.label
-                  : 'Pipeline'}
-              </h2>
-            </div>
+        {/* 1. COMPACT 5-CIRCLE CONNECTED ANIMATED PROGRESS */}
+        <section className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-neutral-900/70 px-4 py-3 space-y-2.5">
+          {/* Top Status Row (Zero "Pipeline" Label — Only Active Step/Status or Attached Asset Chips) */}
+          {(isRunning ||
+            activeJob?.status === 'completed' ||
+            activeJob?.status === 'failed' ||
+            sourceVideo ||
+            characterPhotos.length > 0 ||
+            locationPhotos.length > 0 ||
+            Boolean(locationBrief.trim()) ||
+            objectPhotos.length > 0 ||
+            Boolean(creativeBrief.trim())) && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {(isRunning || activeJob?.status === 'completed' || activeJob?.status === 'failed') ? (
+                <div className="flex items-center gap-2">
+                  <span className="size-2 rounded-full bg-[#D5FF40] shadow-[0_0_8px_#D5FF40]" />
+                  <h2 className="text-xs font-extrabold text-white">
+                    {activeJob?.status === 'completed'
+                      ? 'Finished'
+                      : activeJob?.status === 'failed'
+                      ? 'Paused · Try Again'
+                      : PIPELINE_NODES[Math.min(4, Math.max(0, activeFiveIdx))]?.label}
+                  </h2>
+                </div>
+              ) : (
+                <span />
+              )}
 
-            {isRunning && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveJob((prev) => (prev ? { ...prev, status: 'canceled', error: 'Stopped by user.' } : null));
-                  showToast?.('Stopped tracking active job.', 'info');
-                }}
-                className="px-3 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition"
-              >
-                <Square className="size-3 fill-current" /> Stop
-              </button>
-            )}
-          </div>
+              {isRunning ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveJob((prev) => (prev ? { ...prev, status: 'canceled', error: 'Stopped by user.' } : null));
+                    showToast?.('Stopped tracking active job.', 'info');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition"
+                >
+                  <Square className="size-2.5 fill-current" /> Stop
+                </button>
+              ) : (
+                <div className="flex items-center gap-1 flex-wrap text-[10px]">
+                  {sourceVideo && (
+                    <span className="px-1.5 py-0.5 rounded bg-sky-400/15 text-sky-200 font-bold">@Video</span>
+                  )}
+                  {characterPhotos.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#C8F135]/15 text-[#E5FF73] font-bold">
+                      @Person{isCharacterSheet ? ' · 3-View' : ''}
+                    </span>
+                  )}
+                  {(locationPhotos.length > 0 || locationBrief.trim()) && (
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-400/15 text-cyan-200 font-bold">@Location</span>
+                  )}
+                  {objectPhotos.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-200 font-bold">@Object</span>
+                  )}
+                  {creativeBrief.trim() && (
+                    <span className="px-1.5 py-0.5 rounded bg-white/10 text-neutral-200 font-bold">+Prompt</span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 5 Sculpted Glass-Ring Orbs Fused Directly Into Continuous Neon Conduit */}
-          <div className="relative pt-2 pb-1">
-            {/* Continuous Recessed Glass Conduit Rail (Exact Center of Orb 1 to Orb 5 — Zero Gap!) */}
-            <div className="pointer-events-none absolute left-[10%] right-[10%] top-[31px] sm:top-[35px] -translate-y-1/2 h-[7px] rounded-full bg-[#060911] border border-white/[0.1] shadow-[inset_0_1px_4px_rgba(0,0,0,0.95)] overflow-hidden z-0">
-              {/* Filled Neon Plasma Track */}
+          <div className="relative pt-1 pb-0.5">
+            <div className="pointer-events-none absolute left-[10%] right-[10%] top-[23px] sm:top-[25px] -translate-y-1/2 h-[6px] rounded-full bg-[#060911] border border-white/[0.1] shadow-[inset_0_1px_4px_rgba(0,0,0,0.95)] overflow-hidden z-0">
               <motion.div
                 initial={false}
                 animate={{
@@ -1381,7 +1609,6 @@ export default function MotionTransferStudio() {
                 className="h-full rounded-full bg-gradient-to-r from-sky-400 via-[#C8F135] to-emerald-400 shadow-[0_0_16px_rgba(200,241,53,0.7)]"
               />
 
-              {/* Live Traveling Energy Comet Along Conduit */}
               <motion.div
                 animate={{ x: ['-40%', '340%'] }}
                 transition={{ duration: isRunning ? 1.5 : 3.8, repeat: Infinity, ease: 'linear' }}
@@ -1392,7 +1619,6 @@ export default function MotionTransferStudio() {
               />
             </div>
 
-            {/* 5 Equally Spaced Orb Nodes Sitting Directly On The Rail */}
             <div className="grid grid-cols-5 relative z-10">
               {PIPELINE_NODES.map((node, idx) => {
                 const NodeIcon = node.Icon;
@@ -1402,65 +1628,61 @@ export default function MotionTransferStudio() {
 
                 return (
                   <div key={node.id} className="flex flex-col items-center text-center">
-                    {/* Outer Sculpted Metallic Socket Rim (Fuses Conduit Into Circle) */}
-                    <div className="relative p-[3px] rounded-full bg-gradient-to-b from-[#20273B] to-[#080B12] ring-1 ring-white/[0.12] shadow-[0_8px_22px_rgba(0,0,0,0.75)]">
-                      {/* Dual Counter-Rotating Neon Halo on Active Step */}
+                    <div className="relative p-[2.5px] rounded-full bg-gradient-to-b from-[#20273B] to-[#080B12] ring-1 ring-white/[0.12] shadow-[0_6px_16px_rgba(0,0,0,0.75)]">
                       {isCurrent && (
                         <>
                           <motion.span
                             animate={{ rotate: 360 }}
                             transition={{ duration: 2.1, repeat: Infinity, ease: 'linear' }}
                             className={cn(
-                              'absolute -inset-1.5 rounded-full border-2 border-transparent',
+                              'absolute -inset-1 rounded-full border-2 border-transparent',
                               node.ringColor
                             )}
                           />
                           <motion.span
                             animate={{ rotate: -360 }}
                             transition={{ duration: 3.6, repeat: Infinity, ease: 'linear' }}
-                            className="absolute -inset-2.5 rounded-full border border-dashed border-[#D5FF40]/35"
+                            className="absolute -inset-2 rounded-full border border-dashed border-[#D5FF40]/35"
                           />
                         </>
                       )}
 
-                      {/* Inner Sculpted 3D Orb Core */}
                       <motion.div
                         animate={isCurrent ? { scale: [1, 1.06, 1] } : { scale: 1 }}
                         transition={isCurrent ? { duration: 1.5, repeat: Infinity } : { duration: 0.2 }}
                         className={cn(
-                          'relative size-10 sm:size-12 rounded-full border flex items-center justify-center transition-colors shadow-[inset_0_2px_3px_rgba(255,255,255,0.32),inset_0_-4px_8px_rgba(0,0,0,0.45)]',
+                          'relative size-8 sm:size-9 rounded-full border flex items-center justify-center transition-colors shadow-[inset_0_2px_3px_rgba(255,255,255,0.32),inset_0_-4px_8px_rgba(0,0,0,0.45)]',
                           isDone
-                            ? 'bg-gradient-to-b from-emerald-300 via-emerald-500 to-teal-700 border-emerald-200/90 text-black shadow-[0_0_24px_rgba(16,185,129,0.5)]'
+                            ? 'bg-gradient-to-b from-emerald-300 via-emerald-500 to-teal-700 border-emerald-200/90 text-black shadow-[0_0_20px_rgba(16,185,129,0.5)]'
                             : isCurrent
                             ? cn('bg-gradient-to-b', node.orbActive, node.darkIcon ? 'text-black' : 'text-white')
                             : isFailed
-                            ? 'bg-gradient-to-b from-rose-400 via-rose-600 to-rose-800 border-rose-300 text-white shadow-[0_0_24px_rgba(244,63,94,0.5)]'
+                            ? 'bg-gradient-to-b from-rose-400 via-rose-600 to-rose-800 border-rose-300 text-white shadow-[0_0_20px_rgba(244,63,94,0.5)]'
                             : 'bg-gradient-to-b from-[#1D2438] via-[#121726] to-[#0A0D16] border-white/[0.14] text-neutral-300'
                         )}
                       >
-                        {/* Top Glass Specular Sheen */}
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 w-5 h-1.5 rounded-full bg-white/25 blur-[1px]"
+                          className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 w-4 h-1 rounded-full bg-white/25 blur-[1px]"
                         />
 
                         {isDone ? (
                           idx === PIPELINE_NODES.length - 1 ? (
-                            <Download className="size-4 sm:size-5 stroke-[2.6] relative z-10" />
+                            <Download className="size-3.5 sm:size-4 stroke-[2.6] relative z-10" />
                           ) : (
-                            <Check className="size-4 sm:size-5 stroke-[2.8] relative z-10" />
+                            <Check className="size-3.5 sm:size-4 stroke-[2.8] relative z-10" />
                           )
                         ) : isFailed ? (
-                          <AlertCircle className="size-4 sm:size-5 relative z-10" />
+                          <AlertCircle className="size-3.5 sm:size-4 relative z-10" />
                         ) : (
-                          <NodeIcon className="size-4 sm:size-5 relative z-10" />
+                          <NodeIcon className="size-3.5 sm:size-4 relative z-10" />
                         )}
                       </motion.div>
                     </div>
 
                     <span
                       className={cn(
-                        'mt-2.5 text-[10px] sm:text-[11px] font-extrabold tracking-tight leading-tight',
+                        'mt-1.5 text-[10px] font-extrabold tracking-tight leading-tight',
                         isDone
                           ? 'text-emerald-300'
                           : isCurrent
@@ -1480,8 +1702,8 @@ export default function MotionTransferStudio() {
 
           {/* Error + 1-Click Resume From Render Banner */}
           {activeJob?.error && (
-            <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
+            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2">
                 <AlertCircle className="size-4 text-rose-400 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold text-rose-100">{activeJob.error}</p>
@@ -1499,7 +1721,7 @@ export default function MotionTransferStudio() {
                     type="button"
                     disabled={isRegenerating}
                     onClick={() => handleRegenerate()}
-                    className="px-3.5 py-2 rounded-xl bg-gradient-to-b from-[#E5FF72] to-[#94BC12] text-black text-xs font-extrabold shadow-[0_3px_0_#5C7A06] active:translate-y-[1px] disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-gradient-to-b from-[#E5FF72] to-[#94BC12] text-black text-xs font-extrabold shadow-[0_3px_0_#5C7A06] active:translate-y-[1px] disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                   >
                     <RefreshCw className={cn('size-3.5', isRegenerating && 'animate-spin')} />
                     <span>Try Again</span>
@@ -1509,7 +1731,7 @@ export default function MotionTransferStudio() {
                       type="button"
                       disabled={isRegenerating}
                       onClick={() => handleRegenerate({ engine: 'gemini_omni', resolution: '720p' })}
-                      className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold border border-white/15 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold border border-white/15 cursor-pointer"
                     >
                       Try Studio
                     </button>
@@ -1520,18 +1742,18 @@ export default function MotionTransferStudio() {
           )}
         </section>
 
-        {/* 2. FINAL CINEMA VIDEO STAGE + 3D DOWNLOAD MP4 BUTTON */}
-        <section className="rounded-3xl border border-white/[0.1] bg-gradient-to-b from-[#121623] to-[#090C14] p-4 sm:p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_18px_45px_rgba(0,0,0,0.6)] space-y-4">
+        {/* 2. COMPACT CINEMA VIDEO OUTPUT + LIVE SWAPPED FRAME 1 PREVIEW */}
+        <section className="rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 sm:p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs sm:text-sm font-extrabold text-white">Output</h2>
+            <h2 className="text-xs font-extrabold text-white">Output</h2>
 
             {activeJob?.final_export_url && (
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setCompareMode('side-by-side')}
                   className={cn(
-                    'px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer transition',
+                    'px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer transition',
                     compareMode === 'side-by-side'
                       ? 'bg-[#C8F135]/15 border-[#C8F135]/60 text-[#D5FF40]'
                       : 'bg-white/[0.04] border-white/[0.1] text-neutral-400 hover:text-white'
@@ -1543,7 +1765,7 @@ export default function MotionTransferStudio() {
                   type="button"
                   onClick={() => setCompareMode('split')}
                   className={cn(
-                    'px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer transition',
+                    'px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer transition',
                     compareMode === 'split'
                       ? 'bg-[#C8F135]/15 border-[#C8F135]/60 text-[#D5FF40]'
                       : 'bg-white/[0.04] border-white/[0.1] text-neutral-400 hover:text-white'
@@ -1554,7 +1776,7 @@ export default function MotionTransferStudio() {
                 <button
                   type="button"
                   onClick={syncPlayToggle}
-                  className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.12] flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.12] flex items-center gap-1 cursor-pointer"
                 >
                   {isPlaying ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
                   <span>{isPlaying ? 'Pause' : 'Sync Play'}</span>
@@ -1567,7 +1789,7 @@ export default function MotionTransferStudio() {
                   onClick={() =>
                     handleDownloadVideo(activeJob.final_export_url, `zerolens-motion-${activeJob.id}.mp4`)
                   }
-                  className="px-3.5 py-1.5 rounded-xl border border-[#EAFF8A]/75 bg-gradient-to-b from-[#E5FF72] via-[#C8F135] to-[#94BC12] text-black text-xs font-extrabold shadow-[0_3px_0_#5C7A06] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-3 py-1 rounded-xl border border-[#EAFF8A]/75 bg-gradient-to-b from-[#E5FF72] via-[#C8F135] to-[#94BC12] text-black text-xs font-extrabold shadow-[0_3px_0_#5C7A06] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {isDownloading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
                   <span>Download</span>
@@ -1578,9 +1800,9 @@ export default function MotionTransferStudio() {
 
           {activeJob?.final_export_url ? (
             compareMode === 'side-by-side' ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="rounded-2xl overflow-hidden border border-white/[0.1] bg-black">
-                  <div className="px-3 py-1.5 text-[10px] font-bold uppercase text-neutral-400 border-b border-white/[0.08]">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                <div className="rounded-xl overflow-hidden border border-white/[0.1] bg-black">
+                  <div className="px-3 py-1 text-[10px] font-bold uppercase text-neutral-400 border-b border-white/[0.08]">
                     Original
                   </div>
                   <video
@@ -1589,11 +1811,11 @@ export default function MotionTransferStudio() {
                     controls
                     muted
                     loop
-                    className="w-full max-h-[420px] object-contain bg-black"
+                    className="w-full max-h-[340px] object-contain bg-black"
                   />
                 </div>
-                <div className="rounded-2xl overflow-hidden border border-[#C8F135]/45 bg-black shadow-[0_0_30px_rgba(200,241,53,0.12)]">
-                  <div className="px-3 py-1.5 text-[10px] font-bold uppercase text-[#D5FF40] border-b border-white/[0.08]">
+                <div className="rounded-xl overflow-hidden border border-[#C8F135]/45 bg-black shadow-[0_0_24px_rgba(200,241,53,0.12)]">
+                  <div className="px-3 py-1 text-[10px] font-bold uppercase text-[#D5FF40] border-b border-white/[0.08]">
                     Finished
                   </div>
                   <video
@@ -1601,13 +1823,13 @@ export default function MotionTransferStudio() {
                     src={activeJob.final_export_url}
                     controls
                     loop
-                    className="w-full max-h-[420px] object-contain bg-black"
+                    className="w-full max-h-[340px] object-contain bg-black"
                   />
                 </div>
               </div>
             ) : (
-              <div className="space-y-2.5">
-                <div className="relative rounded-2xl overflow-hidden border border-white/[0.12] bg-black aspect-video max-h-[450px] mx-auto">
+              <div className="space-y-2">
+                <div className="relative rounded-xl overflow-hidden border border-white/[0.12] bg-black aspect-video max-h-[360px] mx-auto">
                   <video
                     ref={outVideoRef}
                     src={activeJob.final_export_url}
@@ -1641,35 +1863,50 @@ export default function MotionTransferStudio() {
                 />
               </div>
             )
-          ) : (
-            <div className="rounded-2xl border border-dashed border-white/[0.1] bg-[#07090F]/80 py-14 px-6 flex flex-col items-center justify-center text-center gap-2.5">
-              <div className="size-14 rounded-2xl bg-gradient-to-b from-[#1C2234] to-[#0E111B] border border-white/[0.12] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_10px_25px_rgba(0,0,0,0.5)]">
-                <Video className="size-6 text-sky-300" />
+          ) : activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl ? (
+            <div className="rounded-xl overflow-hidden border border-[#C8F135]/35 bg-black p-2 space-y-1.5">
+              <div className="flex items-center justify-between text-[10.5px] px-1">
+                <span className="font-bold text-[#D5FF40]">Swapped Frame 1 Locked · Rendering Motion...</span>
+                <Loader2 className="size-3.5 text-[#D5FF40] animate-spin" />
               </div>
-              <p className="text-sm font-bold text-neutral-300">Preview</p>
+              <img
+                src={activeJob.source_meta.shots[0].swappedFirstFrameUrl}
+                alt="Swapped first frame preview"
+                className="w-full max-h-[280px] object-contain rounded-lg bg-black"
+              />
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-white/[0.1] bg-[#07090F]/80 py-7 px-4 flex flex-col items-center justify-center text-center gap-2">
+              <div className="size-11 rounded-2xl bg-gradient-to-b from-[#1C2234] to-[#0E111B] border border-white/[0.12] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_8px_20px_rgba(0,0,0,0.5)]">
+                <Video className="size-5 text-sky-300" />
+              </div>
+              <p className="text-xs font-bold text-neutral-300">Preview</p>
+              <p className="text-[11px] text-neutral-500 max-w-sm">
+                Upload a video, pick saved sheets from Project Box or add photos, and describe what you want in Prompt.
+              </p>
             </div>
           )}
         </section>
 
         {/* 3. USER'S SAVED VIDEOS */}
         {recentJobs.length > 0 && (
-          <section className="rounded-3xl border border-white/[0.09] bg-[#0C0F18] p-4 space-y-3">
-            <h3 className="text-xs font-extrabold uppercase text-neutral-300">
+          <section className="rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 space-y-2.5">
+            <h3 className="text-[11px] font-extrabold uppercase tracking-wide text-neutral-300">
               Your Videos ({recentJobs.length})
             </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-              {recentJobs.slice(0, 8).map((j) => (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+              {recentJobs.slice(0, 10).map((j) => (
                 <div
                   key={j.id}
                   onClick={() => setActiveJob(j)}
                   className={cn(
-                    'rounded-2xl border p-2 cursor-pointer transition',
+                    'rounded-xl border p-1.5 cursor-pointer transition',
                     activeJob?.id === j.id
                       ? 'border-[#C8F135]/60 bg-[#C8F135]/10'
                       : 'border-white/[0.08] bg-[#07090F] hover:border-white/20'
                   )}
                 >
-                  <div className="aspect-video rounded-xl overflow-hidden bg-black mb-1.5">
+                  <div className="aspect-video rounded-lg overflow-hidden bg-black mb-1.5">
                     {j.final_export_url ? (
                       <video src={j.final_export_url} muted className="w-full h-full object-cover" />
                     ) : (
@@ -1678,7 +1915,7 @@ export default function MotionTransferStudio() {
                       </div>
                     )}
                   </div>
-                  <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                  <div className="flex items-center justify-between gap-1 text-[10.5px] px-0.5">
                     <span className="font-bold text-white tabular-nums">{j.duration_sec || 5}s</span>
                     {j.final_export_url && (
                       <button
@@ -1688,7 +1925,7 @@ export default function MotionTransferStudio() {
                           e.stopPropagation();
                           handleDownloadVideo(j.final_export_url, `zerolens-motion-${j.id}.mp4`);
                         }}
-                        className="p-1.5 rounded-lg bg-white/10 hover:bg-[#C8F135] hover:text-black text-neutral-200 transition cursor-pointer"
+                        className="p-1 rounded-md bg-white/10 hover:bg-[#C8F135] hover:text-black text-neutral-200 transition cursor-pointer"
                       >
                         <Download className="size-3" />
                       </button>

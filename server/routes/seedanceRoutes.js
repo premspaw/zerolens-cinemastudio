@@ -136,7 +136,7 @@ const getHfClient = (credentials) => {
 
 export default function createRouter(deps) {
     const router = express.Router();
-    const { uploadVideoToSupabase, resolveToPublicUrl, requireAuth, consumeCredits, refundCredits, claimOrCreateSpend, supabase, supabaseAdmin, saveLocalAsset } = deps;
+    const { uploadVideoToSupabase, resolveToPublicUrl, requireAuth, consumeCredits, refundCredits, claimOrCreateSpend, updateJobStatus, getJobStatus, supabase, supabaseAdmin, saveLocalAsset } = deps;
 
     const pendingSeedanceCharges = new Map();
     const topviewTaskIds = new Set();
@@ -357,14 +357,50 @@ export default function createRouter(deps) {
 
     const recordSeedanceCharge = (taskId, uid, amount, reason) => {
         if (!taskId || !uid || !amount || amount <= 0) return;
-        pendingSeedanceCharges.set(String(taskId), { userId: uid, amount, reason, refunded: false, createdAt: Date.now() });
-        setTimeout(() => pendingSeedanceCharges.delete(String(taskId)), 2 * 60 * 60 * 1000).unref?.();
+        const key = String(taskId);
+        pendingSeedanceCharges.set(key, { userId: uid, amount, reason, refunded: false, createdAt: Date.now() });
+        setTimeout(() => pendingSeedanceCharges.delete(key), 2 * 60 * 60 * 1000).unref?.();
+        if (typeof updateJobStatus === 'function') {
+            Promise.resolve(
+                updateJobStatus(`seedance:${key}`, 'processing', {
+                    userId: uid,
+                    cost: amount,
+                    creditKey: reason || 'seedance',
+                    refunded: false,
+                })
+            ).catch(() => {});
+        }
     };
 
     const refundSeedanceTask = async (taskId) => {
-        const entry = pendingSeedanceCharges.get(String(taskId));
+        const key = String(taskId);
+        let entry = pendingSeedanceCharges.get(key);
+        if (!entry && typeof getJobStatus === 'function') {
+            try {
+                const persisted = await getJobStatus(`seedance:${key}`);
+                if (persisted && persisted.userId && persisted.cost > 0) {
+                    entry = {
+                        userId: persisted.userId,
+                        amount: persisted.cost,
+                        reason: persisted.creditKey || 'seedance',
+                        refunded: Boolean(persisted.refunded),
+                    };
+                    pendingSeedanceCharges.set(key, entry);
+                }
+            } catch (_) {}
+        }
         if (!entry || entry.refunded) return false;
         entry.refunded = true;
+        if (typeof updateJobStatus === 'function') {
+            Promise.resolve(
+                updateJobStatus(`seedance:${key}`, 'failed', {
+                    userId: entry.userId,
+                    cost: entry.amount,
+                    creditKey: entry.reason || 'seedance',
+                    refunded: true,
+                })
+            ).catch(() => {});
+        }
         return await issueSeedanceRefund(entry.userId, entry.amount, `${entry.reason || 'seedance'}_refund`);
     };
 
@@ -1512,6 +1548,7 @@ export default function createRouter(deps) {
 
                         // Async mode (default): Return immediately with requestId for client-side polling
                         if (!shouldPollServerSide && hfResult.request_id) {
+                            recordSeedanceCharge(hfResult.request_id, targetUserId, requiredCredits, creditReasonCharged);
                             return res.json({
                                 success: true,
                                 status: 'processing',
@@ -1643,6 +1680,7 @@ export default function createRouter(deps) {
                 }
 
                 console.log(`[SEEDANCE-2.5] Task created successfully on Kie.ai: ${taskId}`);
+                recordSeedanceCharge(taskId, targetUserId, requiredCredits, creditReasonCharged);
                 trackSeedanceTaskInBackground({
                     taskId,
                     userId: targetUserId,

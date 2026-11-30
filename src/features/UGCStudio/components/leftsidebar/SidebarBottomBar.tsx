@@ -5,6 +5,7 @@ import { useUGC } from '../../context/UGCContext';
 import { Dropdown } from '../Dropdown';
 import { SCENE_STYLES } from '../../constants/videoStyles';
 import { useAppStore } from '../../../../store';
+import { Ugc3DCameraGenIcon } from '../UGC3DIcons';
 
 export function SidebarBottomBar() {
   const {
@@ -48,9 +49,9 @@ export function SidebarBottomBar() {
     <div
       className={`${
         isMobile
-          ? 'rounded-2xl border border-white/[0.07] bg-neutral-900/70 overflow-hidden font-sans'
-          : 'shrink-0 border-t border-white/[0.07] bg-neutral-900/90 z-20 font-sans'
-      } transition-all duration-500 ease-out ${
+          ? 'rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/90 to-[#0B0D14]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden font-sans'
+          : 'shrink-0 border-t border-white/[0.09] bg-gradient-to-b from-[#141722] to-[#0A0C12] shadow-[0_-8px_24px_rgba(0,0,0,0.35)] z-20 font-sans'
+      } transition-all duration-300 ease-out ${
         onboardingStep ? 'opacity-40 blur-[1.5px] hover:opacity-90 hover:blur-0' : ''
       }`}
     >
@@ -59,20 +60,18 @@ export function SidebarBottomBar() {
           type="button"
           aria-expanded={mobileImageGenOpen}
           onClick={() => setMobileImageGenOpen(prev => !prev)}
-          className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
+          className="flex w-full items-center gap-2.5 px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-neutral-950 text-[#c8f135]">
-            <Camera className="size-3.5" />
-          </span>
+          <Ugc3DCameraGenIcon className="size-8" active={isGeneratingMontageImg} />
           <span className="min-w-0 flex-1">
             <span className="block text-xs font-semibold text-white">Image Generator</span>
-            <span className="block text-[11px] text-neutral-400 truncate">
+            <span className="block text-[10.5px] text-neutral-400 truncate">
               {imgEngine === 'nb2-lite' ? 'NB2 Lite' : imgEngine === 'nb2' ? 'NB2 2.1' : imgEngine.includes('flare') ? 'Flare 2.6' : 'Sunburst 2.6'} · {aspectRatio}
             </span>
           </span>
-          <span className={`text-[10px] font-medium shrink-0 ${isGeneratingMontageImg ? 'text-[#c8f135]' : 'text-neutral-400'}`}>
-            {isGeneratingMontageImg ? 'Generating...' : 'Optional'}
-          </span>
+          {isGeneratingMontageImg && (
+            <span className="text-[10px] font-semibold text-[#D5FF40] shrink-0">Generating</span>
+          )}
           <ChevronDown className={`size-4 text-neutral-400 transition-transform duration-200 ${mobileImageGenOpen ? 'rotate-180' : ''}`} />
         </button>
       )}

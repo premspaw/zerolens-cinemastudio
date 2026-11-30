@@ -229,6 +229,8 @@ export const TalkingHeadTab: React.FC = () => {
                 className="appearance-none bg-neutral-900 hover:bg-neutral-800 border border-white/[0.08] rounded-lg pl-6 pr-5 py-1.5 text-[11px] font-medium text-cyan-300 cursor-pointer transition-colors"
               >
                 <option value="omni-flash-1.2" className="bg-neutral-950 text-white">Omni Flash 1.2</option>
+                <option value="magi-2" className="bg-neutral-950 text-white">Magi 2</option>
+                <option value="seedance-2.5" className="bg-neutral-950 text-white">Seedance 2.5</option>
               </select>
               <Zap className="size-3 absolute left-2 top-1/2 -translate-y-1/2 text-cyan-400 pointer-events-none" />
               <ChevronDown className="size-3 absolute right-1.5 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none" />

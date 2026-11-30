@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import {
   Camera, FileText, Film, Layout, RotateCcw,
-  Folder, Trash2, Loader2, Sparkles, ChevronDown, ChevronUp, X, Send, ClipboardPaste, SlidersHorizontal
+  Loader2, Sparkles, ChevronDown, ChevronUp, X, Send, ClipboardPaste, SlidersHorizontal
 } from 'lucide-react';
 import { Dropdown } from './Dropdown';
 import { FastScriptTextarea } from './FastScriptTextarea';
@@ -52,10 +52,6 @@ export function UGCChatDock() {
     script,
     setScript,
     generateScript,
-    activeProjectId,
-    setActiveProjectId,
-    projects,
-    deleteProject,
     userPrompt,
     setUserPrompt,
     generateVoice,
@@ -623,39 +619,6 @@ export function UGCChatDock() {
 
               {/* Bottom action bar */}
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 px-2 sm:px-4 pt-1.5 sm:pt-2 pb-2 sm:pb-3">
-                {/* Folder Selector Pill */}
-                <div className="hidden sm:flex items-center gap-1.5 bg-neutral-950 hover:bg-neutral-800 border border-white/[0.08] rounded-xl px-2.5 py-1.5 shrink-0 transition-colors">
-                  <Folder className="size-3.5 text-[#c8f135]" />
-                  <select 
-                    className="bg-transparent text-white hover:text-[#c8f135] text-xs font-medium focus:outline-none max-w-[115px] cursor-pointer transition-colors"
-                    value={activeProjectId}
-                    title="Select Active Folder"
-                    onChange={(e) => setActiveProjectId(e.target.value)}
-                  >
-                    <option value="all" className="bg-neutral-950 text-[#c8f135]">All Folders</option>
-                    {projects.map((p: any) => (
-                      <option key={p.id} value={p.id} className="bg-neutral-950 text-white">{p.name}</option>
-                    ))}
-                  </select>
-
-                  {/* Delete Folder option */}
-                  {activeProjectId && activeProjectId !== 'default' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const activeProjName = projects.find((p: any) => p.id === activeProjectId)?.name || 'this folder';
-                        if (window.confirm(`Are you sure you want to delete folder "${activeProjName}"?`)) {
-                          deleteProject(activeProjectId);
-                        }
-                      }}
-                      aria-label="Delete active folder"
-                      title="Delete active folder"
-                      className="p-1 text-neutral-400 hover:text-red-400 transition-colors rounded-lg hover:bg-white/10 ml-0.5 cursor-pointer"
-                    >
-                      <Trash2 className="size-3" />
-                    </button>
-                  )}
-                </div>
                 <input
                   type="text"
                   value={userPrompt}

@@ -3,7 +3,7 @@ import { useUGC } from '../context/UGCContext';
 import { motion } from 'motion/react';
 import { Play, Video, Download, Wand2, Plus, Film, Clock, AlertCircle, X, RotateCcw, CheckCircle2, Layers, ArrowRight, Sparkles, Zap, Loader2, Check } from 'lucide-react';
 import { resolveUrl } from '../../../config/apiConfig';
-import { PremiumGeneratingBackdrop } from '../../../components/common/PremiumGeneratingScene';
+import { UGCStickerGeneratingCard } from './UGCStickerGeneratingCard';
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore } from '../../../store';
 import { hasFreeVideoAvailable } from '../../../utils/freeTierTracker';
@@ -348,26 +348,11 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
       >
         {(isGeneratingVideo || isGeneratingImg) && realItems.length === 0 && loadingItems.length === 0 && failedItems.length === 0 ? (
           <div className="w-full h-full flex items-center justify-center p-4 min-h-[340px]">
-            <div className="relative w-full max-w-[260px] aspect-[9/16] rounded-3xl border border-[#D5FF40]/45 overflow-hidden shadow-[0_16px_48px_rgba(213,255,64,0.16)] flex flex-col justify-between p-4">
-              <PremiumGeneratingBackdrop variant="ugc" />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-[1]"
+            <div className="relative w-full max-w-[260px] aspect-[9/16] rounded-3xl border border-[#D5FF40]/45 overflow-hidden shadow-[0_16px_48px_rgba(213,255,64,0.16)]">
+              <UGCStickerGeneratingCard
+                type={isGeneratingVideo ? 'video' : 'image'}
+                progressMsg={isGeneratingVideo ? videoProgressMsg : imageMsg}
               />
-              <div className="relative z-10 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/65 border border-[#D5FF40]/40 text-[10px] font-bold uppercase tracking-wide text-[#D5FF40]">
-                  <span className="size-1.5 rounded-full bg-[#D5FF40] animate-ping" />
-                  <span>{isGeneratingVideo ? 'UGC Video' : 'UGC Studio'}</span>
-                </span>
-              </div>
-              <div className="relative z-10 text-center space-y-1">
-                <p className="text-sm font-extrabold text-white tracking-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-                  {isGeneratingVideo ? (videoProgressMsg || 'Generating Video') : (imageMsg || 'Generating Image')}
-                </p>
-                <p className="text-[11px] font-semibold text-[#D5FF40]">
-                  Crafting your product scene
-                </p>
-              </div>
             </div>
           </div>
         ) : realItems.length === 0 && loadingItems.length === 0 && failedItems.length === 0 ? (
@@ -540,31 +525,17 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
             {/* Loading placeholder tiles — injected into gallery at generation start */}
             {loadingItems.map(item => {
               const isVideo = item.type === 'video';
-              const progressMsg = isVideo ? (videoProgressMsg || 'Generating Video') : (imageMsg || 'Generating Image');
+              const progressMsg = isVideo ? (videoProgressMsg || '') : (imageMsg || '');
               return (
                 <div
                   key={item.id}
-                  className="w-full rounded-2xl border border-[#D5FF40]/45 bg-[#07080C] flex flex-col justify-between p-3 aspect-[9/16] relative overflow-hidden shadow-[0_12px_32px_rgba(213,255,64,0.14)]"
+                  className="w-full rounded-2xl border border-[#D5FF40]/45 bg-[#07080C] aspect-[9/16] relative overflow-hidden shadow-[0_12px_32px_rgba(213,255,64,0.14)]"
                 >
-                  <PremiumGeneratingBackdrop variant="ugc" />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/65 to-transparent z-[1]"
+                  <UGCStickerGeneratingCard
+                    type={isVideo ? 'video' : 'image'}
+                    progressMsg={progressMsg}
+                    compact
                   />
-                  <div className="relative z-10 flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/65 border border-[#D5FF40]/40 text-[9.5px] font-bold uppercase text-[#D5FF40]">
-                      <span className="size-1.5 rounded-full bg-[#D5FF40] animate-ping" />
-                      <span>{isVideo ? 'Video' : 'Photo'}</span>
-                    </span>
-                  </div>
-                  <div className="relative z-10 text-center space-y-0.5">
-                    <p className="text-xs font-extrabold text-white leading-snug drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-                      {progressMsg}
-                    </p>
-                    <p className="text-[10px] font-semibold text-[#D5FF40]">
-                      Building scene
-                    </p>
-                  </div>
                 </div>
               );
             })}

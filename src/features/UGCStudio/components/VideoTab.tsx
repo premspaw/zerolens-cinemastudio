@@ -1,32 +1,55 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Layout, FileText, Sparkles, Loader2, Film, X, ImagePlus, ClipboardPaste } from 'lucide-react';
+import { ChevronDown, Layout, FileText, Sparkles, Loader2, Film, X, ImagePlus, ClipboardPaste, Shuffle, CheckCircle2 } from 'lucide-react';
 import { useUGC } from '../context/UGCContext';
-import { resolveUrl } from '../../../config/apiConfig';
+import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { safeJsonParse, resizeImage } from '../utils/imageUtils';
 import DropUpPortal from './DropUpPortal';
 import { Dropdown } from './Dropdown';
 import { CAMERA_PRESETS, MULTI_SHOT_PRESETS, getCameraPreset } from '../constants/videoStyles';
+import {
+  BROLL_DURATIONS,
+  DEFAULT_BROLL_DURATION,
+  BROLL_MONTAGE_PRESETS,
+  BROLL_MONTAGE_CATEGORIES,
+  detectBrollCategoryFromProduct,
+  getRecommendedBrollPresets,
+  buildBrollMontageDirectorPrompt,
+  validateAndNormalizeBrollPlan,
+  type BrollDurationSec,
+  type BrollMontagePlan,
+} from '../constants/brollMontageSkill';
 import { parseUgcDurationSec, getUgcClipDurations } from '../utils/ugcConstants';
 import SplitSceneRefImages from './splitScenes/SplitSceneRefImages';
 
 const MULTI_REF_PRESET_ORDER = [
-  'talking_testimonial', 'product_demo', 'unboxing_hook', 'skincare_routine',
+  'pov_product', 'unboxing_hook', 'asmr_skincare', 'asmr_calm_sfx',
+  'fit_check', 'texture_lab', 'hero_showcase', 'pack_order',
+  'product_demo', 'talking_testimonial', 'skincare_routine',
   'lifestyle_product', 'food_beverage_review', 'fashion_styling',
   'street_interview', 'high_energy_hook', 'location_showcase', 'broll_montage',
 ];
 
 export default function VideoTab() {
   const {
+    currentUserId,
     activeTab,
     isMobile,
     videoPrompt,
     setVideoPrompt,
+    videoGenMode,
+    setVideoGenMode,
     videoResolution,
     setVideoResolution,
     aspectRatio,
     setAspectRatio,
     script,
     scriptDuration,
+    characterImg,
+    productImg,
+    locationImg,
     productDetails,
+    ensureProductKnowledge,
+    fetchImageAsBlob,
     showPromptDropdown,
     setShowPromptDropdown,
     generateVideo,
@@ -56,6 +79,17 @@ export default function VideoTab() {
     showToast,
   } = useUGC();
   const isMultiRef = videoOutputMode === 'multi-ref';
+  const isTenRefEngine = videoGenMode === 'magi-2' || videoGenMode === 'seedance-2.5';
+  const activeMaxRefs = isTenRefEngine ? 10 : 4;
+  const baseSlotCount = [characterImg, productImg, locationImg].filter(Boolean).length;
+  const maxSceneExtraRefs = Math.max(1, activeMaxRefs - baseSlotCount);
+  const combinedExtraRefs = Array.from(
+    new Set([
+      ...(attachedRefImage ? [attachedRefImage] : []),
+      ...(attachedRefImages || []),
+    ].filter(Boolean))
+  );
+  const totalGlobalRefs = baseSlotCount + combinedExtraRefs.length;
   const isPromptUpdating = isGeneratingSplitPrompt || isGeneratingGeneralPrompt;
   const totalScriptDurationSec = parseUgcDurationSec(scriptDuration, 15);
   const clipDurations = getUgcClipDurations(totalScriptDurationSec);
@@ -68,9 +102,17 @@ export default function VideoTab() {
   const presetsBtnRef = useRef<HTMLButtonElement>(null);
   const multiRefPresetsBtnRef = useRef<HTMLButtonElement>(null);
   const cameraPresetsBtnRef = useRef<HTMLButtonElement>(null);
+  const brollShotsBtnRef = useRef<HTMLButtonElement>(null);
   const referenceInputRef = useRef<HTMLInputElement>(null);
   const [showCameraPresets, setShowCameraPresets] = useState(false);
   const [showFormatPresets, setShowFormatPresets] = useState(false);
+  const [isBrollMode, setIsBrollMode] = useState(false);
+  const [brollPreset, setBrollPreset] = useState<string>('auto');
+  const [brollCategory, setBrollCategory] = useState<string>('auto');
+  const [brollDuration, setBrollDuration] = useState<BrollDurationSec>(DEFAULT_BROLL_DURATION);
+  const [brollPlan, setBrollPlan] = useState<BrollMontagePlan | null>(null);
+  const [isPlanningBroll, setIsPlanningBroll] = useState(false);
+  const [showBrollShots, setShowBrollShots] = useState(false);
   const [localPrompt, setLocalPrompt] = useState(videoPrompt || '');
   const isTypingRef = useRef(false);
   const debounceRef = useRef<any>(null);
@@ -117,22 +159,145 @@ export default function VideoTab() {
   };
 
   const selectVideoMode = (multiRef: boolean) => {
+    setIsBrollMode(false);
     if (isMultiRef === multiRef) return;
     setVideoOutputMode(multiRef ? 'multi-ref' : 'normal');
     if (splitScenes.length > 0) void generateAllSplitPrompts(splitScenes, multiRef);
+  };
+
+  const detectedBrollCategory = brollCategory !== 'auto'
+    ? brollCategory
+    : detectBrollCategoryFromProduct(productDetails || '');
+  const recommendedBrollPresets = getRecommendedBrollPresets(detectedBrollCategory);
+  const bestBrollPresetId = recommendedBrollPresets[0];
+
+  const runBrollMontageDirector = async (opts?: {
+    presetOverride?: string;
+    categoryOverride?: string;
+    durationOverride?: BrollDurationSec;
+    shuffleAngles?: boolean;
+  }) => {
+    if (!productImg && !productDetails.trim() && !localPrompt.trim()) {
+      showToast?.('Upload a product image or describe your product first.', 'info');
+      return;
+    }
+    setIsPlanningBroll(true);
+    try {
+      const knowledge = await ensureProductKnowledge();
+      const effectiveDetails = knowledge?.details || productDetails || '';
+      const targetDur = opts?.durationOverride ?? brollDuration;
+      const targetPreset = opts?.presetOverride ?? brollPreset;
+      const targetCategory = opts?.categoryOverride ?? brollCategory;
+
+      const toInlinePart = async (assetUrl?: string | null) => {
+        if (!assetUrl) return null;
+        try {
+          const blob = await fetchImageAsBlob(assetUrl);
+          const b64 = await resizeImage(blob, 1024);
+          return { inlineData: { mimeType: 'image/jpeg', data: b64 } };
+        } catch {
+          return null;
+        }
+      };
+
+      // Up to 10 references on Magi 2 / Seedance 2.5 (or 4 on Omni Flash 1.2) in exact slot order
+      const refCap = (videoGenMode === 'magi-2' || videoGenMode === 'seedance-2.5') ? 10 : 4;
+      const rawRefCandidates: Array<{ url: string; roleDesc: string }> = [];
+      if (characterImg?.url) rawRefCandidates.push({ url: characterImg.url, roleDesc: 'the creator (face, hair, skin tone, outfit locked)' });
+      if (productImg?.url) rawRefCandidates.push({ url: productImg.url, roleDesc: 'the hero product (exact shape, color, proportions, label locked)' });
+      if (locationImg?.url) rawRefCandidates.push({ url: locationImg.url, roleDesc: 'the setting/stage (lighting, surfaces, and palette)' });
+      combinedExtraRefs.forEach((extraUrl, i) => {
+        if (!rawRefCandidates.some((c) => c.url === extraUrl)) {
+          rawRefCandidates.push({
+            url: extraUrl,
+            roleDesc: `extra product/angle/detail reference #${i + 1} (same UGC context — weave this angle/detail into a shot)`,
+          });
+        }
+      });
+
+      const cappedCandidates = rawRefCandidates.slice(0, refCap);
+      const encodedEntries = await Promise.all(
+        cappedCandidates.map(async (item) => ({
+          part: await toInlinePart(item.url),
+          roleDesc: item.roleDesc,
+        }))
+      );
+      const validEntries = encodedEntries.filter((e): e is { part: NonNullable<typeof e.part>; roleDesc: string } => Boolean(e.part));
+      const parts: any[] = validEntries.map((e) => e.part);
+      const refSlotDescriptions = validEntries.map((e, idx) => `@image${idx + 1} = ${e.roleDesc}.`);
+
+      const directorPrompt = buildBrollMontageDirectorPrompt({
+        productDetails: effectiveDetails,
+        durationSec: targetDur,
+        presetId: targetPreset,
+        categoryId: targetCategory,
+        aspectRatio: aspectRatio === '1:1' ? '9:16' : aspectRatio,
+        hasCreatorRef: Boolean(characterImg?.url),
+        hasProductRef: Boolean(productImg?.url),
+        hasLocationRef: Boolean(locationImg?.url),
+        hasAltProductRef: combinedExtraRefs.length > 0,
+        refSlotDescriptions,
+        shuffleAngles: opts?.shuffleAngles,
+      });
+      parts.push({ text: directorPrompt });
+
+      const resp = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          parts,
+          model: 'gemini-4-hydrogen',
+          userId: currentUserId,
+          generationConfig: { responseMimeType: 'application/json' },
+        }),
+      });
+      if (!resp.ok) throw new Error(`B-Roll planner error (${resp.status})`);
+      const data = await resp.json();
+      const parsed = safeJsonParse(data.text);
+      const normalized = validateAndNormalizeBrollPlan(parsed, targetDur, aspectRatio === '1:1' ? '9:16' : aspectRatio);
+      setBrollPlan(normalized);
+      if (normalized.prompt) {
+        setLocalPrompt(normalized.prompt);
+        setVideoPrompt(normalized.prompt);
+      }
+      showToast?.(`🎬 ${normalized.shots.length}-shot silent B-roll montage planned!`, 'success');
+    } catch (err) {
+      console.error('[BrollMontageDirector]', err);
+      showToast?.('Could not generate B-Roll shot plan. Please try again.', 'error');
+    } finally {
+      setIsPlanningBroll(false);
+    }
+  };
+
+  const activateBrollMode = () => {
+    setIsBrollMode(true);
+    setVideoOutputMode('normal');
+    if (!brollPlan && (productImg || productDetails.trim())) {
+      void runBrollMontageDirector();
+    }
   };
 
   const chooseMultiRefPreset = (presetId: string) => {
     setSelectedMultiShotPreset(presetId);
     setSplitScenes((prev: any[]) => prev.map(scene => ({ ...scene, promptMode: false })));
     if (splitScenes.length > 0) void generateAllSplitPrompts(splitScenes, isMultiRef, presetId, selectedCameraPreset);
+    else if (productImg || productDetails || script.trim() || videoPrompt.trim()) void generateGeneralVideoPrompt(undefined, selectedCameraPreset, presetId);
   };
 
   const updateActiveSceneRefs = (update: (refs: string[]) => string[]) => {
     setSplitScenes((prev: any[]) => prev.map((scene, index) => {
       if (index !== activeSplitTab) return scene;
       const refs = scene.refImages || (scene.refImage ? [scene.refImage] : []);
-      return { ...scene, refImages: update(refs).slice(0, 1) };
+      const nextRefs = update(refs).slice(0, Math.max(1, 10 - baseSlotCount));
+      const nextTotal = baseSlotCount + nextRefs.length;
+      if (nextTotal > 4 && videoGenMode !== 'magi-2' && videoGenMode !== 'seedance-2.5') {
+        setVideoGenMode('magi-2');
+        if (nextTotal === 10 && videoResolution === '720p') setVideoResolution('1080p');
+        showToast?.(`Switched to Magi 2 for ${nextTotal} scene references (Seedance 2.5 also supports 10)!`, 'info');
+      } else if (nextTotal === 10 && videoGenMode === 'magi-2' && videoResolution === '720p') {
+        setVideoResolution('1080p');
+      }
+      return { ...scene, refImage: nextRefs[0] || null, refImages: nextRefs };
     }));
   };
 
@@ -175,7 +340,7 @@ export default function VideoTab() {
     }
   };
 
-  const hasVideoInput = Boolean(script.trim() || localPrompt.trim() || videoPrompt.trim());
+  const hasVideoInput = Boolean(script.trim() || localPrompt.trim() || videoPrompt.trim() || productImg || productDetails.trim());
 
   return (
     <div className="px-2.5 sm:px-3 pt-2 sm:pt-2.5 pb-2 sm:pb-2.5 space-y-2 sm:space-y-2.5 bg-neutral-900/40">
@@ -187,53 +352,90 @@ export default function VideoTab() {
       )}
       <div className="flex flex-wrap items-center gap-1.5">
         <div className="flex items-center rounded-xl border border-white/[0.08] bg-neutral-950 p-1">
-          <button type="button" onClick={() => selectVideoMode(false)} aria-pressed={!isMultiRef} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${!isMultiRef ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Single Clip ({clipDurations[0]}s)</button>
-          <button type="button" onClick={() => selectVideoMode(true)} aria-pressed={isMultiRef} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${isMultiRef ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Multi-Ref Ad</button>
+          <button type="button" onClick={() => selectVideoMode(false)} aria-pressed={!isMultiRef && !isBrollMode} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${!isMultiRef && !isBrollMode ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Single Clip ({clipDurations[0]}s)</button>
+          <button type="button" onClick={() => selectVideoMode(true)} aria-pressed={isMultiRef && !isBrollMode} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${isMultiRef && !isBrollMode ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Multi-Ref Ad</button>
+          <button type="button" onClick={activateBrollMode} aria-pressed={isBrollMode} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1 ${isBrollMode ? 'bg-[#c8f135] text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>
+            <Sparkles className="size-3" />
+            <span>B-Roll / ASMR</span>
+          </button>
         </div>
         {isMultiRef && splitScenes.length > 0 && (
           <div className="flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-cyan-400/[0.07] px-2 py-1">
             <span className="whitespace-nowrap text-[10px] font-medium tabular-nums text-cyan-200">Scene {activeSplitTab + 1} ({activeClipDurationSec}s)</span>
             <SplitSceneRefImages
               refImages={splitScenes[activeSplitTab]?.refImages || []}
+              maxRefs={maxSceneExtraRefs}
+              startSlotIndex={baseSlotCount + 1}
               onRemoveRefImage={(refUrl) => updateActiveSceneRefs(refs => refs.filter(ref => ref !== refUrl))}
-              onAddRefImage={(dataUrl) => updateActiveSceneRefs(() => [dataUrl])}
+              onAddRefImage={(dataUrl) => updateActiveSceneRefs(refs => [...refs, dataUrl])}
             />
-            <span className="sr-only">Image 4 guides a scene-specific product detail, pose, prop, or staging.</span>
           </div>
         )}
         {!isMultiRef && (
           <>
-            <input ref={referenceInputRef} type="file" accept="image/*" className="hidden" onChange={event => {
-              const file = event.target.files?.[0];
-              if (file) setStartReference(URL.createObjectURL(file));
-              event.currentTarget.value = '';
-            }} />
-            <button type="button" onClick={() => referenceInputRef.current?.click()} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-neutral-900 text-[11px] font-medium text-neutral-300 hover:text-white hover:border-white/20 transition-colors cursor-pointer">
-              <ImagePlus className="size-3.5" /> {attachedRefImage ? 'Update Ref' : 'Add Reference'}
+            <input
+              ref={referenceInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={event => {
+                const files = Array.from(event.target.files || []);
+                event.currentTarget.value = '';
+                if (!files.length) return;
+                const remaining = Math.max(0, 10 - totalGlobalRefs);
+                if (remaining <= 0) {
+                  showToast?.('Maximum 10 reference images reached.', 'info');
+                  return;
+                }
+                const newUrls = files.slice(0, remaining).map(f => URL.createObjectURL(f));
+                const nextTotal = totalGlobalRefs + newUrls.length;
+                setAttachedRefImages(prev => {
+                  const merged = Array.from(new Set([...(attachedRefImage ? [attachedRefImage] : []), ...prev, ...newUrls]));
+                  return merged.slice(0, Math.max(1, 10 - baseSlotCount));
+                });
+                if (attachedRefImage) setAttachedRefImage(null);
+                if (nextTotal > 4 && videoGenMode !== 'magi-2' && videoGenMode !== 'seedance-2.5') {
+                  setVideoGenMode('magi-2');
+                  if (nextTotal === 10 && videoResolution === '720p') setVideoResolution('1080p');
+                  showToast?.(`Switched to Magi 2 to unlock ${nextTotal} reference images (Seedance 2.5 also supports 10)!`, 'info');
+                } else if (nextTotal === 10 && videoGenMode === 'magi-2' && videoResolution === '720p') {
+                  setVideoResolution('1080p');
+                }
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => referenceInputRef.current?.click()}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-neutral-900 text-[11px] font-medium text-neutral-300 hover:text-white hover:border-white/20 transition-colors cursor-pointer"
+              title="Attach extra product angles, packaging, or lifestyle references (up to 10 total on Magi 2 & Seedance 2.5)"
+            >
+              <ImagePlus className="size-3.5 text-[#c8f135]" />
+              <span>+ Add Refs ({totalGlobalRefs}/{activeMaxRefs})</span>
             </button>
-            {attachedRefImage && (
-              <div className="relative group/ref">
-                <img src={resolveUrl(attachedRefImage)} alt="Video visual reference" className="size-8 rounded-lg object-cover border border-[#c8f135]/45" />
-                <button
-                  type="button"
-                  onClick={() => setStartReference('')}
-                  aria-label="Remove reference image"
-                  className="absolute -top-1.5 -right-1.5 size-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-100 md:opacity-0 md:group-hover/ref:opacity-100 transition-opacity cursor-pointer"
-                >
-                  <X className="size-2.5" />
-                </button>
-              </div>
-            )}
           </>
         )}
         <div className="ml-auto flex items-center gap-1.5">
-          <span className="text-[11px] font-medium text-neutral-400">Output</span>
+          <span className="hidden sm:inline text-[11px] font-medium text-neutral-400">Model</span>
+          <Dropdown
+            ariaLabel="Video Model"
+            value={videoGenMode === 'seedance-fast' ? 'seedance-2.5' : (videoGenMode || 'omni-flash-1.2')}
+            direction="up"
+            menuWidth={185}
+            className="w-[128px] sm:w-[138px] shrink-0"
+            options={[
+              { value: 'omni-flash-1.2', label: 'Omni Flash 1.2', badge: 'UGC' },
+              { value: 'magi-2', label: 'Magi 2', badge: 'New' },
+              { value: 'seedance-2.5', label: 'Seedance 2.5', badge: 'Pro' },
+            ]}
+            onChange={(val: string) => setVideoGenMode(val as any)}
+          />
           <Dropdown
             ariaLabel="Video Resolution"
             value={videoResolution}
             direction="up"
             menuWidth={140}
-            className="w-[88px] shrink-0"
+            className="w-[84px] shrink-0"
             options={[
               { value: '720p', label: '720p HD', badge: 'Fast' },
               { value: '1080p', label: '1080p', badge: 'FHD' },
@@ -305,42 +507,53 @@ export default function VideoTab() {
           {(() => {
             const refs = isMultiRef && splitScenes.length > 0
               ? (splitScenes[activeSplitTab]?.refImages || (splitScenes[activeSplitTab]?.refImage ? [splitScenes[activeSplitTab].refImage] : []))
-              : attachedRefImages;
+              : combinedExtraRefs;
 
             if (isMultiRef || !refs || refs.length === 0) return null;
 
             return (
               <div className="flex flex-wrap gap-2 items-center px-3 py-1.5 bg-white/[0.02] border-t border-white/[0.06]">
-                <span className="text-[11px] font-medium tabular-nums text-neutral-400 mr-1">Refs ({refs.length}/3):</span>
-                {refs.map((refUrl, idx) => (
-                  <div key={refUrl} className="relative group/att">
-                    <img
-                      src={resolveUrl(refUrl)}
-                      alt={`ref-${idx}`}
-                      className="size-10 rounded-lg object-cover border border-[#c8f135]/30"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (splitScenes.length > 0) {
-                          setSplitScenes((prev: any[]) =>
-                            prev.map((s, i) => {
-                              if (i !== activeSplitTab) return s;
-                              const updatedRefs = (s.refImages || []).filter((r: string) => r !== refUrl);
-                              return { ...s, refImage: updatedRefs[0] || null, refImages: updatedRefs };
-                            })
-                          );
-                        } else {
-                          setAttachedRefImages(prev => prev.filter((_, i) => i !== idx));
-                        }
-                      }}
-                      aria-label="Remove reference image"
-                      className="absolute -top-1.5 -right-1.5 size-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-100 md:opacity-0 md:group-hover/att:opacity-100 transition-opacity shadow-md cursor-pointer"
-                    >
-                      <X className="size-2.5" />
-                    </button>
-                  </div>
-                ))}
+                <span className="text-[10.5px] font-semibold tabular-nums text-neutral-400 mr-0.5">
+                  Refs ({totalGlobalRefs}/{activeMaxRefs})
+                </span>
+                {refs.map((refUrl, idx) => {
+                  const slotNum = baseSlotCount + idx + 1;
+                  return (
+                    <div key={`${refUrl.slice(0, 40)}_${idx}`} className="relative group/att">
+                      <img
+                        src={resolveUrl(refUrl)}
+                        alt={`ref-${slotNum}`}
+                        className="size-9 rounded-lg object-cover border border-white/[0.15]"
+                      />
+                      <span className="absolute bottom-0.5 left-0.5 rounded bg-black/80 px-1 py-0.2 font-mono text-[8px] font-bold text-[#D5FF40]">
+                        @{slotNum}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (refUrl === attachedRefImage) setAttachedRefImage(null);
+                          setAttachedRefImages(prev => prev.filter(r => r !== refUrl));
+                        }}
+                        aria-label="Remove reference image"
+                        className="absolute -top-1.5 -right-1.5 size-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-100 md:opacity-0 md:group-hover/att:opacity-100 transition-opacity shadow-md cursor-pointer"
+                      >
+                        <X className="size-2.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+                {totalGlobalRefs > 4 && !isTenRefEngine && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVideoGenMode('magi-2');
+                      if (totalGlobalRefs === 10 && videoResolution === '720p') setVideoResolution('1080p');
+                    }}
+                    className="ml-auto rounded-lg border border-[#D5FF40]/30 bg-[#D5FF40]/10 px-2 py-1 text-[10px] font-semibold text-[#D5FF40] hover:bg-[#D5FF40]/20 cursor-pointer"
+                  >
+                    Use Magi 2 ({totalGlobalRefs})
+                  </button>
+                )}
               </div>
             );
           })()}
@@ -361,6 +574,142 @@ export default function VideoTab() {
               />
             )}
 
+            {isBrollMode ? (
+              <>
+                {/* Style Preset Drop-Up */}
+                <Dropdown
+                  ariaLabel="B-Roll Style Preset"
+                  value={brollPreset}
+                  direction="up"
+                  menuWidth={225}
+                  className="w-[152px] flex-shrink-0"
+                  options={[
+                    { value: 'auto', label: 'Auto Match', badge: 'Smart' },
+                    ...BROLL_MONTAGE_PRESETS.map((p) => ({
+                      value: p.id,
+                      label: p.label,
+                      badge: p.id === bestBrollPresetId ? 'Best' : undefined,
+                    })),
+                  ]}
+                  onChange={(val: string) => {
+                    setBrollPreset(val);
+                    if (productImg || productDetails.trim()) void runBrollMontageDirector({ presetOverride: val });
+                  }}
+                />
+
+                {/* Timing Drop-Up */}
+                <Dropdown
+                  ariaLabel="B-Roll Duration"
+                  value={String(brollDuration)}
+                  direction="up"
+                  menuWidth={125}
+                  className="w-[74px] flex-shrink-0"
+                  options={BROLL_DURATIONS.map((sec) => ({
+                    value: String(sec),
+                    label: `${sec}s`,
+                    badge: sec === 10 ? 'Rec' : undefined,
+                  }))}
+                  onChange={(val: string) => {
+                    const sec = Number(val) as BrollDurationSec;
+                    setBrollDuration(sec);
+                    if (brollPlan) void runBrollMontageDirector({ durationOverride: sec });
+                  }}
+                />
+
+                {/* Plan / Re-Plan */}
+                <button
+                  type="button"
+                  disabled={isPlanningBroll || (!productImg && !productDetails.trim())}
+                  onClick={() => void runBrollMontageDirector()}
+                  className="flex px-2.5 py-1.5 rounded-lg border border-[#c8f135]/40 bg-[#c8f135]/10 hover:bg-[#c8f135]/20 text-[#c8f135] items-center gap-1 flex-shrink-0 text-[11px] font-medium disabled:opacity-40 cursor-pointer"
+                >
+                  {isPlanningBroll ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />}
+                  <span>{brollPlan ? 'Re-Plan' : 'Plan'}</span>
+                </button>
+
+                {/* New Angles */}
+                {brollPlan && (
+                  <button
+                    type="button"
+                    disabled={isPlanningBroll}
+                    onClick={() => void runBrollMontageDirector({ shuffleAngles: true })}
+                    title="Shuffle shot angles & order"
+                    className="flex px-2 py-1.5 rounded-lg border border-white/[0.1] bg-neutral-900 hover:bg-neutral-800 text-neutral-200 items-center gap-1 flex-shrink-0 text-[11px] font-medium disabled:opacity-40 cursor-pointer"
+                  >
+                    <Shuffle className="size-3" />
+                    <span>Angles</span>
+                  </button>
+                )}
+
+                {/* Shots Drop-Up Popover (includes optional Category override) */}
+                {brollPlan && brollPlan.shots.length > 0 && (
+                  <div className="relative flex-shrink-0">
+                    <button
+                      ref={brollShotsBtnRef}
+                      type="button"
+                      onClick={() => setShowBrollShots((v) => !v)}
+                      className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                        showBrollShots
+                          ? 'border-[#c8f135]/50 bg-[#c8f135]/15 text-[#c8f135]'
+                          : 'border-white/[0.08] bg-neutral-900 hover:bg-neutral-800 text-neutral-200'
+                      }`}
+                    >
+                      <CheckCircle2 className="size-3 text-[#c8f135]" />
+                      <span>{brollPlan.shots.length} Shots</span>
+                      <ChevronDown className={`size-3 transition-transform ${showBrollShots ? 'rotate-180' : ''}`} />
+                    </button>
+                    <DropUpPortal
+                      triggerRef={brollShotsBtnRef}
+                      isOpen={showBrollShots}
+                      onClose={() => setShowBrollShots(false)}
+                      width={360}
+                    >
+                      <div className="px-3 py-2 border-b border-white/[0.08] bg-neutral-900 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-white truncate">
+                            {brollPlan.productCard || `${brollPlan.duration}s Silent B-Roll Plan`}
+                          </p>
+                          <select
+                            aria-label="Category override"
+                            value={brollCategory}
+                            disabled={isPlanningBroll}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setBrollCategory(val);
+                              if (productImg || productDetails.trim()) void runBrollMontageDirector({ categoryOverride: val });
+                            }}
+                            className="bg-neutral-950 border border-white/[0.1] rounded-md px-1.5 py-0.5 text-[10px] text-neutral-300 focus:outline-none cursor-pointer shrink-0"
+                          >
+                            <option value="auto">Auto: {detectedBrollCategory}</option>
+                            {BROLL_MONTAGE_CATEGORIES.map((c) => (
+                              <option key={c.id} value={c.id}>{c.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {brollPlan.qa.checks.map((chk) => (
+                            <span key={chk} className="rounded bg-[#c8f135]/15 px-1.5 py-0.5 text-[10px] text-[#c8f135]">{chk}</span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="max-h-60 overflow-y-auto p-2 space-y-1.5 custom-scrollbar">
+                        {brollPlan.shots.map((s) => (
+                          <div key={s.n} className="rounded-lg border border-white/[0.06] bg-neutral-950/70 px-2 py-1.5 text-[11px] space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono tabular-nums text-[#c8f135]">{s.start.toFixed(1)}–{s.end.toFixed(1)}s</span>
+                              <span className="text-[10px] text-neutral-400 truncate">{s.size} · {s.angle}</span>
+                            </div>
+                            <p className="text-neutral-200 leading-snug">{s.action}</p>
+                            <p className="text-[10px] text-cyan-300/80">🔊 {s.foley}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </DropUpPortal>
+                  </div>
+                )}
+              </>
+            ) : (
+            <>
             <div className="relative flex-shrink-0">
               <button
                 ref={cameraPresetsBtnRef}
@@ -398,7 +747,7 @@ export default function VideoTab() {
                         setSelectedCameraPreset(preset.id);
                         setShowCameraPresets(false);
                         if (splitScenes.length > 0) void generateAllSplitPrompts(splitScenes, isMultiRef, selectedMultiShotPreset, preset.id);
-                        else if (script.trim() || videoPrompt.trim()) void generateGeneralVideoPrompt(undefined, preset.id);
+                        else if (productImg || productDetails || script.trim() || videoPrompt.trim()) void generateGeneralVideoPrompt(undefined, preset.id);
                       }}
                       className={`w-full px-3 py-2.5 text-left transition-colors cursor-pointer ${selectedCameraPreset === preset.id ? 'bg-[#c8f135]/10' : 'hover:bg-white/[0.05]'}`}
                     >
@@ -424,7 +773,7 @@ export default function VideoTab() {
                   }`}
                 >
                   <Sparkles className="size-3 shrink-0" />
-                  <span className="truncate">Demo: {selectedDirectorPreset?.label || 'Auto Demo'}</span>
+                  <span className="truncate">Preset: {selectedDirectorPreset?.label || 'Auto'}</span>
                   <ChevronDown className="size-3 shrink-0" />
                 </button>
                 <DropUpPortal
@@ -434,7 +783,7 @@ export default function VideoTab() {
                   width={290}
                 >
                   <div className="px-3 py-2.5 border-b border-white/[0.08] bg-neutral-900">
-                    <p className="text-xs font-semibold text-white">Product Demo Style</p>
+                    <p className="text-xs font-semibold text-white">UGC Style Preset</p>
                     <p className="mt-1 text-[11px] leading-relaxed text-neutral-400">Chooses what the creator does with the product.</p>
                   </div>
                   <div className="max-h-72 overflow-y-auto py-1 custom-scrollbar">
@@ -444,8 +793,8 @@ export default function VideoTab() {
                       onClick={() => { chooseMultiRefPreset('auto'); setShowFormatPresets(false); }}
                       className={`w-full px-3 py-2.5 text-left transition-colors cursor-pointer ${selectedMultiShotPreset === 'auto' ? 'bg-[#c8f135]/10' : 'hover:bg-white/[0.05]'}`}
                     >
-                      <p className={`text-xs font-medium ${selectedMultiShotPreset === 'auto' ? 'text-[#c8f135]' : 'text-neutral-100'}`}>Auto Product Demo</p>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-neutral-400">Picks a fitting action, such as unboxing, review, or routine.</p>
+                      <p className={`text-xs font-medium ${selectedMultiShotPreset === 'auto' ? 'text-[#c8f135]' : 'text-neutral-100'}`}>Auto / Unselected (Smart Match)</p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-neutral-400">Analyzes your product; uses calm SFX-only (no music) when no script is entered.</p>
                     </button>
                     {multiRefPresets.map(preset => (
                       <button
@@ -478,74 +827,8 @@ export default function VideoTab() {
               </button>
             )}
 
-            {/* Presets Dropdown */}
-            {!isMultiRef && (() => {
-              const prod = productDetails ? productDetails.substring(0, 60) : 'the product';
-              const PROMPT_CHIPS = [
-                { label: 'Hook', prompt: `POV: I've been using ${prod} every day for 30 days. Here's what happened — close-up creator face reacting with genuine surprise, natural home lighting, UGC phone video style.` },
-                { label: 'Reveal', prompt: `Slow unboxing reveal of ${prod} — hands carefully pulling tissue paper, product emerges from box. Overhead POV shot, warm natural light, satisfying reveal moment.` },
-                { label: 'Shoe Unbox', prompt: `A creator opens a shoe box on their lap, lifts out ${prod}, turns it slowly to show its shape, material, stitching and sole, then tries it on. Authentic handheld phone UGC, natural room light, excited but believable reaction.` },
-                { label: 'Wear Test', prompt: `The creator puts on ${prod}, takes a few natural steps, shows the fit from a mirror angle and shares a genuine comfort reaction. Everyday room or doorway, handheld smartphone UGC, no staged commercial moves.` },
-                { label: 'Product Detail', prompt: `Close handheld phone details of ${prod}: texture, stitching, shape and useful features, then the creator brings it into frame and explains the benefit naturally. Authentic home light and real UGC pacing.` },
-                { label: 'Selfie', prompt: `Creator taking a mirror selfie with ${prod}, holding it up proudly. Casual bedroom background, natural light, authentic UGC style, phone visible in reflection.` },
-                { label: 'Talking', prompt: `Creator talking directly to camera about ${prod}: "This literally changed my routine." Close-up face shot, relatable tone, natural home background, UGC style.` },
-                { label: 'Routine', prompt: `Morning routine: creator using ${prod} in bathroom, natural window light, steam visible, authentic skincare/wellness vibe, phone-shot documentary style.` },
-                { label: 'Detail', prompt: `Extreme close-up macro shot of ${prod} texture and details — hands slowly turning it, showing every feature. Studio-quality natural light, product-hero shot.` },
-                { label: 'Energy', prompt: `High-energy fast-cut: creator grabs ${prod}, uses it, shows result — 3 quick 2-second cuts. Bold natural light, dynamic handheld motion, excited reaction.` },
-                { label: 'Before / After', prompt: `Split moment — creator's face before using ${prod} (tired/skeptical), then after (glowing/happy). Close-up emotional transition, natural lighting.` },
-                { label: 'On the Go', prompt: `Creator walking outside, holds ${prod} up to camera while talking: "I bring this everywhere with me." Handheld vlog style, outdoor daylight, UGC authentic feel.` },
-                { label: 'Gift', prompt: `Creator receives ${prod} as a gift, opens it excitedly — genuine surprise reaction, wrapping paper everywhere, warm home lighting, relatable UGC moment.` },
-                { label: 'Tutorial', prompt: `Step-by-step tutorial: creator demonstrates how to use ${prod}, pointing at it clearly. "Step 1... Step 2..." format, educational framing, natural light.` },
-                { label: 'Results', prompt: `Creator shows results of using ${prod}: "After 2 weeks, look at this difference." Shows evidence confidently. Close-up product, creator reaction, UGC testimonial style.` },
-                { label: 'Secret', prompt: `Creator whispers to camera: "Nobody talks about this but ${prod} is literally the best kept secret." Close-up conspiratorial tone, dark cozy background, intimate UGC vibe.` },
-                { label: 'Lifestyle', prompt: `Aspirational lifestyle shot: creator using ${prod} in a beautiful natural setting — morning coffee setup, golden hour light, relaxed aesthetic, premium UGC feel.` },
-              ];
-              return (
-                <div className="relative flex-shrink-0">
-                  <button
-                    ref={presetsBtnRef}
-                    type="button"
-                    onClick={() => setShowPromptDropdown(!showPromptDropdown)}
-                    className={`px-2.5 py-1.5 rounded-lg border transition-colors flex items-center gap-1.5 flex-shrink-0 text-[11px] font-medium cursor-pointer ${
-                      showPromptDropdown
-                        ? 'border-[#c8f135]/40 bg-[#c8f135]/10 text-[#c8f135]'
-                        : 'border-white/[0.08] bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white'
-                    }`}
-                  >
-                    <Sparkles className="size-3" />
-                    <span>Presets</span>
-                    <ChevronDown className={`size-3 transition-transform duration-200 ${showPromptDropdown ? 'rotate-180' : ''}`} />
-                  </button>
-
-                  <DropUpPortal
-                    triggerRef={presetsBtnRef}
-                    isOpen={showPromptDropdown}
-                    onClose={() => setShowPromptDropdown(false)}
-                    width={240}
-                  >
-                    <div className="px-3 py-2 border-b border-white/[0.07] flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-neutral-300">Prebuilt Prompts</span>
-                    </div>
-                    <div className="max-h-64 overflow-y-auto py-1 custom-scrollbar">
-                      {PROMPT_CHIPS.map(chip => (
-                        <button
-                          key={chip.label}
-                          type="button"
-                          onClick={() => { setVideoPrompt(chip.prompt); if (splitScenes.length > 0) setSplitScenes((prev: any[]) => prev.map((scene, index) => index === activeSplitTab ? { ...scene, prompt: chip.prompt, promptMode: isMultiRef } : scene)); setShowPromptDropdown(false); }}
-                          className="w-full flex flex-col px-3 py-2 text-left hover:bg-[#c8f135]/10 transition-colors group cursor-pointer"
-                        >
-                          <p className="text-xs font-medium text-neutral-100 group-hover:text-[#c8f135] transition-colors">{chip.label}</p>
-                          <p className="text-[11px] text-neutral-400 leading-snug truncate">{chip.prompt.substring(0, 56)}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </DropUpPortal>
-                </div>
-              );
-            })()}
-
             {/* AI Prompt Pill */}
-            {splitScenes.length === 0 && (script || videoPrompt) && (
+            {splitScenes.length === 0 && (script || videoPrompt || productImg || productDetails) && (
               <button
                 type="button"
                 onClick={() => {
@@ -570,17 +853,7 @@ export default function VideoTab() {
                 <span>AI Prompt</span>
               </button>
             )}
-
-            {/* Template Pill */}
-            {splitScenes.length === 0 && (
-              <button
-                type="button"
-                onClick={() => setShowTemplates(true)}
-                className="flex px-2.5 py-1.5 rounded-lg border border-white/[0.08] hover:border-white/20 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white transition-colors items-center gap-1.5 flex-shrink-0 text-[11px] font-medium cursor-pointer"
-              >
-                <Layout className="size-3" />
-                <span>Template</span>
-              </button>
+            </>
             )}
           </div>
         </div>
@@ -589,15 +862,17 @@ export default function VideoTab() {
         <button
           type="button"
           onClick={
-            splitScenes.length > 0
+            isBrollMode
+              ? () => generateVideo((localPrompt || videoPrompt || '').trim() || undefined, undefined, brollDuration)
+              : splitScenes.length > 0
               ? generateAllSceneVideos
               : () => generateVideo((localPrompt || videoPrompt || '').trim() || undefined)
           }
-          disabled={isGeneratingVideo || isPromptUpdating || !hasVideoInput}
+          disabled={isGeneratingVideo || isPromptUpdating || isPlanningBroll || !hasVideoInput}
           className={`w-full sm:w-32 h-11 sm:h-auto rounded-2xl flex flex-row sm:flex-col items-center justify-center gap-2 sm:gap-1 transition-all shrink-0 px-3 py-2 cursor-pointer touch-manipulation active:scale-[0.98] disabled:cursor-not-allowed ${
             isGeneratingVideo
               ? 'bg-neutral-900 border border-[#c8f135]/40 text-[#c8f135]'
-              : !hasVideoInput || isPromptUpdating
+              : !hasVideoInput || isPromptUpdating || isPlanningBroll
               ? 'bg-neutral-800 text-neutral-500'
               : 'bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950 font-semibold'
           }`}
@@ -610,10 +885,12 @@ export default function VideoTab() {
           ) : (
             <>
               <span className="text-xs font-semibold text-center leading-tight">
-                {`Generate ${totalScriptDurationSec}s Single Video`}
+                {isBrollMode
+                  ? `Generate ${brollDuration}s B-Roll`
+                  : `Generate ${totalScriptDurationSec}s Single Video`}
               </span>
               <span className="text-[11px] opacity-75 font-mono tabular-nums">
-                ({totalVideoCreditCost} Cr)
+                ({isBrollMode ? getCurrentCost(false, brollDuration) : totalVideoCreditCost} Cr)
               </span>
             </>
           )}

@@ -1,11 +1,12 @@
 import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
 import fs from 'fs';
+import { callVertexGenerateContent } from '../server/lib/vertexClient.js';
 
 const getApiKey = () => process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || '';
 const APP_ORIGIN = (process.env.APP_ORIGIN || process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
 
 /**
- * Core product analysis logic using Gemini 2.5 Flash with fallback
+ * Core product analysis logic using Gemini 4 Hydrogen -> Neon -> 3.8 Flash ladder with fallback
  */
 export async function analyzeProductItem(image, broadcast) {
     // Robust base64 extraction
@@ -45,36 +46,65 @@ export async function analyzeProductItem(image, broadcast) {
         required: ["productName", "category", "description", "materials", "colors", "vibe", "lightingSuggestion", "recommendedCameraShot", "labels"]
     };
 
-    const modelsToTry = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.1-pro-preview', 'gemini-2.0-flash'];
+    const vertexLadder = ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'];
+    const modelsToTry = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
     let text = '';
     let lastErr = null;
 
-    for (const modelName of modelsToTry) {
+    for (const vModel of vertexLadder) {
         try {
-            const genAI = new GoogleGenerativeAI(getApiKey());
-            const model = genAI.getGenerativeModel({
-                model: modelName,
-                generationConfig: {
-                    responseMimeType: 'application/json',
-                    responseSchema: schema
-                }
-            }, {
-                headers: {
-                    'Referer': `${APP_ORIGIN}/`,
-                    'Origin': APP_ORIGIN
-                }
+            const vRes = await callVertexGenerateContent({
+                model: vModel,
+                contents: [{
+                    role: 'user',
+                    parts: [
+                        { inlineData: { mimeType, data: base64Data } },
+                        { text: `Analyze this product image for a UGC / commercial video production. Return ONLY valid JSON with keys: brandName, productName, category, description, materials (array), colors (array of 3 hex codes), vibe, lightingSuggestion, recommendedCameraShot, targetAudience, labels (array).` },
+                    ],
+                }],
+                jsonMode: true,
+                thinkingLevel: 'low',
             });
-            const result = await model.generateContent([
-                { inlineData: { mimeType, data: base64Data } },
-                { text: "Analyze this product image. Extract all details according to the schema for a high-end commercial video production." }
-            ]);
-            const response = await result.response;
-            text = response.text();
-            console.log(`[ProductService] Using model: ${modelName}`);
-            break;
-        } catch (err) {
-            console.error(`[ProductService] Model ${modelName} failed:`, err.message);
-            lastErr = err;
+            const vTxt = typeof vRes?.text === 'function' ? vRes.text() : (vRes?.text || vRes?.candidates?.[0]?.content?.parts?.find(p => p.text)?.text || '');
+            if (vTxt && vTxt.trim()) {
+                text = vTxt;
+                console.log(`[ProductService] ✅ Vertex model succeeded: ${vModel}`);
+                break;
+            }
+        } catch (vErr) {
+            console.warn(`[ProductService] Vertex model ${vModel} failed:`, vErr.message);
+            lastErr = vErr;
+        }
+    }
+
+    if (!text && getApiKey()) {
+        for (const modelName of modelsToTry) {
+            try {
+                const genAI = new GoogleGenerativeAI(getApiKey());
+                const model = genAI.getGenerativeModel({
+                    model: modelName,
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        responseSchema: schema
+                    }
+                }, {
+                    headers: {
+                        'Referer': `${APP_ORIGIN}/`,
+                        'Origin': APP_ORIGIN
+                    }
+                });
+                const result = await model.generateContent([
+                    { inlineData: { mimeType, data: base64Data } },
+                    { text: "Analyze this product image. Extract all details according to the schema for a high-end commercial video production." }
+                ]);
+                const response = await result.response;
+                text = response.text();
+                console.log(`[ProductService] Using Studio fallback model: ${modelName}`);
+                break;
+            } catch (err) {
+                console.error(`[ProductService] Model ${modelName} failed:`, err.message);
+                lastErr = err;
+            }
         }
     }
 

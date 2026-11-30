@@ -246,22 +246,30 @@ export default function createMotionTransferRouter(deps = {}) {
     const locationFiles = req.files?.location_images || [];
     const objectFiles = req.files?.object_images || [];
 
+    const toUrlList = (val) => (Array.isArray(val) ? val : val ? [val] : []).map((u) => String(u || '').trim()).filter(Boolean);
+    const charUrls = toUrlList(req.body.character_image_urls);
+    const char2Urls = toUrlList(req.body.character_2_image_urls);
+    const locUrls = toUrlList(req.body.location_image_urls);
+    const objUrls = toUrlList(req.body.object_image_urls);
+
     if (!sourceFiles.length) {
       cleanupUploadedDiskFiles(req.files);
       return res.status(400).json({ ok: false, error: 'Source video (.mp4 or .mov) is required.' });
     }
-    const primarySubjectFiles = characterFiles.length > 0 ? characterFiles : objectFiles;
-    if (primarySubjectFiles.length === 0 && locationFiles.length === 0) {
+    const primarySubjectCount = characterFiles.length + charUrls.length + objectFiles.length + objUrls.length;
+    const locationCount = locationFiles.length + locUrls.length;
+    const hasPromptText = Boolean(String(req.body.creative_brief || '').trim()) || Boolean(String(req.body.location_brief || '').trim());
+    if (primarySubjectCount === 0 && locationCount === 0 && !hasPromptText) {
       cleanupUploadedDiskFiles(req.files);
       return res.status(400).json({
         ok: false,
-        error: 'Upload at least 1 Character, Location, or Object reference photo.',
+        error: 'Upload a Character, Location, or Object photo — or write a prompt describing what you want.',
       });
     }
 
-    const hasCharacterInput = characterFiles.length > 0;
-    const hasObjectInput = objectFiles.length > 0;
-    const hasLocationSwapInput = locationFiles.length > 0 || Boolean(String(req.body.location_brief || '').trim());
+    const hasCharacterInput = characterFiles.length > 0 || charUrls.length > 0;
+    const hasObjectInput = objectFiles.length > 0 || objUrls.length > 0;
+    const hasLocationSwapInput = locationCount > 0 || Boolean(String(req.body.location_brief || '').trim());
 
     // Auto-select pipeline mode from attached slots (zero manual mode selector needed)
     const mode = !hasCharacterInput && hasObjectInput
@@ -304,7 +312,8 @@ export default function createMotionTransferRouter(deps = {}) {
     if (hasObjectInput) {
       autoDirectives.push('OBJECT SWAP: Replace the held/featured object in the scene with the exact attached Object reference photo(s), preserving shape, branding, and hand grip.');
     }
-    const creativeBrief = [...autoDirectives, rawCreativeBrief].filter(Boolean).join(' ').slice(0, 1500);
+    const userIntentPrefix = rawCreativeBrief ? `USER PROMPT (HIGHEST PRIORITY): ${rawCreativeBrief}` : '';
+    const creativeBrief = [userIntentPrefix, ...autoDirectives].filter(Boolean).join(' | ').slice(0, 1800);
     const locationBrief = String(req.body.location_brief || '').trim().slice(0, 600);
     const isCharacterSheet = String(req.body.is_character_sheet || '').toLowerCase() === 'true';
 
@@ -387,13 +396,49 @@ export default function createMotionTransferRouter(deps = {}) {
           return { ...f, buffer: buf };
         });
 
-      const effectiveSubjectFiles = characterFiles.length > 0
-        ? [...characterFiles, ...character2Files, ...objectFiles]
-        : objectFiles.length > 0
-        ? objectFiles
-        : locationFiles;
-      const hydratedCharacterFiles = hydratePhotoFiles(effectiveSubjectFiles);
-      const hydratedLocationFiles = hydratePhotoFiles(locationFiles);
+      const hydrateUrlItems = async (urls, prefix) => {
+        const out = [];
+        const ALLOWED_HOSTS = ['cdn.zerolens.in', 'r2.dev', 'r2.cloudflarestorage.com', 'supabase.co', 'storage.googleapis.com'];
+        for (let i = 0; i < urls.length; i++) {
+          const rawUrl = urls[i];
+          try {
+            if (rawUrl.startsWith('data:image/')) {
+              const match = rawUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+              if (match) {
+                const buf = Buffer.from(match[2], 'base64');
+                if (buf.length <= MOTION_TRANSFER_LIMITS.MAX_IMAGE_BYTES) {
+                  out.push({ originalname: `${prefix}_${i}.png`, mimetype: match[1], buffer: buf });
+                }
+              }
+              continue;
+            }
+            const parsed = new URL(rawUrl);
+            if (parsed.protocol !== 'https:' || !ALLOWED_HOSTS.some((h) => parsed.hostname === h || parsed.hostname.endsWith(`.${h}`))) {
+              continue;
+            }
+            const resp = await fetch(rawUrl);
+            if (!resp.ok) continue;
+            const arr = await resp.arrayBuffer();
+            const buf = Buffer.from(arr);
+            if (buf.length > MOTION_TRANSFER_LIMITS.MAX_IMAGE_BYTES) continue;
+            out.push({
+              originalname: `${prefix}_${i}.jpg`,
+              mimetype: resp.headers.get('content-type') || 'image/jpeg',
+              buffer: buf,
+            });
+          } catch (_) {}
+        }
+        return out;
+      };
+
+      const hydratedChars = [...hydratePhotoFiles(characterFiles), ...(await hydrateUrlItems(charUrls, 'char'))];
+      const hydratedChar2 = [...hydratePhotoFiles(character2Files), ...(await hydrateUrlItems(char2Urls, 'char2'))];
+      const hydratedObjs = [...hydratePhotoFiles(objectFiles), ...(await hydrateUrlItems(objUrls, 'obj'))];
+      const hydratedLocationFiles = [...hydratePhotoFiles(locationFiles), ...(await hydrateUrlItems(locUrls, 'loc'))];
+
+      const hydratedCharacterFiles = hydratedChars.length > 0
+        ? [...hydratedChars, ...hydratedChar2, ...hydratedObjs]
+        : hydratedObjs;
 
       const models = getMotionTransferModelMap();
       const job = {

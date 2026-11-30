@@ -954,7 +954,10 @@ export default function createRouter(deps) {
 
             // --- Route to BullMQ if Redis is connected ---
             if (videoQueue) {
-                const job = await videoQueue.add('generate', { reqBody: req.body }, {
+                const job = await videoQueue.add('generate', {
+                    reqBody: req.body,
+                    authHeader: req.headers.authorization || '',
+                }, {
                     attempts: 2,
                     backoff: { type: 'fixed', delay: 5000 },
                     removeOnComplete: { age: 3600 },   // keep completed jobs 1hr

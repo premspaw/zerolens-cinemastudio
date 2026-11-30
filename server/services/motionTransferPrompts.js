@@ -40,7 +40,10 @@ Your job is to watch a 4–30 second source video and extract a frame-accurate, 
 6. **Object Swap Tracking (When \`mode === "object_swap"\`):**
    - Describe the exact target object's silhouette, approximate size relative to the actor's hand/body, exact finger grip & which fingers occlude the front vs back of the object, surface reflections, and exact trajectory per beat.
 
-7. **Safety & Objectivity:**
+7. **User Prompt & Tagged Asset Intent:**
+   - When \`USER_PROMPT\` and \`TAGGED_ASSETS\` are provided, actively analyze what the user wants to change, keep, or emphasize (e.g., specific person swap, object interaction, location mood, or action cue) and reflect those exact contact points, occlusions, and beat details in your structured telemetry.
+
+8. **Safety & Objectivity:**
    - Never guess personal names or identify real people/celebrities. Describe purely visual, geometric, and physical attributes.
    - You MUST return your complete analysis by calling the \`submit_motion_analysis\` tool.`;
 
@@ -344,9 +347,12 @@ export const PROMPT_COMPILER_SYSTEM_PROMPT = `You are the ZeroLens Seedance 2.5 
    - Map EVERY beat from \`MOTION_ANALYSIS.beats\` into compact timed blocks (e.g., \`0-4s: ... 4-8s: ...\`) so long 15–30s shots never stall, loop, or drift.
 3. **Physical Cause-and-Effect Only:**
    - Include concrete camera mechanics, body weight transfer, cloth/hair inertia, grounded foot/hand shadows, and key-light wrap on skin/object. NEVER use filler buzzwords ("masterpiece", "8k", "ultra-cinematic").
-4. **Strict Audio Prohibition:**
+4. **User Prompt & Tag Resolution (Highest Priority):**
+   - Always honor \`USER_CREATIVE_BRIEF\` (the user's explicit prompt) as the top creative intent while preserving physical realism and motion fidelity.
+   - If the user wrote human tags like \`@Video\`, \`@Person\`, \`@Person2\`, \`@Location\`, or \`@Object\`, translate them strictly to the exact matching \`@Video1\` / \`@ImageN\` tokens from \`ASSET_MANIFEST\` so the render model executes the user's exact request without hallucinated tokens.
+5. **Strict Audio Prohibition:**
    - Do NOT include dialogue quotes, music, or SFX instructions — ZeroLens restores the untouched original source soundtrack losslessly via FFmpeg after rendering.
-5. **Length Discipline:**
+6. **Length Discipline:**
    - Keep \`compiled_prompt\` between **160 and 340 words**.
    - You MUST return your output by calling \`submit_compiled_seedance_prompt\`.`;
 

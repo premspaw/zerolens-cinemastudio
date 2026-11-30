@@ -13,6 +13,11 @@ import { cn } from '../../../lib/utils';
 import { getApiUrl, getWsUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
+import {
+  isExternalUgcVideoEngine,
+  getUgcVideoSpendReason,
+  runUgcExternalVideoEngine,
+} from '../utils/ugcExternalVideoEngines';
 import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
 import { parseUgcDurationSec, getUgcClipDurations } from '../utils/ugcConstants';
 import { buildNicheHookContext } from '../constants/hookLibrary';
@@ -65,7 +70,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
   // ─── GENERATE ALL SHOTS (multi-cut loop) ───────────────────────────────
   const generateAllSceneVideos = async () => {
     const {
-      canAfford, currentUserId, isGlobalAdmin, isAdmin, activeTab, getApiKey, characterImg, productImg, locationImg, productAnalysis, productDetails, productAnalysisPromiseRef, locationDetails, locationAnalysisPromiseRef, script, scriptDuration, scenes, timeline, setTimeline, currentTime, showToast, voice, thGeneratedImg, thDuration, thAspectRatio, voiceSampleFile, voiceStyle, imageStyle, aspectRatio, includeAudio, videoResolution, selectedVideoStyle, generatedImg, setGeneratedVideo, gallery, addToGallery, updateGalleryItem, setMobileTab, isMobile, attachedRefImage, splitScenes, setSplitScenes, setActiveSplitTab, videoOutputMode, videoGenMode, setIsGeneratingVideo, setVideoProgressMsg, setVideoError, setVideoTimedOut, fetchImageAsBlob, analyzeProduct, analyzeLocation, getCurrentCost, processTimeline,
+      canAfford, currentUserId, isGlobalAdmin, isAdmin, activeTab, getApiKey, characterImg, productImg, locationImg, productAnalysis, productDetails, productAnalysisPromiseRef, locationDetails, locationAnalysisPromiseRef, script, scriptDuration, scenes, timeline, setTimeline, currentTime, showToast, voice, thGeneratedImg, thDuration, thAspectRatio, voiceSampleFile, voiceStyle, imageStyle, aspectRatio, includeAudio, videoResolution, selectedVideoStyle, generatedImg, setGeneratedVideo, gallery, addToGallery, updateGalleryItem, setMobileTab, isMobile, attachedRefImage, attachedRefImages, splitScenes, setSplitScenes, setActiveSplitTab, videoOutputMode, videoGenMode, setIsGeneratingVideo, setVideoProgressMsg, setVideoError, setVideoTimedOut, fetchImageAsBlob, analyzeProduct, analyzeLocation, getCurrentCost, processTimeline,
     } = ctxRef.current;
     if (!script.trim() && splitScenes.length === 0) {
       showToast('Write or generate an ad script first, then click Generate.', 'error');
@@ -180,9 +185,8 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
       index === 0 ? 'HOOK' : index === scenesForGeneration.length - 1 ? 'CTA' : 'PAYOFF'
     );
 
-    const adSpendReason = videoGenMode === 'seedance-2.5'
-      ? 'seedance_2_5'
-      : videoGenMode === 'seedance-fast' ? 'seedance_fast' : 'veo_fast';
+    const activeEngine = activeTab === 'talking-head' ? ctxRef.current.thEngine : videoGenMode;
+    const adSpendReason = getUgcVideoSpendReason(activeEngine);
     const totalCost = scenesForGeneration.reduce(
       (sum, scene, idx) => sum + getCurrentCost(false, scene.duration || clipDurations[idx] || 15),
       0
@@ -289,6 +293,14 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
 
       try {
         const imageReferences: Array<{ slot: number; tag: string; url: string }> = [];
+        const isExtEngine = isExternalUgcVideoEngine(activeEngine);
+        const extraSceneOrGlobalRefs = Array.from(
+          new Set([
+            ...(sc.refImages || (sc.refImage ? [sc.refImage] : [])),
+            ...(attachedRefImages || []),
+          ].filter((u): u is string => Boolean(u)))
+        );
+        const maxExtraSceneSlots = isExtEngine ? 7 : 1;
         const assetsForScene = isTalkingHead
           ? [{ slot: 0, tag: '@image1', url: sc.refImage || thGeneratedImg || characterImg?.url }]
           : isMultiRef
@@ -296,11 +308,28 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
                 { slot: 0, tag: '@image1', url: characterImg?.url },
                 { slot: 1, tag: '@image2', url: productImg?.url },
                 { slot: 2, tag: '@image3', url: locationImg?.url },
-                { slot: 3, tag: '@image4', url: sc.refImages?.[0] },
-              ]
-            : [{ slot: 0, tag: '@image1', url: sc.refImage || attachedRefImage || characterImg?.url || generatedImg }];
+                ...extraSceneOrGlobalRefs.slice(0, maxExtraSceneSlots).map((url, k) => ({
+                  slot: 3 + k,
+                  tag: `@image${4 + k}`,
+                  url,
+                })),
+              ].slice(0, isExtEngine ? 10 : 4)
+            : isExtEngine && (extraSceneOrGlobalRefs.length > 0 || productImg?.url || locationImg?.url)
+              ? [
+                  { slot: 0, tag: '@image1', url: sc.refImage || attachedRefImage || characterImg?.url || generatedImg },
+                  { slot: 1, tag: '@image2', url: productImg?.url },
+                  { slot: 2, tag: '@image3', url: locationImg?.url },
+                  ...extraSceneOrGlobalRefs.slice(0, 7).map((url, k) => ({
+                    slot: 3 + k,
+                    tag: `@image${4 + k}`,
+                    url,
+                  })),
+                ].slice(0, 10)
+              : [{ slot: 0, tag: '@image1', url: sc.refImage || attachedRefImage || characterImg?.url || generatedImg }];
+        const seenSceneUrls = new Set<string>();
         for (const asset of assetsForScene) {
-          if (!asset.url) continue;
+          if (!asset.url || seenSceneUrls.has(asset.url)) continue;
+          seenSceneUrls.add(asset.url);
           const blob = await fetchImageAsBlob(asset.url);
           const base64 = await resizeImage(blob);
           imageReferences.push({
@@ -348,7 +377,9 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
                 : '',
               imageReferences.some(reference => reference.slot === 1) ? 'Show the exact product from @image2 accurately and consistently; do not alter its packaging or branding.' : '',
               imageReferences.some(reference => reference.slot === 2) ? 'Use @image3 as the location and keep its recognizable environment consistent.' : 'Use one believable, natural UGC setting and keep it consistent across clips.',
-              imageReferences.some(reference => reference.slot === 3) ? 'Use @image4 for the scene-specific role requested in the prompt: it may guide a product detail, prop, pose, action, framing, or staging. Keep @image1 creator identity fixed. Keep @image2 product packaging fixed unless the prompt explicitly assigns @image4 as a different product or prop.' : '',
+              imageReferences.some(reference => reference.slot >= 3)
+                ? `Use ${imageReferences.filter(reference => reference.slot >= 3).map(reference => reference.tag).join(', ')} in the same UGC context for extra product angles, packaging details, texture swatches, props, framing, or staging requested in the prompt. Keep @image1 creator identity and @image2 hero product packaging consistent.`
+                : '',
               currentLocationDetails ? `Location details: ${currentLocationDetails}` : '',
             ].filter(Boolean).join(' ');
         const seamHoldInstruction = i < scenesForGeneration.length - 1
@@ -379,44 +410,24 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
           audioToSend = extractedClip1VoiceRef;
         }
         let videoUrl = '';
-        if (videoGenMode === 'seedance-fast' || videoGenMode === 'seedance-2.5') {
-          const firstFrame = imageToSend;
-          const seedanceResp = await fetch(getApiUrl('/api/seedance/generate'), {
-            method: 'POST',
+        if (isExternalUgcVideoEngine(activeEngine)) {
+          const extMaxRefs = Math.max(0, 10 - (imageToSend ? 1 : 0));
+          videoUrl = await runUgcExternalVideoEngine({
+            engine: activeEngine,
+            prompt: finalMotionPrompt,
+            firstFrame: imageToSend,
+            referenceImages: imageReferences.slice(0, extMaxRefs).map(reference => reference.url),
+            referenceAudios: audioToSend ? [audioToSend] : [],
+            duration: resolvedDuration,
+            aspectRatio: resolvedAspectRatio,
+            resolution: videoResolution,
+            userId: currentUserId,
+            generateAudio: resolvedIncludeAudio,
+            creditCost: getCurrentCost(false, resolvedDuration),
             headers,
-            body: JSON.stringify({
-              engine: videoGenMode,
-              provider: videoGenMode === 'seedance-2.5' ? 'higgsfield' : 'auto',
-              prompt: finalMotionPrompt,
-              first_frame_url: firstFrame,
-              firstFrame,
-              reference_image_urls: imageReferences.map(reference => reference.url),
-              duration: resolvedDuration,
-              aspectRatio: resolvedAspectRatio,
-              resolution: videoResolution,
-              reference_audio_urls: audioToSend ? [audioToSend] : [],
-              userId: currentUserId,
-              generateAudio: resolvedIncludeAudio,
-              creditCost: getCurrentCost(false, resolvedDuration),
-              creditReason: videoGenMode === 'seedance-2.5' ? 'seedance_2_5' : 'seedance_fast',
-            }),
+            shotPrefix: `Shot ${i + 1}/${scenesForGeneration.length}`,
+            onProgress: setVideoProgressMsg,
           });
-          const seedanceData = await seedanceResp.json();
-          if (!seedanceResp.ok) throw new Error(seedanceData.error || 'Seedance generation failed.');
-          videoUrl = seedanceData.videoUrl || seedanceData.url || '';
-          if (!videoUrl && seedanceData.requestId) {
-            const startedAt = Date.now();
-            while (!videoUrl && Date.now() - startedAt < 25 * 60 * 1000) {
-              await new Promise(resolve => setTimeout(resolve, 4000));
-              setVideoProgressMsg(`Shot ${i + 1}/${scenesForGeneration.length} · Rendering with Seedance…`);
-              const statusResp = await fetch(getApiUrl(`/api/seedance/status/${seedanceData.requestId}?userId=${currentUserId}&aspectRatio=${resolvedAspectRatio}&engine=${seedanceData.engine || videoGenMode}`));
-              if (!statusResp.ok) continue;
-              const statusData = await statusResp.json();
-              if (statusData.status === 'failed') throw new Error(statusData.error || statusData.message || 'Seedance generation failed.');
-              if (statusData.status === 'completed') videoUrl = statusData.url || statusData.videoUrl || statusData.resultUrl || '';
-            }
-          }
-          if (!videoUrl) throw new Error('Seedance returned no video URL before the render timed out.');
         } else {
           const MAX_UGC_SPEECH_ATTEMPTS = resolvedIncludeAudio && cleanClipDialog ? 2 : 1; // 1 initial + 1 retry on WER > 10%
           for (let attempt = 1; attempt <= MAX_UGC_SPEECH_ATTEMPTS; attempt += 1) {
@@ -702,7 +713,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
       }
       if (!data?.text) {
         const direct = await getAI().models.generateContent({
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           contents: [{ role: 'user', parts: [imagePart, { text: analysisPromptText }] }],
           config: { responseMimeType: 'application/json' },
         });
@@ -859,7 +870,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               parts: [{ text: `${GPT2_PROMPT_SYSTEM}\n\nUser prompt:\n${promptInstructions}` }],
-              model: 'gemini-3.8-flash',
+              model: 'gemini-4-hydrogen',
             }),
           });
           if (structRes.ok) {

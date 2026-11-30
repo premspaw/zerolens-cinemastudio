@@ -785,6 +785,13 @@ export function createMotionTransferWorker(deps = {}) {
           visionVideoBuf = fs.readFileSync(proxyPath);
         }
 
+        const taggedAssetsSummary = [
+          '@Video (source motion/camera reference)',
+          characterFiles.length > 0 ? `@Person (${characterFiles.length} photo${characterFiles.length > 1 ? 's' : ''})` : null,
+          locationFiles.length > 0 || locationBrief ? `@Location (${locationFiles.length} photo${locationFiles.length !== 1 ? 's' : ''}${locationBrief ? `, "${locationBrief}"` : ''})` : null,
+          job.mode === 'object_swap' ? `@Object (${characterFiles.length} photo${characterFiles.length > 1 ? 's' : ''})` : null,
+        ].filter(Boolean).join(', ');
+
         const [guideRes, motionAnalysis, subjectForensics] = await Promise.all([
           adapter.extractMotionGuideVideo({
             sourceVideoUrl: job.source_video_url,
@@ -797,13 +804,18 @@ export function createMotionTransferWorker(deps = {}) {
             mimeType: 'video/mp4',
             mode: job.mode,
             durationSec: job.source_meta.duration,
+            creativeBrief: job.creative_brief,
+            taggedAssets: taggedAssetsSummary,
             model: models.videoVision,
           }),
-          adapter.inspectSubjectPhotos({
-            imageItems: characterFiles.map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' })),
-            mode: job.mode,
-            model: models.subjectInspector,
-          }),
+          characterFiles.length > 0
+            ? adapter.inspectSubjectPhotos({
+                imageItems: characterFiles.map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' })),
+                mode: job.mode,
+                creativeBrief: job.creative_brief,
+                model: models.subjectInspector,
+              })
+            : Promise.resolve(null),
         ]);
 
         job.depth_video_url = guideRes.depthVideoUrl;
@@ -837,7 +849,7 @@ export function createMotionTransferWorker(deps = {}) {
           job.source_meta = { ...job.source_meta, skippedCharacterSheetGen: true };
         }
 
-        const sheetPromise = alreadyHasSheet
+        const sheetPromise = (alreadyHasSheet || characterFiles.length === 0)
           ? Promise.resolve(null)
           : adapter
               .generateCharacterSheet({

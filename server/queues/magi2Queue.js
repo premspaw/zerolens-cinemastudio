@@ -42,7 +42,7 @@ export class Magi2JobQueue {
     if (process.env.DISABLE_REDIS_QUEUES === '1' || process.env.MAGI2_USE_REDIS === '0') {
       return;
     }
-    const redisUrl = resolveRedisUrl({ allowLocalDefault: false });
+    const redisUrl = resolveRedisUrl({ allowLocalDefault: process.env.NODE_ENV !== 'production' });
     if (!redisUrl) return;
     const reachable = await isRedisReachable(redisUrl, 3000);
     if (!reachable) return;

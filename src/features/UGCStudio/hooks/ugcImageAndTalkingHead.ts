@@ -13,6 +13,12 @@ import { cn } from '../../../lib/utils';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
+import {
+  isExternalUgcVideoEngine,
+  getUgcVideoSpendReason,
+  getUgcVideoEngineLabel,
+  runUgcExternalVideoEngine,
+} from '../utils/ugcExternalVideoEngines';
 import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
 import { buildNicheHookContext } from '../constants/hookLibrary';
 import { SCRIPT_TONES } from '../constants/scriptTones';
@@ -199,21 +205,39 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
 
 
 
-  const generateGeneralVideoPrompt = async (overrideScript?: string, cameraPresetIdArg?: string) => {
+  const generateGeneralVideoPrompt = async (overrideScript?: string, cameraPresetIdArg?: string, demoPresetIdArg?: string) => {
     const {
-      currentUserId, productDetails, userPrompt, script, scriptModel, setVideoPrompt, showToast, selectedVideoStyle, selectedSceneStyle, setIsGeneratingGeneralPrompt, selectedCameraPreset, getMultimodalParts, buildMultiReferencePrompt,
+      currentUserId, productImg, productDetails, userPrompt, script, scriptModel, setVideoPrompt, showToast, selectedVideoStyle, selectedSceneStyle, setIsGeneratingGeneralPrompt, selectedCameraPreset, selectedMultiShotPreset, ensureProductKnowledge, getMultimodalParts, buildMultiReferencePrompt,
     } = ctxRef.current;
-    const cameraPresetId = cameraPresetIdArg ?? ctxRef.current.selectedCameraPreset;
-    const dialogText = overrideScript || script || userPrompt;
-    if (!dialogText) return;
+    const cameraPresetId = cameraPresetIdArg ?? selectedCameraPreset;
+    const demoPresetId = demoPresetIdArg ?? selectedMultiShotPreset;
+    const dialogText = (overrideScript ?? script ?? userPrompt ?? '').trim();
+    if (!dialogText && !productImg && !productDetails) return;
     setIsGeneratingGeneralPrompt(true);
     try {
+      const productKnowledge = await ensureProductKnowledge();
+      const effectiveProductDetails = productKnowledge?.details || productDetails || '';
+      const recommendedCategory = productKnowledge?.analysis?.recommendedCategory || '';
+      const resolvedPresetId = demoPresetId === 'auto'
+        ? (!dialogText
+            ? (recommendedCategory === 'asmr_skincare' || /serum|cream|skincare|lotion|cleanser|spf|cosmetic/i.test(effectiveProductDetails)
+                ? 'asmr_skincare'
+                : recommendedCategory === 'unboxing_hook' || /box|sealed|carton/i.test(effectiveProductDetails)
+                  ? 'unboxing_hook'
+                  : 'asmr_calm_sfx')
+            : (recommendedCategory || 'auto'))
+        : demoPresetId;
+
       const { parts, instructions, refMappings } = await getMultimodalParts(null);
-      const cameraPreset = getCameraPreset(cameraPresetId, false);
+      const isCalmSfxOnly = !dialogText || resolvedPresetId === 'asmr_skincare' || resolvedPresetId === 'asmr_calm_sfx' || cameraPresetId === 'asmr_calm_camera';
+      const effectiveCameraId = cameraPresetId === 'auto' && isCalmSfxOnly
+        ? (resolvedPresetId === 'unboxing_hook' ? 'unboxing_asmr' : resolvedPresetId === 'pov_product' ? 'pov_hands_on' : 'asmr_calm_camera')
+        : cameraPresetId;
+      const cameraPreset = getCameraPreset(effectiveCameraId, false);
 
       const aiPrompt = buildMultiReferencePrompt({
         dialog: dialogText,
-        productDetails,
+        productDetails: effectiveProductDetails,
         selectedVideoStyle,
         VIDEO_STYLES,
         selectedSceneStyle,
@@ -223,7 +247,8 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         sceneIdx: 0,
         totalScenes: 1,
         refMappings,
-        cameraDirection: `${cameraPreset.label}: ${cameraPreset.instruction}`
+        cameraDirection: `${cameraPreset.label}: ${cameraPreset.instruction}`,
+        demoPresetId: resolvedPresetId,
       });
 
       parts.push({ text: aiPrompt });
@@ -233,7 +258,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           parts,
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId
         })
       });
@@ -242,7 +267,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       const newPrompt = (data.text || '').trim();
       if (newPrompt) {
         setVideoPrompt(newPrompt);
-        showToast('🎯 AI video prompt generated successfully!', 'success');
+        showToast('🎯 Product-analyzed UGC prompt generated!', 'success');
       }
     } catch (e) {
       console.error('[generateGeneralVideoPrompt]', e);
@@ -294,7 +319,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId,
           parts: [
             { inlineData: { mimeType: file.type || 'audio/mpeg', data: base64Audio } },
@@ -360,7 +385,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           userId: currentUserId,
           generationConfig: { responseMimeType: 'application/json' },
           parts: [
@@ -606,15 +631,17 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
           updateGalleryItem(placeholderImgId, { url, loading: false });
           generateImageSuggestions(url);
         } else if (gptData.jobId) {
-          setImageProgressMsg('Queued — polling for result...');
+          setImageProgressMsg('Queued in BullMQ — rendering frame...');
           const pollUrl = getApiUrl(`/api/job-status/${gptData.jobId}`);
           let attempts = 0;
-          while (attempts < 30) {
+          while (attempts < 45) {
             await new Promise(r => setTimeout(r, 3000));
             attempts++;
             const pollRes = await fetch(pollUrl);
+            if (!pollRes.ok) continue;
             const pollData = await pollRes.json();
-            if (pollData.status === 'done' && (pollData.imageUrl || pollData.url)) {
+            const jobState = String(pollData.state || pollData.status || '').toLowerCase();
+            if ((jobState === 'completed' || jobState === 'done') && (pollData.imageUrl || pollData.url)) {
               const finalUrl = pollData.imageUrl || pollData.url;
               generatedUrl = finalUrl;
               setGeneratedImg(finalUrl);
@@ -623,7 +650,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
               generateImageSuggestions(finalUrl);
               break;
             }
-            if (pollData.status === 'error') {
+            if (jobState === 'failed' || jobState === 'error') {
               throw new Error(`Queue job failed: ${pollData.error || 'Unknown'}`);
             }
           }
@@ -688,15 +715,17 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
           updateGalleryItem(placeholderImgId, { url, loading: false });
           generateImageSuggestions(url);
         } else if (gptData.jobId) {
-          setImageProgressMsg('Queued — polling for result...');
+          setImageProgressMsg('Queued in BullMQ — rendering frame...');
           const pollUrl = getApiUrl(`/api/job-status/${gptData.jobId}`);
           let attempts = 0;
-          while (attempts < 30) {
+          while (attempts < 45) {
             await new Promise(r => setTimeout(r, 3000));
             attempts++;
             const pollRes = await fetch(pollUrl);
+            if (!pollRes.ok) continue;
             const pollData = await pollRes.json();
-            if (pollData.status === 'done' && (pollData.imageUrl || pollData.url)) {
+            const jobState = String(pollData.state || pollData.status || '').toLowerCase();
+            if ((jobState === 'completed' || jobState === 'done') && (pollData.imageUrl || pollData.url)) {
               const finalUrl = pollData.imageUrl || pollData.url;
               generatedUrl = finalUrl;
               setGeneratedImg(finalUrl);
@@ -705,7 +734,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
               generateImageSuggestions(finalUrl);
               break;
             }
-            if (pollData.status === 'error') {
+            if (jobState === 'failed' || jobState === 'error') {
               throw new Error(`Queue job failed: ${pollData.error || 'Unknown'}`);
             }
           }
@@ -842,11 +871,28 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       });
 
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !(data.url || data.imageUrl)) {
+      let finalUrl = data.url || data.imageUrl || '';
+      if (!finalUrl && resp.ok && data.jobId) {
+        const pollUrl = getApiUrl(`/api/job-status/${data.jobId}`);
+        for (let attempt = 0; attempt < 45; attempt++) {
+          await new Promise(r => setTimeout(r, 3000));
+          const pollRes = await fetch(pollUrl);
+          if (!pollRes.ok) continue;
+          const pollData = await pollRes.json();
+          const jobState = String(pollData.state || pollData.status || '').toLowerCase();
+          if ((jobState === 'completed' || jobState === 'done') && (pollData.imageUrl || pollData.url)) {
+            finalUrl = pollData.imageUrl || pollData.url;
+            break;
+          }
+          if (jobState === 'failed' || jobState === 'error') {
+            throw new Error(pollData.error || 'Talking Head queue job failed.');
+          }
+        }
+      }
+      if (!resp.ok || !finalUrl) {
         throw new Error(data.error || data.message || `Talking Head generation failed (${resp.status})`);
       }
 
-      const finalUrl = data.url || data.imageUrl;
       setThGeneratedImg(finalUrl);
       updateGalleryItem(placeholderImgId, { url: finalUrl, loading: false, prompt: promptInstructions });
       showToast('AI Spokesperson ready!', 'success');
@@ -861,20 +907,25 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
   // ── TALKING HEAD — generate video from image + script ────────────────────
   const generateTalkingHeadVideo = async () => {
     const {
-      spend, refund, currentUserId, isGlobalAdmin, isAdmin, setActiveTab, getApiKey, thProductImg, script, showToast, handleApiError, voice, thGeneratedImg, setThGeneratedVideo, thScript, thAnimation, setThIsGeneratingVideo, setThVideoProgress, thDuration, thAspectRatio, voiceSampleFile, aspectRatio, videoResolution, addToGallery, updateGalleryItem, setFreeVideoActive, fetchImageAsBlob, getCurrentCost,
+      spend, refund, currentUserId, isGlobalAdmin, isAdmin, setActiveTab, getApiKey, thProductImg, script, showToast, handleApiError, voice, thGeneratedImg, setThGeneratedVideo, thScript, thEngine, thAnimation, setThIsGeneratingVideo, setThVideoProgress, thDuration, thAspectRatio, voiceSampleFile, aspectRatio, videoResolution, addToGallery, updateGalleryItem, setFreeVideoActive, fetchImageAsBlob, getCurrentCost,
     } = ctxRef.current;
     if (!thGeneratedImg) { showToast('Generate the reference image first.', 'error'); return; }
     if (!thScript.trim()) { showToast('Add a script / hook for the talking head.', 'error'); return; }
 
     const unitCost = getCurrentCost(false);
-    const isFreeVideoEligible = !isAdmin && !isGlobalAdmin && hasFreeVideoAvailable(currentUserId, ctxRef.current.userProfile);
+    const thSpendReason = getUgcVideoSpendReason(thEngine);
+    const isFreeVideoEligible =
+      !isAdmin &&
+      !isGlobalAdmin &&
+      hasFreeVideoAvailable(currentUserId, ctxRef.current.userProfile) &&
+      !isExternalUgcVideoEngine(thEngine);
     if (!isAdmin && !isGlobalAdmin) {
       if (isFreeVideoEligible) {
         consumeFreeVideo(currentUserId);
         setFreeVideoActive(false);
         showToast('🎁 Free 10s UGC Video Trial Active! Enjoy your free render without any credit deduction.', 'success');
       } else {
-        const spendRes = await spend('veo_fast', unitCost as any);
+        const spendRes = await spend(thSpendReason as any, unitCost as any);
         if (!spendRes || !spendRes.success) {
           showToast(`Insufficient Credits: You need ${unitCost} Shorts to generate video.`, 'error');
           useAppStore.getState().setActiveTab('pricing');
@@ -940,6 +991,34 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
           } catch (e) { console.error('Failed to encode voice sample', e); }
         }
 
+        if (isExternalUgcVideoEngine(thEngine)) {
+          const extVideoUrl = await runUgcExternalVideoEngine({
+            engine: thEngine,
+            prompt: talkingPrompt,
+            firstFrame: imageToSend || undefined,
+            referenceImages: imageToSend ? [imageToSend] : [],
+            referenceAudios: audioToSend ? [audioToSend] : [],
+            duration: parseInt(thDuration) || 10,
+            aspectRatio: thAspectRatio,
+            resolution: videoResolution || '720p',
+            userId: currentUserId,
+            generateAudio: true,
+            creditCost: unitCost,
+            headers,
+            onProgress: setThVideoProgress,
+          });
+          setThGeneratedVideo(extVideoUrl);
+          updateGalleryItem(placeholderThVideoId, {
+            url: extVideoUrl,
+            loading: false,
+            prompt: talkingPrompt.substring(0, 1000)
+          });
+          setThIsGeneratingVideo(false);
+          setThVideoProgress('');
+          showToast(`${getUgcVideoEngineLabel(thEngine)} Talking Head video ready!`, 'success');
+          return;
+        }
+
         const resp = await fetch(getApiUrl('/api/omni-i2v'), {
           method: 'POST',
           headers,
@@ -976,13 +1055,13 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         console.error('[Talking Head] Video generation failed:', err);
         const errMsg = err.message || JSON.stringify(err);
         updateGalleryItem(placeholderThVideoId, { loading: false, error: `Error: ${errMsg}` });
-        if (!isAdmin && !isGlobalAdmin) refund('veo_fast', unitCost as any);
+        if (!isAdmin && !isGlobalAdmin) refund(thSpendReason as any, unitCost as any);
         handleApiError(err, 'Talking Head video');
       }
     } catch (e: any) {
       const errMsg = e.message || JSON.stringify(e);
       updateGalleryItem(placeholderThVideoId, { loading: false, error: `Error: ${errMsg}` });
-      if (!isAdmin && !isGlobalAdmin) refund('veo_fast', unitCost as any);
+      if (!isAdmin && !isGlobalAdmin) refund(thSpendReason as any, unitCost as any);
       handleApiError(e, 'Talking Head video');
     }
     setThIsGeneratingVideo(false);
@@ -1048,7 +1127,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
 
   const getCurrentCost = (isMontage = false, customDuration?: number) => {
     const {
-      activeTab, thDuration, durationSeconds, includeAudio, videoResolution, montageAudioEnabled, montageDuration, videoGenMode,
+      activeTab, thEngine, thDuration, thGeneratedImg, thPersonImg, durationSeconds, includeAudio, videoResolution, montageAudioEnabled, montageDuration, videoGenMode, characterImg, productImg, locationImg, attachedRefImage, attachedRefImages, splitScenes, activeSplitTab,
     } = ctxRef.current;
     const audioOn = isMontage ? montageAudioEnabled : includeAudio;
     const duration = customDuration !== undefined
@@ -1058,8 +1137,19 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       : activeTab === 'talking-head'
       ? parseInt(thDuration)
       : parseInt(durationSeconds);
+    const activeEngine = (!isMontage && activeTab === 'talking-head') ? thEngine : videoGenMode;
 
-    if (videoGenMode === 'seedance-fast') {
+    if (activeEngine === 'magi-2') {
+      return calculateEngineCredits('magi-2', {
+        duration,
+        resolution: videoResolution,
+        generateAudio: audioOn,
+        activeTab: 'video',
+        panelTab: 'magi-2'
+      });
+    }
+
+    if (activeEngine === 'seedance-fast') {
       return calculateEngineCredits('seedance-fast', {
         duration,
         resolution: videoResolution,
@@ -1069,11 +1159,33 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       });
     }
 
-    if (videoGenMode === 'seedance-2.5') {
+    if (activeEngine === 'seedance-2.5') {
+      const activeScene = splitScenes[activeSplitTab];
+      const sceneOrExtraRefs = splitScenes.length > 0
+        ? [
+            ...(activeScene?.refImages || (activeScene?.refImage ? [activeScene.refImage] : [])),
+            ...(attachedRefImages || []),
+          ]
+        : [
+            ...(attachedRefImage ? [attachedRefImage] : []),
+            ...(attachedRefImages || []),
+          ];
+      const uniqueActiveRefs = (!isMontage && activeTab === 'talking-head')
+        ? Array.from(new Set([thGeneratedImg || thPersonImg?.url].filter(Boolean))).slice(0, 10)
+        : Array.from(
+            new Set([
+              characterImg?.url,
+              productImg?.url,
+              locationImg?.url,
+              ...sceneOrExtraRefs,
+            ].filter(Boolean))
+          ).slice(0, 10);
+
       return calculateEngineCredits('seedance-2.5', {
         duration,
         resolution: videoResolution,
         generateAudio: audioOn,
+        reference_image_urls: uniqueActiveRefs,
         activeTab: 'video',
         panelTab: 'seedance-2.5'
       });

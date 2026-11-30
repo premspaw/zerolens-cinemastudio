@@ -1,8 +1,16 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Camera, User, Package, MapPin, X, Search, Loader2, Sparkles, ChevronDown, AlertCircle, RotateCcw } from 'lucide-react';
+import { X, Search, Loader2, ChevronDown, AlertCircle, RotateCcw } from 'lucide-react';
 import { useUGC } from '../../context/UGCContext';
 import { resolveUrl } from '../../../../config/apiConfig';
+import {
+  Ugc3DPersonIcon,
+  Ugc3DProductIcon,
+  Ugc3DStageIcon,
+  Ugc3DRefsStackIcon,
+  Ugc3DScanIcon,
+  Ugc3DToolsIcon,
+} from '../UGC3DIcons';
 
 export function TalkingHeadTabSidebar() {
   const {
@@ -25,153 +33,153 @@ export function TalkingHeadTabSidebar() {
 
   return (
     <div className="space-y-3 font-sans">
-      <div className="flex items-center justify-between w-full">
-        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
-          <Camera className="size-3.5 text-[#c8f135]" /> Reference Assets
-        </h2>
-        <span className="text-[10px] font-medium tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-md border border-[#c8f135]/20 font-mono">
-          {getImageCost()}
-        </span>
-      </div>
-
-      {/* 3-slot grid: Person / Product / Stage */}
-      <div className="grid grid-cols-3 gap-2">
-        {/* Person */}
-        <div className="space-y-1">
-          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                const f = e.target.files?.[0];
-                if (f) setThPersonImg({ file: f, url: URL.createObjectURL(f) });
-              }}
-              className="absolute inset-0 opacity-0 cursor-pointer z-10"
-            />
-            {thPersonImg ? (
-              <>
-                <img src={resolveUrl(thPersonImg.url)} alt="Person" className="w-full h-full object-cover" />
-                <button
-                  type="button"
-                  onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThPersonImg(null); }}
-                  aria-label="Remove person image"
-                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
-                >
-                  <X className="size-3" />
-                </button>
-              </>
-            ) : (
-              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
-                <User className="size-4" />
-              </div>
-            )}
-          </div>
-          <p className="text-[10px] text-center font-medium text-neutral-400">Person</p>
+      <section className="rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/95 to-[#0B0D14]/95 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(0,0,0,0.4)] space-y-2.5">
+        <div className="flex items-center justify-between w-full">
+          <h2 className="text-xs font-semibold tracking-tight text-white flex items-center gap-2">
+            <Ugc3DRefsStackIcon className="size-6" />
+            <span>Reference Assets</span>
+          </h2>
+          <span className="text-[10px] font-semibold tabular-nums text-[#D5FF40] bg-[#D5FF40]/10 px-2 py-0.5 rounded-lg border border-[#D5FF40]/25 font-mono">
+            {getImageCost()}⚡
+          </span>
         </div>
 
-        {/* Product */}
-        <div className="space-y-1">
-          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                const f = e.target.files?.[0];
-                if (f) {
-                  const url = URL.createObjectURL(f);
-                  setThProductImg({ file: f, url });
-                  setProductAnalysis(null);
-                  setProductScanError(null);
-                  void analyzeProduct({ file: f, url });
-                }
-              }}
-              className="absolute inset-0 opacity-0 cursor-pointer z-10"
-            />
-            {thProductImg ? (
-              <>
-                <img src={resolveUrl(thProductImg.url)} alt="Product" className="w-full h-full object-cover" />
-                <button
-                  type="button"
-                  onClick={ev => {
-                    ev.stopPropagation();
-                    ev.preventDefault();
-                    setThProductImg(null);
+        {/* 3-slot grid: Person / Product / Stage */}
+        <div className="grid grid-cols-3 gap-2">
+          {/* Person */}
+          <div className="space-y-1.5">
+            <div className="relative group h-20 sm:h-auto sm:aspect-square bg-gradient-to-b from-[#131722] to-[#080A10] border border-white/[0.09] rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/45 transition-all flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  const f = e.target.files?.[0];
+                  if (f) setThPersonImg({ file: f, url: URL.createObjectURL(f) });
+                }}
+                className="absolute inset-0 opacity-0 cursor-pointer z-10"
+              />
+              {thPersonImg ? (
+                <>
+                  <img src={resolveUrl(thPersonImg.url)} alt="Person" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThPersonImg(null); }}
+                    aria-label="Remove person image"
+                    className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </>
+              ) : (
+                <Ugc3DPersonIcon className="size-9 group-hover:scale-105" />
+              )}
+            </div>
+            <p className="text-[10.5px] text-center font-medium text-neutral-300">Person</p>
+          </div>
+
+          {/* Product */}
+          <div className="space-y-1.5">
+            <div className="relative group h-20 sm:h-auto sm:aspect-square bg-gradient-to-b from-[#131722] to-[#080A10] border border-white/[0.09] rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/45 transition-all flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    const url = URL.createObjectURL(f);
+                    setThProductImg({ file: f, url });
                     setProductAnalysis(null);
                     setProductScanError(null);
-                  }}
-                  aria-label="Remove product image"
-                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
-                >
-                  <X className="size-3" />
-                </button>
-              </>
-            ) : (
-              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
-                <Package className="size-4" />
-              </div>
-            )}
+                    void analyzeProduct({ file: f, url });
+                  }
+                }}
+                className="absolute inset-0 opacity-0 cursor-pointer z-10"
+              />
+              {thProductImg ? (
+                <>
+                  <img src={resolveUrl(thProductImg.url)} alt="Product" className="w-full h-full object-contain p-1" />
+                  <button
+                    type="button"
+                    onClick={ev => {
+                      ev.stopPropagation();
+                      ev.preventDefault();
+                      setThProductImg(null);
+                      setProductAnalysis(null);
+                      setProductScanError(null);
+                    }}
+                    aria-label="Remove product image"
+                    className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </>
+              ) : (
+                <Ugc3DProductIcon className="size-9 group-hover:scale-105" />
+              )}
+            </div>
+            <p className="text-[10.5px] text-center font-medium text-neutral-300">Product</p>
           </div>
-          <p className="text-[10px] text-center font-medium text-neutral-400">Product</p>
-        </div>
 
-        {/* Location */}
-        <div className="space-y-1">
-          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                const f = e.target.files?.[0];
-                if (f) setThLocationImg({ file: f, url: URL.createObjectURL(f) });
-              }}
-              className="absolute inset-0 opacity-0 cursor-pointer z-10"
-            />
-            {thLocationImg ? (
-              <>
-                <img src={resolveUrl(thLocationImg.url)} alt="Stage" className="w-full h-full object-cover" />
-                <button
-                  type="button"
-                  onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThLocationImg(null); }}
-                  aria-label="Remove stage image"
-                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
-                >
-                  <X className="size-3" />
-                </button>
-              </>
-            ) : (
-              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
-                <MapPin className="size-4" />
-              </div>
-            )}
+          {/* Location */}
+          <div className="space-y-1.5">
+            <div className="relative group h-20 sm:h-auto sm:aspect-square bg-gradient-to-b from-[#131722] to-[#080A10] border border-white/[0.09] rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/45 transition-all flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  const f = e.target.files?.[0];
+                  if (f) setThLocationImg({ file: f, url: URL.createObjectURL(f) });
+                }}
+                className="absolute inset-0 opacity-0 cursor-pointer z-10"
+              />
+              {thLocationImg ? (
+                <>
+                  <img src={resolveUrl(thLocationImg.url)} alt="Stage" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThLocationImg(null); }}
+                    aria-label="Remove stage image"
+                    className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </>
+              ) : (
+                <Ugc3DStageIcon className="size-9 group-hover:scale-105" />
+              )}
+            </div>
+            <p className="text-[10.5px] text-center font-medium text-neutral-300">Stage</p>
           </div>
-          <p className="text-[10px] text-center font-medium text-neutral-400">Stage</p>
         </div>
-      </div>
+      </section>
 
       {/* Product Scan */}
-      <section className="space-y-2.5 border-t border-white/[0.07] pt-3">
-        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
-          <Search className="size-3.5 text-[#c8f135]" /> Product Scan
-        </h2>
-        <button
-          type="button"
-          onClick={() => void analyzeProduct()}
-          disabled={isAnalyzing || !thProductImg}
-          className={`w-full py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
-            isAnalyzing ? 'bg-neutral-800 text-neutral-300 cursor-not-allowed' :
-            !thProductImg ? 'bg-neutral-900 text-neutral-600 cursor-not-allowed border border-white/[0.05]' :
-            productScanError ? 'bg-rose-500/15 border border-rose-400/40 text-rose-200 hover:bg-rose-500/25' :
-            'bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#c8f135] hover:bg-[#c8f135] hover:text-black'
-          }`}
-        >
-          {isAnalyzing ? (
-            <><Loader2 className="size-3.5 animate-spin text-[#c8f135]" /> Scanning Product...</>
-          ) : productScanError ? (
-            <><RotateCcw className="size-3.5" /> Retry Product Scan</>
-          ) : (
-            <><Search className="size-3.5" /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>
-          )}
-        </button>
+      <section className="space-y-2 rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/90 to-[#0B0D14]/90 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold tracking-tight text-white flex items-center gap-2">
+            <Ugc3DScanIcon className="size-6" active={Boolean(productAnalysis)} />
+            <span>Product Scan</span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => void analyzeProduct()}
+            disabled={isAnalyzing || !thProductImg}
+            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              isAnalyzing ? 'bg-neutral-800 text-neutral-300 cursor-not-allowed' :
+              !thProductImg ? 'bg-white/[0.04] text-neutral-500 cursor-not-allowed border border-white/[0.06]' :
+              productScanError ? 'bg-rose-500/15 border border-rose-400/40 text-rose-200 hover:bg-rose-500/25' :
+              'bg-[#D5FF40]/14 border border-[#D5FF40]/35 text-[#D5FF40] hover:bg-[#D5FF40] hover:text-[#08090C]'
+            }`}
+          >
+            {isAnalyzing ? (
+              <><Loader2 className="size-3 animate-spin" /> Scanning</>
+            ) : productScanError ? (
+              <><RotateCcw className="size-3" /> Retry</>
+            ) : (
+              <><Search className="size-3" /> {productAnalysis ? 'Re-Scan' : 'Scan'}</>
+            )}
+          </button>
+        </div>
         {productScanError && !isAnalyzing && (
           <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200">
             <AlertCircle className="size-3.5 text-rose-400 shrink-0 mt-0.5" />
@@ -185,25 +193,25 @@ export function TalkingHeadTabSidebar() {
             {Array.isArray(productAnalysis.keyBenefits) && productAnalysis.keyBenefits.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {(productAnalysis.keyBenefits as string[]).slice(0, 4).map((b: string, i: number) => (
-                  <span key={i} className="px-2 py-0.5 rounded-md bg-[#c8f135]/10 border border-[#c8f135]/20 text-[10px] font-medium text-[#c8f135]">{b}</span>
+                  <span key={i} className="px-2 py-0.5 rounded-md bg-[#D5FF40]/10 border border-[#D5FF40]/20 text-[10px] font-medium text-[#D5FF40]">{b}</span>
                 ))}
               </div>
             )}
           </motion.div>
         )}
-        {!thProductImg && <p className="text-[11px] text-neutral-500 text-center">Upload a product image first</p>}
       </section>
 
       {/* Animations */}
-      <section className="space-y-2 border-t border-white/[0.07] pt-3">
-        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
-          <Sparkles className="size-3.5 text-[#c8f135]" /> Motion &amp; Animations
+      <section className="space-y-2 rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/90 to-[#0B0D14]/90 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+        <h2 className="text-xs font-semibold tracking-tight text-white flex items-center gap-2">
+          <Ugc3DToolsIcon className="size-6" />
+          <span>Motion Graphics</span>
         </h2>
         <div className="relative">
           <select
             value={thAnimation || 'none'}
             onChange={(e) => setThAnimation(e.target.value)}
-            className="w-full appearance-none bg-neutral-950 border border-white/[0.08] rounded-xl pl-3 pr-8 py-2 text-xs text-neutral-200 focus:outline-none focus:border-[#c8f135]/50 transition-colors cursor-pointer"
+            className="w-full appearance-none bg-[#080A10] border border-white/[0.1] rounded-xl pl-3 pr-8 py-2 text-xs text-neutral-200 focus:outline-none focus:border-[#D5FF40]/50 transition-colors cursor-pointer"
           >
             <option value="none">No Additional Animations</option>
             <option value="auto">Auto-Animation (Context-Aware)</option>
@@ -224,7 +232,6 @@ export function TalkingHeadTabSidebar() {
           </select>
           <ChevronDown className="size-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none" />
         </div>
-        <p className="text-[11px] text-neutral-500 text-center">Applies script-aware motion graphics</p>
       </section>
     </div>
   );

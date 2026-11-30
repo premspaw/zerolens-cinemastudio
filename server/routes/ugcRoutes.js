@@ -119,21 +119,59 @@ export default function createRouter(deps) {
         return result.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text || '';
     };
 
+    const UGC_VERTEX_MODEL_LADDER = [
+        { model: 'gemini-4-hydrogen', location: 'us' },
+        { model: 'gemini-4-neon', location: 'eu' },
+        { model: 'gemini-3.8-flash', location: 'global' },
+    ];
+
+    const resolveUgcVertexLocation = (modelName = '') => {
+        const m = String(modelName || '').toLowerCase();
+        if (m.includes('neon')) return 'eu';
+        if (/hydrogen|argon|carbon/.test(m)) return 'us';
+        if (m.includes('2.5') || m.includes('1.5')) return 'us-central1';
+        return 'global';
+    };
+
     const runGeminiVertexFirst = async ({ req, userId, payload, label = 'UGC-AI' }) => {
         const apiKey = await resolveGoogleApiKey(req, userId, true);
-        let primaryErr = null;
-        try {
-            const primaryClient = getGeminiClient(apiKey);
-            return await primaryClient.models.generateContent(payload);
-        } catch (err) {
-            primaryErr = err;
-            console.warn(`[${label}] Vertex AI primary (${payload.model}) failed: ${err.message}. Falling back to Google AI Studio...`);
+        let lastErr = null;
+
+        const requestedModel = String(payload?.model || '').trim();
+        const isDefaultLegacy = !requestedModel || requestedModel === 'gemini-2.5-flash' || requestedModel === 'gemini-3.8-flash';
+        const attempts = isDefaultLegacy
+            ? [...UGC_VERTEX_MODEL_LADDER, { model: 'gemini-2.5-flash', location: 'us-central1' }]
+            : [
+                { model: requestedModel, location: resolveUgcVertexLocation(requestedModel) },
+                ...UGC_VERTEX_MODEL_LADDER.filter((entry) => entry.model !== requestedModel),
+            ];
+
+        for (const { model: candidateModel, location: targetLocation } of attempts) {
+            try {
+                const primaryClient = getGeminiClient(apiKey, targetLocation);
+                const isGemini4 = /hydrogen|neon|argon|carbon/i.test(candidateModel);
+                const baseConfig = payload?.config ? { ...payload.config } : {};
+                if (isGemini4 && !baseConfig.thinkingConfig) {
+                    baseConfig.thinkingConfig = { thinkingLevel: 'low' };
+                }
+                return await primaryClient.models.generateContent({
+                    ...payload,
+                    model: candidateModel,
+                    ...(Object.keys(baseConfig).length > 0 ? { config: baseConfig } : {}),
+                });
+            } catch (err) {
+                lastErr = err;
+                console.warn(`[${label}] Vertex AI (${candidateModel} @ ${targetLocation}) failed: ${err.message}. Trying next backup...`);
+            }
         }
 
         const studioKey = resolveStudioApiKey(apiKey);
-        if (!studioKey) throw primaryErr;
+        if (!studioKey) throw lastErr;
         const studioClient = new GoogleGenAI({ apiKey: studioKey });
-        return await studioClient.models.generateContent(payload);
+        return await studioClient.models.generateContent({
+            ...payload,
+            model: 'gemini-2.5-flash',
+        });
     };
 
     // --- UGC / VIDEO ENDPOINTS ---
@@ -2648,21 +2686,19 @@ Return ONLY valid JSON.`
             if (parts && Array.isArray(parts)) {
                 console.log(`[UGC AI API] Proxying general content generation: requestedModel=${model}`);
                 
-                // Map product scan & UGC analysis onto the new Vertex AI global/regional model ladder
+                // Map product scan & UGC analysis onto the Hydrogen -> Neon -> 3.8 Vertex AI model ladder
                 const cleanRequested = String(model || '').toLowerCase();
-                let mappedModel = 'gemini-3.8-flash';
-                if (cleanRequested.includes('4-neon')) {
-                    mappedModel = 'gemini-4-neon';
-                } else if (cleanRequested.includes('4-hydrogen')) {
+                let mappedModel = 'gemini-4-hydrogen';
+                if (cleanRequested.includes('4-hydrogen')) {
                     mappedModel = 'gemini-4-hydrogen';
+                } else if (cleanRequested.includes('4-neon')) {
+                    mappedModel = 'gemini-4-neon';
                 } else if (cleanRequested.includes('3.8')) {
                     mappedModel = 'gemini-3.8-flash';
                 } else if (cleanRequested.includes('3.1-pro') || cleanRequested.includes('3.1')) {
-                    mappedModel = 'gemini-3.1-pro-preview';
-                } else if (cleanRequested.includes('3.5-flash') || cleanRequested.includes('3.5')) {
-                    mappedModel = 'gemini-3.5-flash';
-                } else if (cleanRequested.includes('2.5-flash')) {
-                    mappedModel = 'gemini-2.5-flash';
+                    mappedModel = 'gemini-4-hydrogen';
+                } else if (cleanRequested.includes('3.5-flash') || cleanRequested.includes('3.5') || cleanRequested.includes('2.5-flash')) {
+                    mappedModel = 'gemini-4-hydrogen';
                 } else if (model) {
                     mappedModel = model;
                 }
@@ -2687,28 +2723,18 @@ Return ONLY valid JSON.`
                     return part;
                 });
 
-                // Vertex AI model+location attempts (new Gemini 3.8 / 4 / 2.5 API)
+                // Vertex AI model+location attempts: strictly 1) Hydrogen (us), 2) Neon (eu), 3) 3.8 Flash (global)
                 const resolveUgcLoc = (m) =>
                     m.includes('2.5') ? 'us-central1' : m.includes('neon') ? 'eu' : /hydrogen|argon|carbon/i.test(m) ? 'us' : 'global';
-                const vertexAttempts = fastProductScan
-                    ? [
-                        { model: mappedModel, location: resolveUgcLoc(mappedModel) },
-                        { model: 'gemini-3.8-flash', location: 'global' },
-                        { model: 'gemini-4-neon', location: 'eu' },
-                        { model: 'gemini-4-hydrogen', location: 'us' },
-                        { model: 'gemini-2.5-flash', location: 'global' },
-                        { model: 'gemini-2.5-flash', location: 'us-central1' },
-                    ]
-                    : [
-                        { model: mappedModel, location: resolveUgcLoc(mappedModel) },
-                        { model: 'gemini-3.8-flash', location: 'global' },
-                        { model: 'gemini-4-neon', location: 'eu' },
-                        { model: 'gemini-4-hydrogen', location: 'us' },
-                        { model: 'gemini-2.5-flash', location: 'global' },
-                        { model: 'gemini-2.5-flash', location: 'us-central1' },
-                        { model: 'gemini-3.1-pro-preview', location: 'global' },
-                        { model: 'gemini-3.5-flash', location: 'global' },
-                    ];
+                const vertexAttempts = [
+                    { model: 'gemini-4-hydrogen', location: 'us' },
+                    { model: 'gemini-4-neon', location: 'eu' },
+                    { model: 'gemini-3.8-flash', location: 'global' },
+                    ...(mappedModel && !['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'].includes(mappedModel)
+                        ? [{ model: mappedModel, location: resolveUgcLoc(mappedModel) }]
+                        : []),
+                    { model: 'gemini-2.5-flash', location: 'us-central1' },
+                ];
 
                 // Deduplicate model+location pairs while preserving order
                 const seenVertexAttempts = new Set();
@@ -2757,13 +2783,16 @@ Return ONLY valid JSON.`
 
                     try {
                         console.log(`[UGC AI API] Attempting Vertex generation: model=${candidateModel}, location=${targetLocation}`);
+                        const isGemini4 = /hydrogen|neon|argon|carbon/i.test(candidateModel);
+                        const mergedConfig = {
+                            ...(generationConfig ? generationConfig : {}),
+                            ...(isGemini4 && !generationConfig?.thinkingConfig ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
+                        };
                         const payload = {
                             model: candidateModel,
-                            contents: [{ role: 'user', parts: formattedParts }]
+                            contents: [{ role: 'user', parts: formattedParts }],
+                            ...(Object.keys(mergedConfig).length > 0 ? { config: mergedConfig } : {}),
                         };
-                        if (generationConfig) {
-                            payload.config = generationConfig;
-                        }
                         const result = await targetClient.models.generateContent(payload);
                         const txt = extractTextFromSdk(result);
                         if (txt && txt.trim()) {
@@ -2775,13 +2804,13 @@ Return ONLY valid JSON.`
                         lastError = err;
                         console.warn(`[UGC AI API] Vertex failed (${candidateModel} @ ${targetLocation}):`, err.message);
 
-                        // Retry without strict responseSchema if schema caused the rejection
-                        if (generationConfig?.responseSchema && String(err?.message || '').toLowerCase().includes('schema')) {
+                        // Retry without strict responseSchema or thinkingConfig if schema/config caused the rejection
+                        if (generationConfig?.responseSchema || /schema|thinking/i.test(String(err?.message || ''))) {
                             try {
                                 const fallbackPayload = {
                                     model: candidateModel,
                                     contents: [{ role: 'user', parts: formattedParts }],
-                                    config: generationConfig.responseMimeType ? { responseMimeType: generationConfig.responseMimeType } : undefined,
+                                    config: generationConfig?.responseMimeType ? { responseMimeType: generationConfig.responseMimeType } : undefined,
                                 };
                                 const resFallback = await targetClient.models.generateContent(fallbackPayload);
                                 const fbText = extractTextFromSdk(resFallback);
@@ -2933,7 +2962,7 @@ Return ONLY valid JSON.`
             const { prompt, model, responseSchema, userId, parts } = req.body;
             if (!prompt && !parts) return res.status(400).json({ error: 'prompt or parts is required' });
 
-            const selectedModel = model || 'gemini-2.5-flash';
+            const selectedModel = model || 'gemini-4-hydrogen';
             console.log(`[UGC-TEXT] Server-side text generation — requested model: ${selectedModel}`);
 
             const apiKey = await resolveGoogleApiKey(req, userId, true);
@@ -2945,68 +2974,72 @@ Return ONLY valid JSON.`
                 config.responseSchema = responseSchema;
             }
 
-            const candidateModels = Array.from(new Set([
-                selectedModel,
-                'gemini-2.5-flash',
-                'gemini-2.5-flash-lite',
-                'gemini-3.1-pro-preview',
-                'gemini-2.0-flash'
-            ])).filter(Boolean);
+            const vertexLadder = [
+                { model: 'gemini-4-hydrogen', location: 'us' },
+                { model: 'gemini-4-neon', location: 'eu' },
+                { model: 'gemini-3.8-flash', location: 'global' },
+                { model: 'gemini-2.5-flash', location: 'us-central1' },
+            ];
 
-            const clientsToTry = [];
-            try {
-                const primaryClient = getGeminiClient(apiKey);
-                if (primaryClient) clientsToTry.push({ name: 'primary', client: primaryClient });
-            } catch (e) {
-                console.warn('[UGC-TEXT] Primary client init failed:', e.message);
+            let text = '';
+            let lastError = null;
+
+            for (const { model: candidateModel, location: targetLocation } of vertexLadder) {
+                try {
+                    const targetClient = getGeminiClient(apiKey, targetLocation);
+                    if (!targetClient) continue;
+                    const isGemini4 = /hydrogen|neon|argon|carbon/i.test(candidateModel);
+                    const reqConfig = {
+                        ...config,
+                        ...(isGemini4 && !config.thinkingConfig ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
+                    };
+                    const result = await targetClient.models.generateContent({
+                        model: candidateModel,
+                        contents: parts && Array.isArray(parts)
+                            ? [{ role: 'user', parts }]
+                            : [{ role: 'user', parts: [{ text: prompt }] }],
+                        ...(Object.keys(reqConfig).length > 0 ? { config: reqConfig } : {}),
+                    });
+                    text = extractGeminiText(result);
+                    if (text && text.trim()) {
+                        console.log(`[UGC-TEXT] ✅ Succeeded with Vertex model=${candidateModel} (${targetLocation})`);
+                        break;
+                    }
+                } catch (err) {
+                    lastError = err;
+                    console.warn(`[UGC-TEXT] Vertex failed (${candidateModel} @ ${targetLocation}):`, err.message);
+                }
             }
 
-            if (studioApiKey) {
+            const studioModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+            if (!text && studioApiKey) {
                 try {
                     const fallbackGenAI = new GoogleGenAI({ apiKey: studioApiKey });
-                    clientsToTry.push({ name: 'fallback-studio', client: fallbackGenAI });
+                    for (const candidateModel of studioModels) {
+                        try {
+                            const result = await fallbackGenAI.models.generateContent({
+                                model: candidateModel,
+                                contents: parts && Array.isArray(parts)
+                                    ? [{ role: 'user', parts }]
+                                    : [{ role: 'user', parts: [{ text: prompt }] }],
+                                config,
+                            });
+                            text = extractGeminiText(result);
+                            if (text && text.trim()) {
+                                console.log(`[UGC-TEXT] ✅ Studio fallback succeeded with model=${candidateModel}`);
+                                break;
+                            }
+                        } catch (err) {
+                            lastError = err;
+                            console.warn(`[UGC-TEXT] Studio fallback failed (${candidateModel}):`, err.message);
+                        }
+                    }
                 } catch (e) {
                     console.warn('[UGC-TEXT] Fallback GoogleGenAI client init failed:', e.message);
                 }
             }
 
-            let text = '';
-            let lastError = null;
-
-            for (const { name: clientName, client: targetClient } of clientsToTry) {
-                for (const candidateModel of candidateModels) {
-                    try {
-                        const result = await targetClient.models.generateContent({
-                            model: candidateModel,
-                            contents: parts && Array.isArray(parts)
-                                ? [{ role: 'user', parts }]
-                                : [{ role: 'user', parts: [{ text: prompt }] }],
-                            config,
-                        });
-
-                        if (result.text) {
-                            text = result.text;
-                        } else if (typeof result.text === 'function') {
-                            text = result.text();
-                        } else if (result.response && typeof result.response.text === 'function') {
-                            text = result.response.text();
-                        } else if (result.response && result.response.text) {
-                            text = result.response.text;
-                        } else if (result.candidates?.[0]?.content?.parts?.[0]?.text) {
-                            text = result.candidates[0].content.parts[0].text;
-                        }
-
-                        if (text && text.trim()) {
-                            console.log(`[UGC-TEXT] ✅ Succeeded with client=${clientName}, model=${candidateModel}`);
-                            break;
-                        }
-                    } catch (err) {
-                        lastError = err;
-                        console.warn(`[UGC-TEXT] Failed with client=${clientName}, model=${candidateModel}:`, err.message);
-                    }
-                }
-                if (text && text.trim()) break;
-            }
+            const candidateModels = studioModels;
 
             if (!text && studioApiKey) {
                 for (const candidateModel of candidateModels) {

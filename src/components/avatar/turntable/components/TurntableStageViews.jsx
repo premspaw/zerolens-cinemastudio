@@ -28,12 +28,16 @@ function EmptyStage({ activeMode }) {
   const StageIcon = modeCopy.Icon;
 
   return (
-    <div className="w-full max-w-md mx-auto flex flex-col items-center text-center px-6 py-10 font-sans">
-      <div className="size-12 rounded-2xl bg-[#141720] border border-[#D5FF40]/30 flex items-center justify-center mb-4">
+    <div className="w-full max-w-xl mx-auto flex flex-col items-center text-center px-6 py-10 font-sans">
+      <div className="size-13 rounded-2xl bg-[#141720] border border-[#D5FF40]/30 flex items-center justify-center mb-5 shadow-[0_0_24px_rgba(213,255,64,0.12)]">
         <StageIcon weight="duotone" className="size-6 text-[#D5FF40]" />
       </div>
-      <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white text-balance">{modeCopy.title}</h1>
-      <p className="mt-2 text-sm text-[#9CA3AF] leading-relaxed text-pretty">{modeCopy.subtitle}</p>
+      <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-black tracking-tight leading-[1.1] text-white text-balance">
+        {modeCopy.title}
+      </h1>
+      <p className="mt-3 max-w-md text-sm sm:text-[15px] text-[#9CA3AF] leading-relaxed text-pretty">
+        {modeCopy.subtitle}
+      </p>
     </div>
   );
 }
@@ -55,7 +59,8 @@ export default function TurntableStageViews({
   }
 
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-center overflow-hidden font-sans">
+    <div className="relative w-full h-full flex flex-col items-center justify-between overflow-hidden font-sans">
+      <div className="relative w-full flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden">
       {/* VIEW 1: 3D DECK */}
       {stageView === 'spatial' && (
         <div className="relative w-full h-full flex flex-col items-center justify-center">
@@ -195,7 +200,6 @@ export default function TurntableStageViews({
         </div>
       )}
 
-      {stageView !== 'wall' && <p className="mt-3 text-center text-[11px] text-[#7E828E] text-pretty">Your character sheet is the foundation of every video. Consistent characters make your best videos.</p>}
       {/* VIEW 2: GRID WALL */}
       {stageView === 'wall' && (
         <div className="w-full h-full p-2 sm:p-4 overflow-y-auto custom-scrollbar">
@@ -251,7 +255,6 @@ export default function TurntableStageViews({
               </div>
             ))}
           </div>
-          <p className="mt-3 text-center text-[11px] text-[#7E828E] text-pretty">Your character sheet is the foundation of every video. Consistent characters make your best videos.</p>
         </div>
       )}
 
@@ -306,6 +309,19 @@ export default function TurntableStageViews({
           )}
         </div>
       )}
+      </div>
+
+      {/* GALLERY FOOTER NOTE */}
+      <div className="w-full shrink-0 px-3 pt-2 pb-1 flex justify-center">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#10131C]/90 border border-white/[0.08] text-[11px] text-[#9CA3AF]">
+          <span className="px-1.5 py-0.5 rounded-md bg-[#D5FF40]/15 text-[#D5FF40] text-[10px] font-bold uppercase tracking-wider shrink-0">
+            Note
+          </span>
+          <span className="text-pretty">
+            Make your best assets here to create your best videos — every saved sheet keeps your look consistent in every shot.
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

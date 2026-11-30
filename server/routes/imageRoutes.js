@@ -3,10 +3,12 @@ import fs from 'fs';
 import path from 'path';
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
+import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
     const utilityAuth = createUtilityAuth(deps.requireAuth);
+    const activeImageQueue = deps.imageGenerationQueue || defaultImageGenerationQueue;
     const {
         consumeCredits,
         claimOrCreateSpend,
@@ -21,7 +23,8 @@ export default function createRouter(deps) {
         VERTEX_PROJECT_ID,
         VERTEX_LOCATION,
         storageService,
-        uploadImageToSupabase
+        uploadImageToSupabase,
+        fetchAllowedProxyResource,
     } = deps;
 
     const issueRefund = async (uid, amount, reason) => {
@@ -292,12 +295,24 @@ export default function createRouter(deps) {
             });
 
             try {
-                if (modelLower.includes('gpt') || modelLower.includes('sunburst') || modelLower.includes('flare') || modelLower.includes('dall') || modelLower.includes('openai')) {
-                    return await handleOpenAI(req, guardedRes);
-                }
-                return await handleGoogle(req, guardedRes);
+                return await activeImageQueue.run(
+                    async () => {
+                        if (modelLower.includes('gpt') || modelLower.includes('sunburst') || modelLower.includes('flare') || modelLower.includes('dall') || modelLower.includes('openai')) {
+                            return await handleOpenAI(req, guardedRes);
+                        }
+                        return await handleGoogle(req, guardedRes);
+                    },
+                    {
+                        userId: targetUserId,
+                        label: `generate-image:${modelLower || 'default'}`,
+                        signal: routeController.signal,
+                    }
+                );
             } catch (handlerErr) {
                 await ensureRefundOnFailure();
+                if (handlerErr?.retryAfter && !res.headersSent) {
+                    res.setHeader('Retry-After', String(handlerErr.retryAfter));
+                }
                 if (timedOut && !res.headersSent) {
                     settled = true;
                     return res.status(504).json({
@@ -324,6 +339,32 @@ export default function createRouter(deps) {
     router.post('/edit-image', async (req, res) => {
         let targetUserId = null;
         let editCreditsCharged = 0;
+        let editRefundedOnce = false;
+        let editSettled = false;
+        const editController = new AbortController();
+        let editTimedOut = false;
+        const editTimeoutHandle = setTimeout(() => {
+            editTimedOut = true;
+            editController.abort(new Error('Image edit timed out after 150s'));
+        }, 150000);
+
+        const ensureEditRefund = async () => {
+            if (editRefundedOnce || editCreditsCharged <= 0 || !targetUserId) return;
+            editRefundedOnce = true;
+            const amount = editCreditsCharged;
+            editCreditsCharged = 0;
+            await issueRefund(targetUserId, amount, 'image_inpaint_refund');
+        };
+
+        const onEditClientClose = () => {
+            if (!editSettled && !res.writableFinished) {
+                console.warn(`[Inpaint] Client disconnected/cancelled before completion for user ${targetUserId}`);
+                editController.abort(new Error('Client cancelled image edit'));
+                ensureEditRefund().catch(() => {});
+            }
+        };
+        res.on('close', onEditClientClose);
+
         try {
             let user;
             try {
@@ -378,7 +419,13 @@ export default function createRouter(deps) {
             const toBuffer = async (str) => {
                 if (!str) return null;
                 if (str.startsWith('http://') || str.startsWith('https://')) {
-                    const response = await fetch(str);
+                    if (typeof fetchAllowedProxyResource === 'function') {
+                        const { buffer: safeBuf } = await fetchAllowedProxyResource(str, {
+                            maxBytes: 25 * 1024 * 1024,
+                        });
+                        return safeBuf;
+                    }
+                    const response = await fetch(str, { signal: editController.signal });
                     if (!response.ok) {
                         throw new Error(`Failed to fetch remote image from URL: ${str}`);
                     }
@@ -394,238 +441,269 @@ export default function createRouter(deps) {
                 return Buffer.from(str, 'base64');
             };
 
-            const imageBuffer = await toBuffer(imageBase64);
-            const maskBuffer = await toBuffer(maskBase64);
+            const r2Url = await activeImageQueue.run(
+                async () => {
+                    const imageBuffer = await toBuffer(imageBase64);
+                    const maskBuffer = await toBuffer(maskBase64);
 
-            let buffer;
+                    let buffer;
 
-            if (model === 'gemini' || model === 'nano-banana-2' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1' || model === 'gemini-3.1-flash-image-preview' || model === 'nano-banana-2-lite' || model === 'nb2-lite' || model === 'gemini-3.1-flash-lite' || model === 'gemini-3.1-flash-lite-image' || model === 'nano-banana-pro' || model === 'gemini-3-pro-image-preview' || model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image') {
-                const apiKey = await resolveGoogleApiKey(req, targetUserId, true);
-                let activeModel = 'gemini-nano-banana-2.1';
-                if (model === 'nano-banana-2-lite' || model === 'nb2-lite' || model === 'gemini-3.1-flash-lite' || model === 'gemini-3.1-flash-lite-image') {
-                    activeModel = 'gemini-3.1-flash-lite-image';
-                } else if (model === 'nano-banana-pro' || model === 'gemini-3-pro-image-preview') {
-                    activeModel = 'gemini-3-pro-image-preview';
-                } else if (model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1') {
-                    activeModel = 'gemini-nano-banana-2.1';
-                }
-
-                const parts = [
-                    {
-                        inlineData: {
-                            mimeType: 'image/png',
-                            data: imageBuffer.toString('base64')
+                    if (model === 'gemini' || model === 'nano-banana-2' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1' || model === 'gemini-3.1-flash-image-preview' || model === 'nano-banana-2-lite' || model === 'nb2-lite' || model === 'gemini-3.1-flash-lite' || model === 'gemini-3.1-flash-lite-image' || model === 'nano-banana-pro' || model === 'gemini-3-pro-image-preview' || model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image') {
+                        const apiKey = await resolveGoogleApiKey(req, targetUserId, true);
+                        let activeModel = 'gemini-nano-banana-2.1';
+                        if (model === 'nano-banana-2-lite' || model === 'nb2-lite' || model === 'gemini-3.1-flash-lite' || model === 'gemini-3.1-flash-lite-image') {
+                            activeModel = 'gemini-3.1-flash-lite-image';
+                        } else if (model === 'nano-banana-pro' || model === 'gemini-3-pro-image-preview') {
+                            activeModel = 'gemini-3-pro-image-preview';
+                        } else if (model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1') {
+                            activeModel = 'gemini-nano-banana-2.1';
                         }
-                    },
-                    {
-                        inlineData: {
-                            mimeType: 'image/png',
-                            data: maskBuffer.toString('base64')
-                        }
-                    }
-                ];
 
-                if (referenceImage) {
-                    try {
-                        console.log('[Inpaint] Downloading style/guidance reference image...');
-                        const refBuffer = await toBuffer(referenceImage);
-                        if (refBuffer) {
-                            parts.push({
+                        const parts = [
+                            {
                                 inlineData: {
                                     mimeType: 'image/png',
-                                    data: refBuffer.toString('base64')
+                                    data: imageBuffer.toString('base64')
                                 }
-                            });
-                            console.log('[Inpaint] Style reference image loaded successfully.');
-                        }
-                    } catch (refErr) {
-                        console.warn('[Inpaint] Warning: Failed to download reference image:', refErr.message);
-                    }
-                }
-
-                parts.push({
-                    text: `You are an expert image editor. Look at the base image and the mask image. Modify only the region of the base image that is highlighted in white in the mask image, according to this instruction: "${prompt}".${referenceImage ? ' Use the third provided reference image as a strong visual style, detail, and likeness guide for what to draw inside the edited area.' : ''} Keep all other parts of the image exactly the same.`
-                });
-
-                const safetySettings = [
-                    { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-                    { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-                    { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-                    { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-                ];
-
-                const requestBody = {
-                    contents: [{ role: 'user', parts }],
-                    safetySettings,
-                    generationConfig: { responseModalities: ["IMAGE"] }
-                };
-
-                let b64 = null;
-                let lastError = null;
-
-                // 1. Vertex AI Primary (global location for gemini-3.1-flash-image)
-                const token = await getVertexToken();
-                if (token || apiKey === 'VERTEX_AI_CLIENT') {
-                    try {
-                        const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${activeModel}:generateContent`;
-                        console.log(`[Inpaint] [Vertex AI PRIMARY] Calling ${vertexUrl} with active model: ${activeModel}`);
-
-                        const vResp = await fetch(vertexUrl, {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'Authorization': `Bearer ${token}`
                             },
-                            body: JSON.stringify(requestBody)
+                            {
+                                inlineData: {
+                                    mimeType: 'image/png',
+                                    data: maskBuffer.toString('base64')
+                                }
+                            }
+                        ];
+
+                        if (referenceImage) {
+                            try {
+                                console.log('[Inpaint] Downloading style/guidance reference image...');
+                                const refBuffer = await toBuffer(referenceImage);
+                                if (refBuffer) {
+                                    parts.push({
+                                        inlineData: {
+                                            mimeType: 'image/png',
+                                            data: refBuffer.toString('base64')
+                                        }
+                                    });
+                                    console.log('[Inpaint] Style reference image loaded successfully.');
+                                }
+                            } catch (refErr) {
+                                console.warn('[Inpaint] Warning: Failed to download reference image:', refErr.message);
+                            }
+                        }
+
+                        parts.push({
+                            text: `You are an expert image editor. Look at the base image and the mask image. Modify only the region of the base image that is highlighted in white in the mask image, according to this instruction: "${prompt}".${referenceImage ? ' Use the third provided reference image as a strong visual style, detail, and likeness guide for what to draw inside the edited area.' : ''} Keep all other parts of the image exactly the same.`
                         });
 
-                        const vData = await vResp.json();
-                        if (vResp.ok) {
-                            const candidate = vData.candidates?.[0];
-                            if (candidate && candidate.finishReason === 'SAFETY') {
-                                throw new Error("SAFETY_REFUSAL: The edit was blocked by safety filters.");
+                        const safetySettings = [
+                            { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+                            { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+                            { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+                            { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
+                        ];
+
+                        const requestBody = {
+                            contents: [{ role: 'user', parts }],
+                            safetySettings,
+                            generationConfig: { responseModalities: ["IMAGE"] }
+                        };
+
+                        let b64 = null;
+                        let lastError = null;
+
+                        // 1. Vertex AI Primary (global location for gemini-3.1-flash-image)
+                        const token = await getVertexToken();
+                        if (token || apiKey === 'VERTEX_AI_CLIENT') {
+                            try {
+                                const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${activeModel}:generateContent`;
+                                console.log(`[Inpaint] [Vertex AI PRIMARY] Calling ${vertexUrl} with active model: ${activeModel}`);
+
+                                const vResp = await fetch(vertexUrl, {
+                                    method: 'POST',
+                                    headers: {
+                                        'Content-Type': 'application/json',
+                                        'Authorization': `Bearer ${token}`
+                                    },
+                                    body: JSON.stringify(requestBody),
+                                    signal: editController.signal,
+                                });
+
+                                const vData = await vResp.json();
+                                if (vResp.ok) {
+                                    const candidate = vData.candidates?.[0];
+                                    if (candidate && candidate.finishReason === 'SAFETY') {
+                                        throw new Error("SAFETY_REFUSAL: The edit was blocked by safety filters.");
+                                    }
+                                    const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
+                                    if (inlineData?.data) {
+                                        b64 = inlineData.data;
+                                        console.log(`[Inpaint] [Vertex AI PRIMARY] Inpaint succeeded (${b64.length} base64 chars)`);
+                                    }
+                                } else {
+                                    const errMsg = vData.error?.message || JSON.stringify(vData.error || vData);
+                                    console.warn(`[Inpaint] [Vertex AI PRIMARY] Error (${vResp.status}):`, errMsg);
+                                    lastError = errMsg;
+                                }
+                            } catch (vErr) {
+                                if (editController.signal.aborted) throw vErr;
+                                console.warn(`[Inpaint] [Vertex AI PRIMARY] Exception:`, vErr.message);
+                                lastError = vErr.message;
                             }
-                            const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
-                            if (inlineData?.data) {
-                                b64 = inlineData.data;
-                                console.log(`[Inpaint] [Vertex AI PRIMARY] Inpaint succeeded (${b64.length} base64 chars)`);
+                        }
+
+                        // 2. Fallback to Google AI Studio REST only if Vertex failed and a valid studio key is present
+                        if (!b64 && apiKey && apiKey !== 'VERTEX_AI_CLIENT') {
+                            try {
+                                const studioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
+                                console.log(`[Inpaint] [AI Studio FALLBACK] Calling model ${activeModel} via API Key`);
+
+                                const studioResp = await fetch(studioUrl, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify(requestBody),
+                                    signal: editController.signal,
+                                });
+
+                                const sData = await studioResp.json();
+                                if (studioResp.ok) {
+                                    const candidate = sData.candidates?.[0];
+                                    if (candidate && candidate.finishReason === 'SAFETY') {
+                                        throw new Error("SAFETY_REFUSAL: The creative prompt was blocked by safety filters.");
+                                    }
+                                    const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
+                                    if (inlineData?.data) {
+                                        b64 = inlineData.data;
+                                        console.log(`[Inpaint] [AI Studio FALLBACK] Inpaint succeeded (${b64.length} base64 chars)`);
+                                    }
+                                } else {
+                                    console.warn(`[Inpaint] [AI Studio FALLBACK] Error:`, sData.error?.message);
+                                    if (!lastError) lastError = sData.error?.message;
+                                }
+                            } catch (sErr) {
+                                if (editController.signal.aborted) throw sErr;
+                                console.warn(`[Inpaint] [AI Studio FALLBACK] Exception:`, sErr.message);
+                                if (!lastError) lastError = sErr.message;
                             }
+                        }
+
+                        if (!b64) {
+                            throw new Error(lastError || "Failed to generate inpaint edit image via Vertex AI.");
+                        }
+
+                        buffer = Buffer.from(b64, 'base64');
+                    } else {
+                        // Call OpenAI Edit API
+                        const apiKey = process.env.OPENAI_API_KEY;
+                        if (!apiKey) throw new Error('OPENAI_API_KEY not configured');
+                        const { default: OpenAI, toFile } = await import('openai');
+                        const openai = new OpenAI({ apiKey });
+
+                        const targetModel = model || 'gpt-image-2';
+                        console.log(`[Inpaint] Calling OpenAI edit API with model: ${targetModel}...`);
+
+                        const imageFile = await toFile(imageBuffer, 'image.png');
+                        // OpenAI needs an RGBA mask where transparent pixels = edit region
+                        const oaiMaskBuffer = openaiMaskBase64 ? await toBuffer(openaiMaskBase64) : maskBuffer;
+                        const maskFile = await toFile(oaiMaskBuffer, 'mask.png', { type: 'image/png' });
+
+                        const imagesList = [imageFile];
+                        if (referenceImage) {
+                            try {
+                                const refBuffer = await toBuffer(referenceImage);
+                                if (refBuffer) {
+                                    const refFile = await toFile(refBuffer, 'reference.png');
+                                    imagesList.push(refFile);
+                                }
+                            } catch (refErr) {
+                                console.warn('[Inpaint] Warning: Failed to load reference image for OpenAI:', refErr.message);
+                            }
+                        }
+
+                        const isGPTImage = targetModel === 'gpt-image-2' || targetModel === 'gpt-image-1.5' || targetModel.startsWith('gpt-image');
+
+                        const response = await openai.images.edit(
+                            {
+                                model: targetModel,
+                                image: (isGPTImage && imagesList.length > 1) ? imagesList : imageFile,
+                                mask: maskFile,
+                                prompt: prompt,
+                                n: 1,
+                                // gpt-image models keep the source aspect with 'auto'; legacy models need a fixed square
+                                size: isGPTImage ? 'auto' : '1024x1024',
+                            },
+                            { signal: editController.signal }
+                        );
+
+                        const resultB64 = response.data?.[0]?.b64_json;
+                        const resultUrl = response.data?.[0]?.url;
+                        if (resultB64) {
+                            buffer = Buffer.from(resultB64, 'base64');
+                        } else if (resultUrl) {
+                            // Download image buffer from OpenAI CDN
+                            const dallEResp = await fetch(resultUrl, { signal: editController.signal });
+                            if (!dallEResp.ok) {
+                                throw new Error(`Failed to download image from OpenAI CDN: ${dallEResp.statusText}`);
+                            }
+                            buffer = await dallEResp.buffer();
                         } else {
-                            const errMsg = vData.error?.message || JSON.stringify(vData.error || vData);
-                            console.warn(`[Inpaint] [Vertex AI PRIMARY] Error (${vResp.status}):`, errMsg);
-                            lastError = errMsg;
+                            throw new Error(`${targetModel} edit API failed to return an image.`);
                         }
-                    } catch (vErr) {
-                        console.warn(`[Inpaint] [Vertex AI PRIMARY] Exception:`, vErr.message);
-                        lastError = vErr.message;
                     }
-                }
 
-                // 2. Fallback to Google AI Studio REST only if Vertex failed and a valid studio key is present
-                if (!b64 && apiKey && apiKey !== 'VERTEX_AI_CLIENT') {
-                    try {
-                        const studioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
-                        console.log(`[Inpaint] [AI Studio FALLBACK] Calling model ${activeModel} via API Key`);
-
-                        const studioResp = await fetch(studioUrl, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(requestBody)
-                        });
-
-                        const sData = await studioResp.json();
-                        if (studioResp.ok) {
-                            const candidate = sData.candidates?.[0];
-                            if (candidate && candidate.finishReason === 'SAFETY') {
-                                throw new Error("SAFETY_REFUSAL: The creative prompt was blocked by safety filters.");
-                            }
-                            const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
-                            if (inlineData?.data) {
-                                b64 = inlineData.data;
-                                console.log(`[Inpaint] [AI Studio FALLBACK] Inpaint succeeded (${b64.length} base64 chars)`);
-                            }
-                        } else {
-                            console.warn(`[Inpaint] [AI Studio FALLBACK] Error:`, sData.error?.message);
-                            if (!lastError) lastError = sData.error?.message;
-                        }
-                    } catch (sErr) {
-                        console.warn(`[Inpaint] [AI Studio FALLBACK] Exception:`, sErr.message);
-                        if (!lastError) lastError = sErr.message;
+                    // Save per-user to Cloudflare R2 under users/<userId>/edits/
+                    if (typeof uploadImageToSupabase === 'function') {
+                        return await uploadImageToSupabase(
+                            buffer,
+                            targetUserId,
+                            'image/png',
+                            undefined,
+                            'edits',
+                            '1:1',
+                            prompt || '',
+                            model || 'inpaint'
+                        );
                     }
+                    const { v4: uuidv4 } = await import('uuid');
+                    const uuid = uuidv4();
+                    const cleanUid = String(targetUserId).trim().replace(/[^a-zA-Z0-9_-]/g, '');
+                    const outputFileName = `users/${cleanUid}/edits/${uuid}.png`;
+                    console.log(`[Inpaint] Transferring edited image to Cloudflare R2: ${outputFileName}`);
+                    const activeStorage = storageService || await import('../../services/storageService.js');
+                    return await activeStorage.uploadToGCS(buffer, outputFileName, 'image/png');
+                },
+                {
+                    userId: targetUserId,
+                    label: `edit-image:${mLower || 'default'}`,
+                    signal: editController.signal,
                 }
+            );
 
-                if (!b64) {
-                    throw new Error(lastError || "Failed to generate inpaint edit image via Vertex AI.");
-                }
-
-                buffer = Buffer.from(b64, 'base64');
-            } else {
-                // Call OpenAI Edit API
-                const apiKey = process.env.OPENAI_API_KEY;
-                if (!apiKey) throw new Error('OPENAI_API_KEY not configured');
-                const { default: OpenAI, toFile } = await import('openai');
-                const openai = new OpenAI({ apiKey });
-
-                const targetModel = model || 'gpt-image-2';
-                console.log(`[Inpaint] Calling OpenAI edit API with model: ${targetModel}...`);
-
-                const imageFile = await toFile(imageBuffer, 'image.png');
-                // OpenAI needs an RGBA mask where transparent pixels = edit region
-                const oaiMaskBuffer = openaiMaskBase64 ? await toBuffer(openaiMaskBase64) : maskBuffer;
-                const maskFile = await toFile(oaiMaskBuffer, 'mask.png', { type: 'image/png' });
-
-                const imagesList = [imageFile];
-                if (referenceImage) {
-                    try {
-                        const refBuffer = await toBuffer(referenceImage);
-                        if (refBuffer) {
-                            const refFile = await toFile(refBuffer, 'reference.png');
-                            imagesList.push(refFile);
-                        }
-                    } catch (refErr) {
-                        console.warn('[Inpaint] Warning: Failed to load reference image for OpenAI:', refErr.message);
-                    }
-                }
-
-                const isGPTImage = targetModel === 'gpt-image-2' || targetModel === 'gpt-image-1.5' || targetModel.startsWith('gpt-image');
-
-                const response = await openai.images.edit({
-                    model: targetModel,
-                    image: (isGPTImage && imagesList.length > 1) ? imagesList : imageFile,
-                    mask: maskFile,
-                    prompt: prompt,
-                    n: 1,
-                    // gpt-image models keep the source aspect with 'auto'; legacy models need a fixed square
-                    size: isGPTImage ? 'auto' : '1024x1024',
-                });
-
-                const resultB64 = response.data?.[0]?.b64_json;
-                const resultUrl = response.data?.[0]?.url;
-                if (resultB64) {
-                    buffer = Buffer.from(resultB64, 'base64');
-                } else if (resultUrl) {
-                    // Download image buffer from OpenAI CDN
-                    const dallEResp = await fetch(resultUrl);
-                    if (!dallEResp.ok) {
-                        throw new Error(`Failed to download image from OpenAI CDN: ${dallEResp.statusText}`);
-                    }
-                    buffer = await dallEResp.buffer();
-                } else {
-                    throw new Error(`${targetModel} edit API failed to return an image.`);
-                }
-            }
-
-            // Save per-user to Cloudflare R2 under users/<userId>/edits/
-            let r2Url;
-            if (typeof uploadImageToSupabase === 'function') {
-                r2Url = await uploadImageToSupabase(
-                    buffer,
-                    targetUserId,
-                    'image/png',
-                    undefined,
-                    'edits',
-                    '1:1',
-                    prompt || '',
-                    model || 'inpaint'
-                );
-            } else {
-                const { v4: uuidv4 } = await import('uuid');
-                const uuid = uuidv4();
-                const cleanUid = String(targetUserId).trim().replace(/[^a-zA-Z0-9_-]/g, '');
-                const outputFileName = `users/${cleanUid}/edits/${uuid}.png`;
-                console.log(`[Inpaint] Transferring edited image to Cloudflare R2: ${outputFileName}`);
-                const activeStorage = storageService || await import('../../services/storageService.js');
-                r2Url = await activeStorage.uploadToGCS(buffer, outputFileName, 'image/png');
-            }
-
+            editSettled = true;
             editCreditsCharged = 0;
-            res.json({ url: r2Url });
-        } catch (error) {
-            console.error('Edit Image Error:', error);
-            if (editCreditsCharged > 0 && targetUserId) {
-                await issueRefund(targetUserId, editCreditsCharged, 'image_inpaint_refund');
+            if (!res.headersSent) {
+                res.json({ url: r2Url });
             }
-            res.status(error.status || 500).json({ error: error.message });
+        } catch (error) {
+            console.error('Edit Image Error:', error.message);
+            await ensureEditRefund();
+            if (error?.retryAfter && !res.headersSent) {
+                res.setHeader('Retry-After', String(error.retryAfter));
+            }
+            if (editTimedOut && !res.headersSent) {
+                editSettled = true;
+                return res.status(504).json({
+                    error: 'Image edit timed out. Your Shorts credits were refunded automatically — please retry.',
+                    code: 'generation_timeout',
+                });
+            }
+            if (!res.headersSent) {
+                editSettled = true;
+                res.status(error.status || 500).json({ error: error.message });
+            }
+        } finally {
+            clearTimeout(editTimeoutHandle);
+            res.off('close', onEditClientClose);
         }
     });
 

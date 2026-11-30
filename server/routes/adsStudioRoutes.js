@@ -3,10 +3,12 @@ import {createUtilityAuth} from '../utils/utilityAuth.js';
 import { createHiggsfieldClient } from '@higgsfield/client/v2';
 import fetch from 'node-fetch';
 import multer from 'multer';
+import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
 
 export default function createAdsStudioRouter(deps) {
     const router = express.Router();
     const authenticate=createUtilityAuth(deps.requireAuth);
+    const activeImageQueue = deps.imageGenerationQueue || defaultImageGenerationQueue;
     const {
         requireAuth,
         claimOrCreateSpend,
@@ -137,12 +139,47 @@ export default function createAdsStudioRouter(deps) {
         const totalCredits = (costPerAd + extraReferenceImageCredits) * safeBatchSize;
 
         let spendSuccess = false;
+        let refundedOnce = false;
+        let settled = false;
+        const routeController = new AbortController();
+        let timedOut = false;
+        const hardTimeoutMs = Math.min(360000, 150000 * safeBatchSize);
+        const timeoutHandle = setTimeout(() => {
+            timedOut = true;
+            routeController.abort(new Error(`Ads Studio generation timed out after ${Math.round(hardTimeoutMs / 1000)}s`));
+        }, hardTimeoutMs);
+
+        const ensureAdsRefund = async () => {
+            if (refundedOnce || !spendSuccess || !userId || userId === 'anonymous') return;
+            refundedOnce = true;
+            try {
+                if (typeof refundCredits === 'function') {
+                    await refundCredits(userId, totalCredits, `ads_studio_${engineLower}_refund`);
+                } else if (typeof consumeCredits === 'function') {
+                    await consumeCredits(userId, -totalCredits, `ads_studio_${engineLower}_refund`);
+                }
+            } catch (refundErr) {
+                console.warn('[ADS-STUDIO] Credit refund warning:', refundErr.message);
+            }
+        };
+
+        const onClientClose = () => {
+            if (!settled && !res.writableFinished) {
+                console.warn(`[ADS-STUDIO] Client disconnected/cancelled before completion for user ${userId}`);
+                routeController.abort(new Error('Client cancelled ads generation'));
+                ensureAdsRefund().catch(() => {});
+            }
+        };
+        res.on('close', onClientClose);
+
         try {
             if (userId && userId !== 'anonymous' && claimOrCreateSpend) {
                 await claimOrCreateSpend(userId, totalCredits, `ads_studio_${engineLower}`);
                 spendSuccess = true;
             }
         } catch (credErr) {
+            clearTimeout(timeoutHandle);
+            res.off('close', onClientClose);
             return res.status(402).json({
                 error: credErr.message || `Insufficient Shorts! You need ${totalCredits}⚡ credits to generate ${safeBatchSize} ad creative(s).`
             });
@@ -175,11 +212,18 @@ export default function createAdsStudioRouter(deps) {
                     image_urls: Array.isArray(image_urls) ? image_urls : []
                 };
 
-                const hfResult = await client.subscribe(
-                    'higgsfield/ads-studio/v1.0',
+                const hfResult = await activeImageQueue.run(
+                    () => client.subscribe(
+                        'higgsfield/ads-studio/v1.0',
+                        {
+                            input: inputPayload,
+                            withPolling: Boolean(sync)
+                        }
+                    ),
                     {
-                        input: inputPayload,
-                        withPolling: Boolean(sync)
+                        userId,
+                        label: 'ads-studio:higgsfield',
+                        signal: routeController.signal,
                     }
                 );
 
@@ -192,6 +236,7 @@ export default function createAdsStudioRouter(deps) {
 
                 // If async requested and still queued/in_progress
                 if (!sync && (hfResult.status === 'queued' || hfResult.status === 'in_progress')) {
+                    settled = true;
                     return res.json({
                         success: true,
                         status: hfResult.status,
@@ -210,6 +255,7 @@ export default function createAdsStudioRouter(deps) {
                     engine: 'higgsfield/ads-studio/v1.0'
                 }));
 
+                settled = true;
                 return res.json({
                     success: true,
                     status: 'completed',
@@ -239,9 +285,10 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                 const generatedImages = [];
                 const targetModel = engineLower.includes('flare') ? 'gpt-image-2.6-flare' : 'gpt-image-2.6-sunburst';
 
-                // Generate batch
+                // Generate batch through bounded concurrency queue
                 for (let i = 0; i < safeBatchSize; i++) {
                     const mockReq = {
+                        _generationSignal: routeController.signal,
                         body: {
                             model: targetModel,
                             prompt: enhancedAdPrompt + (safeBatchSize > 1 ? ` (Creative Variation ${i + 1})` : ''),
@@ -266,7 +313,14 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                         headersSent: false
                     };
 
-                    await handleOpenAI(mockReq, mockRes);
+                    await activeImageQueue.run(
+                        () => handleOpenAI(mockReq, mockRes),
+                        {
+                            userId,
+                            label: `ads-studio:${targetModel}:${i + 1}`,
+                            signal: routeController.signal,
+                        }
+                    );
 
                     if (candidateUrl) {
                         generatedImages.push({
@@ -284,6 +338,7 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                     throw new Error("No ad creatives were returned by the AI engine.");
                 }
 
+                settled = true;
                 return res.json({
                     success: true,
                     status: 'completed',
@@ -310,43 +365,67 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                 }
 
                 const isNB2 = engineLower === 'nano-banana-2' || engineLower === 'nb2';
-                const mockReq = {
-                    body: {
-                        model: isNB2 ? 'nano-banana-2' : 'gemini-3-pro-image-preview',
-                        prompt: enhancedAdPrompt,
-                        aspect_ratio: googleRatio,
-                        quality: isNB2 ? 'medium' : '4K',
-                        imageSize: isNB2 ? '2K' : '4K',
-                        resolution: isNB2 ? '2K' : '4K',
-                        userId,
-                        folder: 'marketing-ads',
-                        referenceImages: image_urls
+                const generatedImages = [];
+
+                for (let i = 0; i < safeBatchSize; i++) {
+                    const mockReq = {
+                        _generationSignal: routeController.signal,
+                        body: {
+                            model: isNB2 ? 'nano-banana-2' : 'gemini-3-pro-image-preview',
+                            prompt: enhancedAdPrompt + (safeBatchSize > 1 ? ` (Creative Variation ${i + 1})` : ''),
+                            aspect_ratio: googleRatio,
+                            quality: isNB2 ? 'medium' : '4K',
+                            imageSize: isNB2 ? '2K' : '4K',
+                            resolution: isNB2 ? '2K' : '4K',
+                            userId,
+                            folder: 'marketing-ads',
+                            referenceImages: image_urls
+                        }
+                    };
+
+                    let candidateUrl = null;
+                    let genError = null;
+                    const mockRes = {
+                        json: (d) => {
+                            if (d.url) candidateUrl = d.url;
+                            if (d.error) genError = d.error;
+                            return d;
+                        },
+                        status: () => mockRes,
+                        headersSent: false
+                    };
+
+                    await activeImageQueue.run(
+                        () => handleGoogle(mockReq, mockRes),
+                        {
+                            userId,
+                            label: `ads-studio:google:${i + 1}`,
+                            signal: routeController.signal,
+                        }
+                    );
+
+                    if (candidateUrl) {
+                        generatedImages.push({
+                            url: candidateUrl,
+                            aspect_ratio,
+                            batch_index: i + 1,
+                            engine: isNB2 ? 'nano-banana-2' : 'nano-banana-pro',
+                        });
+                    } else if (genError) {
+                        throw new Error(genError);
                     }
-                };
-
-                let candidateUrl = null;
-                let genError = null;
-                const mockRes = {
-                    json: (d) => {
-                        if (d.url) candidateUrl = d.url;
-                        if (d.error) genError = d.error;
-                        return d;
-                    },
-                    status: () => mockRes,
-                    headersSent: false
-                };
-
-                await handleGoogle(mockReq, mockRes);
-
-                if (!candidateUrl) {
-                    throw new Error(genError || "Nano Banana generation returned no URL.");
                 }
 
+                if (generatedImages.length === 0) {
+                    throw new Error("Nano Banana generation returned no URL.");
+                }
+
+                settled = true;
                 return res.json({
                     success: true,
                     status: 'completed',
-                    images: [{ url: candidateUrl, aspect_ratio, batch_index: 1, engine: 'nano-banana-pro' }],
-                    engine: 'nano-banana-pro',
+                    images: generatedImages,
+                    engine: isNB2 ? 'nano-banana-2' : 'nano-banana-pro',
                     creditsDeducted: totalCredits
                 });
             }
@@ -355,23 +434,27 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
 
         } catch (error) {
             console.error('[ADS-STUDIO] Generation failed:', error.message);
+            await ensureAdsRefund();
 
-            // Refund credits if deducted
-            if (spendSuccess && userId && userId !== 'anonymous') {
-                try {
-                    if (typeof refundCredits === 'function') {
-                        await refundCredits(userId, totalCredits, `ads_studio_${engineLower}_refund`);
-                    } else if (typeof consumeCredits === 'function') {
-                        await consumeCredits(userId, -totalCredits, `ads_studio_${engineLower}_refund`);
-                    }
-                } catch (refundErr) {
-                    console.warn('[ADS-STUDIO] Credit refund warning:', refundErr.message);
-                }
+            if (error?.retryAfter && !res.headersSent) {
+                res.setHeader('Retry-After', String(error.retryAfter));
             }
-
-            return res.status(500).json({
-                error: error.message || 'Ads Studio generation failed.'
-            });
+            if (timedOut && !res.headersSent) {
+                settled = true;
+                return res.status(504).json({
+                    error: 'Ads generation timed out. Your Shorts credits were refunded automatically — please retry.',
+                    code: 'generation_timeout',
+                });
+            }
+            if (!res.headersSent) {
+                settled = true;
+                return res.status(error.status || 500).json({
+                    error: error.message || 'Ads Studio generation failed.'
+                });
+            }
+        } finally {
+            clearTimeout(timeoutHandle);
+            res.off('close', onClientClose);
         }
     });
 

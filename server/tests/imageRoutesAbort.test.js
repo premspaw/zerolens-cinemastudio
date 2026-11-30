@@ -4,6 +4,7 @@ import express from 'express';
 import http from 'node:http';
 import createImageRouter from '../routes/imageRoutes.js';
 import { createImageGenerationService } from '../services/imageGenerationService.js';
+import { ImageGenerationQueue } from '../lib/imageGenerationQueue.js';
 
 function startTestServer(router) {
     const app = express();
@@ -190,4 +191,57 @@ test('imageGenerationService strips Vertex-only fields for AI Studio and exits e
     await svc.handleGoogle({ _generationSignal: ac.signal, body: { model: 'nano-banana-2', prompt: 'hi' } }, mockRes);
     assert.equal(capturedStatus, 499);
     assert.equal(capturedBody?.code, 'generation_cancelled');
+});
+
+test('ImageGenerationQueue enforces per-user concurrency, fair scheduling, cancel-in-queue eviction, and 429 backpressure', async () => {
+    const queue = new ImageGenerationQueue({
+        maxConcurrent: 2,
+        maxPerUser: 1,
+        maxWaiting: 1,
+        waitTimeoutMs: 5000,
+    });
+
+    let releaseU1First;
+    const u1FirstGate = new Promise((r) => { releaseU1First = r; });
+    const started = [];
+
+    const p1 = queue.run(async () => {
+        started.push('u1-1');
+        await u1FirstGate;
+        return 'ok-1';
+    }, { userId: 'u1' });
+
+    // u1 second request must wait (maxPerUser = 1) even though maxConcurrent = 2
+    const cancelAc = new AbortController();
+    const p2 = queue.run(async () => {
+        started.push('u1-2');
+        return 'ok-2';
+    }, { userId: 'u1', signal: cancelAc.signal });
+
+    // u2 first request runs immediately in the 2nd global slot (fairness!)
+    const p3 = queue.run(async () => {
+        started.push('u2-1');
+        return 'ok-3';
+    }, { userId: 'u2' });
+
+    await p3;
+    assert.deepEqual(started, ['u1-1', 'u2-1']);
+    assert.equal(queue.getStats().waiting, 1);
+
+    // Queue is at maxWaiting=1 -> another u1 request gets 429 queue_full
+    await assert.rejects(
+        () => queue.run(async () => 'should-not-run', { userId: 'u1' }),
+        (err) => err.status === 429 && err.code === 'queue_full'
+    );
+
+    // Cancelling p2 while queued immediately evicts it without running
+    cancelAc.abort();
+    await assert.rejects(() => p2, (err) => err.status === 499 && err.code === 'generation_cancelled');
+    assert.equal(queue.getStats().waiting, 0);
+    assert.equal(queue.getStats().cancelledInQueue, 1);
+
+    releaseU1First();
+    assert.equal(await p1, 'ok-1');
+    assert.equal(queue.getStats().active, 0);
+    assert.equal(queue.getStats().completed, 2);
 });
