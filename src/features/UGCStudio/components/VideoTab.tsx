@@ -503,36 +503,58 @@ export default function VideoTab() {
             )}
           </div>
 
-          {/* Attached Reference Images Row */}
+          {/* Attached Start Frame & Reference Images Row */}
           {(() => {
-            const refs = isMultiRef && splitScenes.length > 0
+            const activeSceneRefList = splitScenes.length > 0
               ? (splitScenes[activeSplitTab]?.refImages || (splitScenes[activeSplitTab]?.refImage ? [splitScenes[activeSplitTab].refImage] : []))
-              : combinedExtraRefs;
+              : [];
+            const refs = Array.from(
+              new Set([
+                ...(attachedRefImage ? [attachedRefImage] : []),
+                ...combinedExtraRefs,
+                ...(!isMultiRef ? activeSceneRefList : []),
+              ].filter((u): u is string => Boolean(u)))
+            );
 
-            if (isMultiRef || !refs || refs.length === 0) return null;
+            if (!refs || refs.length === 0) return null;
+
+            const lockedStartUrl = attachedRefImage || (splitScenes.length > 0 ? splitScenes[0]?.refImage : null) || null;
 
             return (
               <div className="flex flex-wrap gap-2 items-center px-3 py-1.5 bg-white/[0.02] border-t border-white/[0.06]">
-                <span className="text-[10.5px] font-semibold tabular-nums text-neutral-400 mr-0.5">
-                  Refs ({totalGlobalRefs}/{activeMaxRefs})
+                <span className="text-[10.5px] font-semibold tabular-nums text-neutral-300 mr-0.5">
+                  {lockedStartUrl ? 'Start Frame & Refs' : `Refs (${totalGlobalRefs}/${activeMaxRefs})`}
                 </span>
                 {refs.map((refUrl, idx) => {
+                  const isStart = Boolean(lockedStartUrl && refUrl === lockedStartUrl && idx === 0);
                   const slotNum = baseSlotCount + idx + 1;
                   return (
                     <div key={`${refUrl.slice(0, 40)}_${idx}`} className="relative group/att">
                       <img
                         src={resolveUrl(refUrl)}
-                        alt={`ref-${slotNum}`}
-                        className="size-9 rounded-lg object-cover border border-white/[0.15]"
+                        alt={isStart ? 'Start Frame' : `ref-${slotNum}`}
+                        className={`size-9 rounded-lg object-cover border ${isStart ? 'border-[#D5FF40] ring-1 ring-[#D5FF40]/40' : 'border-white/[0.15]'}`}
                       />
-                      <span className="absolute bottom-0.5 left-0.5 rounded bg-black/80 px-1 py-0.2 font-mono text-[8px] font-bold text-[#D5FF40]">
-                        @{slotNum}
+                      <span className={`absolute bottom-0.5 left-0.5 rounded px-1 py-0.2 font-mono text-[7.5px] font-extrabold ${isStart ? 'bg-[#D5FF40] text-black' : 'bg-black/80 text-[#D5FF40]'}`}>
+                        {isStart ? 'START' : `@${slotNum}`}
                       </span>
                       <button
                         type="button"
                         onClick={() => {
-                          if (refUrl === attachedRefImage) setAttachedRefImage(null);
-                          setAttachedRefImages(prev => prev.filter(r => r !== refUrl));
+                          const nextExtras = (attachedRefImages || []).filter(r => r !== refUrl);
+                          setAttachedRefImages(nextExtras);
+                          if (refUrl === attachedRefImage) {
+                            setAttachedRefImage(nextExtras[0] || null);
+                          }
+                          if (splitScenes.length > 0) {
+                            setSplitScenes((prev: any[]) =>
+                              prev.map((s) => {
+                                const cur: string[] = s.refImages || (s.refImage ? [s.refImage] : []);
+                                const filtered = cur.filter(r => r !== refUrl);
+                                return { ...s, refImage: filtered[0] || null, refImages: filtered };
+                              })
+                            );
+                          }
                         }}
                         aria-label="Remove reference image"
                         className="absolute -top-1.5 -right-1.5 size-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-100 md:opacity-0 md:group-hover/att:opacity-100 transition-opacity shadow-md cursor-pointer"

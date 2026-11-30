@@ -219,6 +219,16 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         };
       });
     }
+    // Ensure Scene 1 inherits any Gallery "Use as Scene Ref" start frame (attachedRefImage)
+    if (attachedRefImage && scenesForGeneration.length > 0 && !scenesForGeneration[0].refImage) {
+      const existingRefs = scenesForGeneration[0].refImages || [];
+      scenesForGeneration = scenesForGeneration.map((s, idx) =>
+        idx === 0
+          ? { ...s, refImage: attachedRefImage, refImages: [attachedRefImage, ...existingRefs.filter((r: string) => r !== attachedRefImage)] }
+          : s
+      );
+    }
+
     if (scenesForGeneration.length === 0) {
       const message = 'No dialogue scenes were available to render. Check the script and try again.';
       setVideoError(message);
@@ -342,17 +352,30 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
       const clipGalleryId = runPlaceholderId;
 
       try {
+        // Resolve explicit Start Frame for Shot 1 (when user clicked "Use as Scene Ref" in Gallery or attached a scene start frame)
+        const explicitClipStartUrl = i === 0 ? (sc.refImage || attachedRefImage || '') : '';
+        let resolvedExplicitStartFrame = '';
+        if (explicitClipStartUrl && !previousClipEndFrame) {
+          try {
+            const sfBlob = await fetchImageAsBlob(explicitClipStartUrl);
+            const sfBase64 = await resizeImage(sfBlob);
+            resolvedExplicitStartFrame = `data:image/jpeg;base64,${sfBase64}`;
+          } catch (sfErr) {
+            console.warn('[UGC] Could not encode explicit start frame, continuing with scene refs:', sfErr);
+          }
+        }
+
         const imageReferences: Array<{ slot: number; tag: string; url: string }> = [];
         const isExtEngine = isExternalUgcVideoEngine(activeEngine);
         const extraSceneOrGlobalRefs = Array.from(
           new Set([
             ...(sc.refImages || (sc.refImage ? [sc.refImage] : [])),
             ...(attachedRefImages || []),
-          ].filter((u): u is string => Boolean(u)))
+          ].filter((u): u is string => Boolean(u) && u !== explicitClipStartUrl))
         );
         const maxExtraSceneSlots = isExtEngine ? 7 : 1;
         const assetsForScene = isTalkingHead
-          ? [{ slot: 0, tag: '@image1', url: sc.refImage || thGeneratedImg || characterImg?.url }]
+          ? [{ slot: 0, tag: '@image1', url: (explicitClipStartUrl ? undefined : sc.refImage) || thGeneratedImg || characterImg?.url }]
           : isMultiRef
             ? [
                 { slot: 0, tag: '@image1', url: characterImg?.url },
@@ -366,7 +389,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
               ].slice(0, isExtEngine ? 10 : 4)
             : isExtEngine && (extraSceneOrGlobalRefs.length > 0 || productImg?.url || locationImg?.url)
               ? [
-                  { slot: 0, tag: '@image1', url: sc.refImage || attachedRefImage || characterImg?.url || generatedImg },
+                  { slot: 0, tag: '@image1', url: characterImg?.url || generatedImg },
                   { slot: 1, tag: '@image2', url: productImg?.url },
                   { slot: 2, tag: '@image3', url: locationImg?.url },
                   ...extraSceneOrGlobalRefs.slice(0, 7).map((url, k) => ({
@@ -375,8 +398,9 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
                     url,
                   })),
                 ].slice(0, 10)
-              : [{ slot: 0, tag: '@image1', url: sc.refImage || attachedRefImage || characterImg?.url || generatedImg }];
+              : [{ slot: 0, tag: '@image1', url: characterImg?.url || (explicitClipStartUrl ? undefined : generatedImg) }];
         const seenSceneUrls = new Set<string>();
+        if (explicitClipStartUrl) seenSceneUrls.add(explicitClipStartUrl);
         for (const asset of assetsForScene) {
           if (!asset.url || seenSceneUrls.has(asset.url)) continue;
           seenSceneUrls.add(asset.url);
@@ -394,10 +418,9 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         const resolvedIncludeAudio = isTalkingHead ? true : includeAudio;
 
         setVideoProgressMsg(`Creator Studio is creating clip ${i + 1} of ${scenesForGeneration.length}...`);
-        // Identity/product/location refs guide the scene; they are not opening
-        // frames. Only a rendered previous clip may seed the next clip's frame.
-        // Count the ending frame inside Omni Flash's hard <=4 visual inputs budget.
-        const imageToSend = previousClipEndFrame || undefined;
+        // Seed Clip 1 from the user's explicit Gallery Start Frame if selected, and seed Clip 2+ from the prior clip's ending frame.
+        // Count the start/ending frame inside Omni Flash's hard <=4 visual inputs budget.
+        const imageToSend = previousClipEndFrame || resolvedExplicitStartFrame || undefined;
         const cappedImageReferences = imageToSend ? imageReferences.slice(0, 3) : imageReferences.slice(0, 4);
 
         const headers: any = { 'Content-Type': 'application/json' };
@@ -442,14 +465,18 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
           : '';
         const continuityInstruction = previousClipEndFrame
           ? 'Start from the supplied previous-clip final frame and continue its exact pose, hand position, product position, camera framing, and lighting without resetting.'
-          : '';
+          : resolvedExplicitStartFrame
+            ? 'START FRAME LOCK: Begin the video directly from the exact supplied start-frame image at 0.0s — preserve its exact person, outfit, product placement, background, lighting, and camera framing on frame 1, and animate naturally forward from it.'
+            : '';
         const speechTagDirective = emotionPerfNote;
         const voiceContinuityDirective = !hasSpokenLine
           ? ''
           : scenesForGeneration.length === 1
             ? `VOICE LOCK: Keep ONE single steady speaker voice, timbre, pitch, and natural pace from 0s to ${resolvedDuration}s without shifting tone or accent mid-clip. Speak the supplied dialogue once clearly from start to finish; never repeat lines. Voice style: ${voice}.${voiceStyle ? ` ${voiceStyle}` : ''}`
             : `VOICE AND SINGLE-PASS DIALOGUE LOCK: Use one consistent speaker and delivery across every clip in this ad. Keep the same vocal timbre, pitch range, accent, pronunciation, speaking pace, volume, and emotional energy; do not recast the speaker or reset the delivery at a clip boundary. Treat any attached audio only as a voice-quality reference; do not replay, quote, or imitate its words. Speak only the current clip's supplied dialogue, exactly once, from beginning to end. Never repeat a sentence or phrase to fill a pause, extend timing, or restart after a breath. Voice preference: ${voice}.${voiceStyle ? ` Analyzed delivery style: ${voiceStyle}` : ''}`;
-        const visualIntegrityDirective = 'VISUAL START AND ACTION LOCK: Begin in the live scene immediately; use any supplied identity, product, or location images only as references, never as a still-photo opening or photo-to-video reveal. Perform every planned gesture and product action once, smoothly from start to finish; do not loop, restart, or repeat a completed action. Keep one stable, natural human body throughout with no duplicated, fused, malformed, or missing limbs, hands, or fingers. Keep hand movements simple and physically plausible.';
+        const visualIntegrityDirective = imageToSend
+          ? 'VISUAL ACTION LOCK: Animate smoothly and immediately from the supplied opening frame at 0.0s with natural lifelike motion; perform every planned gesture and product action once from start to finish without looping or resetting. Keep one stable, natural human body throughout with no duplicated, fused, malformed, or missing limbs, hands, or fingers.'
+          : 'VISUAL START AND ACTION LOCK: Begin in the live scene immediately; use any supplied identity, product, or location images only as references, never as a still-photo opening or photo-to-video reveal. Perform every planned gesture and product action once, smoothly from start to finish; do not loop, restart, or repeat a completed action. Keep one stable, natural human body throughout with no duplicated, fused, malformed, or missing limbs, hands, or fingers. Keep hand movements simple and physically plausible.';
         const emotionDirective = VIDEO_STYLES[selectedVideoStyle]?.modifier
           ? `EMOTION & PERFORMANCE STYLE: ${VIDEO_STYLES[selectedVideoStyle].modifier}. Keep the creator's emotional arc, facial expressiveness, and vocal energy natural and continuous across every cut and angle.`
           : '';
@@ -475,6 +502,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
             engine: activeEngine,
             prompt: finalMotionPrompt,
             firstFrame: imageToSend,
+            lockFirstFrame: Boolean(imageToSend),
             referenceImages: imageReferences.slice(0, extMaxRefs).map(reference => reference.url),
             referenceAudios: audioToSend ? [audioToSend] : [],
             duration: resolvedDuration,

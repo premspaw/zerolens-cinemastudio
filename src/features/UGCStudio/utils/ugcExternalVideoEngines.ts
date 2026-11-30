@@ -30,6 +30,7 @@ export interface RunExternalUgcVideoParams {
   engine: string;
   prompt: string;
   firstFrame?: string;
+  lockFirstFrame?: boolean;
   referenceImages?: string[];
   referenceAudios?: string[];
   duration: number;
@@ -48,6 +49,7 @@ export async function runUgcExternalVideoEngine(params: RunExternalUgcVideoParam
     engine,
     prompt,
     firstFrame,
+    lockFirstFrame = false,
     referenceImages = [],
     referenceAudios = [],
     duration,
@@ -75,7 +77,7 @@ export async function runUgcExternalVideoEngine(params: RunExternalUgcVideoParam
 
     const allImages = Array.from(new Set([firstFrame, ...cleanRefs].filter((v): v is string => Boolean(v))));
     let mode: 'text_to_video' | 'image_to_video' | 'multi_reference' = 'text_to_video';
-    if (firstFrame && cleanRefs.length === 0 && cleanAudios.length === 0) {
+    if (firstFrame && (lockFirstFrame || (cleanRefs.length === 0 && cleanAudios.length === 0))) {
       mode = 'image_to_video';
     } else if (allImages.length > 0) {
       mode = 'multi_reference';
@@ -162,10 +164,11 @@ export async function runUgcExternalVideoEngine(params: RunExternalUgcVideoParam
   const allSeedanceImages = Array.from(
     new Set([firstFrame, ...cleanRefs].filter((v): v is string => Boolean(v)))
   ).slice(0, 10);
-  const useMultiRefSeedance = allSeedanceImages.length > 1;
-  const primarySeedanceFrame = !useMultiRefSeedance && allSeedanceImages.length === 1
-    ? allSeedanceImages[0]
-    : undefined;
+  const useLockedStartFrame = Boolean(lockFirstFrame && firstFrame);
+  const useMultiRefSeedance = !useLockedStartFrame && allSeedanceImages.length > 1;
+  const primarySeedanceFrame = useLockedStartFrame
+    ? firstFrame
+    : (!useMultiRefSeedance && allSeedanceImages.length === 1 ? allSeedanceImages[0] : undefined);
   const seedanceRefUrls = useMultiRefSeedance ? allSeedanceImages : [];
 
   const seedancePayload = {

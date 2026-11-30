@@ -148,8 +148,13 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
         ? ' Silent B-Roll / ASMR Mode: Strictly NO talking, NO speech, and NO lip movement; keep mouth closed or in a soft natural closed-lip smile whenever a face is visible.'
         : ` UGC Creator Style: The creator is in a natural, relatable environment, talking directly to the camera. Performance Style: ${VIDEO_STYLES[selectedVideoStyle]?.modifier}. The creator is speaking the script dialogue clearly with natural mouth movements. High quality facial animation. Avoid high-end commercial sets.`;
 
-      // Prioritize the specific reference image if provided (e.g. for montage clips)
-      const activeRefImg = referenceImageUrl || scenes[activeSceneIndex]?.image || (activeTab === 'talking-head' ? thGeneratedImg : generatedImg);
+      // Prioritize explicit Start Frame / Gallery Scene Ref over legacy generatedImg or character portrait
+      const explicitSceneStartFrame =
+        referenceImageUrl ||
+        attachedRefImage ||
+        (splitScenes.length > 0 ? (splitScenes[activeSplitTab]?.refImage || splitScenes[activeSplitTab]?.refImages?.[0]) : undefined) ||
+        scenes[activeSceneIndex]?.image;
+      const activeRefImg = explicitSceneStartFrame || (activeTab === 'talking-head' ? thGeneratedImg : generatedImg);
       
       let virtualCreatorPrompt = '';
       if (!activeRefImg && !characterImg && !isSilentBrollOrAsmr) {
@@ -366,6 +371,10 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
         promptText += ` CAMERA TREATMENT: ${directCameraPreset.label}. ${directCameraPreset.instruction}`;
       }
 
+      if (explicitSceneStartFrame && !isCompiledBrollMontage) {
+        promptText = `START FRAME LOCK: Begin the video directly from the exact supplied start-frame image at 0.0s — preserve its exact person, outfit, product placement, background, lighting, and camera framing on frame 1, and animate naturally forward from it. ${promptText}`;
+      }
+
       // Remove <IMAGE_REF_x> tags since Omni Flash doesn't use this syntax (preserve @image1..@image4 for B-roll multi-ref)
       const isPureCalmSfxClip =
         isSilentBrollOrAsmr ||
@@ -385,6 +394,7 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
           engine,
           prompt: cleanedMotionPrompt,
           firstFrame: imageToSend || undefined,
+          lockFirstFrame: Boolean(explicitSceneStartFrame && imageToSend),
           referenceImages: uniqueRefs,
           referenceAudios: audioToSend ? [audioToSend] : [],
           duration: resolvedDuration,

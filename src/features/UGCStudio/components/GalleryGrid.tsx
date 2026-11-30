@@ -155,6 +155,12 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
     setAttachedRefImage,
     attachedRefImages,
     setAttachedRefImages,
+    setChatTab,
+    setIsChatCollapsed,
+    videoGenMode,
+    characterImg,
+    productImg,
+    locationImg,
     setShowTemplates,
     showToast,
     activeTab,
@@ -575,10 +581,13 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                 const activeSceneRefs: string[] = splitScenes.length > 0
                   ? (splitScenes[activeSplitTab]?.refImages || (splitScenes[activeSplitTab]?.refImage ? [splitScenes[activeSplitTab].refImage as string] : []))
                   : [];
+                const isStartFrame = attachedRefImage === item.url || (splitScenes.length > 0 && splitScenes[0]?.refImage === item.url);
                 const isAttachedToActiveScene = splitScenes.length > 0 && activeSceneRefs.includes(item.url);
-                const isAttachedToGlobal = splitScenes.length === 0 && (attachedRefImages || []).includes(item.url);
-                const isAdded = isAttachedToActiveScene || isAttachedToGlobal;
-                const isFull = splitScenes.length > 0 ? activeSceneRefs.length >= 3 : (attachedRefImages || []).length >= 3;
+                const isAttachedToGlobal = (attachedRefImages || []).includes(item.url);
+                const isAdded = isStartFrame || isAttachedToActiveScene || isAttachedToGlobal;
+                const baseSlotsUsed = [characterImg, productImg, locationImg].filter(Boolean).length;
+                const maxAllowedRefs = Math.max(3, ((videoGenMode === 'magi-2' || videoGenMode === 'seedance-2.5') ? 10 : 4) - baseSlotsUsed);
+                const isFull = !isAdded && (attachedRefImages || []).length >= maxAllowedRefs;
 
                 const handleDownloadItem = async (e: React.MouseEvent) => {
                   e.stopPropagation();
@@ -632,39 +641,51 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
 
                 const handleAttachRef = (e: React.MouseEvent) => {
                   e.stopPropagation();
+                  if (isAdded) {
+                    const nextGlobal = (attachedRefImages || []).filter((r: string) => r !== item.url);
+                    setAttachedRefImages(nextGlobal);
+                    if (attachedRefImage === item.url) {
+                      setAttachedRefImage(nextGlobal[0] || null);
+                    }
+                    if (splitScenes.length > 0) {
+                      setSplitScenes((prev: any[]) =>
+                        prev.map((s) => {
+                          const currentRefs: string[] = s.refImages || (s.refImage ? [s.refImage] : []);
+                          const filtered = currentRefs.filter((r: string) => r !== item.url);
+                          return { ...s, refImage: filtered[0] || null, refImages: filtered };
+                        })
+                      );
+                    }
+                    showToast('Start frame / scene reference removed', 'info');
+                    return;
+                  }
+
+                  if (isFull) {
+                    showToast(`Max ${maxAllowedRefs} extra reference images for current model`, 'error');
+                    return;
+                  }
+
+                  // Set as the primary Start Frame (attachedRefImage) AND sync into global + active split scene refs
+                  const nextGlobal = [item.url, ...(attachedRefImages || []).filter((r: string) => r !== item.url)].slice(0, maxAllowedRefs);
+                  setAttachedRefImage(item.url);
+                  setAttachedRefImages(nextGlobal);
+
                   if (splitScenes.length > 0) {
+                    const targetIdx = activeSplitTab || 0;
                     setSplitScenes((prev: any[]) =>
                       prev.map((s, sceneIdx) => {
-                        if (sceneIdx !== activeSplitTab) return s;
+                        if (sceneIdx !== targetIdx) return s;
                         const currentRefs: string[] = s.refImages || (s.refImage ? [s.refImage] : []);
-                        let newRefs: string[];
-                        if (currentRefs.includes(item.url)) {
-                          newRefs = currentRefs.filter((r: string) => r !== item.url);
-                        } else if (currentRefs.length < 3) {
-                          newRefs = [...currentRefs, item.url];
-                        } else {
-                          showToast('Max 3 reference images per scene', 'error');
-                          return s;
-                        }
-                        return { ...s, refImage: newRefs[0] || null, refImages: newRefs };
+                        const nextSceneRefs = [item.url, ...currentRefs.filter((r: string) => r !== item.url)].slice(0, maxAllowedRefs);
+                        return { ...s, refImage: item.url, refImages: nextSceneRefs };
                       })
                     );
-                    showToast(isAdded ? 'Reference removed' : 'Image attached to active scene', isAdded ? 'info' : 'success');
-                  } else {
-                    const currentGlobalRefs = attachedRefImages || [];
-                    let newGlobalRefs: string[];
-                    if (currentGlobalRefs.includes(item.url)) {
-                      newGlobalRefs = currentGlobalRefs.filter((r: string) => r !== item.url);
-                    } else if (currentGlobalRefs.length < 3) {
-                      newGlobalRefs = [...currentGlobalRefs, item.url];
-                    } else {
-                      showToast('Max 3 reference images', 'error');
-                      return;
-                    }
-                    setAttachedRefImages(newGlobalRefs);
-                    setAttachedRefImage(newGlobalRefs[0] || null);
-                    showToast(isAttachedToGlobal ? 'Reference removed' : 'Image attached for video', isAttachedToGlobal ? 'info' : 'success');
                   }
+
+                  // Open the Video dock immediately so the user sees the locked Start Frame thumbnail
+                  setChatTab?.('video');
+                  setIsChatCollapsed?.(false);
+                  showToast('Locked as video start frame!', 'success');
                 };
 
                 return (
@@ -841,7 +862,7 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
 
                         <button
                           type="button"
-                          title={isAdded ? 'Remove reference' : isFull ? 'Max 3 refs' : 'Attach for video'}
+                          title={isAdded ? 'Remove start frame / reference' : isFull ? `Max ${maxAllowedRefs} refs` : 'Start video from this exact frame'}
                           onClick={handleAttachRef}
                           className={`w-full flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg border transition-colors text-[10px] font-medium cursor-pointer ${
                             isAdded
@@ -851,7 +872,8 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                               : 'bg-neutral-900/90 hover:bg-neutral-800 text-white border-white/20'
                           }`}
                         >
-                          <Plus className="size-3" /> {isAdded ? 'Added to Refs' : isFull ? 'Refs Full' : 'Use as Scene Ref'}
+                          {isAdded ? <Check className="size-3" /> : <Film className="size-3 text-[#c8f135]" />}
+                          <span>{isStartFrame ? 'Start Frame ✓' : isAdded ? 'Added to Refs' : isFull ? 'Refs Full' : 'Use as Scene Ref'}</span>
                         </button>
                       </div>
                     )}

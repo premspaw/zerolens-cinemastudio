@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { X, Download, Loader2 } from 'lucide-react';
+import { X, Download, Loader2, Film, Check } from 'lucide-react';
 import { useUGC } from '../../context/UGCContext';
 import { resolveUrl } from '../../../../config/apiConfig';
 
@@ -13,7 +13,21 @@ const resolveVideoUrl = (url: string): string => {
 };
 
 export default function GalleryExpandModal() {
-  const { galleryExpandItem, setGalleryExpandItem, isMobile } = useUGC();
+  const {
+    galleryExpandItem,
+    setGalleryExpandItem,
+    isMobile,
+    attachedRefImage,
+    setAttachedRefImage,
+    attachedRefImages,
+    setAttachedRefImages,
+    splitScenes,
+    setSplitScenes,
+    activeSplitTab,
+    setChatTab,
+    setIsChatCollapsed,
+    showToast,
+  } = useUGC();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isBuffering, setIsBuffering] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -100,34 +114,77 @@ export default function GalleryExpandModal() {
           />
         )}
 
-        {/* Download bar */}
-        <div className="bg-black/80 border-t border-white/10 px-4 py-3 flex items-center justify-between gap-3">
+        {/* Action & Download bar */}
+        <div className="bg-black/80 border-t border-white/10 px-4 py-3 flex items-center justify-between gap-2.5 flex-wrap">
           <span className="text-[9px] text-white/40 font-mono uppercase tracking-widest">
             {galleryExpandItem.type === 'video' ? 'MP4 Video' : 'PNG Image'}
           </span>
-          <button
-            onClick={async () => {
-              const ext = galleryExpandItem.type === 'video' ? 'mp4' : 'png';
-              try {
-                const res = await fetch(resolvedUrl);
-                const blob = await res.blob();
-                const blobUrl = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = blobUrl;
-                a.download = `ugc-${galleryExpandItem.id}.${ext}`;
-                document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                URL.revokeObjectURL(blobUrl);
-              } catch {
-                const a = document.createElement('a');
-                a.href = resolvedUrl;
-                a.download = `ugc-${galleryExpandItem.id}.${ext}`;
-                document.body.appendChild(a); a.click(); document.body.removeChild(a);
-              }
-            }}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#c8f135] text-black text-[9px] font-black uppercase tracking-widest hover:bg-[#d4f545] transition-all"
-          >
-            <Download size={12} /> Download {galleryExpandItem.type === 'video' ? 'MP4' : 'PNG'}
-          </button>
+          <div className="flex items-center gap-2 ml-auto">
+            {galleryExpandItem.type === 'image' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetUrl = galleryExpandItem.url;
+                  const alreadyStart = attachedRefImage === targetUrl;
+                  if (alreadyStart) {
+                    const next = (attachedRefImages || []).filter((r) => r !== targetUrl);
+                    setAttachedRefImages(next);
+                    setAttachedRefImage(next[0] || null);
+                    showToast?.('Start frame removed', 'info');
+                  } else {
+                    const next = [targetUrl, ...(attachedRefImages || []).filter((r) => r !== targetUrl)];
+                    setAttachedRefImage(targetUrl);
+                    setAttachedRefImages(next);
+                    if (splitScenes.length > 0) {
+                      const idx = activeSplitTab || 0;
+                      setSplitScenes((prev: any[]) =>
+                        prev.map((s, sIdx) => {
+                          if (sIdx !== idx) return s;
+                          const cur: string[] = s.refImages || (s.refImage ? [s.refImage] : []);
+                          return { ...s, refImage: targetUrl, refImages: [targetUrl, ...cur.filter((r) => r !== targetUrl)] };
+                        })
+                      );
+                    }
+                    setChatTab?.('video');
+                    setIsChatCollapsed?.(false);
+                    showToast?.('Locked as video start frame!', 'success');
+                    setGalleryExpandItem(null);
+                  }
+                }}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[10px] font-bold uppercase tracking-wider border transition-all cursor-pointer ${
+                  attachedRefImage === galleryExpandItem.url
+                    ? 'bg-[#c8f135] text-black border-[#c8f135]'
+                    : 'bg-white/[0.08] hover:bg-white/[0.15] text-white border-white/20'
+                }`}
+              >
+                {attachedRefImage === galleryExpandItem.url ? <Check size={12} /> : <Film size={12} className="text-[#c8f135]" />}
+                <span>{attachedRefImage === galleryExpandItem.url ? 'Start Frame ✓' : 'Use as Scene Ref'}</span>
+              </button>
+            )}
+            <button
+              onClick={async () => {
+                const ext = galleryExpandItem.type === 'video' ? 'mp4' : 'png';
+                try {
+                  const res = await fetch(resolvedUrl);
+                  const blob = await res.blob();
+                  const blobUrl = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = blobUrl;
+                  a.download = `ugc-${galleryExpandItem.id}.${ext}`;
+                  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                  URL.revokeObjectURL(blobUrl);
+                } catch {
+                  const a = document.createElement('a');
+                  a.href = resolvedUrl;
+                  a.download = `ugc-${galleryExpandItem.id}.${ext}`;
+                  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                }
+              }}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#c8f135] text-black text-[9px] font-black uppercase tracking-widest hover:bg-[#d4f545] transition-all cursor-pointer"
+            >
+              <Download size={12} /> Download {galleryExpandItem.type === 'video' ? 'MP4' : 'PNG'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
