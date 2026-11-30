@@ -6,22 +6,22 @@ function EmptyStage({ activeMode }) {
   const modeCopy =
     activeMode === 'location'
       ? {
-          title: '2K Location Reference',
+          title: 'Great Videos Start With a Great Location',
           subtitle:
-            'Write a scene description or paste an external prompt on the left to generate clean, text-free location frames.',
+            'Lock your setting once so every shot feels like the same place, with the same light and mood.',
           Icon: MapTrifold,
         }
       : activeMode === 'prop'
       ? {
-          title: '2K Prop Reference',
+          title: 'Consistent Props Make Believable Scenes',
           subtitle:
-            'Upload an object photo or describe any prop to generate a clean isolated studio reference.',
+            'Lock your hero objects once so they look identical in every scene.',
           Icon: Cube,
         }
       : {
-          title: '2K Character Sheet',
+          title: 'Your Best Videos Start Here',
           subtitle:
-            'Upload optional reference photos or paste a prompt on the left to generate clean, text-free character sheets.',
+            'A strong character sheet keeps the same face, outfit and look in every shot. Build it once here, and every video you make stays consistent.',
           Icon: UserFocus,
         };
 
@@ -32,7 +32,7 @@ function EmptyStage({ activeMode }) {
       <div className="size-12 rounded-2xl bg-[#141720] border border-[#D5FF40]/30 flex items-center justify-center mb-4">
         <StageIcon weight="duotone" className="size-6 text-[#D5FF40]" />
       </div>
-      <h2 className="text-xl sm:text-2xl font-bold text-white text-balance">{modeCopy.title}</h2>
+      <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white text-balance">{modeCopy.title}</h1>
       <p className="mt-2 text-sm text-[#9CA3AF] leading-relaxed text-pretty">{modeCopy.subtitle}</p>
     </div>
   );
@@ -195,6 +195,7 @@ export default function TurntableStageViews({
         </div>
       )}
 
+      {stageView !== 'wall' && <p className="mt-3 text-center text-[11px] text-[#7E828E] text-pretty">Your character sheet is the foundation of every video. Consistent characters make your best videos.</p>}
       {/* VIEW 2: GRID WALL */}
       {stageView === 'wall' && (
         <div className="w-full h-full p-2 sm:p-4 overflow-y-auto custom-scrollbar">
@@ -250,6 +251,7 @@ export default function TurntableStageViews({
               </div>
             ))}
           </div>
+          <p className="mt-3 text-center text-[11px] text-[#7E828E] text-pretty">Your character sheet is the foundation of every video. Consistent characters make your best videos.</p>
         </div>
       )}
 

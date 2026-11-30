@@ -96,6 +96,8 @@ export default function TurntableGeneratedView({
         </button>
       </div>
 
+      <p className="-mt-1 text-center text-[11px] text-[#7E828E] text-pretty">Your Best Videos Start Here. Save this sheet to keep your character consistent in every shot.</p>
+
       {showNameBar && !savedToProjectBoxOk && (
         <form
           onSubmit={handleConfirmSave}
