@@ -44,20 +44,22 @@ function getWordRange(language: string, isOmni: boolean, sceneCount: number, isM
 }
 
 // ─── TIMESTAMP HELPER ────────────────────────────────────────────────────────
-// Generates full timestamp examples for ANY scene count so the model never
-// has to infer the pattern beyond scene 2.
-function buildTimestampExamples(sceneCount: number, sceneSeconds: number, clipDurations?: number[]): string {
-  const labels = sceneCount === 1
-    ? ['HOOK / DEMO / CTA']
-    : sceneCount === 2
-      ? ['HOOK / PROBLEM', 'DEMO / PAYOFF / CTA']
-      : sceneCount === 3
-        ? ['HOOK / PROBLEM', 'PRODUCT DEMO / TURNING POINT', 'PROOF / REACTION / CTA']
-        : sceneCount === 4
-          ? ['HOOK / PROBLEM', 'DISCOVERY', 'PRODUCT DEMO', 'PROOF / REACTION / CTA']
-          : sceneCount === 5
-            ? ['HOOK / PROBLEM', 'DISCOVERY', 'PRODUCT DEMO', 'PROOF / REACTION', 'CTA']
-            : ['HOOK / PROBLEM', 'DISCOVERY', 'PRODUCT DEMO', 'PROOF / REACTION', 'OBJECTION / REASSURANCE', 'CTA'];
+// Generates full timestamp examples for ANY scene count using the selected
+// Script Format's scene labels so every format follows its own beat structure.
+function resolveFormatSceneLabel(index: number, sceneCount: number, customLabels?: [string, string, string]): string {
+  const [openLbl, midLbl, closeLbl] = customLabels || ['OPENING', 'PRODUCT DEMO', 'CLOSE / CTA'];
+  if (sceneCount === 1) return `${openLbl} → ${midLbl} → ${closeLbl}`;
+  if (index === 0) return openLbl;
+  if (index === sceneCount - 1) return closeLbl;
+  return sceneCount > 3 ? `${midLbl} ${index}` : midLbl;
+}
+
+function buildTimestampExamples(
+  sceneCount: number,
+  sceneSeconds: number,
+  clipDurations?: number[],
+  customLabels?: [string, string, string],
+): string {
   const lines: string[] = [];
   let cursor = 0;
   for (let i = 0; i < sceneCount; i++) {
@@ -67,7 +69,7 @@ function buildTimestampExamples(sceneCount: number, sceneSeconds: number, clipDu
     cursor = end;
     const startStr = `${Math.floor(start / 60)}:${String(start % 60).padStart(2, '0')}`;
     const endStr = `${Math.floor(end / 60)}:${String(end % 60).padStart(2, '0')}`;
-    const label = labels[i] ?? `CONTINUING STORY ${i + 1}`;
+    const label = resolveFormatSceneLabel(i, sceneCount, customLabels);
     lines.push(`[${startStr} - ${endStr}] ${label}: dialogue for scene ${i + 1}`);
   }
   return lines.join('\n');
@@ -146,13 +148,21 @@ export const buildScriptPrompt = (params: {
   isMultiShot?: boolean;
   clipDurations?: number[];
 }) => {
-  const toneInfo = params.SCRIPT_TONES[params.selectedScriptTone] || params.SCRIPT_TONES.viral_marketing;
+  const toneInfo = params.SCRIPT_TONES[params.selectedScriptTone]
+    || params.SCRIPT_TONES.default_product
+    || params.SCRIPT_TONES.viral_marketing;
+  const isAutoDefaultFormat = params.selectedScriptTone === 'default_product';
   const styleInfo = params.VIDEO_STYLES[params.selectedVideoStyle] || params.VIDEO_STYLES.calm;
-  const sceneStyleInfo = params.SCENE_STYLES && params.selectedSceneStyle
-    ? params.SCENE_STYLES[params.selectedSceneStyle]
+  const hasExplicitSceneStyle = Boolean(
+    params.SCENE_STYLES &&
+    params.selectedSceneStyle &&
+    params.selectedSceneStyle !== 'normal_talking' &&
+    params.SCENE_STYLES[params.selectedSceneStyle]
+  );
+  const sceneStyleInfo = hasExplicitSceneStyle
+    ? params.SCENE_STYLES[params.selectedSceneStyle!]
     : null;
 
-  const isOmni = true;
   const clipDurations = params.clipDurations && params.clipDurations.length === params.sceneCount
     ? params.clipDurations
     : Array.from({ length: params.sceneCount }, () => 15);
@@ -161,90 +171,86 @@ export const buildScriptPrompt = (params: {
     ? `${sceneSeconds} seconds each`
     : `${clipDurations.map(d => `${d}s`).join(' + ')}`;
   const wordCountConstraint = getWordRange(params.language, true, params.sceneCount, !!params.isMultiShot, clipDurations);
-  const timestampExamples = buildTimestampExamples(params.sceneCount, sceneSeconds, clipDurations);
+  const timestampExamples = buildTimestampExamples(params.sceneCount, sceneSeconds, clipDurations, toneInfo.sceneLabels);
   let exampleCursor = 0;
   const sceneArrayExample = JSON.stringify(Array.from({ length: params.sceneCount }, (_, index) => {
     const start = exampleCursor;
     const end = start + (clipDurations[index] || sceneSeconds);
     exampleCursor = end;
     const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    const label = params.sceneCount === 1
-      ? 'HOOK / DEMO / CTA'
-      : index === 0
-        ? 'HOOK / PROBLEM'
-        : index === params.sceneCount - 1
-          ? 'PROOF / REACTION / CTA'
-          : 'PRODUCT DEMO / TURNING POINT';
+    const label = resolveFormatSceneLabel(index, params.sceneCount, toneInfo.sceneLabels);
     return {
       id: String(index + 1),
       timestamp: `${formatTime(start)} - ${formatTime(end)}`,
       label,
-      dialogue: `Exact spoken words for scene ${index + 1}`,
-      visualCue: `Detailed, physically plausible UGC action and camera direction for scene ${index + 1}.`
+      dialogue: `Exact spoken words for scene ${index + 1} following the "${toneInfo.name}" format`,
+      visualCue: `Detailed, physically plausible UGC action and camera direction for scene ${index + 1} matching "${toneInfo.name}".`
     };
   }), null, 2);
 
-  return `You are a professional UGC script writer. You write exactly how real people talk on camera.
-  
+  const sceneStyleSection = sceneStyleInfo
+    ? `\n─── VISUAL BLOCKING PRESET ───
+- CAMERA / ACTION PRESET: "${sceneStyleInfo.name}" (${sceneStyleInfo.description})
+- VISUAL MODIFIER: ${sceneStyleInfo.promptModifier}
+Blend this visual framing naturally into the selected "${toneInfo.name}" script format without overriding the format's spoken narrative structure.\n`
+    : '';
+
+  const userDirectionBlock = params.userPrompt?.trim()
+    ? `\n─── USER DIRECTION / SPECIFIC BRIEF (MANDATORY) ───\n"${params.userPrompt.trim()}"\nHonor every specific instruction, angle, routine detail, problem, audience, or CTA requested above while staying inside the "${toneInfo.name}" format.\n`
+    : '';
+
+  return `You are an elite UGC creator and script director. You write natural, believable on-camera spoken scripts that strictly obey the selected Script Format.
+
+─── SELECTED SCRIPT FORMAT (TOP PRIORITY — NON-NEGOTIABLE) ───
+- FORMAT: "${toneInfo.name}" (${toneInfo.category})
+- FORMAT SUMMARY: ${toneInfo.description}
+- FORMAT BLUEPRINT: ${toneInfo.prompt}
+- OPENING RULE (0–3s): ${toneInfo.openingRule || 'Open naturally according to the format blueprint above.'}
+- SCENE-BY-SCENE BEAT ARC: ${toneInfo.beatArc || params.durationLogic}
+
+${isAutoDefaultFormat
+    ? 'Because "Default (Product Fit)" is selected, tailor the opening, pacing, and demonstration style organically to what best suits the scanned product below.'
+    : `CRITICAL FORMAT ENFORCEMENT: Do NOT fall back to a generic ad template! Every single scene's spoken dialogue and visualCue MUST clearly execute "${toneInfo.name}". For example: if "Fits My Routine" is selected, open inside a calm daily routine in present tense with ZERO manufactured problem/complaint hook; if "Problem → Fix" is selected, open immediately on the concrete everyday frustration before pivoting to the product fix; if "Creator Hook" is selected, open with a high-curiosity pattern-interrupt hook; if "Unboxing Review" is selected, open unsealing/revealing the package live.`}
+${userDirectionBlock}${sceneStyleSection}
 ${params.nicheHookContext || ''}
 
-─── STYLE PRESET RULES (MANDATORY) ───
-Your generated script (both dialogue and visual cues) MUST strictly align with the following style preset:
-- STYLE PRESET NAME: ${sceneStyleInfo ? `"${sceneStyleInfo.name}"` : 'Normal/Standard Talking'}
-- STYLE PRESET DESCRIPTION: ${sceneStyleInfo ? sceneStyleInfo.description : 'Creator talking directly to camera'}
-- PROMPT MODIFIER (for visual cue generation): ${sceneStyleInfo ? sceneStyleInfo.promptModifier : 'direct-to-camera'}
-
-Instructions for this specific style preset:
-- If it is "📦 Unboxing", the dialogue and visual cues must focus on opening the product package, unboxing, showing packaging detail, and first-time reactions.
-- If it is "👆 POV Shot", the visual cues must describe first-person perspective cuts looking down at hands demonstrating or holding the product.
-- If it is "🎥 Cinematic B-Roll", the visual cues must focus on slow-motion, detailed close-up product views with dramatic professional lighting.
-- If it is "😲 Reaction Shot", the visual cue and dialogue must be high-energy, showing extreme surprise, delight, or excitement reacting to the product.
-- If it is "🚶 Walk & Talk", the dialogue and cues must be casual, creator walking around, holding the phone, and talk vlogging.
-- Ensure the scene descriptions and dialogue feel natural to this specific style.
-
 ─── PRODUCT INTEGRATION RULES (MANDATORY) ───
-You MUST base the entire script on the scanned product details provided below:
 PRODUCT DETAILS / KNOWLEDGE:
-${params.productDetails ? params.productDetails : `No product scanned yet. Base the script on the user's input: "${params.userPrompt || 'lifestyle product'}"`}
+${params.productDetails ? params.productDetails : `No product image scanned yet. Base the product context on the user's brief: "${params.userPrompt || 'everyday lifestyle product'}"`}
 
-- Do NOT invent random unrelated products or ignore the product knowledge.
-- In spoken dialogue, reference specific benefits (e.g. key selling points), target audience, and use cases of the scanned product.
-- If the product details are present, the script must sell/discuss THIS specific product.
+- Base every product mention, benefit, and demonstration on the product details and user brief above.
+- Do NOT invent unrelated products, fake clinical statistics, fake discounts, or unverified guarantees.
+- When a format calls for a routine ("Fits My Routine") or an everyday frustration ("Problem → Fix") and the user did not specify one in their brief, derive a realistic, relatable everyday routine or everyday friction directly from this product's use cases and benefits.
 
 SCRIPT PARAMETERS:
-- TONE: ${toneInfo.name} — ${toneInfo.prompt || toneInfo}
-- PERFORMANCE STYLE: ${styleInfo.name} — ${styleInfo.modifier || styleInfo}${params.voiceStyle ? `\n- VOICE STYLE: ${params.voiceStyle}` : ''}
+- SELECTED FORMAT: ${toneInfo.name}
+- PERFORMANCE ENERGY: ${styleInfo.name} — ${styleInfo.modifier || styleInfo}${params.voiceStyle ? `\n- VOICE STYLE TO MATCH: ${params.voiceStyle}` : ''}
 - DURATION: ${params.scriptDuration} → EXACTLY ${params.sceneCount} scene(s) (${clipDurationSummary}) (${params.durationLogic})
-- LANGUAGE: ${params.language} — Write ALL dialogue in ${params.language} only.
+- LANGUAGE: ${params.language} — Write ALL spoken dialogue strictly in ${params.language}.
 ${params.strategyContext}
 
 ${VOICE_RULES_BLOCK}
 
-─── ADDITIONAL SCRIPT RULES — DIRECTOR'S PLAN:
-1. Create a specific, emotionally clear UGC story that earns attention and trust. Write for a real creator speaking to one viewer, not a narrator reading ad copy.
-2. HOOK (first 0-3 seconds): begin with a concrete tension, surprising observation, relatable frustration, unexpected comparison, or immediate visual demonstration. Make it product- and audience-specific. Keep the opening line to 4-9 spoken words when possible. Avoid generic questions, "wait", "introducing", "this product is", empty shock, and claims the brief cannot prove.
-3. STORY ARC: follow the supplied duration plan. The hook occurs only in scene one. Each next scene adds new information or advances one physical action; do not repeat the hook, reintroduce the product, or repeat benefits. Escalate from curiosity to demonstration or credible evidence, then resolve cleanly.
-4. PRODUCT TRUTH: ground every benefit in the supplied product details or user brief. Do not invent personal experience, results, ingredients, guarantees, statistics, reviews, scarcity, discounts, health claims, or booking availability. If the brief lacks evidence, keep the creator's line observational and modest.
-5. DIALOGUE: count spoken words only. ${wordCountConstraint} Prefer a shorter, memorable line over rushing. Use one clear idea per sentence, varied sentence lengths, and natural contractions; never force filler, slang, or laughter.
-6. SCENE LOCK: output exactly ${params.sceneCount} scenes with the exact 15-second time ranges below. Treat boundaries as clip edits within one continuous story, not new introductions or time jumps. Finish each clip on a complete sentence and a pose/action the next clip can continue. The final scene alone carries the CTA unless this is a 15-second ad.
-7. SCRIPT LOCK: the top-level "script" field must equal the scene dialogue joined in order, word for word. Each scene's dialogue contains only words spoken in that 15-second segment. Do not move a sentence across a boundary, duplicate a hook, or leave a sentence unfinished. The next scene must advance the previous thought naturally without restating its setup.
-8. WORD LOCK: meet the spoken-word range for every clip in rule 5. Count words per scene before returning JSON; keep the total near the stated target for ${params.sceneCount} clips. Do not include labels, timestamps, or visual directions in the count. If the line sounds rushed, simplify the wording while preserving the essential idea.
-9. VIDEO PROMPT (visualCue): write this as a complete, production-ready video-generation prompt, not a short summary or a list of ideas. Make the opening frame immediately usable: the creator is already present and naturally holding or presenting the product when that fits the product and action. Describe the creator's appearance from the supplied references, the real product and how it is held, a specific expression, natural movement that follows this scene's dialogue, framing and gentle phone-camera movement, available light, and a believable setting. Keep the creator, outfit, product, room, and screen direction consistent across scenes. Keep anatomy and object handling physically plausible and stable; no extra limbs, duplicated products, or morphing. Do not invent product details, labels, claims, dialogue, captions, or overlays. ${params.isMultiShot ? 'For the selected multi-shot style, describe two or three motivated framing changes that support the dialogue while preserving one continuous voice and action.' : 'For the normal single-clip style, direct one natural UGC performance: start with the product already visible in the opening frame, let the creator speak and demonstrate it in a relaxed way, and use only natural camera movement or a simple motivated cut. Do not force a montage or multiple-angle sequence.'} Keep spoken dialogue clear in the foreground and add only subtle, realistic sound effects synchronized to visible actions underneath it; lower effects during words. NO MUSIC, score, melody, or beat. Make the visualCue detailed enough to use directly as the video prompt, about 70-110 words per 15-second scene.
-10. STYLE: ${toneInfo.name} and ${styleInfo.name} are creative direction, not catchphrases. Ignore quoted example lines in old preset copy and create fresh wording for this product and viewer. Avoid stock slogans, repeated adjectives, unsupported testimonials, hard-sell language, and corporate CTAs. If the user requests a booking CTA, use only their real booking details.
+─── DIRECTOR'S EXECUTION RULES:
+1. STRICT FORMAT FIDELITY: The script must unmistakably read and feel like "${toneInfo.name}" from the very first spoken word to the final frame.
+2. OPENING (first 0–3 seconds): Follow "${toneInfo.name}" OPENING RULE: ${toneInfo.openingRule || toneInfo.prompt}. Keep the opening sentence crisp, natural, and immediately speakable (4–11 words).
+3. CONTINUOUS ARC ACROSS SCENES: Follow the "${toneInfo.name}" beat arc across ${params.sceneCount} scene(s). Each subsequent scene advances the thought or physical action without repeating the opener or restarting the pitch.
+4. PRODUCT TRUTH: Ground benefits in the scanned product details or user brief. Keep claims believable and specific to what the product actually does.
+5. DIALOGUE & WORD COUNT: Count spoken words only. ${wordCountConstraint} Prefer natural, unhurried spoken phrasing with contractions and varied sentence lengths.
+6. SCENE LOCK: Output EXACTLY ${params.sceneCount} scene(s) matching the time windows below (${clipDurationSummary}). Finish each clip on a complete sentence and a stable physical pose so multi-clip stitching is seamless.
+7. SCRIPT LOCK: The top-level "script" field MUST equal all scene "dialogue" strings joined in order, word for word, with no timestamps or labels inside dialogue.
+8. VIDEO PROMPT (visualCue): Write a complete 70–110 word production-ready video prompt per scene matching BOTH the spoken lines AND the "${toneInfo.name}" visual action (e.g., mid-routine setting & action for "Fits My Routine"; visible everyday friction then hands-on fix for "Problem → Fix"; live package opening for "Unboxing Review"). Keep creator appearance, outfit, product packaging, lighting, and room consistent across all scenes. ${params.isMultiShot ? 'Include 2–3 motivated camera angle cuts inside the clip while keeping one continuous voice.' : 'Use one natural handheld phone-shot take per scene with organic movement.'} Foreground clear speech with subtle diegetic product foley only; NO music.
 
-EXACT 15-SECOND SCENE PLAN:
+EXACT SCENE TIMING PLAN:
 ${timestampExamples}
-STRUCTURE FOR ${params.scriptDuration}:
+STRUCTURE FOR ${params.scriptDuration} (${toneInfo.name}):
 ${params.durationLogic}
 
-${params.trainingContent ? `TRAINING EXAMPLES FROM YOUR KNOWLEDGE BASE (style inspiration only; current duration, product facts, and script rules take priority):\n${params.trainingContent}` : ''}
+${params.trainingContent ? `UPLOADED VIRAL DNA / TRAINING EXAMPLES (adapt tone inspiration while strictly keeping "${toneInfo.name}" structure, ${params.scriptDuration} duration, and this product's facts):\n${params.trainingContent}` : ''}
 
-Write the script now. Return ONLY a valid JSON object.
-The "scenes" array MUST contain EXACTLY ${params.sceneCount} scene(s) matching the duration.
-
-Example structure (the sample array matches the requested number of 15-second scenes):
+Write the "${toneInfo.name}" script now. Return ONLY a valid JSON object with EXACTLY ${params.sceneCount} scene(s):
 {
-  "hook": "Exact opening words copied from scene 1 dialogue.",
+  "hook": "Exact opening sentence copied from scene 1 dialogue.",
   "script": "All scene dialogues joined in order, with no labels or timestamps.",
   "scenes": ${sceneArrayExample}
 }`;
@@ -257,40 +263,39 @@ export const buildRegenerateScriptPartPrompt = (params: {
   productDetails?: string;
   selectedSceneStyle?: string;
   SCENE_STYLES?: any;
+  selectedScriptTone?: string;
+  SCRIPT_TONES?: any;
   scriptModel?: 'omni';
   language?: string;
 }) => {
-  const sceneStyleInfo = params.SCENE_STYLES && params.selectedSceneStyle
+  const toneInfo = (params.SCRIPT_TONES && params.selectedScriptTone && params.SCRIPT_TONES[params.selectedScriptTone])
+    || params.SCRIPT_TONES?.default_product
+    || { name: 'Default (Product Fit)', prompt: 'Natural creator delivery matched to the product.' };
+  const sceneStyleInfo = params.SCENE_STYLES && params.selectedSceneStyle && params.selectedSceneStyle !== 'normal_talking'
     ? params.SCENE_STYLES[params.selectedSceneStyle]
     : null;
 
-  const isOmni = true;
-  const sceneSeconds = 15;
   const wordRange = getWordRange(params.language || 'English', true, 1, true);
 
-  return `You are an expert UGC video editor refining a viral script.
+  return `You are an expert UGC script director rewriting Scene ${params.idx + 1} (${params.label}).
 CURRENT FULL SCRIPT:
 ${params.script}
 
-─── STYLE & PRODUCT CONTEXT ───
-- SELECTED VIDEO STYLE PRESET: ${sceneStyleInfo ? `"${sceneStyleInfo.name}" (${sceneStyleInfo.description})` : 'Normal talking directly to camera'}
+─── MANDATORY FORMAT & PRODUCT CONTEXT ───
+- SELECTED SCRIPT FORMAT: "${toneInfo.name}" — ${toneInfo.prompt}
+${toneInfo.openingRule && params.idx === 0 ? `- SCENE 1 OPENING RULE: ${toneInfo.openingRule}` : ''}
+${sceneStyleInfo ? `- VISUAL CAMERA PRESET: "${sceneStyleInfo.name}" (${sceneStyleInfo.description})` : ''}
 - SCANNED PRODUCT DETAILS: ${params.productDetails || 'lifestyle product'}
 
 ${VOICE_RULES_BLOCK}
 
-TASK: Provide a COMPLETELY DIFFERENT and MORE COMPELLING version of the ${params.label} for Scene ${params.idx + 1}.
-The new version MUST flow seamlessly with the rest of the script and:
-1. Align perfectly with the selected style preset.
-2. Integrate details from the scanned product details above.
-3. Offer a fresh hook, different phrasing, or a new value proposition.
-4. Match the human voice and energy of the surrounding scenes — do NOT drift into ad-speak.
-
+TASK: Write a fresh, stronger version of Scene ${params.idx + 1} (${params.label}) that strictly follows the "${toneInfo.name}" format and flows seamlessly with the neighbouring scenes.
 WORD COUNT: ${wordRange}
 
 Return ONLY a valid JSON object:
 {
-  "newDialogue": "The new spoken text for this ${params.label}",
-  "newVisualCue": "A new visual action description for the video model. Incorporate visual style preset details: ${sceneStyleInfo ? sceneStyleInfo.promptModifier : 'direct-to-camera'}."
+  "newDialogue": "The new spoken text for Scene ${params.idx + 1} (${params.label}) in ${params.language || 'English'}",
+  "newVisualCue": "Complete production-ready visual action prompt matching '${toneInfo.name}'${sceneStyleInfo ? ` and ${sceneStyleInfo.promptModifier}` : ''}."
 }`;
 };
 

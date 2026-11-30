@@ -434,7 +434,7 @@ export function UGCChatDock() {
               <span className="flex items-center gap-1.5 min-w-0 truncate">
                 <SlidersHorizontal className="size-3 text-[#c8f135] shrink-0" />
                 <span className="truncate font-medium">
-                  {language} · {voice} · {scriptDuration.replace(' seconds', 's')} · {multiShotPrompt ? 'Multi-Shot' : 'Normal'}
+                  {language} · {SCRIPT_TONES[selectedScriptTone]?.name || 'Default'} · {scriptDuration.replace(' seconds', 's')} · {multiShotPrompt ? 'Multi-Shot' : 'Normal'}
                 </span>
               </span>
               <ChevronDown className={`size-3.5 text-neutral-400 shrink-0 transition-transform duration-150 ${mobileSettingsOpen ? 'rotate-180 text-[#c8f135]' : ''}`} />
@@ -460,8 +460,8 @@ export function UGCChatDock() {
                 options={Object.entries(SCRIPT_TONES).map(([key, t]: [string, any]) => ({ value: key, label: t.name, badge: t.category }))}
                 onChange={setSelectedScriptTone}
                 direction="up"
-                menuWidth={240}
-                className="min-w-[104px] md:w-[112px] shrink-0"
+                menuWidth={260}
+                className="min-w-[116px] md:w-[136px] shrink-0"
               />
             </div>
           )}

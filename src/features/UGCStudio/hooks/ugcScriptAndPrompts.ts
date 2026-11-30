@@ -167,17 +167,17 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
 
       let durationLogic = '';
       if (isOmni) {
-        const storyPlan = sceneCount === 1
-          ? 'Scene 1: open with the hook, show the most useful product action, and finish with a natural CTA if the brief calls for one.'
-          : sceneCount === 2
-            ? 'Scene 1: hook and relatable problem. Scene 2: demonstrate the product, land the payoff, and close with one natural CTA.'
-            : sceneCount === 3
-              ? 'Scene 1: hook and relatable problem. Scene 2: discovery and a clear product demonstration. Scene 3: credible reaction or supported proof, then one natural CTA.'
-              : 'Scene 1: hook and relatable problem. Middle scenes: discovery, a useful product demonstration, and supported proof or reassurance. Final scene: resolve the story and give one natural CTA.';
+        const activeTone = SCRIPT_TONES[selectedScriptTone] || SCRIPT_TONES.default_product || SCRIPT_TONES.viral_marketing;
+        const storyPlan = activeTone?.beatArc
+          || (sceneCount === 1
+            ? 'Scene 1: open naturally in the selected format, show the primary product action, and finish cleanly.'
+            : sceneCount === 2
+              ? 'Scene 1: open in the selected format and set up the product context. Scene 2: demonstrate the product payoff and close naturally.'
+              : 'Scene 1: open in the selected format. Middle scene(s): advance the hands-on product moment. Final scene: land the takeaway and close naturally.');
         const clipBreakdown = Array.from(new Set(clipDurations)).length === 1
           ? `exactly ${sceneCount} consecutive ${clipDurations[0]}-second clip${sceneCount > 1 ? 's' : ''}`
           : `exactly ${sceneCount} consecutive clips (${clipDurations.map(d => `${d}s`).join(' + ')})`;
-        durationLogic = `Write one continuous ${durationInt}-second UGC ad as ${clipBreakdown}, with no gaps or overlap. ${storyPlan} The hook appears only once. Write one connected monologue: each clip begins by naturally advancing the previous clip's completed thought, never restarting the pitch or repeating a benefit. At each clip boundary, end on a complete sentence and a physically continuable action; the next clip resumes that same creator, product position, action, and setting. Match every scene's dialogue to its exact timestamp.`;
+        durationLogic = `Write one continuous ${durationInt}-second "${activeTone.name}" UGC script as ${clipBreakdown}, with no gaps or overlap. ${storyPlan} Write one connected monologue strictly inside the "${activeTone.name}" format: each clip begins by naturally advancing the previous clip's completed thought, never restarting the pitch or repeating a benefit. At each clip boundary, end on a complete sentence and a physically continuable action; the next clip resumes that same creator, product position, action, and setting. Match every scene's dialogue to its exact timestamp.`;
       } else {
         durationLogic = {
           8: "1 HOOK scene (8s)",
@@ -310,7 +310,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
 
   const regenerateScriptPart = async (idx: number, label: string) => {
     const {
-      currentUserId, productDetails, script, setScript, scriptModel, setVideoPrompt, scenes, setScenes, activeSceneIndex, handleApiError, selectedSceneStyle, setIsRegeneratingPart,
+      currentUserId, productDetails, script, setScript, scriptModel, setVideoPrompt, scenes, setScenes, activeSceneIndex, handleApiError, selectedSceneStyle, selectedScriptTone, language, setIsRegeneratingPart,
     } = ctxRef.current;
     if (!script || scenes.length <= idx) return;
     setIsRegeneratingPart(true);
@@ -322,7 +322,10 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
         productDetails,
         selectedSceneStyle,
         SCENE_STYLES,
+        selectedScriptTone,
+        SCRIPT_TONES,
         scriptModel,
+        language,
       });
 
       const response = await fetch(getApiUrl('/api/ai/analyze-ugc'), {

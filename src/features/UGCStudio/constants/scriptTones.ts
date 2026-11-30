@@ -1,7 +1,8 @@
-// ─── SCRIPT TONES ─────────────────────────────────────────────────────────────
-// Human-first UGC tones — written to produce natural spoken dialogue,
-// not marketing copy. Every prompt instructs the AI to write AS a person
-// speaking on camera, not about a technique.
+// ─── SCRIPT TONES & FORMAT BLUEPRINTS ────────────────────────────────────────
+// Human-first UGC script formats. Every format defines its own mandatory
+// opening rule, beat-by-beat narrative arc, and scene labels so selecting
+// "Default (Product Fit)", "Creator Hook", "Fits My Routine", "Problem → Fix",
+// etc. produces a genuinely distinct script structure every time.
 
 export interface ScriptTone {
   name: string;
@@ -9,72 +10,125 @@ export interface ScriptTone {
   description: string;
   prompt: string;
   category: string;
+  openingRule?: string;
+  beatArc?: string;
+  sceneLabels?: [string, string, string];
 }
 
 export const SCRIPT_TONES: Record<string, ScriptTone> = {
 
-  creator_pov: {
-    category: 'Creator Formats',
-    name: 'POV Moment',
-    icon: '🎥',
-    description: 'A recognizable situation with a clear payoff',
+  // ── DEFAULT (AUTO PRODUCT MATCH) ───────────────────────────────────────────
+  default_product: {
+    category: 'Auto',
+    name: 'Default (Product Fit)',
+    icon: '✨',
+    description: 'Automatically picks the best structure for your scanned product',
     prompt:
-      `Open inside a specific situation the intended viewer recognizes. Make the first line and visible action feel connected. Use a small curiosity gap, then resolve it with the product demonstration or useful detail. Do not force the phrase "POV" or invent a trend.`,
+      `Analyze the scanned product's category, key benefits, use cases, and target audience, then choose the most natural creator structure for THIS specific item (e.g., tactile routine demo for skincare/wellness, quick hands-on showcase for gadgets/tools, fit & feel for apparel, taste/texture moment for food & beverage). Speak naturally like a real creator showing the item on their phone, highlight 1–2 concrete product benefits, and finish with a clean, grounded close.`,
+    openingRule:
+      `Open naturally based on what fits the product best: an immediate visual action with the product, a relatable everyday context, or the standout product detail.`,
+    beatArc:
+      `Scene 1: Natural product-matched opening + primary hands-on moment. Middle scene(s): Demonstrate key product detail and practical everyday value. Final scene: Grounded takeaway and natural next step.`,
+    sceneLabels: ['PRODUCT INTRO', 'HANDS-ON DEMO', 'TAKEAWAY / CTA'],
   },
 
-  hands_on_demo: {
-    category: 'Creator Formats',
-    name: 'Show, Don’t Tell',
-    icon: '👐',
-    description: 'Dialogue follows a simple product demonstration',
+  // ── MARKETING & CORE UGC FORMATS ───────────────────────────────────────────
+  viral_marketing: {
+    category: 'Marketing',
+    name: 'Creator Hook',
+    icon: '🔥',
+    description: 'Scroll-stopping curiosity hook with an earned product payoff',
     prompt:
-      `Build the script around one clear, physically filmable product action. Let each spoken line explain what the viewer is seeing and why it matters. Use one benefit at a time, keep claims grounded in the brief, and finish with a natural next step only when requested.`,
+      `Open with a sharp, scroll-stopping creator hook in the first 2–3 seconds: a bold product-specific observation, an unexpected visual detail, or a counter-intuitive curiosity gap ("Wait until you see how...", "Nobody talks about this part of...", "I finally found one that actually..."). Build immediate intrigue, then pay off the hook directly by demonstrating the product's standout feature on camera, and close with a punchy creator CTA.`,
+    openingRule:
+      `MANDATORY OPENING: Start with a high-curiosity 4–9 word pattern-interrupt hook tied directly to a standout visual or functional detail of this product. Do NOT open with a slow routine or generic greeting.`,
+    beatArc:
+      `Scene 1: Pattern-interrupt curiosity hook + immediate visual tease of the product. Middle scene(s): Pay off the curiosity gap by showing the exact product feature in action. Final scene: Satisfying proof moment + crisp creator CTA.`,
+    sceneLabels: ['CREATOR HOOK', 'HOOK PAYOFF DEMO', 'VERDICT / CTA'],
   },
 
   routine_fit: {
     category: 'Lifestyle',
     name: 'Fits My Routine',
     icon: '☀️',
-    description: 'A practical product moment inside a daily routine',
+    description: 'Shows effortlessly how the product fits into a daily routine',
     prompt:
-      `Place one product action inside a believable routine supplied by the user. Use present tense and a concrete setting detail, then explain the practical fit in plain language. Avoid invented schedules, personal outcomes, or aesthetic filler.`,
-  },
-
-  // ── MARKETING ──────────────────────────────────────────────────────────────
-  viral_marketing: {
-    category: 'Marketing',
-    name: 'Creator Hook',
-    icon: '🔥',
-    description: 'A product-specific opening with an earned payoff',
-    prompt:
-      `Write a fresh, product-specific creator opening: a visible action, concrete friction, useful contrast, or precise observation. Speak to one viewer as if filming in the moment. Build curiosity, then pay it off clearly inside the selected duration. Use natural wording and an honest level of energy. Do not copy catchphrases, force slang, fake surprise, invent a personal result, or use a generic question.`,
-  },
-
-  luxury_sales: {
-    category: 'Marketing',
-    name: 'Quiet Luxury',
-    icon: '💎',
-    description: 'Tactile details and calm confidence',
-    prompt:
-      `Use calm, measured speech and one or two precise sensory details that can be seen or supported by the product brief. Connect the detail to a practical benefit without listing specifications. Let confidence come from restraint and a clear demonstration, not status language or invented personal experience.`,
+      `Write this strictly as a "Fits My Routine" lifestyle piece — NOT a problem/complaint ad and NOT a hard pitch. Place the product inside a specific, believable daily moment (if the user gave a routine in their prompt, use it; otherwise pick the most natural everyday moment for this scanned product, such as morning get-ready, desk setup, pre-workout/commute, or evening wind-down). Use present-tense, slice-of-life phrasing ("Right after I...", "Before heading out, I always grab...", "Part of my morning reset now is..."). Show the product being used calmly as a seamless step in that routine, mention one practical reason it fits so easily, and end with a relaxed everyday sign-off rather than a pushy sales CTA.`,
+    openingRule:
+      `MANDATORY OPENING: Start mid-routine in present tense inside a concrete time/place detail (morning counter, desk, bag pack, evening reset). Strictly NO problem/agitation complaint hook and NO sales pitch opening.`,
+    beatArc:
+      `Scene 1: Mid-routine slice-of-life opening where the product naturally enters the step. Middle scene(s): Smooth hands-on use inside the routine + why it fits effortlessly without extra hassle. Final scene: Calm routine finish + low-key everyday takeaway.`,
+    sceneLabels: ['ROUTINE MOMENT', 'SEAMLESS USE', 'DAILY TAKEAWAY'],
   },
 
   direct_response: {
     category: 'Marketing',
     name: 'Problem → Fix',
     icon: '🎯',
-    description: 'Names the pain, gives the answer',
+    description: 'Names the exact everyday annoyance, then shows the product fixing it',
     prompt:
-      `Start with one specific, everyday frustration supplied by the user. Show the product being used to address it, then state only the benefit supported by the product details or brief. Keep the payoff modest and credible; never invent a personal result, timeline, guarantee, or urgency.`,
+      `Structure the entire script strictly as Problem → Agitation/Why-Usual-Options-Annoy → Direct Product Fix. In the very first sentence, call out ONE specific, relatable everyday frustration that this product solves (use the user's prompt if provided, otherwise derive the exact real-world pain point directly from the scanned product's benefits and use cases). Pivot cleanly ("That's why I switched to..." / "Here's what actually fixes that:") and physically demonstrate how this product solves that exact friction point on camera. End with a clear, practical CTA.`,
+    openingRule:
+      `MANDATORY OPENING: First sentence MUST name one specific, relatable everyday problem or frustration in plain spoken words before naming the product.`,
+    beatArc:
+      `Scene 1: Name the specific everyday problem/annoyance clearly + pivot to the product. Middle scene(s): Physically demonstrate the product solving that exact problem step by step. Final scene: Clear before-vs-now relief + direct actionable CTA.`,
+    sceneLabels: ['THE PROBLEM', 'THE FIX IN ACTION', 'RESULT / CTA'],
+  },
+
+  creator_pov: {
+    category: 'Creator Formats',
+    name: 'POV Moment',
+    icon: '🎥',
+    description: 'Drops the viewer straight into a relatable situational moment',
+    prompt:
+      `Drop the viewer immediately into a specific, relatable scenario the target audience instantly recognizes (e.g., "When you're five minutes late and need...", "That moment when you finally upgrade your..."). Pair the spoken POV setup with a matching on-camera action, then reveal how the product handles the moment cleanly.`,
+    openingRule:
+      `MANDATORY OPENING: Open inside a specific relatable scenario ("When you...", "POV: you finally...") matched to an immediate physical action.`,
+    beatArc:
+      `Scene 1: Relatable POV situation + immediate visual action. Middle scene(s): Product steps in and resolves the situation smoothly. Final scene: Relatable reaction + casual sign-off.`,
+    sceneLabels: ['POV SITUATION', 'PRODUCT IN THE MOMENT', 'PAYOFF'],
+  },
+
+  hands_on_demo: {
+    category: 'Creator Formats',
+    name: 'Show, Don’t Tell',
+    icon: '👐',
+    description: 'Pure step-by-step physical demonstration where actions lead the words',
+    prompt:
+      `Build 100% of the script around a clear, filmable hands-on demonstration of the product. Every spoken sentence must narrate what the viewer is physically seeing right now ("Look at the texture when...", "You literally just click this in...", "Notice how clean the finish is"). Zero fluff, zero backstory — pure tactile demonstration.`,
+    openingRule:
+      `MANDATORY OPENING: Start mid-demonstration ("Watch how this works...", "Look closely at...") with the product already active in the creator's hands.`,
+    beatArc:
+      `Scene 1: Immediate close-up physical action with the product. Middle scene(s): Step-by-step demonstration of the key mechanism, texture, or build detail. Final scene: Final demonstrated outcome + simple CTA.`,
+    sceneLabels: ['LIVE DEMO START', 'FEATURE CLOSE-UP', 'FINAL RESULT'],
+  },
+
+  luxury_sales: {
+    category: 'Marketing',
+    name: 'Quiet Luxury',
+    icon: '💎',
+    description: 'Unhurried, tactile, understated confidence — zero hype',
+    prompt:
+      `Use calm, measured, unhurried phrasing focused on craftsmanship, finish, weight, texture, and sensory feel supported by the product details. Zero loud hype, zero exclamation-mark energy, zero discount talk. Let quiet restraint and close tactile inspection carry the confidence.`,
+    openingRule:
+      `MANDATORY OPENING: Begin with a calm, sensory observation about design, material, texture, or feel — understated and unhurried.`,
+    beatArc:
+      `Scene 1: Sensory detail & understated first impression. Middle scene(s): Tactile craftsmanship and effortless experience. Final scene: Quiet, confident closing note.`,
+    sceneLabels: ['SENSORY DETAIL', 'CRAFT & FEEL', 'QUIET CLOSE'],
   },
 
   social_proof: {
     category: 'Marketing',
     name: 'Word of Mouth',
     icon: '⭐',
-    description: 'A grounded discovery, without fake popularity claims',
+    description: 'Why people keep recommending this — grounded discovery angle',
     prompt:
-      `Frame this as a clear, low-pressure recommendation. Use audience adoption, reviews, or popularity only when the brief provides evidence. Otherwise make it a discovery without claiming the creator used the product or that everybody is buying it. Keep the reason for recommending it specific.`,
+      `Frame the script like sharing a genuinely great find that finally makes sense once you see it up close ("Okay, I finally get why people keep talking about..." or "If you've been curious whether this is actually worth it, look at..."). Focus on the specific concrete detail that earns the recommendation without inventing fake statistics.`,
+    openingRule:
+      `MANDATORY OPENING: Open as a curious/impressed word-of-mouth discovery ("I finally understand why...", "Someone put me onto this and...").`,
+    beatArc:
+      `Scene 1: Word-of-mouth discovery setup. Middle scene(s): The exact standout product detail that justifies the recommendation. Final scene: Who will love this + grounded recommendation.`,
+    sceneLabels: ['THE DISCOVERY', 'WHY IT STANDS OUT', 'RECOMMENDATION'],
   },
 
   // ── STORYTELLING ───────────────────────────────────────────────────────────
@@ -82,18 +136,28 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     category: 'Storytelling',
     name: 'Real Talk',
     icon: '❤️',
-    description: 'Vulnerable, honest, human',
+    description: 'Honest, intimate, human one-on-one reflection',
     prompt:
-      `Build a compact three-beat story: a concrete moment, the choice or demonstration, and an honest takeaway. Use a human detail from the brief; do not invent a private memory, hardship, testimonial, or result. Let the product enter naturally and keep the creator voice intimate, clear, and easy to perform.`,
+      `Write an intimate, honest one-on-one "real talk" moment to camera. Warm, grounded, conversational — speaking softly and candidly about why a small everyday upgrade or thoughtful product detail genuinely matters, letting the product enter naturally without sounding scripted.`,
+    openingRule:
+      `MANDATORY OPENING: Open with a candid, conversational confession or honest reflection ("Can we be honest for a second about...", "Something small I started caring about lately...").`,
+    beatArc:
+      `Scene 1: Candid human reflection. Middle scene(s): How this product thoughtfully fits that need. Final scene: Warm, sincere takeaway.`,
+    sceneLabels: ['CANDID MOMENT', 'THOUGHTFUL FIT', 'HONEST TAKEAWAY'],
   },
 
   hero_journey: {
     category: 'Storytelling',
     name: 'Glow-Up Arc',
     icon: '🦸',
-    description: 'Before → struggle → transformation',
+    description: 'Old frustrating way → turning point → upgraded way',
     prompt:
-      `Use a small, believable before-to-after arc only when the user supplies evidence for both states. Show the practical turning point through an action or demonstration. Never invent a timeline, repeated product use, transformation, or testimonial. End with a grounded takeaway rather than a motivational slogan.`,
+      `Structure as a clear "Old Way vs. Upgraded Way" mini-arc grounded in the product's real use case: start with how clunky/annoying the old approach used to be, show the turning point of switching to this product, and finish on the cleaner, easier upgraded experience.`,
+    openingRule:
+      `MANDATORY OPENING: Contrast the old clunky/frustrating way before switching ("I used to deal with...", "Before switching how I...").`,
+    beatArc:
+      `Scene 1: The old frustrating way. Middle scene(s): The switch — showing this product in action. Final scene: The cleaner upgraded experience.`,
+    sceneLabels: ['THE OLD WAY', 'THE SWITCH', 'THE UPGRADE'],
   },
 
   // ── EDUCATIONAL ────────────────────────────────────────────────────────────
@@ -101,37 +165,42 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     category: 'Educational',
     name: 'Let Me Show You',
     icon: '📚',
-    description: 'Helpful, clear, step-by-step',
+    description: 'Helpful, clear, step-by-step tutorial energy',
     prompt:
-      `Write like a knowledgeable friend explaining something while they do it. 
-      Conversational but clear. "So first you just—" / "the key thing here is—" / "and this is the part most people skip". 
-      One idea per sentence. No jargon unless you explain it immediately. 
-      Sounds like a voice note, not a manual.`,
+      `Write like a helpful, knowledgeable friend walking the viewer through a quick 1-2-3 how-to ("First you...", "The key part here is...", "And that's literally it"). One clear tip per sentence, zero jargon, voice-note clarity.`,
+    openingRule:
+      `MANDATORY OPENING: Promise a clear, quick walkthrough ("Here is the easiest way to...", "Let me show you how this works in two steps...").`,
+    beatArc:
+      `Scene 1: Clear how-to promise + Step 1. Middle scene(s): Step 2 + the key detail most people miss. Final scene: Simple wrap-up tip.`,
+    sceneLabels: ['STEP 1 SETUP', 'KEY TECHNIQUE', 'SIMPLE WRAP-UP'],
   },
 
   expert_tips: {
     category: 'Educational',
     name: 'Insider Intel',
     icon: '💡',
-    description: 'Sounds like they actually know their stuff',
+    description: 'Smart "most people miss this detail" breakdown',
     prompt:
-      `Write like someone who genuinely knows this topic deeply and is sharing the things they wish they'd known earlier. 
-      Specific details, not general advice. 
-      "Most people do X — but actually Y is why it works." 
-      No "pro tip" labels — just drop the knowledge naturally. 
-      Confident but not arrogant. They've earned it.`,
+      `Write like someone who deeply understands this product category pointing out the smart detail most buyers overlook ("Most people look at X, but what actually matters is Y — and look how this one handles it"). Specific, sharp, confident.`,
+    openingRule:
+      `MANDATORY OPENING: Lead with a sharp category insight ("Most people get X wrong — what actually matters is...").`,
+    beatArc:
+      `Scene 1: Counter-common category insight. Middle scene(s): Proof on the actual product showing why its design/formula gets that detail right. Final scene: Smart buyer takeaway.`,
+    sceneLabels: ['INSIDER INSIGHT', 'DESIGN PROOF', 'SMART VERDICT'],
   },
 
   myth_busting: {
     category: 'Educational',
-    name: 'That\'s Actually Wrong',
+    name: "That's Actually Wrong",
     icon: '🔬',
-    description: 'Calls out the misinformation',
+    description: 'Calls out a common misconception and proves the better approach',
     prompt:
-      `Write like someone who just learned something that changed their mind and they can't believe they didn't know sooner. 
-      Start with the wrong belief stated plainly — "okay so everyone says X". 
-      Then the reframe: "but here's what's actually happening—". 
-      Sounds a little indignant, a little excited. Like they're correcting a record.`,
+      `Start by stating a common misconception in this product category plainly ("Everyone assumes you need a 10-step setup / expensive X to get Y — that's actually backwards"). Reframe it immediately and demonstrate how this product proves the simpler, smarter truth.`,
+    openingRule:
+      `MANDATORY OPENING: Call out a common myth or assumption in the first sentence ("Everyone thinks you need...", "Stop believing that...").`,
+    beatArc:
+      `Scene 1: State the myth plainly + reframe it. Middle scene(s): Show the product proving the simpler reality on camera. Final scene: Clear corrected takeaway.`,
+    sceneLabels: ['THE MYTH', 'THE REALITY DEMO', 'TAKEAWAY'],
   },
 
   // ── LIFESTYLE ──────────────────────────────────────────────────────────────
@@ -139,34 +208,42 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     category: 'Lifestyle',
     name: 'Creator Diary',
     icon: '📹',
-    description: 'Loose, conversational, but still shaped',
+    description: 'Spontaneous handheld chat sharing a favorite pickup',
     prompt:
-      `Write like a creator sharing one useful moment from their day. Keep the phrasing conversational and lightly spontaneous, but preserve a clear beginning, one main thought, and a satisfying close. Avoid filler, digressions, fake diary details, and polished ad-copy cadence.`,
+      `Write like a spontaneous face-to-camera vlog check-in ("Quick update because I grabbed this recently and...", "Okay I have to show you guys this real quick"). Casual conversational flow with one focused product moment and a breezy sign-off.`,
+    openingRule:
+      `MANDATORY OPENING: Casual handheld vlog check-in energy, mid-thought and spontaneous.`,
+    beatArc:
+      `Scene 1: Casual vlog check-in. Middle scene(s): Showing the product naturally like FaceTiming a friend. Final scene: Breezy sign-off.`,
+    sceneLabels: ['VLOG CHECK-IN', 'CASUAL SHOWCASE', 'SIGN-OFF'],
   },
 
   day_in_life: {
     category: 'Lifestyle',
     name: 'Day In My Life',
     icon: '🌅',
-    description: 'Grounded, routine, real',
+    description: 'Narrated morning/afternoon mini-vlog where the product naturally appears',
     prompt:
-      `Write like someone narrating their morning or afternoon as it happens. 
-      Present tense. Specific small details ("made my third coffee", "couldn't find my keys again"). 
-      The product fits into the routine naturally — not a big reveal, just part of the day. 
-      Feels like you're watching a real person's real life, not a curated aesthetic.`,
+      `Narrate a grounded slice of the creator's morning or afternoon in present tense ("Grabbed my coffee, answered two emails, and before heading out..."). Weave the product in naturally as one organic beat of the day rather than a commercial break.`,
+    openingRule:
+      `MANDATORY OPENING: Narrate the time of day and concrete everyday activity in present tense.`,
+    beatArc:
+      `Scene 1: Setting the day-in-my-life scene. Middle scene(s): Product used naturally mid-day. Final scene: Continuing on with the day.`,
+    sceneLabels: ['START OF DAY', 'MID-DAY PRODUCT BEAT', 'ON WITH THE DAY'],
   },
 
   lifestyle_aspirational: {
     category: 'Lifestyle',
     name: 'Soft Life',
     icon: '✨',
-    description: 'Elevated, intentional, peaceful',
+    description: 'Peaceful, intentional, sensory ritual aesthetic',
     prompt:
-      `Write like someone who has figured out their version of a good life and is quietly sharing it. 
-      Slow sentences. Sensory language ("the smell of it", "the way the light hits"). 
-      Not bragging — just appreciating. 
-      "This is the kind of thing that makes a Tuesday feel different." 
-      Calm, warm, unhurried.`,
+      `Slow, peaceful, sensory phrasing ("There is something so calming about...", "Making the small parts of the day feel intentional"). Highlight light, texture, calm ritual, and ease — gentle and unhurried.`,
+    openingRule:
+      `MANDATORY OPENING: Open on a calm, sensory, peaceful ritual note.`,
+    beatArc:
+      `Scene 1: Peaceful ritual atmosphere. Middle scene(s): Gentle sensory interaction with the product. Final scene: Warm, intentional close.`,
+    sceneLabels: ['CALM RITUAL', 'SENSORY MOMENT', 'PEACEFUL CLOSE'],
   },
 
   // ── ENTERTAINMENT ──────────────────────────────────────────────────────────
@@ -174,26 +251,28 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     category: 'Entertainment',
     name: 'Funny Take',
     icon: '😂',
-    description: 'Timing, timing, timing',
+    description: 'Dry, relatable humor where the product lands the punchline',
     prompt:
-      `Write like a comedian setting up a bit. 
-      The setup is relatable (everyone's been there). The punchline is unexpected but instantly makes sense. 
-      Short sentences for punch. Longer sentence for buildup. 
-      "You know when you—" / "and then — nothing. just. nothing." 
-      The product is part of the joke, not a break from it. Dry or absurd, not forced.`,
+      `Write with dry, relatable comedic timing: set up an overly relatable everyday struggle with slight deadpan exaggeration, then bring the product in as the unexpectedly simple fix. Short punchy sentences, playful self-aware tone.`,
+    openingRule:
+      `MANDATORY OPENING: Deadpan relatable comedic setup in the first sentence.`,
+    beatArc:
+      `Scene 1: Relatable comedic setup. Middle scene(s): Product enters as the deadpan practical fix. Final scene: Light witty closer.`,
+    sceneLabels: ['COMEDIC SETUP', 'DEADPAN PRODUCT FIX', 'PUNCHLINE CLOSE'],
   },
 
   reaction_commentary: {
     category: 'Entertainment',
     name: 'Hot Take',
     icon: '🗣️',
-    description: 'Opinionated, direct, no filter',
+    description: 'Bold, opinionated, unapologetically direct take',
     prompt:
-      `Write like someone who has a strong opinion and zero hesitation about sharing it. 
-      Punchy, declarative sentences. A little provocative. 
-      "I'm just going to say what everyone's thinking." 
-      They might be wrong. They don't care. 
-      The energy is confident, maybe slightly unhinged. Entertaining first, informative if it fits.`,
+      `Open with a bold, opinionated category take ("Unpopular opinion, most X are way overcomplicated...", "I'm just going to say it:"). Back up the strong opinion immediately by showing what this product gets right.`,
+    openingRule:
+      `MANDATORY OPENING: Bold declarative hot take in the first sentence.`,
+    beatArc:
+      `Scene 1: Bold category hot take. Middle scene(s): Backing it up with the product on camera. Final scene: Confident mic-drop verdict.`,
+    sceneLabels: ['HOT TAKE', 'ON-CAMERA PROOF', 'VERDICT'],
   },
 
   // ── NICHE ──────────────────────────────────────────────────────────────────
@@ -201,80 +280,99 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     category: 'Niche',
     name: 'Unboxing Review',
     icon: '📦',
-    description: 'Genuine first impressions, unfiltered',
+    description: 'Live first-impression unboxing, packaging, and tactile reaction',
     prompt:
-      `Write like someone experiencing the product for the first time on camera. 
-      Real-time reactions. Genuine surprises. 
-      "Oh — okay, that's actually—" / "wait this is nicer than I thought". 
-      Include one thing that wasn't expected. One thing that could be better. 
-      Honest, not hyped. The enthusiasm is real because the product earns it.`,
+      `Write strictly as a live on-camera unboxing & first-impressions review: opening the box/package, reacting to the packaging and build/texture in real time ("Okay let's open this up...", "First thing I'm noticing is..."), pointing out one standout detail, and giving an honest first impression.`,
+    openingRule:
+      `MANDATORY OPENING: Creator has the package/product in hand opening or revealing it right now on camera.`,
+    beatArc:
+      `Scene 1: Opening the package & immediate first look. Middle scene(s): Inspecting texture, build, or key detail up close. Final scene: Honest first-impression verdict.`,
+    sceneLabels: ['UNBOXING REVEAL', 'UP-CLOSE INSPECTION', 'FIRST IMPRESSION'],
   },
 
   comparison: {
     category: 'Niche',
     name: 'I Tried Both',
     icon: '⚖️',
-    description: 'First-hand comparison, clear verdict',
+    description: 'Clear side-by-side comparison vs. standard alternatives',
     prompt:
-      `Write like someone who actually used both options for a real amount of time and has a real opinion. 
-      No corporate hedging. Give the verdict clearly. 
-      "Look, X is fine if you — but if you actually want —, you want Y." 
-      Acknowledge what the other option does well. Then say why this one wins for them specifically.`,
+      `Compare usual standard options in this category against this specific product fairly and clearly ("Standard ones usually do X, which is fine if... — whereas this one actually gives you Y"). Give a clear, practical verdict on why this one wins.`,
+    openingRule:
+      `MANDATORY OPENING: Frame a direct comparison between the standard alternative and this product.`,
+    beatArc:
+      `Scene 1: Usual option vs. this product setup. Middle scene(s): Side-by-side practical difference demonstrated on camera. Final scene: Clear verdict on who should pick this.`,
+    sceneLabels: ['THE COMPARISON', 'KEY DIFFERENCE', 'CLEAR VERDICT'],
   },
 
   before_after: {
     category: 'Niche',
     name: 'This Changed It',
     icon: '🔄',
-    description: 'Specific results, believable timeline',
+    description: 'Observable before-vs-with-product contrast',
     prompt:
-      `Describe a before-and-after only when both states and the timeline are supported by the brief. Prefer an observable, product-specific detail over a sweeping claim. Never invent results, duration, health effects, or personal usage.`,
+      `Focus on an observable, immediate contrast between doing the task without the product vs. with it (grounded strictly in the scanned product's real capabilities — never invent medical or unsupported timeline claims).`,
+    openingRule:
+      `MANDATORY OPENING: Highlight the clear contrast before vs. with this product.`,
+    beatArc:
+      `Scene 1: How things look/feel without it. Middle scene(s): Applying or using the product live. Final scene: Observable difference & grounded takeaway.`,
+    sceneLabels: ['BEFORE', 'LIVE APPLICATION', 'OBSERVABLE DIFFERENCE'],
   },
 
-  // ── URGENCY ────────────────────────────────────────────────────────────────
+  // ── URGENCY & TRUST ────────────────────────────────────────────────────────
   trending_now: {
     category: 'Urgency',
     name: 'Skeptical to Curious',
     icon: '🌊',
-    description: 'A change of mind, without borrowing trend claims',
+    description: 'Starts skeptical, gets won over by one concrete product detail',
     prompt:
-      `If the brief supports it, show an initial question or hesitation, then the specific product detail that answers it. Do not claim the item is trending, widely used, or personally tested unless the user supplied that information. Curiosity should come from the product demonstration, not FOMO.`,
+      `Start from healthy skepticism ("I wasn't sure if I actually needed...", "I usually skip stuff like this, until I saw..."), then show the single concrete feature or demonstration that genuinely won the creator over.`,
+    openingRule:
+      `MANDATORY OPENING: Express relatable initial skepticism in the first sentence.`,
+    beatArc:
+      `Scene 1: Initial skepticism. Middle scene(s): The exact product feature/demo that changed their mind. Final scene: Won-over verdict.`,
+    sceneLabels: ['INITIAL SKEPTICISM', 'WHAT WON ME OVER', 'HONEST VERDICT'],
   },
 
   limited_time: {
     category: 'Urgency',
-    name: 'Don\'t Sleep On This',
+    name: "Don't Sleep On This",
     icon: '⏰',
-    description: 'Genuine urgency, not manufactured',
+    description: 'Timely, energetic heads-up (uses real offer details if supplied)',
     prompt:
-      `Use urgency only when the user gives a real deadline, limited quantity, or expiring offer. State that detail plainly and accurately. Without verified urgency, write a timely but low-pressure CTA and do not imply scarcity.`,
+      `Deliver an energetic "quick heads-up before you miss this" recommendation. If the user supplied a real offer, launch, or deadline, state it accurately; otherwise keep the urgency focused on why it's worth checking out right now without inventing fake countdowns.`,
+    openingRule:
+      `MANDATORY OPENING: Direct "quick heads-up / don't overlook this" opener.`,
+    beatArc:
+      `Scene 1: Quick heads-up opener. Middle scene(s): Standout product value shown fast. Final scene: Timely, clear CTA.`,
+    sceneLabels: ['QUICK HEADS-UP', 'FAST VALUE DEMO', 'TIMELY CTA'],
   },
 
-  // ── TRUST ──────────────────────────────────────────────────────────────────
   honest_review: {
     category: 'Trust',
     name: 'No BS Review',
     icon: '💯',
-    description: 'Says the quiet part out loud',
+    description: 'Blunt, zero-hype pros & real talk',
     prompt:
-      `Write like someone who is going to tell you the real thing, not the nice thing. 
-      They'll say what they don't love. They'll admit what surprised them. 
-      "I'm not going to pretend this is perfect—" / "here's the thing nobody tells you—". 
-      Trust is built by being willing to point out the flaw. 
-      The positives land harder because the negatives were real.`,
+      `Zero fluff, zero marketing adjectives. Speak bluntly ("Here is the no-BS rundown on..."). State plainly what it is, who it's genuinely built for, one realistic expectation/nuance, and the main reason it delivers.`,
+    openingRule:
+      `MANDATORY OPENING: Straight-to-the-point, zero-fluff review opener.`,
+    beatArc:
+      `Scene 1: Straight no-BS intro + main function. Middle scene(s): Real-world detail + honest nuance. Final scene: Clear bottom-line verdict.`,
+    sceneLabels: ['STRAIGHT FACTS', 'REAL-WORLD TEST', 'BOTTOM LINE'],
   },
 
   personal_recommendation: {
     category: 'Trust',
     name: 'Just Telling You',
     icon: '🤝',
-    description: 'One friend to another',
+    description: 'Warm, low-pressure friend-to-friend recommendation',
     prompt:
-      `Write like someone texting their best friend about something they think they'd actually love. 
-      Warm, specific, low-pressure. 
-      "I'm not saying you have to — but like, I genuinely think you'd love this." 
-      References something specific about the person they're talking to ("you always say you struggle with—"). 
-      Feels like a personal recommendation, not a review.`,
+      `Write like sending a FaceTime or voice note to one close friend who would genuinely appreciate this ("Okay I immediately thought of you when I saw...", "No pressure, just putting this on your radar because..."). Warm, specific, zero salesiness.`,
+    openingRule:
+      `MANDATORY OPENING: Warm one-friend-to-another personal opener.`,
+    beatArc:
+      `Scene 1: Personal friend-to-friend opener. Middle scene(s): Showing the specific detail they'll appreciate. Final scene: Warm, zero-pressure close.`,
+    sceneLabels: ['FRIEND TO FRIEND', 'WHY YOU WILL LOVE IT', 'WARM SIGN-OFF'],
   },
 
 };
