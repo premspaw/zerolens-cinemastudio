@@ -14,6 +14,7 @@ import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
+import { convertToUniversalMagi2Prompt } from '../utils/ugcMagi2TemplatePrompt';
 import { buildNicheHookContext } from '../constants/hookLibrary';
 import { SCRIPT_TONES } from '../constants/scriptTones';
 import { VIDEO_STYLES, SCENE_STYLES, MULTI_SHOT_PRESETS, MULTI_REF_PROMPT_SYSTEM, MULTI_REF_VOICE_DELIVERY, UGC_VIDEO_PROMPT_SYSTEM, getCameraPreset } from '../constants/videoStyles';
@@ -76,9 +77,9 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
   };
 
 
-  const handleUploadTemplateUgc = async () => {
+  const handleUploadTemplateUgc = async (opts?: { autoUniversalMagi2?: boolean }) => {
     const {
-      setDbSceneTemplates, setShowUploadForm, showToast,
+      currentUserId, setDbSceneTemplates, setShowUploadForm, showToast,
     } = ctxRef.current;
     const titleEl = document.getElementById('ugcTplTitle') as HTMLInputElement | null;
     const contextEl = document.getElementById('ugcTplContext') as HTMLInputElement | null;
@@ -86,7 +87,7 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
     const fileInput = document.getElementById('ugcTplFile') as HTMLInputElement | null;
     const title = titleEl?.value?.trim() || '';
     const context = contextEl?.value?.trim() || 'Natural';
-    const prompt = promptEl?.value?.trim() || '';
+    let prompt = promptEl?.value?.trim() || '';
     const file = fileInput?.files?.[0];
 
     if (!title || !prompt || !file) {
@@ -97,6 +98,22 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(new Error('Upload timed out')), 120000);
     try {
+      // Auto-convert raw prompt into a Universal Magi 2 multi-reference template if requested and not already universalized
+      const alreadyUniversal = /@image1|@image2|\{\{PRODUCT_DETAILS\}\}/i.test(prompt);
+      if (opts?.autoUniversalMagi2 && !alreadyUniversal) {
+        try {
+          prompt = await convertToUniversalMagi2Prompt({
+            rawPrompt: prompt,
+            title,
+            sceneContext: context,
+            userId: currentUserId,
+          });
+          if (promptEl) promptEl.value = prompt;
+        } catch (convErr: any) {
+          console.warn('[UGC-TEMPLATE-UPLOAD] Universal Magi 2 conversion skipped:', convErr?.message);
+        }
+      }
+
       const formData = new FormData();
       formData.append('file', file);
       formData.append('folder', 'ugc');
@@ -131,7 +148,7 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
       if (contextEl) contextEl.value = '';
       if (promptEl) promptEl.value = '';
       if (fileInput) fileInput.value = '';
-      showToast('Template uploaded to R2 & published!', 'success');
+      showToast('Universal Magi 2 template published!', 'success');
       setShowUploadForm(false);
       setDbSceneTemplates((prev) => [saveData.template, ...prev]);
     } catch (err: any) {

@@ -110,7 +110,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
   };
 
 
-  const [dbSceneTemplates, setDbSceneTemplates] = useState(SCENE_TEMPLATES);
+  const [dbSceneTemplates, setDbSceneTemplates] = useState<any[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,8 +119,8 @@ export function useUGCStudio(isPageVisible: boolean = true) {
         const res = await fetch(getApiUrl('/api/ugc-templates'));
         if (res.ok) {
           const json = await res.json().catch(() => ({}));
-          if (!cancelled && Array.isArray(json?.templates) && json.templates.length > 0) {
-            setDbSceneTemplates([...json.templates, ...SCENE_TEMPLATES]);
+          if (!cancelled && Array.isArray(json?.templates)) {
+            setDbSceneTemplates(json.templates);
             return;
           }
           if (res.ok) return;
@@ -137,7 +137,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
             img: row.img || row.preview_url || '',
             created_at: row.created_at,
           }));
-          setDbSceneTemplates([...mapped, ...SCENE_TEMPLATES]);
+          setDbSceneTemplates(mapped);
         }
       } catch (err) {
         if (!cancelled) console.warn('Failed to fetch scene templates', err);

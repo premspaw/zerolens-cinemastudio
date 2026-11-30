@@ -344,7 +344,7 @@ export default function VideoTab() {
 
   return (
     <div className="px-2.5 sm:px-3 pt-2 sm:pt-2.5 pb-2 sm:pb-2.5 space-y-2 sm:space-y-2.5 bg-neutral-900/40">
-      {isGeneratingVideo && !isMultiRef && (
+      {isGeneratingVideo && (
         <div role="status" aria-live="polite" className="flex items-center gap-2.5 rounded-xl border border-[#c8f135]/25 bg-[#c8f135]/[0.07] px-3 py-2 text-[#efffb1]">
           <Loader2 className="size-3.5 shrink-0 animate-spin text-[#c8f135]" />
           <span className="min-w-0 text-xs font-medium leading-relaxed">{videoProgressMsg || 'Preparing your video'}</span>
@@ -864,7 +864,7 @@ export default function VideoTab() {
           onClick={
             isBrollMode
               ? () => generateVideo((localPrompt || videoPrompt || '').trim() || undefined, undefined, brollDuration)
-              : splitScenes.length > 0
+              : (splitScenes.length > 0 || clipDurations.length > 1)
               ? generateAllSceneVideos
               : () => generateVideo((localPrompt || videoPrompt || '').trim() || undefined)
           }

@@ -401,11 +401,13 @@ export function waitForExport(taskId, onProgress, signal) {
     let socket;
     let settled = false;
     let timeout;
+    let pollInterval;
     const onAbort = () => finish(reject, new DOMException('Generation stopped by user.', 'AbortError'));
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
+      if (pollInterval) clearInterval(pollInterval);
       if (signal) signal.removeEventListener('abort', onAbort);
       if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
       fn(value);
@@ -418,10 +420,32 @@ export function waitForExport(taskId, onProgress, signal) {
       signal.addEventListener('abort', onAbort, { once: true });
     }
     timeout = setTimeout(() => finish(reject, new Error('Export timed out. Generated clips remain in the gallery.')), 10 * 60 * 1000);
+
+    // Parallel HTTP job-status polling so Cloud Run WS drops or fast renders never miss completion
+    const pollStatus = async () => {
+      if (settled) return;
+      try {
+        const resp = await fetch(getApiUrl(`/api/job-status/${encodeURIComponent(taskId)}`));
+        if (!resp.ok) return;
+        const job = await resp.json().catch(() => ({}));
+        const st = String(job?.status || job?.state || '').toLowerCase();
+        const url = job?.url || job?.data?.url || job?.result?.url;
+        if (st === 'completed' && url) {
+          finish(resolve, { url, filename: job?.filename || job?.data?.filename, voiceoverUrl: job?.voiceoverUrl || job?.data?.voiceoverUrl });
+        } else if (st === 'failed') {
+          finish(reject, new Error(job?.error || 'Export failed on server.'));
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    };
+    pollInterval = setInterval(pollStatus, 2500);
+    setTimeout(pollStatus, 1000);
+
     const connect = async () => {
       try {
         const { data: { session } = {} } = await supabase.auth.getSession();
-        if (!session?.access_token) throw new Error('Sign in again to assemble the final video.');
+        if (!session?.access_token) return;
         socket = new WebSocket(getWsUrl());
         socket.onopen = () => socket.send(JSON.stringify({ type: 'authenticate', token: session.access_token }));
         socket.onmessage = (event) => {
@@ -430,10 +454,10 @@ export function waitForExport(taskId, onProgress, signal) {
           if (message.type === 'progress' && message.taskId === taskId) { onProgress?.(message.message); if (message.step === 0) finish(reject, new Error(message.message.replace(/^Export Failed:\s*/i, ''))); }
           if (message.type === 'complete' && message.taskId === taskId) message.data?.url ? finish(resolve, message.data) : finish(reject, new Error('Export completed without a video URL.'));
         };
-        socket.onerror = () => finish(reject, new Error('Lost connection to the export service.'));
-        socket.onclose = () => { if (!settled) finish(reject, new Error('Export status connection closed unexpectedly.')); };
-      } catch (error) {
-        finish(reject, error);
+        socket.onerror = () => { /* HTTP polling continues as fallback */ };
+        socket.onclose = () => { /* HTTP polling continues as fallback */ };
+      } catch {
+        // HTTP polling continues as fallback
       }
     };
     void connect();

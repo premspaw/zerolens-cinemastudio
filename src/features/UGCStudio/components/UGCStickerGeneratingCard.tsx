@@ -119,7 +119,8 @@ function StickerStrideArtwork({ halo }: { halo: string }) {
         ry="9"
         fill="#0F172A"
         opacity="0.12"
-        animate={{ rx: [52, 60, 52] }}
+        style={{ transformOrigin: '112px 218px' }}
+        animate={{ scaleX: [0.92, 1.08, 0.92] }}
         transition={{ duration: 0.9, repeat: Infinity, ease: 'easeInOut' }}
       />
 
@@ -339,11 +340,13 @@ function StickerDialogueArtwork({ halo }: { halo: string }) {
           <motion.rect
             key={bar}
             x={142 + bar * 9}
-            y={46}
+            y={43}
             width="4.5"
+            height="20"
             rx="2.2"
             fill={bar % 2 === 0 ? '#7C3AED' : '#1E293B'}
-            animate={{ height: [8, 18, 10, 20, 8], y: [50, 44, 49, 43, 50] }}
+            style={{ transformOrigin: `${144.25 + bar * 9}px 53px` }}
+            animate={{ scaleY: [0.4, 0.95, 0.5, 1, 0.4] }}
             transition={{ duration: 1.1, delay: bar * 0.12, repeat: Infinity, ease: 'easeInOut' }}
           />
         ))}
@@ -382,7 +385,8 @@ function StickerDialogueArtwork({ halo }: { halo: string }) {
             rx="4"
             ry="3"
             fill="#1E293B"
-            animate={{ ry: [1.5, 4, 2, 3.5, 1.5] }}
+            style={{ transformOrigin: '112px 94px' }}
+            animate={{ scaleY: [0.5, 1.35, 0.65, 1.15, 0.5] }}
             transition={{ duration: 0.9, repeat: Infinity }}
           />
         </motion.g>

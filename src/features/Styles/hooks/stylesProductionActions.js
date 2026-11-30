@@ -911,31 +911,6 @@ export function createStylesProductionActions(ctxRef) {
             const fallbackRate = resLower === '1080p' ? 14 : (resLower === '360p' || resLower === '320p') ? 3 : 9;
             segmentCredits = Number(data.creditsCharged) || Math.ceil(fallbackRate * segmentPlan.duration);
             refreshShorts?.();
-
-            // Post-Stage-3 Verbatim Output Gate via Deepgram Nova-3 (WER <= 10%)
-            if (enforceVerbatimGate && attempt < MAX_VERBATIM_ATTEMPTS) {
-              updateWorkspace({ stageMessage: `Verifying verbatim speech on section ${index + 1} of ${segments.length}...` });
-              try {
-                const werResp = await fetch(getApiUrl('/api/ugc/pipeline-c/verify-clip-speech'), {
-                  method: 'POST',
-                  headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
-                  signal: productionController.signal,
-                  body: JSON.stringify({
-                    videoUrl,
-                    expectedScript: clipExpectedScript,
-                    durationSec: segmentPlan.duration,
-                    maxWer: 0.10,
-                  }),
-                });
-                const werData = await werResp.json().catch(() => ({ passed: true }));
-                if (werResp.ok && werData.passed === false) {
-                  updateWorkspace({ stageMessage: `Section ${index + 1} speech drift detected (WER ${(Number(werData.wer || 0) * 100).toFixed(0)}%). Regenerating verbatim (retry ${attempt} of ${MAX_VERBATIM_ATTEMPTS - 1})...` });
-                  continue;
-                }
-              } catch {
-                // Non-fatal if ASR verifier is temporarily unreachable
-              }
-            }
             break;
           }
 

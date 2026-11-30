@@ -70,10 +70,10 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
   // ─── GENERATE ALL SHOTS (multi-cut loop) ───────────────────────────────
   const generateAllSceneVideos = async () => {
     const {
-      canAfford, currentUserId, isGlobalAdmin, isAdmin, activeTab, getApiKey, characterImg, productImg, locationImg, productAnalysis, productDetails, productAnalysisPromiseRef, locationDetails, locationAnalysisPromiseRef, script, scriptDuration, scenes, timeline, setTimeline, currentTime, showToast, voice, thGeneratedImg, thDuration, thAspectRatio, voiceSampleFile, voiceStyle, imageStyle, aspectRatio, includeAudio, videoResolution, selectedVideoStyle, generatedImg, setGeneratedVideo, gallery, addToGallery, updateGalleryItem, setMobileTab, isMobile, attachedRefImage, attachedRefImages, splitScenes, setSplitScenes, setActiveSplitTab, videoOutputMode, videoGenMode, setIsGeneratingVideo, setVideoProgressMsg, setVideoError, setVideoTimedOut, fetchImageAsBlob, analyzeProduct, analyzeLocation, getCurrentCost, processTimeline,
+      canAfford, currentUserId, isGlobalAdmin, isAdmin, activeTab, getApiKey, characterImg, productImg, locationImg, productAnalysis, productDetails, productAnalysisPromiseRef, locationDetails, locationAnalysisPromiseRef, script, videoPrompt, scriptDuration, scenes, timeline, setTimeline, currentTime, showToast, voice, thGeneratedImg, thDuration, thAspectRatio, voiceSampleFile, voiceStyle, imageStyle, aspectRatio, includeAudio, videoResolution, selectedVideoStyle, generatedImg, setGeneratedVideo, gallery, addToGallery, updateGalleryItem, setMobileTab, isMobile, attachedRefImage, attachedRefImages, splitScenes, setSplitScenes, setActiveSplitTab, videoOutputMode, videoGenMode, setIsGeneratingVideo, setVideoProgressMsg, setVideoError, setVideoTimedOut, fetchImageAsBlob, analyzeProduct, analyzeLocation, getCurrentCost, processTimeline,
     } = ctxRef.current;
-    if (!script.trim() && splitScenes.length === 0) {
-      showToast('Write or generate an ad script first, then click Generate.', 'error');
+    if (!script.trim() && !videoPrompt.trim() && splitScenes.length === 0 && scenes.length === 0) {
+      showToast('Write or generate an ad script or video prompt first, then click Generate.', 'error');
       return;
     }
     if (!currentUserId || currentUserId === 'anon' || currentUserId === 'local_user') {
@@ -89,7 +89,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
     setVideoTimedOut(false);
     setIsGeneratingVideo(true);
     setVideoProgressMsg('Preparing your video…');
-    addToGallery({ id: runPlaceholderId, type: 'video', url: '', loading: true, prompt: script });
+    addToGallery({ id: runPlaceholderId, type: 'video', url: '', loading: true, prompt: script || videoPrompt });
     if (isMobile) setMobileTab('gallery');
 
     try {
@@ -116,10 +116,42 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         ].filter(Boolean).join('\n');
       }
     }
+    const stamp = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     let scenesForGeneration = splitScenes.length === requestedSceneCount &&
       splitScenes.every((scene, idx) => (scene.duration || 15) === clipDurations[idx])
       ? splitScenes
       : [];
+
+    // If AI Script Generator produced exact matching scenes, adopt them directly so clicking "Generate 30s Single Video" works immediately
+    if (scenesForGeneration.length === 0 && scenes.length === requestedSceneCount && scenes.every((s: any) => Boolean(s?.text?.trim() || s?.prompt?.trim()))) {
+      let clipStartCursor = 0;
+      scenesForGeneration = scenes.map((s: any, index: number) => {
+        const dur = clipDurations[index] || 15;
+        const start = clipStartCursor;
+        clipStartCursor += dur;
+        const dialog = String(s.text || '').trim();
+        const cuePrompt = String(s.prompt || s.visualCue || '').trim();
+        return {
+          label: `Scene ${index + 1} [${stamp(start)} - ${stamp(start + dur)}]`,
+          dialog,
+          duration: dur,
+          prompt: cuePrompt || buildMultiCutPrompt({
+            dialog,
+            shotType: index === 0 ? 'HOOK' : index === requestedSceneCount - 1 ? 'CTA' : 'PAYOFF',
+            shotIndex: index,
+            totalShots: requestedSceneCount,
+            imageStyle,
+            productName: currentProductAnalysis?.productName,
+            productDetails: currentProductDetails?.substring(0, 60),
+            hasCharacterRef: !!characterImg,
+            hasProductRef: !!productImg,
+          }),
+        };
+      });
+      setSplitScenes(scenesForGeneration);
+      setActiveSplitTab(0);
+    }
+
     if (scenesForGeneration.length === 0 && script.trim()) {
       const cleanScript = script
         .replace(/\[(\d+:\d+\s*[-–]\s*\d+:\d+)\]/g, '\n')
@@ -145,7 +177,6 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
           const dur = clipDurations[index] || 15;
           const start = clipStartCursor;
           clipStartCursor += dur;
-          const stamp = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
           return {
             label: `Scene ${index + 1} [${stamp(start)} - ${stamp(start + dur)}]`,
             dialog,
@@ -166,6 +197,27 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         setSplitScenes(scenesForGeneration);
         setActiveSplitTab(0);
       }
+    }
+
+    // Prompt-only multi-clip support (e.g. 30s selected in VideoTab with a visual prompt and no spoken script)
+    if (scenesForGeneration.length === 0 && videoPrompt.trim()) {
+      let clipStartCursor = 0;
+      const cleanBasePrompt = videoPrompt.trim();
+      scenesForGeneration = clipDurations.map((dur, index) => {
+        const start = clipStartCursor;
+        clipStartCursor += dur;
+        const beatFocus = index === 0
+          ? 'Opening establishing shot and tactile product introduction.'
+          : index === clipDurations.length - 1
+          ? 'Seamless continuation from the prior frame into close-up demonstration and natural conclusion.'
+          : 'Seamless continuation advancing the physical product demonstration.';
+        return {
+          label: `Scene ${index + 1} [${stamp(start)} - ${stamp(start + dur)}]`,
+          dialog: '',
+          duration: dur,
+          prompt: `${cleanBasePrompt} (${beatFocus})`,
+        };
+      });
     }
     if (scenesForGeneration.length === 0) {
       const message = 'No dialogue scenes were available to render. Check the script and try again.';
@@ -286,10 +338,8 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         prompt = `Authentic UGC testimonial, one continuous 15-second phone-shot take. A real creator speaks directly to the camera in a relaxed, believable way while naturally holding or demonstrating ${productName}. Say only this line, word for word: "${cleanClipDialog}". Keep the creator's face visible and lip-synced for the whole line; natural blinks and small hand gestures, slight handheld phone movement, soft natural light, lived-in surroundings, no cuts, no montage, no on-screen text, no invented claims.${currentProductDetails ? ` Product context: ${currentProductDetails.substring(0, 300)}.` : ''}${currentLocationDetails ? ` Setting: ${currentLocationDetails}` : ' Use a believable everyday home or lifestyle setting.'}`;
       }
 
-      const clipGalleryId = i === 0 ? runPlaceholderId : `ugc-clip-${runId}-${i}`;
-      if (i > 0) {
-        addToGallery({ id: clipGalleryId, type: 'video', url: '', loading: true, prompt });
-      }
+      // Keep ONE unified gallery card while rendering & stitching a multi-clip single video
+      const clipGalleryId = runPlaceholderId;
 
       try {
         const imageReferences: Array<{ slot: number; tag: string; url: string }> = [];
@@ -354,6 +404,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         const customKey = getApiKey();
         if (customKey) headers['x-admin-trial-key'] = customKey;
 
+        const hasSpokenLine = Boolean(cleanClipDialog.trim());
         const hasVoiceover = (
           prompt.toLowerCase().includes('voice-over') ||
           prompt.toLowerCase().includes('voiceover') ||
@@ -363,8 +414,10 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
           prompt.toLowerCase().includes('b-roll') ||
           prompt.toLowerCase().includes('broll')
         );
-        let dialogueInstruction = `Dialogue to speak (CRITICAL: every word of this dialogue must be fully spoken in the audio from start to finish without skipping, shortening, or omitting, even if the creator is performing actions like eating or applying skincare): "${cleanClipDialog}".`;
-        if (hasVoiceover) {
+        let dialogueInstruction = hasSpokenLine
+          ? `Dialogue to speak (CRITICAL: every word of this dialogue must be fully spoken in the audio from start to finish without skipping, shortening, or omitting, even if the creator is performing actions like eating or applying skincare): "${cleanClipDialog}".`
+          : 'Silent B-Roll / Tactile Action Mode: Zero spoken dialogue and no talking; use subtle realistic foley sound effects matched to visible product actions only, no music.';
+        if (hasSpokenLine && hasVoiceover) {
           dialogueInstruction = `Dialogue to speak (CRITICAL: every word of this dialogue must be fully spoken in the audio from start to finish without skipping, shortening, or omitting, even if the creator is performing actions like eating or applying skincare): "${cleanClipDialog}" (strictly lip-sync only the portions where the face is on screen/speaking in the timecodes; all other portions must be generated as off-camera voice-over narration with no mouth/lip movement).`;
         }
         const visualReferenceInstructions = isTalkingHead
@@ -383,29 +436,35 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
               currentLocationDetails ? `Location details: ${currentLocationDetails}` : '',
             ].filter(Boolean).join(' ');
         const seamHoldInstruction = i < scenesForGeneration.length - 1
-          ? 'END-OF-CLIP SEAM HOLD: Finish the final spoken sentence cleanly ~0.4 seconds before the end of this clip, let the mouth close naturally, settle into a calm stable pose, and hold steady for the final 0.4s so the next clip continues seamlessly.'
+          ? (hasSpokenLine
+              ? 'END-OF-CLIP SEAM HOLD: Finish the final spoken sentence cleanly ~0.4 seconds before the end of this clip, let the mouth close naturally, settle into a calm stable pose, and hold steady for the final 0.4s so the next clip continues seamlessly.'
+              : 'END-OF-CLIP SEAM HOLD: Settle into a calm, steady physical pose during the final 0.4s so the next clip continues seamlessly.')
           : '';
         const continuityInstruction = previousClipEndFrame
           ? 'Start from the supplied previous-clip final frame and continue its exact pose, hand position, product position, camera framing, and lighting without resetting.'
           : '';
         const speechTagDirective = emotionPerfNote;
-        const voiceContinuityDirective = `VOICE AND SINGLE-PASS DIALOGUE LOCK: Use one consistent speaker and delivery across every clip in this ad. Keep the same vocal timbre, pitch range, accent, pronunciation, speaking pace, volume, and emotional energy; do not recast the speaker or reset the delivery at a clip boundary. Treat any attached audio only as a voice-quality reference; do not replay, quote, or imitate its words. Speak only the current clip's supplied dialogue, exactly once, from beginning to end. Never repeat a sentence or phrase to fill a pause, extend timing, or restart after a breath. Any gap is silent natural breathing or product action. Voice preference: ${voice}.${voiceStyle ? ` Analyzed delivery style: ${voiceStyle}` : ''}`;
+        const voiceContinuityDirective = !hasSpokenLine
+          ? ''
+          : scenesForGeneration.length === 1
+            ? `VOICE LOCK: Keep ONE single steady speaker voice, timbre, pitch, and natural pace from 0s to ${resolvedDuration}s without shifting tone or accent mid-clip. Speak the supplied dialogue once clearly from start to finish; never repeat lines. Voice style: ${voice}.${voiceStyle ? ` ${voiceStyle}` : ''}`
+            : `VOICE AND SINGLE-PASS DIALOGUE LOCK: Use one consistent speaker and delivery across every clip in this ad. Keep the same vocal timbre, pitch range, accent, pronunciation, speaking pace, volume, and emotional energy; do not recast the speaker or reset the delivery at a clip boundary. Treat any attached audio only as a voice-quality reference; do not replay, quote, or imitate its words. Speak only the current clip's supplied dialogue, exactly once, from beginning to end. Never repeat a sentence or phrase to fill a pause, extend timing, or restart after a breath. Voice preference: ${voice}.${voiceStyle ? ` Analyzed delivery style: ${voiceStyle}` : ''}`;
         const visualIntegrityDirective = 'VISUAL START AND ACTION LOCK: Begin in the live scene immediately; use any supplied identity, product, or location images only as references, never as a still-photo opening or photo-to-video reveal. Perform every planned gesture and product action once, smoothly from start to finish; do not loop, restart, or repeat a completed action. Keep one stable, natural human body throughout with no duplicated, fused, malformed, or missing limbs, hands, or fingers. Keep hand movements simple and physically plausible.';
         const emotionDirective = VIDEO_STYLES[selectedVideoStyle]?.modifier
           ? `EMOTION & PERFORMANCE STYLE: ${VIDEO_STYLES[selectedVideoStyle].modifier}. Keep the creator's emotional arc, facial expressiveness, and vocal energy natural and continuous across every cut and angle.`
           : '';
-        const finalMotionPrompt = (prompt.includes(cleanClipDialog)
+        const finalMotionPrompt = (hasSpokenLine && prompt.includes(cleanClipDialog)
           ? `${prompt} ${visualReferenceInstructions} ${seamHoldInstruction} ${continuityInstruction} ${emotionDirective} ${voiceContinuityDirective} ${speechTagDirective}`
           : `${prompt} ${visualReferenceInstructions} ${seamHoldInstruction} ${continuityInstruction} ${emotionDirective} ${dialogueInstruction} ${voiceContinuityDirective} ${speechTagDirective}`) + ` ${visualIntegrityDirective}`;
 
         let audioToSend: string | undefined = undefined;
-        if (voiceSampleFile) {
+        if (voiceSampleFile && hasSpokenLine) {
           try {
             const b64 = await fileToBase64(voiceSampleFile);
             const mime = voiceSampleFile.type || 'audio/mp3';
             if (mime.startsWith('audio/')) audioToSend = `data:${mime};base64,${b64}`;
           } catch (e) { console.error('Failed to encode voice sample', e); }
-        } else if (i > 0 && extractedClip1VoiceRef) {
+        } else if (i > 0 && extractedClip1VoiceRef && hasSpokenLine) {
           // Audio-level voice continuity: pass 4-5s of clean speech extracted from Clip 1 into Clip 2
           audioToSend = extractedClip1VoiceRef;
         }
@@ -429,93 +488,76 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
             onProgress: setVideoProgressMsg,
           });
         } else {
-          const MAX_UGC_SPEECH_ATTEMPTS = resolvedIncludeAudio && cleanClipDialog ? 2 : 1; // 1 initial + 1 retry on WER > 10%
-          for (let attempt = 1; attempt <= MAX_UGC_SPEECH_ATTEMPTS; attempt += 1) {
-            const attemptPrompt = attempt > 1
-              ? `${finalMotionPrompt} [VERBATIM CTA/DIALOGUE RETRY: Speak EVERY word clearly without dropping or inventing words: "${cleanClipDialog}"]`
-              : finalMotionPrompt;
-            const resp = await fetch(getApiUrl('/api/omni-i2v'), {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({
-                image: imageToSend || undefined,
-                multiReferenceMode: cappedImageReferences.length > 0,
-                multiImageSlots: cappedImageReferences,
-                audio: audioToSend,
-                motionPrompt: attemptPrompt,
-                duration: resolvedDuration,
-                aspectRatio: resolvedAspectRatio,
-                resolution: videoResolution || '720p',
-                model: 'gemini-omni-1.2-flash',
-                userId: currentUserId,
-                generateAudio: resolvedIncludeAudio,
-                creditReason: 'veo_fast'
-              })
-            });
-            const responseText = await resp.text();
-            let data: any = {};
-            try {
-              data = responseText ? JSON.parse(responseText) : {};
-            } catch {
-              data = { error: responseText || resp.statusText };
-            }
-            if (!resp.ok) throw new Error(data.error || 'Creator Studio could not create your video. Please try again.');
-            if (!data.videoUrl) throw new Error('Creator Studio could not create your video. Please try again.');
-            videoUrl = data.videoUrl;
-
-            // Post-generation Deepgram Nova-3 WER speech gate (catches dropped/invented CTA words)
-            if (attempt < MAX_UGC_SPEECH_ATTEMPTS && /^https:\/\//i.test(videoUrl)) {
-              setVideoProgressMsg(`Verifying speech accuracy on clip ${i + 1}/${scenesForGeneration.length}...`);
-              try {
-                const werResp = await fetch(getApiUrl('/api/ugc/pipeline-c/verify-clip-speech'), {
-                  method: 'POST',
-                  headers: await getAuthHeadersForUgc(),
-                  body: JSON.stringify({ videoUrl, expectedScript: cleanClipDialog, durationSec: resolvedDuration, maxWer: 0.12 }),
-                });
-                const werData = await werResp.json().catch(() => ({ passed: true }));
-                if (werResp.ok && werData.passed === false) {
-                  setVideoProgressMsg(`Clip ${i + 1} speech drift detected (WER ${(Number(werData.wer || 0) * 100).toFixed(0)}%). Retrying clip ${i + 1}...`);
-                  continue;
-                }
-              } catch {
-                // Non-fatal if ASR verifier unavailable
-              }
-            }
-            break;
+          // Single-pass render without blocking WER retry loop (prevents 2x generation latency & false speech-drift retries on regional/accented speech)
+          const resp = await fetch(getApiUrl('/api/omni-i2v'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              image: imageToSend || undefined,
+              multiReferenceMode: cappedImageReferences.length > 0,
+              multiImageSlots: cappedImageReferences,
+              audio: audioToSend,
+              motionPrompt: finalMotionPrompt,
+              duration: resolvedDuration,
+              aspectRatio: resolvedAspectRatio,
+              resolution: videoResolution || '720p',
+              model: 'gemini-omni-1.2-flash',
+              userId: currentUserId,
+              generateAudio: resolvedIncludeAudio,
+              creditReason: 'veo_fast'
+            })
+          });
+          const responseText = await resp.text();
+          let data: any = {};
+          try {
+            data = responseText ? JSON.parse(responseText) : {};
+          } catch {
+            data = { error: responseText || resp.statusText };
           }
+          if (!resp.ok) throw new Error(data.error || 'Creator Studio could not create your video. Please try again.');
+          if (!data.videoUrl) throw new Error('Creator Studio could not create your video. Please try again.');
+          videoUrl = data.videoUrl;
         }
 
-        const res = await fetch(videoUrl);
-        if (!res.ok) throw new Error(`Generated clip download failed (${res.status}).`);
-        const blob = await res.blob();
-        if (blob.size === 0) throw new Error('Generated clip download returned an empty video file.');
-        if (videoUrl && /^https?:\/\//i.test(videoUrl)) {
+        const isRemotePersistentUrl = Boolean(videoUrl && /^https?:\/\//i.test(videoUrl));
+        if (isRemotePersistentUrl) {
           remoteClipUrls.push(videoUrl);
         }
-        if (i < scenesForGeneration.length - 1 && /^https:\/\//i.test(videoUrl)) {
-          setVideoProgressMsg(`Extracting R2 continuity frame & voice anchor from clip ${i + 1}...`);
+
+        let displayUrl = videoUrl;
+        let downloadedBlob: Blob | null = null;
+        if (!isRemotePersistentUrl) {
+          const res = await fetch(videoUrl);
+          if (!res.ok) throw new Error(`Generated clip download failed (${res.status}).`);
+          const blob = await res.blob();
+          if (blob.size === 0) throw new Error('Generated clip download returned an empty video file.');
+          downloadedBlob = blob;
+          displayUrl = URL.createObjectURL(blob);
+        }
+
+        if (i < scenesForGeneration.length - 1 && isRemotePersistentUrl) {
+          setVideoProgressMsg(`Extracting continuity frame${hasSpokenLine ? ' & voice anchor' : ''} from clip ${i + 1}...`);
           const [serverFrame, serverVoice] = await Promise.all([
             extractEndingFrameServerSide(videoUrl, i + 1),
-            !voiceSampleFile ? extractClipVoiceRefServerSide(videoUrl) : Promise.resolve(''),
+            (!voiceSampleFile && hasSpokenLine) ? extractClipVoiceRefServerSide(videoUrl) : Promise.resolve(''),
           ]);
           if (serverFrame) previousClipEndFrame = serverFrame;
           if (serverVoice) extractedClip1VoiceRef = serverVoice;
         }
-        const localUrl = URL.createObjectURL(blob);
         const tempId = clipGalleryId;
 
-        // If stitching into a single 30s video, keep intermediate clip cards quiet until final stitch
+        // If single clip, finalize immediately; if multi-clip (e.g. 30s), keep the unified card loading until FFmpeg joins all clips
         if (scenesForGeneration.length === 1) {
-          updateGalleryItem(tempId, { url: localUrl, loading: false, prompt: prompt.substring(0, 1000), error: undefined });
-          setGeneratedVideo(localUrl);
+          updateGalleryItem(tempId, { url: displayUrl, loading: false, prompt: prompt.substring(0, 1000), error: undefined });
+          setGeneratedVideo(displayUrl);
         } else {
-          updateGalleryItem(tempId, { url: localUrl, loading: i === 0 ? true : false, prompt: prompt.substring(0, 1000), error: undefined });
+          updateGalleryItem(tempId, { loading: true, prompt: `${requestedDuration}s UGC Video — Shot ${i + 1}/${scenesForGeneration.length} ready`, error: undefined });
         }
         clipGenerationStarted = true;
         const timelineId = `shot-${i}-${Date.now()}`;
         const timelineItem: TimelineItem = {
             id: timelineId,
-            url: localUrl,
+            url: displayUrl,
             start: 0,
             end: resolvedDuration,
             duration: resolvedDuration,
@@ -525,26 +567,31 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         setTimeline((prev: TimelineItem[]) => [...prev, timelineItem]);
         showToast(`Shot ${i + 1}/${scenesForGeneration.length} rendered ✓`, 'success');
 
-        // Upload individual clip to Supabase in the background
-        uploadToSupabase(blob, 'video', prompt, currentUserId).then((publicUrl) => {
-          if (publicUrl) {
-            if (scenesForGeneration.length === 1) updateGalleryItem(tempId, { url: publicUrl });
-            setTimeline((prev: TimelineItem[]) =>
-              prev.map((t) => (t.id === timelineId ? { ...t, url: publicUrl } : t))
-            );
-          }
-        }).catch((err) => {
-          console.error('[Background Upload] Shot upload failed:', err);
-        });
+        // Only upload to Supabase if the clip is not already persisted on R2/CDN
+        if (!isRemotePersistentUrl && downloadedBlob) {
+          uploadToSupabase(downloadedBlob, 'video', prompt, currentUserId).then((publicUrl) => {
+            if (publicUrl) {
+              remoteClipUrls[i] = publicUrl;
+              if (scenesForGeneration.length === 1) updateGalleryItem(tempId, { url: publicUrl });
+              setTimeline((prev: TimelineItem[]) =>
+                prev.map((t) => (t.id === timelineId ? { ...t, url: publicUrl } : t))
+              );
+            }
+          }).catch((err) => {
+            console.error('[Background Upload] Shot upload failed:', err);
+          });
+        }
 
         if (i < scenesForGeneration.length - 1) {
-          await new Promise((r) => setTimeout(r, 2000));
+          await new Promise((r) => setTimeout(r, 800));
         }
       } catch (e: any) {
         failedShots++;
         const shotError = e?.message || 'The video service returned an unknown error.';
         shotErrors.push(`Clip ${i + 1}: ${shotError}`);
-        updateGalleryItem(clipGalleryId, { loading: false, error: shotError, prompt: prompt.substring(0, 1000) });
+        if (generatedTimelineItems.length === 0) {
+          updateGalleryItem(clipGalleryId, { loading: false, error: shotError, prompt: prompt.substring(0, 1000) });
+        }
         setVideoError(`Clip ${i + 1} failed: ${shotError}`);
         setVideoProgressMsg(`Clip ${i + 1} failed. See the error in the gallery.`);
         showToast(`Clip ${i + 1} failed: ${shotError.slice(0, 110)}`, 'error');
@@ -553,21 +600,22 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
 
     if (failedShots === 0 && generatedTimelineItems.length === scenesForGeneration.length) {
       if (generatedTimelineItems.length > 1) {
-        // Stitch all clips into ONE single seamless 30s MP4 via server-side FFmpeg (120ms audio crossfade + -14 LUFS loudnorm)
-        setVideoProgressMsg(`Stitching ${generatedTimelineItems.length} clips into one ${requestedDuration}s video with FFmpeg...`);
+        // Stitch all clips into ONE single seamless 30s MP4 via server-side FFmpeg (120ms xfade/acrossfade + -14 LUFS loudnorm)
+        setVideoProgressMsg(`Joining ${generatedTimelineItems.length} clips into one ${requestedDuration}s video...`);
         let stitchedUrl = '';
-        if (remoteClipUrls.length === generatedTimelineItems.length) {
+        if (remoteClipUrls.filter(Boolean).length === generatedTimelineItems.length) {
           try {
             const { data: { session } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
             const authToken = session?.access_token || '';
             const compileHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
             if (authToken) compileHeaders.Authorization = `Bearer ${authToken}`;
             const resolvedAspect = aspectRatio === '1:1' ? '9:16' : (aspectRatio || '9:16');
+            const fullScriptSummary = script.trim() || scenesForGeneration.map((s) => s.dialog || s.prompt).join(' ').trim() || 'UGC Stitched Video';
             const compileResp = await fetch(getApiUrl('/api/ugc/compile-ad'), {
               method: 'POST',
               headers: compileHeaders,
               body: JSON.stringify({
-                script: { fullScript: script || scenesForGeneration.map((s) => s.dialog).join(' ') },
+                script: { fullScript: fullScriptSummary },
                 sceneVideos: remoteClipUrls,
                 nodeId: `ugc_single_${runId}`,
                 duration: requestedDuration,
@@ -577,37 +625,69 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
               }),
             });
             const compileData = await compileResp.json().catch(() => ({}));
-            if (compileResp.ok && compileData.taskId && authToken) {
+            if (compileResp.ok && compileData.taskId) {
               stitchedUrl = await new Promise<string>((resolve, reject) => {
                 let settled = false;
                 let ws: WebSocket | null = null;
+                let pollTimer: number | null = null;
                 const finish = (fn: (v: any) => void, val: any) => {
                   if (settled) return;
                   settled = true;
                   window.clearTimeout(timer);
+                  if (pollTimer !== null) window.clearInterval(pollTimer);
                   if (ws && ws.readyState < WebSocket.CLOSING) ws.close();
                   fn(val);
                 };
                 const timer = window.setTimeout(() => finish(reject, new Error('FFmpeg stitch timed out.')), 8 * 60 * 1000);
-                ws = new WebSocket(getWsUrl());
-                ws.onopen = () => ws?.send(JSON.stringify({ type: 'authenticate', token: authToken }));
-                ws.onmessage = (evt) => {
+
+                // Parallel HTTP job-status polling so Cloud Run WS drops or fast local stitches always resolve immediately
+                const checkJobStatus = async () => {
+                  if (settled) return;
                   try {
-                    const msg = JSON.parse(evt.data);
-                    if (msg.type === 'connected') ws?.send(JSON.stringify({ type: 'subscribe', taskId: compileData.taskId }));
-                    if (msg.type === 'progress' && msg.taskId === compileData.taskId) {
-                      if (msg.message) setVideoProgressMsg(msg.message);
-                      if (msg.step === 0) finish(reject, new Error(msg.message || 'FFmpeg stitch failed.'));
-                    }
-                    if (msg.type === 'complete' && msg.taskId === compileData.taskId) {
-                      if (msg.data?.url) finish(resolve, msg.data.url);
-                      else finish(reject, new Error('FFmpeg completed without a video URL.'));
+                    const statusResp = await fetch(getApiUrl(`/api/job-status/${encodeURIComponent(compileData.taskId)}`), {
+                      headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+                    });
+                    if (!statusResp.ok) return;
+                    const job = await statusResp.json().catch(() => ({}));
+                    const st = String(job?.status || job?.state || '').toLowerCase();
+                    const doneUrl = job?.url || job?.data?.url || job?.result?.url;
+                    if (st === 'completed' && doneUrl) {
+                      finish(resolve, doneUrl);
+                    } else if (st === 'failed') {
+                      finish(reject, new Error(job?.error || 'FFmpeg stitch failed on server.'));
                     }
                   } catch {
-                    // ignore malformed ws frame
+                    // ignore transient polling error
                   }
                 };
-                ws.onerror = () => finish(reject, new Error('Lost connection to FFmpeg export service.'));
+                pollTimer = window.setInterval(checkJobStatus, 2000);
+                window.setTimeout(checkJobStatus, 900);
+
+                if (authToken) {
+                  try {
+                    ws = new WebSocket(getWsUrl());
+                    ws.onopen = () => ws?.send(JSON.stringify({ type: 'authenticate', token: authToken }));
+                    ws.onmessage = (evt) => {
+                      try {
+                        const msg = JSON.parse(evt.data);
+                        if (msg.type === 'connected') ws?.send(JSON.stringify({ type: 'subscribe', taskId: compileData.taskId }));
+                        if (msg.type === 'progress' && msg.taskId === compileData.taskId) {
+                          if (msg.message) setVideoProgressMsg(msg.message);
+                          if (msg.step === 0) finish(reject, new Error(msg.message || 'FFmpeg stitch failed.'));
+                        }
+                        if (msg.type === 'complete' && msg.taskId === compileData.taskId) {
+                          if (msg.data?.url) finish(resolve, msg.data.url);
+                          else finish(reject, new Error('FFmpeg completed without a video URL.'));
+                        }
+                      } catch {
+                        // ignore malformed ws frame
+                      }
+                    };
+                    ws.onerror = () => { /* HTTP polling continues seamlessly */ };
+                  } catch {
+                    // HTTP polling continues seamlessly
+                  }
+                }
               });
             }
           } catch (stitchErr: any) {
@@ -620,19 +700,30 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
           updateGalleryItem(runPlaceholderId, {
             url: stitchedUrl,
             loading: false,
-            prompt: `${requestedDuration}s Complete UGC Ad: ${script.substring(0, 900)}`,
+            prompt: `${requestedDuration}s Complete UGC Video: ${(script || videoPrompt).substring(0, 900)}`,
             error: undefined,
           });
+          if (currentUserId && currentUserId !== 'local_user' && currentUserId !== 'anon') {
+            void useAppStore.getState().fetchBalance(currentUserId);
+          }
           setVideoError('');
-          showToast(`Your complete ${requestedDuration}s single video is ready!`, 'success');
+          showToast(`Your complete ${requestedDuration}s joined video is ready!`, 'success');
         } else if (typeof processTimeline === 'function') {
           // Fallback to browser FFmpeg.wasm join if server stitch was unavailable
-          const joined = await processTimeline(generatedTimelineItems, false);
-          updateGalleryItem(runPlaceholderId, { loading: false });
+          const joined = await processTimeline(generatedTimelineItems, true);
+          if (joined) {
+            // processTimeline adds the joined video; clear the temporary loading card
+            updateGalleryItem(runPlaceholderId, { url: generatedTimelineItems[0]?.url || '', loading: false, error: undefined });
+          } else {
+            updateGalleryItem(runPlaceholderId, { url: generatedTimelineItems[0]?.url || '', loading: false, error: undefined });
+            for (let k = 1; k < generatedTimelineItems.length; k++) {
+              addToGallery({ id: `ugc-clip-${runId}-${k}`, type: 'video', url: generatedTimelineItems[k].url, loading: false, prompt: `Clip ${k + 1}/${generatedTimelineItems.length}` });
+            }
+          }
           setVideoError('');
-          showToast(joined ? `Your complete ${requestedDuration}s single video is ready!` : `All ${generatedTimelineItems.length} clips are ready in the gallery.`, 'success');
+          showToast(joined ? `Your complete ${requestedDuration}s joined video is ready!` : `All ${generatedTimelineItems.length} clips are ready in the gallery.`, 'success');
         } else {
-          updateGalleryItem(runPlaceholderId, { loading: false });
+          updateGalleryItem(runPlaceholderId, { url: generatedTimelineItems[0]?.url || '', loading: false, error: undefined });
           setVideoError('');
           showToast(`All ${generatedTimelineItems.length} clips are ready in the gallery.`, 'success');
         }

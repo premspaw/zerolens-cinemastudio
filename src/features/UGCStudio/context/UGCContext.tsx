@@ -418,7 +418,7 @@ export interface UGCContextType {
   setDbSceneTemplates: React.Dispatch<React.SetStateAction<any[]>>;
   showUploadForm: boolean;
   setShowUploadForm: (v: boolean) => void;
-  handleUploadTemplateUgc: () => Promise<void>;
+  handleUploadTemplateUgc: (opts?: { autoUniversalMagi2?: boolean }) => Promise<void>;
   handleDeleteTemplate: (templateId: any) => Promise<void>;
   sceneContext: string;
   setSceneContext: (v: string) => void;

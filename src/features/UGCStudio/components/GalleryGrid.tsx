@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { Play, Video, Download, Wand2, Plus, Film, Clock, AlertCircle, X, RotateCcw, CheckCircle2, Layers, ArrowRight, Sparkles, Zap, Loader2, Check } from 'lucide-react';
 import { resolveUrl } from '../../../config/apiConfig';
 import { UGCStickerGeneratingCard } from './UGCStickerGeneratingCard';
+import { Ugc3DPersonIcon } from './UGC3DIcons';
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore } from '../../../store';
 import { hasFreeVideoAvailable } from '../../../utils/freeTierTracker';
@@ -156,6 +157,9 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
     setAttachedRefImages,
     setShowTemplates,
     showToast,
+    activeTab,
+    setActiveTab,
+    setIsSidebarOpen,
     setMobileTab,
     isMobile,
     isAnalyzing,
@@ -209,27 +213,51 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
         >
           <span>← Create</span>
         </button>
-        {realItems.length > 0 ? (
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]">
-            {(['all', 'image', 'video'] as const).map(t => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setGalleryTab(t)}
-                className={`px-3 py-1 rounded-xl text-[11px] font-bold capitalize transition-all cursor-pointer ${
-                  galleryTab === t
-                    ? 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#6E8B10]'
-                    : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.05]'
-                }`}
-              >
-                {t}
-                {t === 'all' && <span className="ml-1.5 font-mono tabular-nums opacity-70">{realItems.length}</span>}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#8E95A8]">Preview Stage</span>
-        )}
+        <div className="flex items-center gap-2 min-w-0">
+          {realItems.length > 0 ? (
+            <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)] shrink-0">
+              {(['all', 'image', 'video'] as const).map(t => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setGalleryTab(t)}
+                  className={`px-3 py-1 rounded-xl text-[11px] font-bold capitalize transition-all cursor-pointer ${
+                    galleryTab === t
+                      ? 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#6E8B10]'
+                      : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  {t}
+                  {t === 'all' && <span className="ml-1.5 font-mono tabular-nums opacity-70">{realItems.length}</span>}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#8E95A8] shrink-0">Preview Stage</span>
+          )}
+
+          {/* Custom Avatar toggle button — compact height matching Step Guide & Scene Templates */}
+          <button
+            type="button"
+            onClick={() => {
+              const nextTab = activeTab === 'ai-avatar' ? 'ugc' : 'ai-avatar';
+              setActiveTab(nextTab);
+              if (nextTab === 'ai-avatar') {
+                setIsSidebarOpen(true);
+                if (isMobile) setMobileTab('controls');
+              }
+            }}
+            aria-pressed={activeTab === 'ai-avatar'}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-all cursor-pointer shrink-0 border ${
+              activeTab === 'ai-avatar'
+                ? 'bg-[#D5FF40]/15 border-[#D5FF40]/45 text-[#D5FF40]'
+                : 'bg-white/[0.04] hover:border-[#D5FF40]/45 hover:text-[#D5FF40] border-white/[0.1] text-neutral-200'
+            }`}
+          >
+            <Ugc3DPersonIcon className="size-4" active={activeTab === 'ai-avatar'} />
+            <span>{activeTab === 'ai-avatar' ? 'Back to UGC' : 'Custom Avatar'}</span>
+          </button>
+        </div>
 
         {/* Single-header inline status pills (Desktop) */}
         {!isMobile && (

@@ -4,6 +4,7 @@ import { fetchAllowedProxyResource } from '../server/utils/safeProxy.js';
 import { createExportTempDirectory, validateExportInput } from '../server/utils/exportTemp.js';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
+import ffprobeStatic from 'ffprobe-static';
 import { fileURLToPath } from 'url';
 import * as audioService from './audioService.js';
 import * as storageService from './storageService.js';
@@ -11,17 +12,23 @@ import * as storageService from './storageService.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Set ffmpeg path
-ffmpeg.setFfmpegPath(ffmpegStatic);
+// Set ffmpeg & ffprobe binary paths so duration/audio stream probing works on Windows & Cloud Run
+if (ffmpegStatic) ffmpeg.setFfmpegPath(ffmpegStatic);
+if (ffprobeStatic?.path) ffmpeg.setFfprobePath(ffprobeStatic.path);
 
-function probeClipDurationSec(filePath, fallbackSec = 15) {
+function probeClipMediaInfo(filePath, fallbackSec = 15) {
     return new Promise((resolve) => {
         ffmpeg.ffprobe(filePath, (err, meta) => {
-            if (err) return resolve(fallbackSec);
+            if (err) return resolve({ duration: fallbackSec, hasAudio: true });
+            const streams = Array.isArray(meta?.streams) ? meta.streams : [];
+            const hasAudio = streams.some((s) => s.codec_type === 'audio');
             const dur = Number(meta?.format?.duration);
-            if (Number.isFinite(dur) && dur > 0.5) return resolve(dur);
-            const streamDur = Number(meta?.streams?.find((s) => Number(s.duration) > 0.5)?.duration);
-            resolve(Number.isFinite(streamDur) && streamDur > 0.5 ? streamDur : fallbackSec);
+            if (Number.isFinite(dur) && dur > 0.5) return resolve({ duration: dur, hasAudio });
+            const streamDur = Number(streams.find((s) => Number(s.duration) > 0.5)?.duration);
+            resolve({
+                duration: Number.isFinite(streamDur) && streamDur > 0.5 ? streamDur : fallbackSec,
+                hasAudio,
+            });
         });
     });
 }
@@ -161,15 +168,17 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
         // 3. FFmpeg Processing
         const joinedRawPath = path.resolve(tempDir, 'joined_raw_ad.mp4');
         const finalOutputPath = path.resolve(tempDir, 'final_ugc_ad.mp4');
-        const probedClipDurations = await Promise.all(
-            videoPaths.map((vp, idx) => {
+        const probedMediaInfo = await Promise.all(
+            videoPaths.map(async (vp, idx) => {
+                const info = await probeClipMediaInfo(vp, 15);
                 const trim = sceneTrims[idx];
                 if (trim && Number(trim.end) > Number(trim.start)) {
-                    return Promise.resolve(Number(trim.end) - Number(trim.start));
+                    return { duration: Number(trim.end) - Number(trim.start), hasAudio: info.hasAudio };
                 }
-                return probeClipDurationSec(vp, 15);
+                return info;
             })
         );
+        const probedClipDurations = probedMediaInfo.map((m) => m.duration);
         let resolvedMusicPath = bgMusicPath && fs.existsSync(bgMusicPath) ? bgMusicPath : '';
         if (!resolvedMusicPath && storageOptions?.bgMusicUrl && /^https:\/\//i.test(storageOptions.bgMusicUrl)) {
             const musicTarget = path.resolve(tempDir, 'post_mix_music.mp3');
@@ -234,16 +243,26 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                 const audioLabels = [];
                 videoPaths.forEach((_, i) => {
                     const trim = sceneTrims[i];
+                    const clipHasAudio = probedMediaInfo[i]?.hasAudio !== false;
+                    const clipDur = Math.max(0.5, Number(probedClipDurations[i]) || 15);
                     if (!trim) {
                         filters.push(`[${i}:v]${scalePadFilter}[v_norm_${i}]`);
-                        filters.push(`[${i}:a]${audioNormFilter}[a_norm_${i}]`);
+                        if (clipHasAudio) {
+                            filters.push(`[${i}:a]${audioNormFilter}[a_norm_${i}]`);
+                        } else {
+                            filters.push(`anullsrc=channel_layout=stereo:sample_rate=48000:d=${clipDur.toFixed(3)}[a_norm_${i}]`);
+                        }
                         videoLabels.push(`[v_norm_${i}]`);
                         audioLabels.push(`[a_norm_${i}]`);
                     } else {
                         const start = Number(trim.start).toFixed(3);
                         const end = Number(trim.end).toFixed(3);
                         filters.push(`[${i}:v]trim=start=${start}:end=${end},setpts=PTS-STARTPTS,${scalePadFilter}[v_trim_${i}]`);
-                        filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS,${audioNormFilter}[a_trim_${i}]`);
+                        if (clipHasAudio) {
+                            filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS,${audioNormFilter}[a_trim_${i}]`);
+                        } else {
+                            filters.push(`anullsrc=channel_layout=stereo:sample_rate=48000:d=${clipDur.toFixed(3)}[a_trim_${i}]`);
+                        }
                         videoLabels.push(`[v_trim_${i}]`);
                         audioLabels.push(`[a_trim_${i}]`);
                     }
@@ -348,7 +367,7 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     '-ac', '2',
                     '-pix_fmt', 'yuv420p',
                     '-movflags', '+faststart',
-                    ...(Number.isFinite(Number(targetDuration)) && Number(targetDuration) > 0
+                    ...(!nativeAudio && Number.isFinite(Number(targetDuration)) && Number(targetDuration) > 0
                         ? ['-t', String(Math.min(90, Math.max(2, Number(targetDuration))))]
                         : [])
                 ])
@@ -376,13 +395,18 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
 
         if (progressCallback) progressCallback(4, 5, 'Vaulting final asset...');
 
-        // 4. Upload to Supabase/GCS
-        const finalBuffer = fs.readFileSync(finalOutputPath);
+        // 4. Upload to Cloudflare R2 (streamed) or GCS fallback
         const fileName = `final_ugc_ad_${Date.now()}.mp4`;
         const storagePath = ownerUserId ? `users/${ownerUserId}/generated/${fileName}` : fileName;
-        const uploadUrl = storageOptions.pipelineC
-            ? await storageService.uploadToR2(finalBuffer, storagePath, 'video/mp4')
-            : await storageService.uploadToGCS(finalBuffer, storagePath, 'video/mp4');
+        let uploadUrl = '';
+        if (storageService.isR2Configured?.() && typeof storageService.uploadFileToR2 === 'function') {
+            uploadUrl = await storageService.uploadFileToR2(finalOutputPath, storagePath, 'video/mp4');
+        } else {
+            const finalBuffer = fs.readFileSync(finalOutputPath);
+            uploadUrl = storageOptions.pipelineC
+                ? await storageService.uploadToR2(finalBuffer, storagePath, 'video/mp4')
+                : await storageService.uploadToGCS(finalBuffer, storagePath, 'video/mp4');
+        }
 
         if (progressCallback) progressCallback(5, 5, 'Ad materialization successful!');
 

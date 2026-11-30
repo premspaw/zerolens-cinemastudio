@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, User } from 'lucide-react';
+import { X, User, ArrowRight } from 'lucide-react';
 import { useUGC } from '../../context/UGCContext';
 import { resolveUrl } from '../../../../config/apiConfig';
 import {
@@ -18,6 +18,11 @@ export function AvatarTabSidebar() {
     setThLocationImg,
     styleRefImg,
     setStyleRefImg,
+    thGeneratedImg,
+    setCharacterImg,
+    setActiveTab,
+    fetchImageAsBlob,
+    showToast,
     thSpokespersonGender,
     setThSpokespersonGender,
     thSpokespersonRegion,
@@ -31,6 +36,21 @@ export function AvatarTabSidebar() {
     thSpokespersonShotType,
     setThSpokespersonShotType
   } = useUGC();
+
+  const handleUseAvatarInUgc = async () => {
+    if (!thGeneratedImg) return;
+    try {
+      const blob = await fetchImageAsBlob(thGeneratedImg);
+      const file = new File([blob], `custom-avatar-${Date.now()}.jpg`, { type: blob.type || 'image/jpeg' });
+      setCharacterImg({ url: thGeneratedImg, file });
+      setActiveTab('ugc');
+      showToast?.('Custom avatar set as Person in UGC Studio', 'success');
+    } catch {
+      setCharacterImg({ url: thGeneratedImg, file: new File([], 'custom-avatar.jpg', { type: 'image/jpeg' }) });
+      setActiveTab('ugc');
+      showToast?.('Custom avatar set as Person in UGC Studio', 'success');
+    }
+  };
 
   return (
     <div className="space-y-3 font-sans">
@@ -258,6 +278,24 @@ export function AvatarTabSidebar() {
           />
         </div>
       </div>
+
+      {thGeneratedImg && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-[#D5FF40]/30 bg-[#D5FF40]/[0.06] p-2">
+          <img
+            src={resolveUrl(thGeneratedImg)}
+            alt="Generated Custom Avatar"
+            className="size-11 rounded-xl object-cover border border-white/15 shrink-0"
+          />
+          <button
+            type="button"
+            onClick={() => void handleUseAvatarInUgc()}
+            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#D5FF40] hover:bg-[#e5ff78] text-[#08090C] text-xs font-bold transition-colors cursor-pointer"
+          >
+            <span>Use as UGC Person</span>
+            <ArrowRight className="size-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
