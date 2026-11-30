@@ -987,10 +987,10 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 const newImg = { id: tempId, url: base64, base64 };
                 setReferenceImages(prev => [...prev, newImg]);
 
-                // Run analysis/default prompt only for the first image
+                // Run analysis only for the first image — preserve any selected template's pre-loaded prompt
                 const isFirstImage = index === 0 && referenceImages.length === 0;
 
-                if (selectedTemplate && isFirstImage && activeCategory !== 'realestate' && activeCategory !== 'medical') {
+                if (selectedTemplate && isFirstImage && !promptText.trim() && !selectedTemplate.prompt && activeCategory !== 'realestate' && activeCategory !== 'medical') {
                     setPromptText(`Ultra-clean modern recipe infographic. Showcase the attached food image in a visually appealing finished form—sliced, plated, or portioned—floating slightly in perspective or angled view. Arrange ingredients, steps, and tips around the dish in a dynamic editorial layout, not restricted to top-down. Ingredients Section: Include icons or mini illustrations for each ingredient with quantities. Arrange them in clusters, lists, or circular flows connected visually to the dish. Steps Section: Show preparation steps with numbered panels, arrows, or lines, forming a logical flow around the main dish. Include small cooking icons (knife, pan, oven, timer) where helpful. Additional Info: Total calories, prep/cook time, servings, spice level—displayed as clean bubbles or badges near the dish. Visual Style: Editorial infographic meets lifestyle food photography. Vibrant, natural food colors, subtle drop shadows, clean vector icons, modern typography, soft gradients for step panels. Composition: Finished meal as hero visual in perspective or angled view. Ingredients and steps flow dynamically around the dish. Clear visual hierarchy: dish > steps > ingredients > optional stats. Enough negative space to keep design airy and readable. Soft natural studio lighting, minimal textured or gradient background. Output: 1080x1080, ultra-crisp, social-feed optimized, no watermarks.`);
                 }
 
@@ -1491,25 +1491,37 @@ Any written text, characters, letters, numbers, and labels inside the image must
                         const dr = ep.drawing_rules;
                         parts.push(`Drawing style: ${dr.line_style || 'thin hand-drawn lines'}, ${dr.stroke_quality || 'loose sketchy strokes'}.`);
                         if (dr.connectors?.length) parts.push(`Use ${dr.connectors.join(', ')} as connectors between annotations.`);
-                        if (dr.outline_visible_objects) parts.push(`Outline every visible food object with white ink.`);
+                        if (dr.outline_visible_objects || dr.outline_objects) parts.push(`Outline every visible food object with white ink.`);
+                        if (dr.placement) parts.push(`Placement: ${dr.placement}.`);
                     }
                     if (ep.text_rules) {
                         const tr = ep.text_rules;
                         parts.push(`Add handwritten ${tr.language || 'English'} annotations in ${tr.font_style || 'casual diary'} style with a ${tr.tone || 'cozy emotional'} tone.`);
-                        if (tr.examples?.length) parts.push(`Example annotation phrases: "${tr.examples.slice(0,3).join('", "')}".`);
+                        if (tr.text_length) parts.push(`Text length: ${tr.text_length}.`);
+                        const examples = tr.examples || tr.style_examples;
+                        if (examples?.length) parts.push(`Example annotation phrases: "${examples.slice(0, 3).join('", "')}".`);
                     }
                     if (ep.comment_generation?.food) parts.push(`For each food element describe: ${ep.comment_generation.food}.`);
-                    if (ep.decorations?.elements?.length) parts.push(`Add decorative elements: ${ep.decorations.elements.join(', ')}. Density: ${ep.decorations.density || 'minimal'}.`);
+                    if (ep.comment_guidelines) {
+                        const cg = ep.comment_guidelines;
+                        if (cg.food_comments?.length) parts.push(`Food annotation themes: ${cg.food_comments.join(', ')}.`);
+                        if (cg.environment_comments?.length) parts.push(`Environment notes: ${cg.environment_comments.join(', ')}.`);
+                        if (cg.overall_summary) parts.push(`Overall summary note: ${cg.overall_summary}.`);
+                    }
+                    if (ep.decorations?.elements?.length) parts.push(`Add decorative elements: ${ep.decorations.elements.join(', ')}. Density: ${ep.decorations.density || 'minimal'}.${ep.decorations.style ? ` Style: ${ep.decorations.style}.` : ''}`);
                     if (ep.visual_style) {
                         const vs = ep.visual_style;
                         parts.push(`Overall mood: ${vs.mood || 'lifestyle food journal'}.`);
                         if (vs.inspiration?.length) parts.push(`Inspired by: ${vs.inspiration.join(', ')}.`);
-                        if (vs.annotation_color) parts.push(`All annotation ink color: ${vs.annotation_color}.`);
-                        if (vs.preserve_original_food_colors) parts.push(`Preserve the original food colors exactly.`);
+                        const inkColor = vs.annotation_color || vs.color_palette?.annotations;
+                        if (inkColor) parts.push(`All annotation ink color: ${inkColor}.`);
+                        if (vs.preserve_original_food_colors || vs.color_palette?.background_preservation) {
+                            parts.push(vs.color_palette?.background_preservation || 'Preserve the original food colors exactly.');
+                        }
                     }
                     if (ep.composition) {
                         const c = ep.composition;
-                        parts.push(`Layout: ${c.layout || 'dynamic free-flow'}. ${c.visual_hierarchy || ''}. ${c.negative_space || ''}.`);
+                        parts.push(`Layout: ${c.layout || 'dynamic free-flow'}. ${c.visual_hierarchy || c.focus || ''}. ${c.negative_space || ''}.`);
                     }
                     if (ep.output) parts.push(`No watermarks. High resolution social media optimized output.`);
                     
