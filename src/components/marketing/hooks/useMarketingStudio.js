@@ -824,11 +824,12 @@ Any written text, characters, letters, numbers, and labels inside the image must
 
     const handleTemplateSelect = (template) => {
         setSelectedTemplate(template);
+        setCampaignPlan(null);
         // Set prompt based on current mode
         if (generateMode === 'video') {
             setPromptText(toVideoPrompt(template.prompt, template.name));
         } else {
-            setPromptText(template.prompt);
+            setPromptText(template.prompt || '');
         }
         setGeneratedImage(null);
         // On mobile, automatically close the template panel and reveal generator
@@ -1178,6 +1179,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
         const shouldUseSkillDirector =
             generateMode === 'image' &&
             SKILL_CAMPAIGN_TYPES.includes(marketingCampaignType) &&
+            !selectedTemplate &&
             !matchedSlashAtStart &&
             activeCategory !== 'realestate' &&
             activeCategory !== 'medical';
@@ -1466,9 +1468,10 @@ Any written text, characters, letters, numbers, and labels inside the image must
             let templateEnglish = '';
             let userInstruction = '';
             let matchedSlashCommand = null;
-            if (promptText && promptText.trim().startsWith('{')) {
+            const effectivePromptText = promptText?.trim() || selectedTemplate?.prompt?.trim() || '';
+            if (effectivePromptText && effectivePromptText.startsWith('{')) {
                 try {
-                    const parsed = JSON.parse(promptText);
+                    const parsed = JSON.parse(effectivePromptText);
                     const ep = parsed?.image_edit_prompt || parsed;
                     
                     // Dynamically map and overwrite aspect_ratio based on active user choice
@@ -1554,11 +1557,14 @@ Any written text, characters, letters, numbers, and labels inside the image must
                     }
 
                     templateEnglish = parts.filter(Boolean).join(' ');
+                    if (!templateEnglish) {
+                        userInstruction = effectivePromptText;
+                    }
                 } catch (_) {
-                    /* ignore */
+                    userInstruction = effectivePromptText;
                 }
             } else {
-                const rawUserPrompt = promptText?.trim() || '';
+                const rawUserPrompt = effectivePromptText;
                 const slashResult = expandSlashPrompt(rawUserPrompt, {
                     hasReferenceImage: referenceImages.length > 0 || Boolean(logoImage),
                     scope: 'marketing',
@@ -1655,10 +1661,10 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 ? logoImage
                 : undefined;
             const activeCampaign = MARKETING_CAMPAIGN_TYPES.find(c => c.id === marketingCampaignType) || MARKETING_CAMPAIGN_TYPES[0];
-            // When a /slash command is active, let the slash command drive the format cleanly with zero conflict
+            // When a /slash command or pre-loaded template is active, let it drive the format cleanly with zero conflict
             const marketingSystemPrompt = [
                 MARKETING_BASE_SYSTEM_PROMPT,
-                !matchedSlashCommand ? `Selected Marketing Format (${activeCampaign.label}): ${activeCampaign.systemPrompt}` : '',
+                !matchedSlashCommand && !selectedTemplate ? `Selected Marketing Format (${activeCampaign.label}): ${activeCampaign.systemPrompt}` : '',
                 colorPaletteDirective,
             ].filter(Boolean).join('\n\n').trim();
             const isOpenAIModel = imageEngine.includes('gpt') || imageEngine.includes('sunburst') || imageEngine.includes('flare');

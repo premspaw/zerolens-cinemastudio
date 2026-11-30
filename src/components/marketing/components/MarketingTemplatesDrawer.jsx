@@ -301,25 +301,25 @@ export function MarketingTemplatesDrawer({ studio }) {
                           <Check className="size-2.5 stroke-[3]" />
                         </div>
                       )}
-                    </div>
-
-                    {/* Clean Name + Discreet Zoom Icon BELOW the image — zero clutter over the art */}
-                    <div className="flex items-center justify-between gap-1 mt-1 px-0.5">
-                      <p className="text-[10px] font-medium text-neutral-300 truncate min-w-0">
-                        {template.name}
-                      </p>
                       <button
                         type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
+                          e.preventDefault();
                           e.stopPropagation();
                           setPreviewTemplateIdx(idx);
                         }}
                         aria-label={`Preview ${template.name}`}
-                        className="shrink-0 p-0.5 rounded text-neutral-500 hover:text-neutral-100 hover:bg-white/[0.08] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#c8f135]"
+                        title="Expand preview"
+                        className="absolute bottom-1.5 right-1.5 z-10 size-7 rounded-lg bg-black/75 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-sm shadow-md flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                       >
-                        <Expand className="size-2.5" />
+                        <Expand className="size-3.5 stroke-[2.25]" />
                       </button>
                     </div>
+
+                    <p className="text-[10px] font-medium text-neutral-300 truncate mt-1 px-0.5">
+                      {template.name}
+                    </p>
                   </div>
                 );
               })}

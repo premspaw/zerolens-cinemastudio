@@ -154,6 +154,7 @@ export function MarketingGeneratorSidebar({ studio }) {
   const isDirectedImageRun =
     generateMode === 'image' &&
     isSkillBackedCampaign &&
+    !selectedTemplate &&
     !activeCampaignSlashCmd &&
     activeCategory !== 'realestate' &&
     activeCategory !== 'medical';
