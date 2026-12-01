@@ -1328,7 +1328,18 @@ export default function createRouter(deps) {
                             let meta = {};
                             try { meta = JSON.parse(row.name); } catch (_) { meta = { name: row.name }; }
                             const imgUrl = row.url;
-                            return { id: meta.id || row.id, name: meta.name || row.name, image_url: imgUrl, prompt: meta.prompt || '', aspect: meta.aspect || '16/9', category: meta.category || 'other' };
+                            return {
+                                id: meta.id || row.id,
+                                name: meta.name || row.name,
+                                image_url: imgUrl,
+                                prompt: meta.prompt || '',
+                                aspect: meta.aspect || '16/9',
+                                category: meta.category || 'other',
+                                subcategory: meta.subcategory || null,
+                                maxItems: meta.maxItems || meta.supports?.max_items || null,
+                                hint: meta.hint || null,
+                                supports: meta.supports || null,
+                            };
                         });
                     }
                 } catch (sdkErr) {
@@ -1344,7 +1355,18 @@ export default function createRouter(deps) {
                             let meta = {};
                             try { meta = JSON.parse(row.name); } catch (_) { meta = { name: row.name }; }
                             const imgUrl = row.url;
-                            return { id: meta.id || row.id, name: meta.name || row.name, image_url: imgUrl, prompt: meta.prompt || '', aspect: meta.aspect || '16/9', category: meta.category || 'other' };
+                            return {
+                                id: meta.id || row.id,
+                                name: meta.name || row.name,
+                                image_url: imgUrl,
+                                prompt: meta.prompt || '',
+                                aspect: meta.aspect || '16/9',
+                                category: meta.category || 'other',
+                                subcategory: meta.subcategory || null,
+                                maxItems: meta.maxItems || meta.supports?.max_items || null,
+                                hint: meta.hint || null,
+                                supports: meta.supports || null,
+                            };
                         });
                     }
                 } catch (sbErr) {

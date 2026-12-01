@@ -90,6 +90,7 @@ export function MarketingGeneratorSidebar({ studio }) {
     realEstateData, setRealEstateData,
     imageEngine, setImageEngine,
     imageSize, setImageSize,
+    quality, setQuality,
     firstFrame,
     lastFrame,
     firstFrameRef, lastFrameRef,
@@ -644,6 +645,18 @@ export function MarketingGeneratorSidebar({ studio }) {
                   </div>
                 </div>
               </div>
+              {selectedTemplate && (selectedTemplate.maxItems > 1 || selectedTemplate.hint) && (
+                <div className="mt-2.5 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#c8f135]/10 border border-[#c8f135]/30 text-[11px] text-[#e4ff7a]">
+                  <span className="font-medium leading-snug">
+                    {selectedTemplate.hint || `Upload 1 to ${selectedTemplate.maxItems} items — layout adapts automatically`}
+                  </span>
+                  {selectedTemplate.maxItems > 1 && (
+                    <span className="shrink-0 font-mono font-bold text-[10px] px-1.5 py-0.5 rounded-md bg-black/50 border border-[#c8f135]/30 tabular-nums">
+                      {Math.min(selectedTemplate.maxItems, referenceImages.length)}/{selectedTemplate.maxItems}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Campaign Format Card */}
@@ -898,7 +911,11 @@ export function MarketingGeneratorSidebar({ studio }) {
                     setSlashDismissedValue(null);
                     if (!e.target.value.startsWith('/')) setSlashMenuOpenFor(null);
                   }}
-                  placeholder="Type / for marketing prompts (e.g. /product-ad, /food-ad)..."
+                  placeholder={
+                    selectedTemplate && generateMode === 'image'
+                      ? `Template "${selectedTemplate.name}" prompt is active in payload — optionally type custom headline, dish name, offer, or tweaks...`
+                      : "Type / for marketing prompts (e.g. /product-ad, /food-ad)..."
+                  }
                   rows={4}
                   className="w-full bg-neutral-950/85 border border-white/[0.08] focus:border-[#c8f135]/75 rounded-xl p-3 text-[16px] md:text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none leading-relaxed transition-colors select-text touch-manipulation"
                 />
@@ -1222,13 +1239,49 @@ export function MarketingGeneratorSidebar({ studio }) {
               <DropUpSelect
                 compact
                 value={imageEngine}
-                onChange={val => setImageEngine(val)}
+                onChange={val => {
+                  setImageEngine(val);
+                  if (val === 'nano-banana-2' && quality === 'xhigh') {
+                    setQuality('high');
+                  }
+                }}
                 options={IMAGE_ENGINES}
                 accentColor="lime"
                 menuTitle="Image Engine"
                 ariaLabel="Select Image Engine"
                 triggerIcon={<Sparkles className="size-3 text-[#c8f135]" />}
                 minMenuWidth={260}
+              />
+              <DropUpSelect
+                compact
+                value={imageEngine === 'nano-banana-2' && quality === 'xhigh' ? 'high' : (quality || 'low')}
+                onChange={val => setQuality(val)}
+                options={
+                  imageEngine === 'nano-banana-2'
+                    ? [
+                        { value: 'low', label: 'Low · 1K', shortLabel: 'Low 1K', badge: '1⚡', desc: 'Fast 1K output (default)' },
+                        { value: 'medium', label: 'Medium · 2K', shortLabel: 'Med 2K', badge: '1.5⚡', desc: 'Balanced 2K HD detail' },
+                        { value: 'high', label: 'High · 4K', shortLabel: 'High 4K', badge: '2.5⚡', desc: 'Ultra-sharp 4K print quality' },
+                      ]
+                    : imageEngine.includes('sunburst')
+                      ? [
+                          { value: 'low', label: 'Low', shortLabel: 'Low', badge: '2⚡', desc: 'Fast draft · lowest Shorts (default)' },
+                          { value: 'medium', label: 'Medium', shortLabel: 'Med', badge: '2.5⚡', desc: 'Balanced studio quality' },
+                          { value: 'high', label: 'High', shortLabel: 'High', badge: '3⚡', desc: 'Crisp billboard typography & detail' },
+                          { value: 'xhigh', label: 'Extra High', shortLabel: 'Extra', badge: '3.5⚡', desc: 'Maximum 2.6 fidelity' },
+                        ]
+                      : [
+                          { value: 'low', label: 'Low', shortLabel: 'Low', badge: '1⚡', desc: 'Fast draft · lowest Shorts (default)' },
+                          { value: 'medium', label: 'Medium', shortLabel: 'Med', badge: '1.5⚡', desc: 'Balanced commercial detail' },
+                          { value: 'high', label: 'High', shortLabel: 'High', badge: '2⚡', desc: 'Sharp typography & textures' },
+                          { value: 'xhigh', label: 'Extra High', shortLabel: 'Extra', badge: '2.5⚡', desc: 'Maximum 2.6 fidelity' },
+                        ]
+                }
+                accentColor="lime"
+                menuTitle="Image Quality"
+                ariaLabel="Select Image Quality"
+                triggerIcon={<Zap className="size-3 text-amber-400" />}
+                minMenuWidth={230}
               />
               <DropUpSelect
                 compact

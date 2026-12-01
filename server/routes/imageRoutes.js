@@ -149,6 +149,11 @@ export default function createRouter(deps) {
                 requiredCredits = 3;
             } else if (modelLower === 'nano-banana-2-lite' || modelLower === 'nb2-lite' || modelLower === 'gemini-3.1-flash-lite' || modelLower === 'gemini-3.1-flash-lite-image') {
                 requiredCredits = 0.5;
+            } else if (modelLower === 'nano-banana-2' || modelLower === 'nano-banana-2.1' || modelLower === 'nb2') {
+                const nbSize = String(req.body.imageSize || req.body.resolution || '').toUpperCase();
+                if (q === 'high' || q === 'xhigh' || q === 'max' || nbSize.includes('4K')) requiredCredits = 2.5;
+                else if (q === 'medium' || nbSize.includes('2K')) requiredCredits = 1.5;
+                else requiredCredits = 1; // low / 1K default
             } else if (modelLower === 'nano-banana-2-open' || modelLower === 'nb2-open' || modelLower === 'gemini-3.1-flash-image') {
                 requiredCredits = 1; // NB2 Open (GA)
             } else if (modelLower === 'nano-banana' || modelLower === 'banana') {

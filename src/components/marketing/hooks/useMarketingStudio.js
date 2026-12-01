@@ -12,6 +12,7 @@ import {
   ENGINES,
   IMAGE_ENGINES,
   MARKETING_BASE_SYSTEM_PROMPT,
+  FOOD_TEMPLATE_REPLICATION_PROMPT,
   MARKETING_CAMPAIGN_TYPES,
   ADS_STUDIO_ENGINES,
   ADS_NICHES,
@@ -268,7 +269,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [isPlanningCampaign, setIsPlanningCampaign] = useState(false);
     const [campaignSlideCount, setCampaignSlideCount] = useState(1);
     const [referenceRole, setReferenceRole] = useState('auto'); // 'auto' | 'product' | 'meme_reference'
-    const [useBrandVault, setUseBrandVault] = useState(true);
+    const [useBrandVault, setUseBrandVault] = useState(false);
     const handleCampaignTypeChange = useCallback((nextTypeId) => {
         setMarketingCampaignType(nextTypeId);
         setCampaignPlan(null);
@@ -291,7 +292,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         steps: [],
         meta: { calories: '', time: '', servings: 4 }
     });
-    const [quality, setQuality] = useState('auto');
+    const [quality, setQuality] = useState('low');
     const [imageSize, setImageSize] = useState('1024x1536');
     const [specialIngredients, setSpecialIngredients] = useState([]);
     const [ingredientInput, setIngredientInput] = useState('');
@@ -421,15 +422,35 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const getRequiredCredits = (engineId, customDuration) => {
         const duration = customDuration ?? videoDuration;
         if (generateMode === 'image') {
-            const baseCost = IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
+            const engLower = String(engineId || '').toLowerCase();
+            const q = String(quality || 'low').toLowerCase();
+            let baseCost = 1;
+            if (engLower.includes('sunburst')) {
+                if (q === 'low') baseCost = 2;
+                else if (q === 'xhigh' || q === 'extra' || q === 'max') baseCost = 3.5;
+                else if (q === 'high') baseCost = 3;
+                else baseCost = 2.5; // medium / auto
+            } else if (engLower.includes('flare')) {
+                if (q === 'low') baseCost = 1;
+                else if (q === 'xhigh' || q === 'extra' || q === 'max') baseCost = 2.5;
+                else if (q === 'high') baseCost = 2;
+                else baseCost = 1.5; // medium / auto
+            } else if (engLower === 'nano-banana-2' || engLower === 'nano-banana-2.1' || engLower === 'nb2') {
+                if (q === 'high' || q === 'xhigh' || q === 'max') baseCost = 2.5;
+                else if (q === 'medium') baseCost = 1.5;
+                else baseCost = 1; // low / 1K default
+            } else {
+                baseCost = IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
+            }
+            const isSunburstOrFlare = engLower.includes('sunburst') || engLower.includes('flare');
             const submittedReferenceCount = new Set([
                 ...referenceImages.map(img => img.base64 || img.url),
                 ...(selectedTemplate?.imageUrl ? [selectedTemplate.imageUrl] : []),
                 ...(logoImage ? [logoImage] : []),
                 ...(colorPaletteImage ? [colorPaletteImage] : []),
             ].filter(Boolean)).size;
-            const extraReferences = Math.max(0, Math.min(9, submittedReferenceCount) - 1);
-            return baseCost + extraReferences * 0.5;
+            const extraReferences = isSunburstOrFlare ? Math.max(0, Math.min(9, submittedReferenceCount) - 1) : 0;
+            return Number((baseCost + extraReferences * 0.5).toFixed(2));
         }
         if (engineId === 'omni-flash') {
             return getOmniFlashRatePerSec('1080p') * duration;
@@ -538,6 +559,10 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
                         imageUrl,
                         prompt: row.prompt,
                         aspect: row.aspect,
+                        subcategory: row.subcategory || null,
+                        maxItems: row.maxItems || row.supports?.max_items || null,
+                        hint: row.hint || null,
+                        supports: row.supports || null,
                         isCustom: true,
                     });
                 });
@@ -826,11 +851,11 @@ Any written text, characters, letters, numbers, and labels inside the image must
     const handleTemplateSelect = (template) => {
         setSelectedTemplate(template);
         setCampaignPlan(null);
-        // Set prompt based on current mode
+        // Keep image template master prompt hidden behind the payload so the prompt box stays clean for optional user input
         if (generateMode === 'video') {
             setPromptText(toVideoPrompt(template.prompt, template.name));
         } else {
-            setPromptText(template.prompt || '');
+            setPromptText('');
         }
         setGeneratedImage(null);
         // On mobile, automatically close the template panel and reveal generator
@@ -845,8 +870,6 @@ Any written text, characters, letters, numbers, and labels inside the image must
         if (!selectedTemplate) return;
         if (generateMode === 'video') {
             setPromptText(toVideoPrompt(selectedTemplate.prompt, selectedTemplate.name));
-        } else {
-            setPromptText(selectedTemplate.prompt);
         }
     }, [generateMode, selectedTemplate]);
 
@@ -997,26 +1020,11 @@ Any written text, characters, letters, numbers, and labels inside the image must
 
                 setIsAnalyzing(true);
                 try {
-                    const [uploadResp, analyzeResp] = isFirstImage
-                        ? await Promise.all([
-                            fetch(getApiUrl('/api/marketing/upload-reference'), {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ image: base64, userId: currentUserId })
-                            }),
-                            fetch(getApiUrl('/api/marketing/analyze-image'), {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ image: base64 })
-                            })
-                          ])
-                        : await Promise.all([
-                            fetch(getApiUrl('/api/marketing/upload-reference'), {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ image: base64, userId: currentUserId })
-                            })
-                          ]);
+                    const uploadResp = await fetch(getApiUrl('/api/marketing/upload-reference'), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image: base64, userId: currentUserId })
+                    });
 
                     const uploadData = await uploadResp.json();
                     if (uploadData.url) {
@@ -1026,15 +1034,8 @@ Any written text, characters, letters, numbers, and labels inside the image must
                                 : item
                         ));
                     }
-
-                    if (isFirstImage && analyzeResp) {
-                        const analyzeData = await analyzeResp.json();
-                        if (analyzeData.dish_name) {
-                            setRecipeData(analyzeData);
-                        }
-                    }
                 } catch (err) {
-                    console.error("Upload/Analysis failed:", err);
+                    console.error("Upload failed:", err);
                 } finally {
                     setIsAnalyzing(false);
                 }
@@ -1465,14 +1466,22 @@ Any written text, characters, letters, numbers, and labels inside the image must
             const isMedical = activeCategory === 'medical';
             const isRealEstate = activeCategory === 'realestate';
 
-            // Convert JSON template → clean English prompt if needed
+            // Resolve hidden template master prompt (behind the payload) AND optional user input from the Prompt box separately
             let templateEnglish = '';
             let userInstruction = '';
             let matchedSlashCommand = null;
-            const effectivePromptText = promptText?.trim() || selectedTemplate?.prompt?.trim() || '';
-            if (effectivePromptText && effectivePromptText.startsWith('{')) {
+
+            const rawTemplatePrompt = selectedTemplate?.prompt?.trim() || '';
+            const rawUserPrompt = promptText?.trim() || '';
+
+            // 1. Parse hidden template prompt (JSON or plain text)
+            const jsonCandidate = rawTemplatePrompt.startsWith('{')
+                ? rawTemplatePrompt
+                : (!rawTemplatePrompt && rawUserPrompt.startsWith('{') ? rawUserPrompt : '');
+
+            if (jsonCandidate) {
                 try {
-                    const parsed = JSON.parse(effectivePromptText);
+                    const parsed = JSON.parse(jsonCandidate);
                     const ep = parsed?.image_edit_prompt || parsed;
                     
                     // Dynamically map and overwrite aspect_ratio based on active user choice
@@ -1571,13 +1580,17 @@ Any written text, characters, letters, numbers, and labels inside the image must
 
                     templateEnglish = parts.filter(Boolean).join(' ');
                     if (!templateEnglish) {
-                        userInstruction = effectivePromptText;
+                        templateEnglish = jsonCandidate;
                     }
                 } catch (_) {
-                    userInstruction = effectivePromptText;
+                    templateEnglish = jsonCandidate;
                 }
-            } else {
-                const rawUserPrompt = effectivePromptText;
+            } else if (rawTemplatePrompt) {
+                templateEnglish = rawTemplatePrompt;
+            }
+
+            // 2. Always capture optional user input from the Prompt box (unless it was already consumed as raw JSON without a template)
+            if (rawUserPrompt && rawUserPrompt !== jsonCandidate) {
                 const slashResult = expandSlashPrompt(rawUserPrompt, {
                     hasReferenceImage: referenceImages.length > 0 || Boolean(logoImage),
                     scope: 'marketing',
@@ -1587,17 +1600,21 @@ Any written text, characters, letters, numbers, and labels inside the image must
             }
 
             // Build exact ordered reference list matching backend (image -> secondImage -> remaining referenceImages)
+            // When a template is selected, IMAGE 1 = Selected Template Reference (design authority),
+            // IMAGE 2 = User-Uploaded Food/Subject Image, IMAGE 3 = Optional Brand Logo.
             const templateStyleImage = selectedTemplate?.imageUrl || null;
             const userRefUrls = referenceImages.map(img => img.base64 || img.url).filter(Boolean);
-            const imageToSend = userRefUrls[0] || templateStyleImage || (logoImage ? logoImage : (colorPaletteImage || undefined));
-            const secondImageToSend = userRefUrls.length > 0
-                ? (templateStyleImage || (logoImage ? logoImage : undefined))
-                : (templateStyleImage && logoImage ? logoImage : undefined);
+            const imageToSend = templateStyleImage
+                ? templateStyleImage
+                : (userRefUrls[0] || (logoImage ? logoImage : (colorPaletteImage || undefined)));
+            const secondImageToSend = templateStyleImage
+                ? (userRefUrls[0] || (logoImage ? logoImage : undefined))
+                : (userRefUrls.length > 0 && logoImage ? logoImage : undefined);
             const orderedRefs = Array.from(new Set([
                 imageToSend,
                 secondImageToSend,
-                ...userRefUrls,
-                templateStyleImage,
+                ...(templateStyleImage ? userRefUrls : []),
+                ...(!templateStyleImage ? userRefUrls : []),
                 logoImage,
                 colorPaletteImage,
             ].filter(Boolean)));
@@ -1608,19 +1625,17 @@ Any written text, characters, letters, numbers, and labels inside the image must
             const logoSlotIndex = logoImage ? orderedRefs.indexOf(logoImage) + 1 : -1;
 
             const logoDirective = logoImage && logoSlotIndex > 0
-                ? `Brand Logo (Image ${logoSlotIndex}): Image ${logoSlotIndex} is the official brand logo. Place this exact logo cleanly and proportionally in an uncluttered corner or header zone without distorting, stretching, or redrawing it.${!hasUploadedPalette ? ' Analyze this logo to extract the brand’s primary and accent color palette and harmonize the entire creative’s colors and typography with the logo’s identity.' : ''}`
-                : 'Clean finish: no watermarks, no random logos, no garbled text, and no messy collage chunks.';
+                ? `## BRAND LOGO (IMAGE ${logoSlotIndex})\nIMAGE ${logoSlotIndex} is the official brand logo. Place this exact logo cleanly and proportionally in an uncluttered corner or header zone without distorting, stretching, or redrawing it.${!hasUploadedPalette ? ' Harmonize accent colors gently with the logo where appropriate.' : ''}`
+                : (selectedTemplate ? '' : 'Clean finish: no watermarks, no random logos, no garbled text, and no messy collage chunks.');
 
             const colorPaletteDirective = hasUploadedPalette
                 ? 'Color Palette Reference: Extract and strictly follow the exact color palette, tones, and color harmony from the uploaded color palette reference image across the background, lighting accents, and typography—do NOT draw the swatch chart itself into the final creative.'
                 : '';
 
-            const referenceDirective = referenceImages.length > 0
-                ? (selectedTemplate && templateSlotIndex > 0
-                    ? `CRITICAL TRANSFORMATION RULE: Do NOT return Image 1 unchanged. Image 1 is the user's raw subject/dish photo, and Image ${templateSlotIndex} is the target template style reference ("${selectedTemplate.name}"). Keep ONLY the core food/subject from Image 1, and completely restyle its background, lighting, plating/props, graphic overlays, sketches/annotations, and editorial composition to match Image ${templateSlotIndex} and the template instructions.`
-                    : 'Subject Reference Fidelity: Use Image 1 (and any additional uploaded product/subject photo(s)) as the hero subject, preserving exact shape, labels, materials, and details faithfully while elevating commercial lighting, shadows, and backdrop cleanliness.')
-                : (selectedTemplate && templateSlotIndex > 0
-                    ? `Template Style Reference (Image ${templateSlotIndex}): Follow the visual aesthetic, composition, lighting, and graphic treatment of Image ${templateSlotIndex} ("${selectedTemplate.name}") closely.`
+            const referenceDirective = selectedTemplate
+                ? ''
+                : (referenceImages.length > 0
+                    ? 'Subject Reference Fidelity: Use Image 1 (and any additional uploaded product/subject photo(s)) as the hero subject, preserving exact shape, labels, materials, and details faithfully while elevating commercial lighting, shadows, and backdrop cleanliness.'
                     : '');
 
             let textPrompt = '';
@@ -1663,23 +1678,45 @@ Any written text, characters, letters, numbers, and labels inside the image must
                     ? `the dish "${recipeData.dish_name}"`
                     : '';
 
-                const baseInstruction = userInstruction
-                    ? `User Creative Brief: ${userInstruction}`
-                    : (templateEnglish
-                        ? (referenceImages.length > 0
-                            ? `Apply this visual treatment cleanly to the uploaded subject${dishDesc ? ` (${dishDesc})` : ''}: ${templateEnglish}`
-                            : `Create a clean commercial marketing visual${dishDesc ? ` featuring ${dishDesc}` : ''}. ${templateEnglish}`)
-                        : (referenceImages.length > 0
-                            ? `Transform ${dishDesc || 'the subject in the uploaded reference photo(s)'} into a crisp, ultra-clean commercial marketing visual with ${selectedStyle} art direction, balanced studio lighting, and refined depth.`
-                            : `Create a crisp, ultra-clean commercial marketing visual${dishDesc ? ` featuring ${dishDesc}` : ''} with ${selectedStyle} art direction, balanced studio lighting, and refined depth.`));
+                const rawResolvedTemplatePrompt = selectedTemplate
+                    ? (templateEnglish || FOOD_TEMPLATE_REPLICATION_PROMPT)
+                    : templateEnglish;
+
+                // Resolve any {{placeholder}} tokens in universal template prompts cleanly so models never print literal braces
+                const uploadedProductCount = userRefUrls.length;
+                const resolvedTemplatePrompt = rawResolvedTemplatePrompt
+                    ? rawResolvedTemplatePrompt
+                        .replace(/\{\{brand_name\}\}/gi, (useBrandVault && savedBrandIdentity?.brandName) ? savedBrandIdentity.brandName : 'Not supplied')
+                        .replace(/\{\{brand_colors\}\}/gi, (useBrandVault && savedBrandIdentity?.brandColor) ? savedBrandIdentity.brandColor : 'Not supplied')
+                        .replace(/\{\{product_name\}\}/gi, recipeData.dish_name || 'Not supplied')
+                        .replace(/\{\{product_count\}\}/gi, uploadedProductCount > 0 ? String(uploadedProductCount) : 'Not supplied')
+                        .replace(/\{\{additional_information\}\}/gi, userInstruction || 'Not supplied')
+                        .replace(/\{\{custom_instructions\}\}/gi, userInstruction || 'Not supplied')
+                        .replace(/\{\{[a-z0-9_]+\}\}/gi, 'Not supplied')
+                    : '';
+
+                const multiProductSlotNote = selectedTemplate && uploadedProductCount > 1
+                    ? `## UPLOADED PRODUCT IMAGE SLOTS\nTotal user product images supplied: ${uploadedProductCount} (IMAGE 2 through IMAGE ${1 + uploadedProductCount}). Feature all ${uploadedProductCount} uploaded products accurately.`
+                    : '';
+
+                const baseInstruction = resolvedTemplatePrompt && userInstruction
+                    ? `${resolvedTemplatePrompt}\n\n## USER CUSTOM INPUT (MUST INCORPORATE)\n${userInstruction}`
+                    : (resolvedTemplatePrompt
+                        ? resolvedTemplatePrompt
+                        : (userInstruction
+                            ? `User Creative Brief: ${userInstruction}`
+                            : (referenceImages.length > 0
+                                ? `Transform ${dishDesc || 'the subject in the uploaded reference photo(s)'} into a crisp, ultra-clean commercial marketing visual with ${selectedStyle} art direction, balanced studio lighting, and refined depth.`
+                                : `Create a crisp, ultra-clean commercial marketing visual${dishDesc ? ` featuring ${dishDesc}` : ''} with ${selectedStyle} art direction, balanced studio lighting, and refined depth.`)));
 
                 textPrompt = [
                     baseInstruction,
-                    recipeData.dish_name && userInstruction ? `Hero Dish Context: ${recipeData.dish_name}.` : '',
-                    specialIngredients.length > 0 ? `Featured elements: ${specialIngredients.join(', ')}.` : '',
+                    multiProductSlotNote,
+                    !selectedTemplate && recipeData.dish_name && userInstruction ? `Hero Dish Context: ${recipeData.dish_name}.` : '',
+                    !selectedTemplate && specialIngredients.length > 0 ? `Featured elements: ${specialIngredients.join(', ')}.` : '',
                     referenceDirective,
                     logoDirective,
-                ].filter(Boolean).join(' ');
+                ].filter(Boolean).join('\n\n');
             }
 
             const activeCampaign = MARKETING_CAMPAIGN_TYPES.find(c => c.id === marketingCampaignType) || MARKETING_CAMPAIGN_TYPES[0];
@@ -1761,11 +1798,17 @@ Any written text, characters, letters, numbers, and labels inside the image must
                             ? [marketingSystemPrompt, slidePromptBody].filter(Boolean).join('\n\n').trim()
                             : slidePromptBody;
 
+                        const slideNb2Res =
+                            quality === 'high' || quality === 'xhigh'
+                                ? '4K'
+                                : quality === 'medium'
+                                    ? '2K'
+                                    : '1K';
                         const slidePayload = {
                             model: imageEngine,
                             prompt: slideFinalPrompt,
                             systemInstruction: marketingSystemPrompt,
-                            quality: isNanoBanana2 ? 'medium' : quality,
+                            quality: quality || 'low',
                             aspectRatio: resolvedAspectRatio,
                             aspect_ratio: resolvedAspectRatio,
                             size: isOpenAIModel ? (openAISizeMap[imageSize] || '1024x1024') : imageSize,
@@ -1778,8 +1821,8 @@ Any written text, characters, letters, numbers, and labels inside the image must
                             folder: 'marketing',
                             campaignType: marketingCampaignType,
                             ...(isNanoBanana2 ? {
-                                imageSize: '2K',
-                                resolution: '2K',
+                                imageSize: slideNb2Res,
+                                resolution: slideNb2Res,
                             } : {
                                 output_format: imageFormat,
                                 background: imageBackground,
@@ -1844,11 +1887,17 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 }
             }
 
+            const nb2Resolution =
+                quality === 'high' || quality === 'xhigh'
+                    ? '4K'
+                    : quality === 'medium'
+                        ? '2K'
+                        : '1K';
             const payload = {
                 model: imageEngine,
                 prompt: finalPrompt,
                 systemInstruction: marketingSystemPrompt,
-                quality: isNanoBanana2 ? 'medium' : quality,
+                quality: quality || 'low',
                 aspectRatio: resolvedAspectRatio,
                 aspect_ratio: resolvedAspectRatio,
                 size: isOpenAIModel ? (openAISizeMap[imageSize] || '1024x1024') : imageSize,
@@ -1861,8 +1910,8 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 folder: 'marketing',
                 campaignType: matchedSlashCommand ? matchedSlashCommand.command : marketingCampaignType,
                 ...(isNanoBanana2 ? {
-                    imageSize: '2K',
-                    resolution: '2K',
+                    imageSize: nb2Resolution,
+                    resolution: nb2Resolution,
                 } : {
                     output_format: imageFormat,
                     background: imageBackground,

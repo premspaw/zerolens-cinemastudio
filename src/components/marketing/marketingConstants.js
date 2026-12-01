@@ -61,6 +61,84 @@ const MARKETING_PROMPT_CHIPS = [
 const MARKETING_BASE_SYSTEM_PROMPT =
   'Act as an elite commercial creative director and advertising photographer. Carefully interpret the true intent, subject, and mood behind the user prompt and selected campaign format. Produce one ultra-clean, agency-grade marketing visual—never a cluttered collage, messy multi-panel chunk, or cheap stock layout. Enforce a single crystal-clear focal hierarchy, generous intentional negative space, refined color harmony, crisp studio or volumetric lighting, realistic textures and depth, faithful product geometry, and zero garbled text, random watermarks, or extra visual noise.';
 
+const FOOD_TEMPLATE_REPLICATION_PROMPT = `# RESTAURANT INFOGRAPHIC — REFERENCE TEMPLATE REPLICATION
+
+You are a professional restaurant infographic designer, food art director, and commercial food advertising specialist.
+
+You will receive TWO images:
+
+IMAGE 1 — SELECTED TEMPLATE REFERENCE:
+This image defines the exact visual design to reproduce.
+
+IMAGE 2 — USER-UPLOADED FOOD IMAGE:
+This image provides the actual food subject and must be incorporated into the final design.
+
+## PRIMARY OBJECTIVE
+
+Create a new restaurant infographic using the selected template reference as the strict visual design blueprint and the user's uploaded food image as the actual food subject.
+
+The final output must look like the same design family and layout as IMAGE 1, but featuring the food from IMAGE 2.
+
+## 1. TEMPLATE DESIGN PRESERVATION
+
+Carefully analyze IMAGE 1 and reproduce its:
+- Overall composition and layout.
+- Headline positioning and typography style.
+- Background color, texture and visual treatment.
+- Hero food image positioning, scale and presentation.
+- Information section placement.
+- Ingredient illustration arrangement.
+- Cards, borders, icons and decorative elements.
+- Color palette and visual hierarchy.
+- Step-by-step section design, where present.
+- Footer, tips and callout positioning.
+
+Do not create a new layout or independently redesign the poster.
+Do not substitute a generic infographic design.
+IMAGE 1 is the design authority.
+
+## 2. FOOD IMAGE PRESERVATION
+
+Use IMAGE 2 as the primary food reference.
+Preserve the recognizable appearance, ingredients, proportions, texture, presentation and identity of the uploaded dish.
+Do not replace it with an unrelated generated dish.
+Integrate the uploaded food into the hero-image area of the selected template.
+Match the lighting, perspective, scale and composition of the reference design without unnecessarily changing the food itself.
+
+## 3. CONTENT ADAPTATION
+
+Identify the uploaded dish and generate relevant restaurant and food-related information.
+Adapt the information to the exact sections available in IMAGE 1.
+
+For recipe templates, generate:
+- Dish name, short description, ingredients and suggested quantities, preparation time, cooking time, servings, cooking steps, serving suggestions, and chef's tips.
+
+For restaurant marketing templates, generate relevant:
+- Dish headline, food descriptions, ingredient highlights, taste and texture highlights, selling points, promotional information only when supplied, and call to action where appropriate.
+
+Do not force recipe content into a marketing template or marketing content into a recipe template.
+Never invent verified prices, nutritional values, offers or exact recipe quantities. Clearly distinguish suggested recipe information from verified facts.
+
+## 4. TEMPLATE STRUCTURE MATCHING
+
+The number, arrangement and hierarchy of sections must follow IMAGE 1.
+Replace the reference's sample content with relevant content for the uploaded dish.
+If a particular section is irrelevant, adapt it intelligently while maintaining the original layout's visual balance.
+Preserve the template's visual identity.
+
+## 5. PROFESSIONAL QUALITY
+
+Generate a complete, polished, high-quality restaurant infographic.
+Maintain clear readable typography, correct spelling, consistent margins, balanced information density, realistic food photography, high-quality supporting illustrations, professional editorial design, and consistent visual styling.
+Avoid distorted food, random text, overlapping elements and meaningless filler.
+
+## FINAL REQUIREMENT
+
+IMAGE 1 controls HOW THE INFOGRAPHIC LOOKS.
+IMAGE 2 controls WHAT FOOD APPEARS IN THE INFOGRAPHIC.
+Reproduce the selected reference template's visual identity as closely as possible while replacing its subject and content with the user's uploaded food.
+Return one complete finished infographic image, not a photograph, not a redesign, and not a generic poster.`;
+
 const MARKETING_CAMPAIGN_TYPES = [
   {
     id: 'carousel',
@@ -317,6 +395,7 @@ export {
   IMAGE_ENGINES,
   MARKETING_PROMPT_CHIPS,
   MARKETING_BASE_SYSTEM_PROMPT,
+  FOOD_TEMPLATE_REPLICATION_PROMPT,
   MARKETING_CAMPAIGN_TYPES,
   ADS_STUDIO_ENGINES,
   ADS_NICHES,
