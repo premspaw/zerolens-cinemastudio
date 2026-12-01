@@ -133,6 +133,9 @@ export function Layout({ children, activeTab, setActiveTab }) {
                     height: Math.max(240, Math.round(currentHeight)),
                 });
                 document.documentElement.setAttribute('data-mobile-keyboard', 'open');
+                window.requestAnimationFrame(() => {
+                    window.requestAnimationFrame(() => scrollFocusedIntoView(document.activeElement));
+                });
             } else {
                 setMobileViewportRect(null);
                 document.documentElement.removeAttribute('data-mobile-keyboard');
@@ -142,13 +145,62 @@ export function Layout({ children, activeTab, setActiveTab }) {
             }
         };
 
+        const scrollFocusedIntoView = (el) => {
+            if (!el || !isEditableElement(el) || window.innerWidth >= 768) return;
+            const vvNow = window.visualViewport;
+            const visibleTop = vvNow ? vvNow.offsetTop : 0;
+            const visibleBottom = vvNow ? vvNow.offsetTop + vvNow.height : window.innerHeight;
+
+            // Walk up to the nearest vertically scrollable ancestor so we adjust its scrollTop
+            // directly without triggering iOS Safari window-scroll jumps on position:fixed layouts.
+            let parent = el.parentElement;
+            let scrollParent = null;
+            while (parent && parent !== document.body && parent !== document.documentElement) {
+                const style = window.getComputedStyle(parent);
+                const overflowY = style.overflowY;
+                if ((overflowY === 'auto' || overflowY === 'scroll') && parent.scrollHeight > parent.clientHeight + 2) {
+                    scrollParent = parent;
+                    break;
+                }
+                parent = parent.parentElement;
+            }
+
+            if (scrollParent) {
+                const elRect = el.getBoundingClientRect();
+                const containerRect = scrollParent.getBoundingClientRect();
+                const effectiveTop = Math.max(containerRect.top, visibleTop);
+                const effectiveBottom = Math.min(containerRect.bottom, visibleBottom);
+                const padTop = 56;
+                const padBottom = 20;
+
+                if (elRect.bottom > effectiveBottom - padBottom) {
+                    scrollParent.scrollTop += elRect.bottom - (effectiveBottom - padBottom);
+                } else if (elRect.top < effectiveTop + padTop) {
+                    scrollParent.scrollTop -= (effectiveTop + padTop) - elRect.top;
+                }
+            } else if (typeof el.scrollIntoView === 'function') {
+                el.scrollIntoView({ block: 'center', behavior: 'auto' });
+            }
+        };
+
         const handleFocusIn = () => {
             clearTimers(focusOutTimers);
             syncMobileViewport();
+            window.requestAnimationFrame(() => scrollFocusedIntoView(document.activeElement));
             clearTimers(focusInTimers);
             focusInTimers = [
-                window.setTimeout(syncMobileViewport, 120),
-                window.setTimeout(syncMobileViewport, 320),
+                window.setTimeout(() => {
+                    syncMobileViewport();
+                    window.requestAnimationFrame(() => scrollFocusedIntoView(document.activeElement));
+                }, 120),
+                window.setTimeout(() => {
+                    syncMobileViewport();
+                    window.requestAnimationFrame(() => scrollFocusedIntoView(document.activeElement));
+                }, 300),
+                window.setTimeout(() => {
+                    syncMobileViewport();
+                    window.requestAnimationFrame(() => scrollFocusedIntoView(document.activeElement));
+                }, 480),
             ];
         };
 

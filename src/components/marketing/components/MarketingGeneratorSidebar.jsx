@@ -294,7 +294,10 @@ export function MarketingGeneratorSidebar({ studio }) {
       )}
 
       {/* Scrollable Workspace Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3.5 space-y-3.5">
+      <div className={cn(
+        "flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3.5 space-y-3.5",
+        isMobileKeyboardOpen && "pb-10 md:pb-3.5"
+      )}>
         {workspaceMode === 'ads-studio' ? (
           <>
             {/* Product Photos */}
