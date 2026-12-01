@@ -62,7 +62,7 @@ export default function LivingAvatar() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#080A0F] text-white overflow-hidden font-sans pb-16 lg:pb-0">
+    <div className="flex flex-col h-full bg-[#080A0F] text-white overflow-hidden font-sans">
       {/* Mobile Pane Switcher (< lg) */}
       <div className="lg:hidden px-3 py-2 border-b border-white/[0.08] bg-[#0B0D14] shrink-0">
         <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]">

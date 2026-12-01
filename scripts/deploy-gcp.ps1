@@ -5,7 +5,7 @@
   1. Reads local .env to extract VITE_* build args and runtime env vars.
   2. Overrides production endpoints (VITE_API_URL, VITE_WS_URL, PUBLIC_APP_URL, NODE_ENV).
   3. Builds the Docker image via Cloud Build and pushes to Artifact Registry.
-  4. Deploys to Cloud Run (gen2, 4 vCPU, 8 GiB RAM, scale-to-zero, session affinity).
+  4. Deploys to Cloud Run (gen2, 2 vCPU, 4 GiB RAM, scale-to-zero, session affinity).
   5. Cleans up temporary env-vars YAML immediately after deploy.
 #>
 param(
@@ -67,7 +67,7 @@ $envMap["VITE_MOBILE_RECORD_ORIGIN"] = $PublicUrl
 if (-not $envMap.Contains("EDITS_QUEUE_CONCURRENCY")) { $envMap["EDITS_QUEUE_CONCURRENCY"] = "2" }
 if (-not $envMap.Contains("PIPELINE_B_CONCURRENCY")) { $envMap["PIPELINE_B_CONCURRENCY"] = "2" }
 if (-not $envMap.Contains("RENDER_TABS")) { $envMap["RENDER_TABS"] = "2" }
-if (-not $envMap.Contains("FFMPEG_THREADS")) { $envMap["FFMPEG_THREADS"] = "4" }
+if (-not $envMap.Contains("FFMPEG_THREADS")) { $envMap["FFMPEG_THREADS"] = "2" }
 # Cloud Run uses --session-affinity + R2 persistence; disable BullMQ Redis connections by default
 # so multi-instance Cloud Run + Railway never exhaust free/starter Redis max-client limits.
 if (-not $envMap.Contains("DISABLE_REDIS_QUEUES")) { $envMap["DISABLE_REDIS_QUEUES"] = "1" }
@@ -115,8 +115,8 @@ try {
     --image=$ImageTag `
     --platform=managed `
     --execution-environment=gen2 `
-    --cpu=4 `
-    --memory=8Gi `
+    --cpu=2 `
+    --memory=4Gi `
     --cpu-boost `
     --no-cpu-throttling `
     --timeout=900 `

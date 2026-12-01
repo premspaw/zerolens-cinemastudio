@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Layers, Image as ImageIcon, Wand2, Sparkles, ArrowRight
 } from 'lucide-react';
@@ -9,6 +9,16 @@ import {
   LOADING_MESSAGES_REALESTATE
 } from '../marketingConstants';
 import { CyclingLoadingText } from './CyclingLoadingText';
+
+function parseRatioWeight(ratioStr) {
+  if (!ratioStr || typeof ratioStr !== 'string') return 1;
+  const parts = ratioStr.split('/').map(Number);
+  if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) {
+    // Height relative to unit column width (clamped to avoid extreme distortion)
+    return Math.min(2.2, Math.max(0.35, parts[1] / parts[0]));
+  }
+  return 1;
+}
 
 export function MarketingVaultGallery({ studio }) {
   const {
@@ -27,6 +37,56 @@ export function MarketingVaultGallery({ studio }) {
     imageSize,
     activeCategory
   } = studio;
+
+  const gridContainerRef = useRef(null);
+  const [columnCount, setColumnCount] = useState(3);
+  const hasHistory = generationHistory.length > 0;
+
+  useEffect(() => {
+    const el = gridContainerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateCols = (width) => {
+      if (width >= 1120) setColumnCount(5);
+      else if (width >= 820) setColumnCount(4);
+      else if (width >= 540) setColumnCount(3);
+      else setColumnCount(2);
+    };
+    updateCols(el.clientWidth);
+    const observer = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width;
+      if (w) updateCols(w);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasHistory]);
+
+  const generatingAspect = workspaceMode === 'ads-studio'
+    ? getAspectRatio(adsAspectRatio)
+    : ((Object.keys(upscalingItems).length > 0 && generationHistory.find(i => upscalingItems[i.url]))
+        ? getAspectRatio(generationHistory.find(i => upscalingItems[i.url]))
+        : getAspectRatio(imageSize));
+
+  const masonryColumns = useMemo(() => {
+    const cols = Array.from({ length: columnCount }, () => []);
+    const heights = new Array(columnCount).fill(0);
+
+    if (isGenerating) {
+      cols[0].push({ kind: 'loading', aspect: generatingAspect });
+      heights[0] += parseRatioWeight(generatingAspect);
+    }
+
+    generationHistory.forEach((item, idx) => {
+      const aspect = getAspectRatio(item);
+      let targetCol = 0;
+      for (let c = 1; c < columnCount; c++) {
+        if (heights[c] < heights[targetCol]) targetCol = c;
+      }
+      cols[targetCol].push({ kind: 'asset', item, idx, aspect });
+      heights[targetCol] += parseRatioWeight(aspect);
+    });
+
+    return cols;
+  }, [columnCount, isGenerating, generatingAspect, generationHistory, getAspectRatio]);
 
   return (
     <div className={cn(
@@ -68,42 +128,50 @@ export function MarketingVaultGallery({ studio }) {
                                         <CyclingLoadingText messages={activeCategory === 'realestate' ? LOADING_MESSAGES_REALESTATE : LOADING_MESSAGES_DEFAULT} />
                                     </div>
                                 ) : generationHistory.length > 0 ? (
-                                    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-5 gap-3 items-start">
-                                        {isGenerating && (
-                                            <div className="w-full rounded-xl border border-[#c8f135]/25 bg-neutral-900/90 flex flex-col items-center justify-center gap-2 relative overflow-hidden"
-                                                style={{
-                                                    aspectRatio: workspaceMode === 'ads-studio'
-                                                        ? getAspectRatio(adsAspectRatio)
-                                                        : ((Object.keys(upscalingItems).length > 0 && generationHistory.find(i => upscalingItems[i.url]))
-                                                            ? getAspectRatio(generationHistory.find(i => upscalingItems[i.url]))
-                                                            : getAspectRatio(imageSize)),
-                                                    maxHeight: 'min(72vh, 520px)'
-                                                }}>
-                                                <div className="relative size-8">
-                                                    <div className="absolute inset-0 rounded-full border-2 border-white/10" />
-                                                    <div className="absolute inset-0 rounded-full border-2 border-t-[#c8f135] border-r-transparent border-b-transparent border-l-transparent animate-spin" />
-                                                    <Wand2 className="absolute inset-0 m-auto size-3.5 text-[#c8f135]" />
-                                                </div>
-                                                <span className="text-[11px] text-[#c8f135] font-medium">Generating</span>
+                                    <div ref={gridContainerRef} className="flex items-start gap-3 w-full">
+                                        {masonryColumns.map((col, colIdx) => (
+                                            <div key={colIdx} className="flex-1 min-w-0 flex flex-col gap-3">
+                                                {col.map((entry) => {
+                                                    if (entry.kind === 'loading') {
+                                                        return (
+                                                            <div
+                                                                key="generating-placeholder"
+                                                                className="w-full rounded-xl border border-[#c8f135]/25 bg-neutral-900/90 flex flex-col items-center justify-center gap-2 relative overflow-hidden"
+                                                                style={{
+                                                                    aspectRatio: entry.aspect,
+                                                                    maxHeight: 'min(72vh, 520px)'
+                                                                }}
+                                                            >
+                                                                <div className="relative size-8">
+                                                                    <div className="absolute inset-0 rounded-full border-2 border-white/10" />
+                                                                    <div className="absolute inset-0 rounded-full border-2 border-t-[#c8f135] border-r-transparent border-b-transparent border-l-transparent animate-spin" />
+                                                                    <Wand2 className="absolute inset-0 m-auto size-3.5 text-[#c8f135]" />
+                                                                </div>
+                                                                <span className="text-[11px] text-[#c8f135] font-medium">Generating</span>
+                                                            </div>
+                                                        );
+                                                    }
+                                                    const { item, idx, aspect } = entry;
+                                                    return (
+                                                        <motion.button
+                                                            type="button"
+                                                            key={item.ts || idx}
+                                                            initial={{ opacity: 0, scale: 0.96 }}
+                                                            animate={{ opacity: 1, scale: 1 }}
+                                                            transition={{ duration: 0.18, ease: 'easeOut' }}
+                                                            className="relative rounded-xl overflow-hidden w-full bg-neutral-900 flex items-center justify-center border border-white/[0.08] hover:border-white/25 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
+                                                            style={{ aspectRatio: aspect, maxHeight: 'min(72vh, 520px)' }}
+                                                            onClick={() => openZoom(item.url)}
+                                                            aria-label={`Open generated asset ${idx + 1}`}
+                                                        >
+                                                            {item.type === 'video'
+                                                                ? <video src={item.url} className="w-full h-full object-cover" autoPlay loop playsInline muted />
+                                                                : <img src={item.url} alt={`Generated asset ${idx + 1}`} className="w-full h-full object-cover" />
+                                                            }
+                                                        </motion.button>
+                                                    );
+                                                })}
                                             </div>
-                                        )}
-                                        {generationHistory.map((item, idx) => (
-                                            <motion.button
-                                                type="button"
-                                                key={item.ts || idx}
-                                                initial={{ opacity: 0, scale: 0.96 }}
-                                                animate={{ opacity: 1, scale: 1 }}
-                                                transition={{ duration: 0.18, ease: 'easeOut' }}
-                                                className="relative rounded-xl overflow-hidden w-full bg-neutral-900 flex items-center justify-center border border-white/[0.08] hover:border-white/25 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
-                                                style={{ aspectRatio: getAspectRatio(item), maxHeight: 'min(72vh, 520px)' }}
-                                                onClick={() => openZoom(item.url)}
-                                                aria-label={`Open generated asset ${idx + 1}`}
-                                            >
-                                                {item.type === 'video'
-                                                    ? <video src={item.url} className="w-full h-full object-cover" autoPlay loop playsInline muted />
-                                                    : <img src={item.url} alt={`Generated asset ${idx + 1}`} className="w-full h-full object-cover" />
-                                                }
-                                            </motion.button>
                                         ))}
                                     </div>
                                 ) : (

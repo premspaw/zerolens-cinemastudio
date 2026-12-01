@@ -108,7 +108,7 @@ export default function YourVoiceAudioToolsBar({
   });
 
   return (
-    <footer className="shrink-0 w-full max-w-full overflow-x-hidden px-2 py-2 sm:p-4 bg-[#07070a] border-t border-white/10 z-30 font-['Poppins',sans-serif]">
+    <footer className="shrink-0 w-full max-w-full overflow-x-hidden px-2 pt-1.5 pb-1 md:p-4 bg-[#07070a] border-t border-white/10 z-30 font-['Poppins',sans-serif]">
       <div className="max-w-4xl mx-auto w-full space-y-2.5">
         {!hasToolAccess && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#D5FF40]/35 bg-[#151C10] px-3.5 py-2 text-xs">

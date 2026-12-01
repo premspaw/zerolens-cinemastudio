@@ -32,7 +32,7 @@ export function AvatarEngineBar({
   requiredCredits,
 }) {
   return (
-    <div className="p-3.5 border-t border-white/[0.08] bg-[#0C0E14] space-y-2.5 font-sans">
+    <div className="px-3 pt-2.5 pb-2 md:p-3.5 border-t border-white/[0.08] bg-[#0C0E14] space-y-2.5 font-sans">
       {!isAdmin && freeImagesRemaining > 0 && selectedEngine === 'banana2' && (
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs">
           <span className="flex items-center gap-1.5 text-emerald-300 font-medium truncate">

@@ -21,7 +21,7 @@ export default function AvatarStudio() {
   }, [state.studio.generating, state.studio.generatedImage]);
 
   return (
-    <div className="flex flex-col h-full bg-[#080A0F] text-white overflow-hidden font-sans pb-14 lg:pb-0">
+    <div className="flex flex-col h-full bg-[#080A0F] text-white overflow-hidden font-sans">
       {/* Mobile Switcher (< lg) */}
       <div className="lg:hidden px-3 py-2 border-b border-white/[0.08] bg-[#0E1016] shrink-0">
         <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#08090D] border border-white/[0.07]">

@@ -90,7 +90,7 @@ export default function YourVoiceComposer({
   const shortElevenName = (currentElevenVoiceObj?.name || 'Voice').split(' - ')[0];
 
   return (
-    <footer className="shrink-0 w-full max-w-full overflow-x-hidden px-2 py-2 sm:p-4 bg-[#07070a] border-t border-white/10 z-30 font-['Poppins',sans-serif]">
+    <footer className="shrink-0 w-full max-w-full overflow-x-hidden px-2 pt-1.5 pb-1 md:p-4 bg-[#07070a] border-t border-white/10 z-30 font-['Poppins',sans-serif]">
       <div className="max-w-4xl mx-auto w-full min-w-0 space-y-1.5">
 
         {/* Optional Quick Row: SFX Ideas OR Google TTS Direction Tags */}
