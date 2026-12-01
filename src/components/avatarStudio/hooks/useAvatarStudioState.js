@@ -5,6 +5,7 @@ import { useAvatarStudio } from '../../../hooks/useAvatarStudio';
 import { useShorts } from '../../../hooks/useShorts';
 import { getFreeImagesRemaining } from '../../../utils/freeTierTracker';
 import { getApiUrl } from '../../../config/apiConfig';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 
 const STRICT_NO_TEXT_RULE =
   'CRITICAL RULE: Render ZERO text, ZERO words, ZERO letters, ZERO numbers, ZERO captions, ZERO banners, ZERO labels, ZERO titles, ZERO watermarks, and ZERO logos anywhere in the image.';
@@ -517,6 +518,7 @@ export function useAvatarStudioState() {
   // --- CHARACTER GENERATION ---
   const handleGenerateCharacter = async () => {
     if (studio.generating || isUploading) return;
+    if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'avatar' })) return;
 
     const anyRefAttached = Boolean(
       hasUploadedPhoto || studio.leftProfileRefUrl || studio.wardrobeRefUrl
@@ -615,6 +617,7 @@ ${STRICT_NO_TEXT_RULE}`;
   // --- LOCATION GENERATION ---
   const handleGenerateLocation = async () => {
     if (studio.generating || isUploading) return;
+    if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'avatar' })) return;
 
     const desc = locationDesc.trim();
     if (!desc && !locationRefUrl) {
@@ -693,6 +696,7 @@ ${STRICT_NO_TEXT_RULE}`;
   // --- PROP GENERATION ---
   const handleGenerateProp = async () => {
     if (studio.generating || isUploading) return;
+    if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'avatar' })) return;
 
     const desc = propDesc.trim();
     if (!desc && !propRefUrl) {

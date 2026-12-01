@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore } from '../../../store';
 import { getApiUrl } from '../../../config/apiConfig';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import {
   LANGUAGES,
   THEMES,
@@ -300,6 +301,7 @@ Return ONLY valid JSON: { "lines": [{ "hostId": 0, "text": "...", "type": "Intro
 
     const cost = 93;
     const store = useAppStore.getState();
+    if (!ensureSignedInOrRedirect({ userProfile: store.userProfile, isAdmin: store.isAdmin, returnTab: 'ugc' })) return;
     if (store.userShorts < cost && store.userProfile?.role !== 'admin') {
       showToast(`Need ${cost} Shorts`, 'error');
       store.setActiveTab('pricing');

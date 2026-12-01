@@ -5,6 +5,7 @@ import { SHORTS_COST } from '../../../config/shortsConfig';
 import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../../config/planTiers';
 import { supabase } from '../../../lib/supabase';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import { resolveUrl, getApiUrl } from '../../../config/apiConfig';
 import { getMediaPreviewUrl, probeVideoDuration } from '../remixConstants';
 
@@ -718,6 +719,9 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
     const isUserAdmin = Boolean(
       userProfile?.role === 'admin' || userProfile?.email === 'premspaw@gmail.com'
     );
+    if (!ensureSignedInOrRedirect({ userProfile, isAdmin: isUserAdmin, returnTab: activeMode || 'remix' })) {
+      return;
+    }
     const gateKey = isInfluencerMode
       ? 'ai_influencer'
       : isSwapMode

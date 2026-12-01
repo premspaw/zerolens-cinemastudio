@@ -3,6 +3,7 @@ import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import { compressImageToMax1024 } from '../../../services/geminiService';
 import { buildSeedanceContentArray, isVideo, isAudio, resolveBlobToBase64 } from '../SeedanceEngine';
 import { CAMERA_ANGLES, CAMERA_MODELS, ANGLE_NARRATIVES } from '../constants';
@@ -364,6 +365,7 @@ export function createCinemaPromptAndExtensionActions(ctxRef) {
 
     const resolvedVideoSrc = resolveUrl(rawVideo);
 
+    if (!ensureSignedInOrRedirect({ userProfile, returnTab: 'cinematic-studio' })) return;
     const durSec = Number(overrideOpts?.duration || extensionDuration) || 4;
     const requiredCredits = getOmniFlashRatePerSec(overrideOpts?.resolution || resolution || '720p') * durSec;
     if (userCredits < requiredCredits) {
@@ -536,6 +538,7 @@ export function createCinemaPromptAndExtensionActions(ctxRef) {
       return;
     }
 
+    if (!ensureSignedInOrRedirect({ userProfile, returnTab: 'cinematic-studio' })) return;
     const durSec = Number(overrideOpts?.duration || duration || 5);
     const requiredCredits = getOmniFlashRatePerSec(overrideOpts?.resolution || resolution || '720p') * durSec;
 

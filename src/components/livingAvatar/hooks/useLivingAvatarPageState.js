@@ -9,6 +9,7 @@ import {
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { useLivingAvatar } from '../../../hooks/useLivingAvatar';
 import { useShorts } from '../../../hooks/useShorts';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 
 export function useLivingAvatarPageState() {
   const {
@@ -221,6 +222,7 @@ export function useLivingAvatarPageState() {
 
   // Main Forge Character Sheet Submission
   const handleForgeCharacter = async () => {
+    if (!ensureSignedInOrRedirect({ userProfile, returnTab: 'living-avatar' })) return;
     if (!characterName.trim()) {
       showToast('Identity Error: Character Name is required.', 'error');
       return;

@@ -9,6 +9,7 @@ import { supabase as rawSupabase } from '../../../lib/supabase';
 const supabase = rawSupabase as any;
 import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import { cn } from '../../../lib/utils';
 import { getApiUrl, getWsUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
@@ -76,9 +77,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
       showToast('Write or generate an ad script or video prompt first, then click Generate.', 'error');
       return;
     }
-    if (!currentUserId || currentUserId === 'anon' || currentUserId === 'local_user') {
-      const showModal = useAppStore.getState().setShowClaimCreditsModal;
-      if (showModal) showModal(true);
+    if (!ensureSignedInOrRedirect({ isAdmin: isAdmin || isGlobalAdmin, returnTab: 'ugc' })) {
       return;
     }
 

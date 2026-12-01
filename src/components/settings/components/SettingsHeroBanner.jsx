@@ -1,5 +1,6 @@
 import React from 'react';
 import { Shield, Check, Copy } from 'lucide-react';
+import { redirectToAuthForGeneration } from '../../../utils/authRedirect';
 
 export default function SettingsHeroBanner({
   profile,
@@ -87,8 +88,16 @@ export default function SettingsHeroBanner({
           </div>
         </div>
 
-        {/* Admin Audit Action — tucked inline at top-right on mobile & desktop */}
-        {isAdmin && (
+        {/* Guest Sign In or Admin Audit Action — tucked inline at top-right */}
+        {!profile?.id && !authUser?.id && !isAdmin ? (
+          <button
+            type="button"
+            onClick={() => redirectToAuthForGeneration({ returnTab: 'settings', silentToast: true })}
+            className="inline-flex shrink-0 min-h-[34px] sm:min-h-[38px] items-center gap-1.5 rounded-xl bg-[#D5FF40] hover:bg-[#e2ff66] px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold text-black transition-colors cursor-pointer"
+          >
+            <span>Sign In · 60⚡ Free</span>
+          </button>
+        ) : isAdmin ? (
           <button
             type="button"
             onClick={() => setShowAuditModal(true)}
@@ -97,7 +106,7 @@ export default function SettingsHeroBanner({
             <Shield className="size-3.5" />
             <span>Audit</span>
           </button>
-        )}
+        ) : null}
       </div>
     </section>
   );

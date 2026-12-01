@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
+import { useAppStore } from '../../../store';
+import { isSignedInUser, redirectToAuthForGeneration } from '../../../utils/authRedirect';
 import { getActiveSlashQuery } from '../../../constants/slashCommands';
 import { SlashCommandMenu } from '../../common/SlashCommandMenu';
 import {
@@ -84,6 +86,10 @@ export function ImageTemplateComposer({
 
   const [slashManualOpen, setSlashManualOpen] = useState(false);
   const [slashDismissedValue, setSlashDismissedValue] = useState(null);
+  const userProfile = useAppStore((s) => s.userProfile);
+  const isAdmin = useAppStore((s) => s.isAdmin);
+  const activeTab = useAppStore((s) => s.activeTab);
+  const isSignedIn = isSignedInUser(userProfile, isAdmin);
   const slashQuery = slashScope ? getActiveSlashQuery(userPrompt) : null;
   const isSlashMenuOpen =
     Boolean(slashScope) &&
@@ -532,7 +538,16 @@ export function ImageTemplateComposer({
               </button>
             )}
 
-            {typeof shorts === 'number' && onTopUpShorts && (
+            {!isSignedIn ? (
+              <button
+                type="button"
+                onClick={() => redirectToAuthForGeneration({ returnTab: activeTab || 'image', silentToast: true })}
+                className="h-7 px-2.5 rounded-lg bg-[#D5FF40] hover:bg-[#e2ff66] text-black text-[11px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                title="Sign in for 60 Free Shorts (3+ free NB2 2.1 images)"
+              >
+                <span>Sign In · 60⚡ Free</span>
+              </button>
+            ) : typeof shorts === 'number' && onTopUpShorts ? (
               <button
                 type="button"
                 onClick={onTopUpShorts}
@@ -541,7 +556,7 @@ export function ImageTemplateComposer({
               >
                 <span>{shorts}⚡</span>
               </button>
-            )}
+            ) : null}
 
             {slashScope && (
               <button

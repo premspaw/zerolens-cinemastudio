@@ -7,6 +7,7 @@ import { initFaviconAnimation } from './utils/favicon';
 import { Toast } from './components/common/Toast';
 import { useAppStore } from './store';
 import { hasPendingLandingDraftFlag, loadPendingLandingDraft } from './utils/landingDraftStorage';
+import { getAuthReturnTarget, clearAuthReturnTarget } from './utils/authRedirect';
 
 const ClaimFreeCreditsModal = lazyWithRetry(() => import('./components/common/ClaimFreeCreditsModal'));
 
@@ -581,9 +582,25 @@ function App() {
         useAppStore.getState().setPendingLandingUgcDraft(draft);
       }
     }
-    // Always return to the dashboard ('home') after sign-in so the user stays with the chat box
-    // and can run (or auto-run) their 10-second free UGC video right there without UGC Studio confusion
-    if (draft || activeTab === 'home' || activeTab === 'auth') {
+    const savedReturn = getAuthReturnTarget();
+    clearAuthReturnTarget();
+
+    if (draft) {
+      // Return to dashboard ('home') when launching from the landing 10s free trial bar
+      setActiveTab('home');
+      return;
+    }
+
+    if (savedReturn?.tab && savedReturn.tab !== 'auth') {
+      setActiveTab(savedReturn.tab);
+      useAppStore.getState().showToast?.(
+        `Signed in! Returning to ${savedReturn.label} — use NB2 2.1 for 3+ free starter images ⚡`,
+        'success'
+      );
+      return;
+    }
+
+    if (activeTab === 'home' || activeTab === 'auth') {
       setActiveTab('home');
     }
   };

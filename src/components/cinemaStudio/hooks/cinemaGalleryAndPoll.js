@@ -4,6 +4,7 @@ import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import { compressImageToMax1024 } from '../../../services/geminiService';
 import { buildSeedanceContentArray, isVideo, isAudio, resolveBlobToBase64 } from '../SeedanceEngine';
 import { CAMERA_ANGLES, CAMERA_MODELS, ANGLE_NARRATIVES } from '../constants';
@@ -60,7 +61,7 @@ export function createCinemaGalleryActions(ctxRef) {
         const spendResult = await spendShorts(userId, creditCost, 'video_upscale_1080p');
         if (!spendResult.success) {
           if (spendResult.reason === 'unauthenticated') {
-            useAppStore.getState().setShowingAuthModal(true);
+            ensureSignedInOrRedirect({ userProfile, returnTab: 'cinematic-studio' });
           } else if (spendResult.reason === 'insufficient_funds' || userCredits < creditCost) {
             if (showToast) showToast(`Insufficient Shorts! Video upscale requires ${creditCost} Shorts (${durationSec}s).`, "info");
             useAppStore.getState().setActiveTab('pricing');
@@ -144,7 +145,7 @@ export function createCinemaGalleryActions(ctxRef) {
         const spendResult = await spendShorts(userId, 2, 'image_upscale_4k');
         if (!spendResult.success) {
           if (spendResult.reason === 'unauthenticated') {
-            useAppStore.getState().setShowingAuthModal(true);
+            ensureSignedInOrRedirect({ userProfile, returnTab: 'cinematic-studio' });
           } else if (spendResult.reason === 'insufficient_funds' || userCredits < 2) {
             if (showToast) showToast("Insufficient Shorts! Redirecting to pricing...", "info");
             useAppStore.getState().setActiveTab('pricing');
@@ -246,7 +247,7 @@ DO NOT add new objects or change the scene. Enhance only.
       if (!spendResult.success) {
         setGallery(prev => prev.filter(i => i.id !== tempId));
         if (spendResult.reason === 'unauthenticated') {
-          useAppStore.getState().setShowingAuthModal(true);
+          ensureSignedInOrRedirect({ userProfile, returnTab: 'cinematic-studio' });
         } else if (spendResult.reason === 'insufficient_funds' || userCredits < 5) {
           if (showToast) showToast("Insufficient Shorts for 9-Angle Grid! Redirecting to pricing...", "info");
           useAppStore.getState().setActiveTab('pricing');

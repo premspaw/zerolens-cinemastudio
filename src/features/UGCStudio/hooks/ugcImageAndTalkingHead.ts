@@ -9,6 +9,7 @@ import { supabase as rawSupabase } from '../../../lib/supabase';
 const supabase = rawSupabase as any;
 import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import { cn } from '../../../lib/utils';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
@@ -413,6 +414,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
     const {
       spend, refund, currentUserId, isGlobalAdmin, isAdmin, setActiveTab, getApiKey, getAI, characterImg, productImg, locationImg, styleRefImg, productDetails, showToast, handleApiError, imageStyle, aspectRatio, setGeneratedImg, setGeneratedVideo, activeProjectId, gallery, setGallery, setGalleryTab, addToGallery, updateGalleryItem, imgEngine, gpt2Quality, setIsGeneratingImage, setImageProgressMsg, generateImageSuggestions, getImageCost,
     } = ctxRef.current;
+    if (!ensureSignedInOrRedirect({ isAdmin: isAdmin || isGlobalAdmin, returnTab: 'ugc' })) return '';
     const imgCost = getImageCost();
     const isFreeEligible = !isAdmin && !isGlobalAdmin && (imgEngine === 'nb2' || imgEngine === 'nb2-lite') && getFreeImagesRemaining(currentUserId) > 0;
     if (!isAdmin && !isGlobalAdmin) {
@@ -756,6 +758,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
     const {
       spend, refund, currentUserId, isGlobalAdmin, isAdmin, setActiveTab, getAI, thPersonImg, thProductImg, thLocationImg, script, showToast, handleApiError, setThGeneratedImg, setThGeneratedVideo, setThIsGeneratingImg, aspectRatio, addToGallery, updateGalleryItem, imgEngine, thSpokespersonGender, thSpokespersonRegion, thSpokespersonAge, thSpokespersonOutfit, thSpokespersonPose, thSpokespersonShotType, styleRefImg, getImageCost,
     } = ctxRef.current;
+    if (!ensureSignedInOrRedirect({ isAdmin: isAdmin || isGlobalAdmin, returnTab: 'ugc' })) return;
     const imgCost = getImageCost();
     const isFreeEligible = !isAdmin && !isGlobalAdmin && (imgEngine === 'nb2' || imgEngine === 'nb2-lite') && getFreeImagesRemaining(currentUserId) > 0;
     if (!isAdmin && !isGlobalAdmin) {
@@ -909,6 +912,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
     const {
       spend, refund, currentUserId, isGlobalAdmin, isAdmin, setActiveTab, getApiKey, thProductImg, script, showToast, handleApiError, voice, thGeneratedImg, setThGeneratedVideo, thScript, thEngine, thAnimation, setThIsGeneratingVideo, setThVideoProgress, thDuration, thAspectRatio, voiceSampleFile, aspectRatio, videoResolution, addToGallery, updateGalleryItem, setFreeVideoActive, fetchImageAsBlob, getCurrentCost,
     } = ctxRef.current;
+    if (!ensureSignedInOrRedirect({ isAdmin: isAdmin || isGlobalAdmin, returnTab: 'ugc' })) return;
     if (!thGeneratedImg) { showToast('Generate the reference image first.', 'error'); return; }
     if (!thScript.trim()) { showToast('Add a script / hook for the talking head.', 'error'); return; }
 

@@ -9,6 +9,12 @@ import { buildSeedanceContentArray } from '../../cinemaStudio/SeedanceEngine';
 import { expandSlashPrompt } from '../../../constants/slashCommands';
 import { getBrandIdentity } from '../../../lib/brandIdentity';
 import {
+  isSignedInUser,
+  redirectToAuthForGeneration,
+  saveMarketingGuestDraft,
+  consumeMarketingGuestDraft,
+} from '../../../utils/authRedirect';
+import {
   ENGINES,
   IMAGE_ENGINES,
   MARKETING_BASE_SYSTEM_PROMPT,
@@ -44,6 +50,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const storeIsAdmin = useAppStore(state => state.isAdmin);
     const userCredits = userShorts ?? 0;
     const isAdmin = storeIsAdmin || userProfile?.role === 'admin' || userProfile?.email === 'premspaw@gmail.com';
+    const isSignedIn = isSignedInUser(userProfile, isAdmin);
 
     // Workspace mode: 'marketing' | 'ads-studio'
     const [workspaceMode, setWorkspaceMode] = useState(initialWorkspace);
@@ -126,6 +133,19 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     };
 
     const handleAdsGenerate = async () => {
+        if (!isSignedIn) {
+            saveMarketingGuestDraft({
+                workspaceMode: 'ads-studio',
+                adsPrompt,
+                adsEngine,
+                adsAspectRatio,
+            });
+            redirectToAuthForGeneration({
+                returnTab: workspaceMode === 'ads-studio' ? 'ads-studio' : 'marketing',
+            });
+            return;
+        }
+
         if (!adsPrompt.trim()) {
             alert('Please enter your ad creative brief or vision first.');
             return;
@@ -335,6 +355,24 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
             return (Array.isArray(parsed) ? parsed : []).filter(item => inferStudioFolder(item) === 'marketing');
         } catch { return []; }
     });
+
+        // Sync restored guest draft if user just signed in from Marketing Studio
+    useEffect(() => {
+        if (!isSignedIn) return;
+        const draft = consumeMarketingGuestDraft();
+        if (!draft) return;
+        if (draft.workspaceMode) setWorkspaceMode(draft.workspaceMode);
+        if (draft.generateMode) setGenerateMode(draft.generateMode);
+        if (draft.activeCategory) setActiveCategory(draft.activeCategory);
+        if (draft.selectedTemplate) setSelectedTemplate(draft.selectedTemplate);
+        if (typeof draft.promptText === 'string') setPromptText(draft.promptText);
+        if (draft.imageEngine) setImageEngine(draft.imageEngine);
+        if (draft.quality) setQuality(draft.quality);
+        if (draft.imageSize) setImageSize(draft.imageSize);
+        if (typeof draft.adsPrompt === 'string') setAdsPrompt(draft.adsPrompt);
+        if (draft.adsEngine) setAdsEngine(draft.adsEngine);
+        if (draft.adsAspectRatio) setAdsAspectRatio(draft.adsAspectRatio);
+    }, [isSignedIn]);
 
     // Hydrate and sync marketing assets from unified gallery so server-persisted marketing assets show
     useEffect(() => {
@@ -639,6 +677,12 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
 
     const handleUpscale = async (item, targetRes, e) => {
         if (e) e.stopPropagation();
+
+        if (!isSignedIn) {
+            closeZoom();
+            redirectToAuthForGeneration({ returnTab: 'marketing' });
+            return;
+        }
         
         const showToast = useAppStore.getState().showToast;
         
@@ -1121,6 +1165,20 @@ Any written text, characters, letters, numbers, and labels inside the image must
         if (!SKILL_CAMPAIGN_TYPES.includes(marketingCampaignType)) {
             return null;
         }
+        if (!isSignedIn) {
+            saveMarketingGuestDraft({
+                workspaceMode,
+                generateMode,
+                activeCategory,
+                selectedTemplate,
+                promptText,
+                imageEngine,
+                quality,
+                imageSize,
+            });
+            redirectToAuthForGeneration({ returnTab: 'marketing' });
+            return null;
+        }
         const effectiveSlideCount = Math.max(1, Math.min(10, Number(targetSlideCount || campaignSlideCount) || 1));
         setIsPlanningCampaign(true);
         try {
@@ -1169,6 +1227,23 @@ Any written text, characters, letters, numbers, and labels inside the image must
     }, []);
 
     const handleGenerate = async () => {
+        if (!isSignedIn) {
+            saveMarketingGuestDraft({
+                workspaceMode,
+                generateMode,
+                activeCategory,
+                selectedTemplate,
+                promptText,
+                imageEngine,
+                quality,
+                imageSize,
+            });
+            redirectToAuthForGeneration({
+                returnTab: workspaceMode === 'ads-studio' ? 'ads-studio' : 'marketing',
+            });
+            return;
+        }
+
         if (!selectedTemplate && !promptText.trim() && referenceImages.length === 0) {
             alert('Please select a template, upload an image, or enter a prompt first.');
             return;
@@ -1928,6 +2003,11 @@ Any written text, characters, letters, numbers, and labels inside the image must
             try { data = await resp.json(); }
             catch { throw new Error(`Server returned non-JSON (status ${resp.status})`); }
 
+            if (resp.status === 401) {
+                redirectToAuthForGeneration({ returnTab: 'marketing' });
+                return;
+            }
+
             if (!resp.ok) throw new Error(data?.error || data?.message || `Server error ${resp.status}`);
 
             const newUrl = data.url || data.imageUrl;
@@ -1976,6 +2056,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
     lastFrameRef,
     userProfile,
     currentUserId,
+    isSignedIn,
     userShorts,
     userCredits,
     isAdmin,

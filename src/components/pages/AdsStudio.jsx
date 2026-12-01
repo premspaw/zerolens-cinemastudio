@@ -10,6 +10,7 @@ import { useShorts } from '../../hooks/useShorts';
 import { useAppStore } from '../../store';
 import { getApiUrl } from '../../config/apiConfig';
 import { InpaintEditor } from '../common/InpaintEditor';
+import { isSignedInUser, redirectToAuthForGeneration } from '../../utils/authRedirect';
 
 const WORKFLOW_ENGINES = [
     {
@@ -200,6 +201,11 @@ export default function AdsStudio({ onBackToMarketing }) {
 
     // Trigger Ad Generation
     const handleGenerate = async () => {
+        if (!isSignedInUser(userProfile, isAdmin)) {
+            redirectToAuthForGeneration({ returnTab: 'ads-studio' });
+            return;
+        }
+
         if (!prompt.trim()) {
             alert('Please describe your creative brief or ad vision first.');
             return;

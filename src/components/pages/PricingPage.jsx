@@ -20,6 +20,7 @@ import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
 import { useShorts } from '../../hooks/useShorts';
 import { openRazorpayCheckout } from '../../utils/paymentCheckout';
+import { redirectToAuthForGeneration } from '../../utils/authRedirect';
 import { resolveTierDisplayName } from '../../config/planTiers';
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
@@ -665,7 +666,7 @@ export default function PricingPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('auth')}
+                  onClick={() => redirectToAuthForGeneration({ returnTab: 'pricing', silentToast: true })}
                   className="inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#D5FF40] via-[#9CFF57] to-[#00FF87] px-3.5 py-1.5 text-xs font-extrabold text-[#08090C] shadow-[0_0_16px_rgba(213,255,64,0.28)] transition-all duration-150 hover:brightness-110 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
                 >
                   <span>Sign In</span>

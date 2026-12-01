@@ -3,6 +3,7 @@ import { getApiUrl } from '../../../config/apiConfig';
 import { supabase } from '../../../lib/supabase';
 import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import fallbackCatalog from '../aiInfluencerCatalogFallback.json';
 
 export const HUMAN_TIERS = [
@@ -554,6 +555,7 @@ export function useAiInfluencerState() {
   const handleGenerate = useCallback(
     async (override = {}) => {
       if (generating) return;
+      if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'living-avatar' })) return;
 
       if (!isAdmin && userCredits < requiredCredits) {
         useAppStore
@@ -648,6 +650,7 @@ export function useAiInfluencerState() {
     },
     [
       generating,
+      userProfile,
       isAdmin,
       userCredits,
       requiredCredits,

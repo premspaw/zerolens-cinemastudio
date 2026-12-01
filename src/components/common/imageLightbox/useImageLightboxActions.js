@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiUrl } from '../../../config/apiConfig';
 import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import {
   LIGHTBOX_UPSCALE_MODEL,
   LIGHTBOX_UPSCALE_OPTIONS,
@@ -55,6 +56,7 @@ export function useImageLightboxActions({ folder = 'image-chat', creditReasonPre
 
   const ensureCredits = useCallback(
     (cost) => {
+      if (!ensureSignedInOrRedirect()) return false;
       if (isAdmin || canAfford(null, cost)) return true;
       showToast?.(`Insufficient Shorts! You need ${cost}⚡, but have ${shorts}⚡.`, 'error');
       setActiveTab?.('pricing');

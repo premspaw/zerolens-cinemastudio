@@ -6,6 +6,7 @@ import {
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 import { resolveUrl } from '../../../config/apiConfig';
+import { redirectToAuthForGeneration, saveMarketingGuestDraft } from '../../../utils/authRedirect';
 import { mapMarketingContextToSlashCategory, expandSlashPrompt, getActiveSlashQuery } from '../../../constants/slashCommands';
 import { SlashCommandMenu } from '../../common/SlashCommandMenu';
 import {
@@ -103,6 +104,7 @@ export function MarketingGeneratorSidebar({ studio }) {
     activeDurationOptions,
     getRequiredCredits,
     userCredits,
+    isSignedIn,
   } = studio;
 
   const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
@@ -1150,9 +1152,69 @@ export function MarketingGeneratorSidebar({ studio }) {
 
       {/* Fixed Bottom Action Dock (hidden on mobile while soft keyboard is active so prompt & paste stay clear) */}
       <div className={cn(
-        "px-3 pt-2.5 pb-3 border-t border-white/[0.09] bg-neutral-950/95 backdrop-blur-xl shrink-0 z-20 space-y-2.5 mt-auto shadow-[0_-12px_32px_rgba(0,0,0,0.55)]",
+        "px-3 pt-2 pb-3 border-t border-white/[0.09] bg-neutral-950/95 backdrop-blur-xl shrink-0 z-20 space-y-2 mt-auto shadow-[0_-12px_32px_rgba(0,0,0,0.55)]",
         isMobileKeyboardOpen && "hidden md:block"
       )}>
+        {!isSignedIn ? (
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#c8f135]/10 border border-[#c8f135]/30">
+            <span className="text-[10.5px] font-medium text-neutral-200 leading-tight truncate">
+              Sign in for <strong className="text-[#c8f135]">60 Free Shorts</strong> · 3+ free <strong className="text-white">NB2 2.1</strong> images
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                saveMarketingGuestDraft({
+                  workspaceMode,
+                  generateMode,
+                  activeCategory,
+                  selectedTemplate,
+                  promptText,
+                  imageEngine,
+                  quality,
+                  imageSize,
+                  adsPrompt,
+                  adsEngine,
+                  adsAspectRatio,
+                });
+                redirectToAuthForGeneration({
+                  returnTab: workspaceMode === 'ads-studio' ? 'ads-studio' : 'marketing',
+                  silentToast: true,
+                });
+              }}
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-[#c8f135] hover:bg-[#d6f556] text-black text-[10px] font-extrabold cursor-pointer transition-colors"
+            >
+              Sign In
+            </button>
+          </div>
+        ) : workspaceMode === 'marketing' && generateMode === 'image' ? (
+          <div className="flex items-center justify-between gap-2 px-1 text-[10px] text-neutral-400">
+            <span className="truncate">
+              Normal / free credits:{' '}
+              <button
+                type="button"
+                onClick={() => setImageEngine('nano-banana-2')}
+                className={cn(
+                  "font-semibold underline-offset-2 cursor-pointer transition-colors",
+                  imageEngine === 'nano-banana-2' ? "text-[#c8f135] underline" : "text-neutral-200 hover:text-[#c8f135]"
+                )}
+              >
+                NB2 2.1
+              </button>
+              {' '}· Better quality:{' '}
+              <button
+                type="button"
+                onClick={() => setImageEngine('gpt-image-2.6-sunburst')}
+                className={cn(
+                  "font-semibold underline-offset-2 cursor-pointer transition-colors",
+                  imageEngine === 'gpt-image-2.6-sunburst' ? "text-[#c8f135] underline" : "text-neutral-200 hover:text-[#c8f135]"
+                )}
+              >
+                Sunburst 2.6
+              </button>
+            </span>
+          </div>
+        ) : null}
+
         {/* Compact Single-Line Pill Controls Row (Drop-Ups + Templates) */}
         <div className="flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar">
           {/* Templates Pill (in Marketing Mode) */}

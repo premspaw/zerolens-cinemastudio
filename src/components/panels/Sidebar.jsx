@@ -27,6 +27,7 @@ import { useAppStore } from '../../store'
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { useShorts } from '../../hooks/useShorts'
+import { isSignedInUser, redirectToAuthForGeneration } from '../../utils/authRedirect'
 
 function SidebarNavItem({ item, activeTab, setActiveTab, isCollapsed, mouseY, onItemClick }) {
     const ref = useRef(null);
@@ -325,14 +326,20 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
 
                         <button
                             type="button"
-                            onClick={() => setActiveTab('settings')}
+                            onClick={() => {
+                                if (!isSignedInUser(userProfile, isAdmin)) {
+                                    redirectToAuthForGeneration({ returnTab: activeTab, silentToast: true });
+                                } else {
+                                    setActiveTab('settings');
+                                }
+                            }}
                             className={cn(
                                 "relative w-8 h-8 rounded-xl border transition-all cursor-pointer flex items-center justify-center overflow-hidden",
                                 activeTab === 'settings'
                                     ? "border-[#D5FF40] bg-[#D5FF40]/15 shadow-[0_0_12px_rgba(213,255,64,0.3)]"
                                     : "border-white/15 bg-white/[0.04] hover:border-white/30"
                             )}
-                            title="Account & Settings"
+                            title={isSignedInUser(userProfile, isAdmin) ? "Account & Settings" : "Sign In for Free Credits"}
                         >
                             {userProfile?.avatar_url ? (
                                 <img src={userProfile.avatar_url} alt="" className="w-full h-full object-cover" />
@@ -373,7 +380,18 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                             </button>
                         </div>
 
-                        {/* Clean Account & Settings Row */}
+                        {/* Clean Account & Settings Row (or Sign In CTA for guests) */}
+                        {!isSignedInUser(userProfile, isAdmin) ? (
+                            <button
+                                type="button"
+                                onClick={() => redirectToAuthForGeneration({ returnTab: activeTab, silentToast: true })}
+                                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#D5FF40] hover:bg-[#e2ff66] text-black font-extrabold text-[11px] transition-all cursor-pointer shadow-[0_0_16px_rgba(213,255,64,0.22)]"
+                                title="Sign in or sign up to claim 60 Free Shorts"
+                            >
+                                <span className="truncate">Sign In · 60⚡ Free</span>
+                                <span className="text-[10px] font-black shrink-0">→</span>
+                            </button>
+                        ) : (
                         <button
                             type="button"
                             onClick={() => setActiveTab('settings')}
@@ -418,6 +436,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                                 )}
                             />
                         </button>
+                        )}
 
                         {/* Collapse Toggle */}
                         <button

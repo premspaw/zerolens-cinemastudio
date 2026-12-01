@@ -2,22 +2,20 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Zap, Video, Image as ImageIcon, Sparkles, X, ShieldCheck, ArrowRight } from 'lucide-react';
 import { useAppStore } from '../../store';
+import { redirectToAuthForGeneration } from '../../utils/authRedirect';
 
 export default function ClaimFreeCreditsModal() {
   const show = useAppStore(state => state.showClaimCreditsModal);
   const setShow = useAppStore(state => state.setShowClaimCreditsModal);
-  const setActiveTab = useAppStore(state => state.setActiveTab);
 
   if (!show) return null;
 
   const handleClaim = () => {
     setShow(false);
-    const setShowingAuthModal = useAppStore.getState().setShowingAuthModal;
-    if (setShowingAuthModal) {
-      setShowingAuthModal(true);
-    } else if (setActiveTab) {
-      setActiveTab('auth');
-    }
+    redirectToAuthForGeneration({
+      silentToast: true,
+      reason: 'claim_free_credits',
+    });
   };
 
   return (
@@ -101,7 +99,7 @@ export default function ClaimFreeCreditsModal() {
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-400 mt-0.5 line-clamp-1">
-                  10-20 images on Nano Banana + 2 free GPT trials.
+                  3–10 free images on NB2 2.1 (Nano Banana 2.1) + 2 GPT 2.6 trials.
                 </p>
               </div>
             </div>

@@ -9,6 +9,7 @@ import { supabase as rawSupabase } from '../../../lib/supabase';
 const supabase = rawSupabase as any;
 import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import { cn } from '../../../lib/utils';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
@@ -74,12 +75,8 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
     const {
       spend, refund, currentUserId, isGlobalAdmin, isAdmin, activeTab, setActiveTab, getApiKey, characterImg, productImg, locationImg, thPersonImg, thProductImg, thLocationImg, podcastHost1Img, podcastHost2Img, podcastProductImg, productTags, productDetails, script, videoPrompt, scenes, activeSceneIndex, showToast, handleApiError, voice, thGeneratedImg, thEngine, thDuration, thAspectRatio, voiceSampleFile, imageStyle, aspectRatio, durationSeconds, includeAudio, videoResolution, selectedVideoStyle, selectedSceneStyle, generatedImg, setGeneratedVideo, gallery, addToGallery, updateGalleryItem, setFreeVideoActive, setMobileTab, isMobile, attachedRefImage, attachedRefImages, splitScenes, activeSplitTab, selectedCameraPreset, videoGenMode, setIsGeneratingVideo, setVideoProgressMsg, setVideoError, setVideoTimedOut, fetchImageAsBlob, getCurrentCost, generateMontageReferenceImage,
     } = ctxRef.current;
-    if (!currentUserId || currentUserId === 'anon' || currentUserId === 'local_user') {
-      const showModal = useAppStore.getState().setShowClaimCreditsModal;
-      if (showModal) {
-        showModal(true);
-        return;
-      }
+    if (!ensureSignedInOrRedirect({ isAdmin: isAdmin || isGlobalAdmin, returnTab: 'ugc' })) {
+      return;
     }
 
     const unitCost = getCurrentCost(false, targetDuration);

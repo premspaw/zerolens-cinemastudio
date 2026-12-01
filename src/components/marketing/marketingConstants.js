@@ -8,9 +8,9 @@ const ENGINES = [
 ];
 
 const IMAGE_ENGINES = [
-  { id: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', shortLabel: 'Sunburst 2.6', badge: '2.6',  desc: 'Best for precision edits & studio lighting · 2.5 Shorts + 0.5 per extra reference', cost: 2.5 },
-  { id: 'gpt-image-2.6-flare',    label: 'Flare 2.6',    shortLabel: 'Flare 2.6',    badge: 'Fast', desc: 'Best for fast everyday marketing visuals · 1.5 Shorts + 0.5 per extra reference', cost: 1.5 },
-  { id: 'nano-banana-2',          label: 'NB2 2.1',      shortLabel: 'NB2 2.1',      badge: '2K',   desc: 'Photorealistic multi-reference · Standard 2K', cost: 1 },
+  { id: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', shortLabel: 'Sunburst 2.6', badge: 'Better Quality', desc: 'Better quality · Best sharp typography, lighting & templates (2⚡–3.5⚡ + 0.5⚡/extra ref)', cost: 2 },
+  { id: 'gpt-image-2.6-flare',    label: 'Flare 2.6',    shortLabel: 'Flare 2.6',    badge: 'Fast 2.6',       desc: 'Balanced fast 2.6 commercial visuals (1⚡–2.5⚡ + 0.5⚡/extra ref)', cost: 1 },
+  { id: 'nano-banana-2',          label: 'NB2 2.1',      shortLabel: 'NB2 2.1',      badge: 'Free / Normal',  desc: 'Normal quality · 1⚡ (1K) — use free credits for 3–10 starter images', cost: 1 },
 ];
 
 const MARKETING_PROMPT_CHIPS = [

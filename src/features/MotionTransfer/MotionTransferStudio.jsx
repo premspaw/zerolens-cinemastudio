@@ -27,6 +27,7 @@ import {
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
 import { supabase } from '../../lib/supabase';
+import { ensureSignedInOrRedirect } from '../../utils/authRedirect';
 import { getApiUrl } from '../../config/apiConfig';
 import { useShorts } from '../../hooks/useShorts';
 import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../config/planTiers';
@@ -607,6 +608,9 @@ export default function MotionTransferStudio() {
   };
 
   const handleGenerate = async (overrideOpts = {}) => {
+    if (!ensureSignedInOrRedirect({ returnTab: 'motion-transfer' })) {
+      return;
+    }
     if (!hasMotionTransferAccess) {
       const rule = FEATURE_MIN_TIER.motion_transfer;
       showToast?.(`${rule.label} is unlocked exclusively on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
@@ -627,8 +631,7 @@ export default function MotionTransferStudio() {
 
     const headers = await getAuthHeaders();
     if (!headers.Authorization) {
-      showToast?.('Please sign in first.', 'error');
-      setShowingAuthModal?.(true);
+      ensureSignedInOrRedirect({ userProfile: null, isAdmin: false, returnTab: 'motion-transfer' });
       return;
     }
 

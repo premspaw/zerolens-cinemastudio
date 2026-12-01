@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZeeBrain, type MemoryBankItem } from "@zeroedits/lib/zee-brain";
 import { useAppStore } from "@/store";
 import { useShorts } from "../../../../hooks/useShorts";
+import { ensureSignedInOrRedirect } from "../../../../utils/authRedirect";
 import { supabase } from "../../../../lib/supabase";
 import { getApiUrl } from "../../../../config/apiConfig";
 import {
@@ -662,6 +663,9 @@ export function useScriptRoom({
       directStory = ""
     ) => {
       setScriptError("");
+      if (!ensureSignedInOrRedirect({ returnTab: "edits" })) {
+        throw new Error("Please sign in to generate a script.");
+      }
       if (!canAfford("script_brain_gen")) {
         const msg = "Insufficient Shorts credits (1⚡ required to generate a script).";
         setScriptError(msg);

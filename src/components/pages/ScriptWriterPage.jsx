@@ -35,6 +35,7 @@ import {
     SlidersHorizontal
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { redirectToAuthForGeneration } from '../../utils/authRedirect';
 import { getApiUrl } from '../../config/apiConfig';
 import { useAppStore } from '../../store';
 
@@ -725,13 +726,20 @@ export default function ScriptWriterPage({ activeTool, setActiveTool, onSendToSt
 
     if (!userProfile) {
         return (
-            <div className="h-full min-h-dvh flex items-center justify-center bg-neutral-950 text-neutral-300">
-                <div className="text-center space-y-3 p-6 max-w-sm rounded-2xl border border-white/[0.08] bg-neutral-900/60">
+            <div className="h-full min-h-dvh flex items-center justify-center bg-neutral-950 text-neutral-300 p-4">
+                <div className="text-center space-y-4 p-6 max-w-sm rounded-2xl border border-white/[0.08] bg-neutral-900/60">
                     <FileText className="size-8 mx-auto text-amber-400" />
                     <h3 className="text-sm font-semibold text-white">Sign In Required</h3>
                     <p className="text-xs text-neutral-400 leading-relaxed">
-                        Please sign in to access the ZeroLens Script Writer and story engine.
+                        Sign in or create a free account to access Script Writer and get 60 Free Shorts ⚡ (including 3+ free NB2 2.1 images).
                     </p>
+                    <button
+                        type="button"
+                        onClick={() => redirectToAuthForGeneration({ returnTab: 'script-writer', silentToast: true })}
+                        className="w-full py-2.5 px-4 rounded-xl bg-[#c8f135] hover:bg-[#d6f556] text-black text-xs font-extrabold transition-colors cursor-pointer"
+                    >
+                        Sign In / Sign Up · Free Credits →
+                    </button>
                 </div>
             </div>
         );

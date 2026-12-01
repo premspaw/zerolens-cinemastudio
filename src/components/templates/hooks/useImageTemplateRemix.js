@@ -4,6 +4,7 @@ import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGall
 import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
 import { expandSlashPrompt } from '../../../constants/slashCommands';
+import { isSignedInUser, redirectToAuthForGeneration } from '../../../utils/authRedirect';
 import {
   IMAGE_ASPECT_RATIOS,
   MAX_USER_REFERENCE_IMAGES,
@@ -452,6 +453,12 @@ export function useImageTemplateRemix({ template, onClose }) {
   };
 
   const runTurnGeneration = async (snapshot, existingTurnId = null) => {
+    const userProfile = useAppStore.getState().userProfile;
+    if (!isSignedInUser(userProfile, isAdmin)) {
+      onClose?.();
+      redirectToAuthForGeneration({ returnTab: template ? 'templates' : 'image' });
+      return;
+    }
     const modelMeta = getImageModelMeta(snapshot.modelId);
     const resolvedCost = getImageGenerationCost(modelMeta.id, snapshot.quality);
     const qualityMeta = getImageQualityMeta(snapshot.quality);

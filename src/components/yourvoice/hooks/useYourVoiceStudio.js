@@ -6,6 +6,7 @@ import { supabase } from '../../../lib/supabase';
 import { VOICES, LANGUAGES } from '../yourVoiceConstants';
 import { calculateVoiceShorts } from '../../../config/shortsConfig';
 import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../../config/planTiers';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 
 export function useYourVoiceStudio() {
   const { userProfile } = useAppStore();
@@ -325,6 +326,7 @@ export function useYourVoiceStudio() {
 
   // Primary Generate (Gemini TTS, ElevenLabs TTS, or ElevenLabs SFX)
   const handleGenerate = async () => {
+    if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'yourvoice' })) return;
     if (!prompt.trim()) {
       if (showToast) {
         showToast(
@@ -518,6 +520,7 @@ export function useYourVoiceStudio() {
       if (showToast) showToast('Please upload or record at least one audio sample.', 'error');
       return null;
     }
+    if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'yourvoice' })) return null;
     const cloneCost = calculateVoiceShorts({ mode: 'clone' });
     if (!isAdmin && shorts < cloneCost) {
       if (showToast) showToast(`Insufficient balance. Voice Cloning requires ${cloneCost}⚡ shorts.`, 'error');
@@ -596,6 +599,7 @@ export function useYourVoiceStudio() {
 
   // Voice Changer / Multilingual AI Dubbing (Speech-to-Speech)
   const handleVoiceChanger = async (audioFile) => {
+    if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'yourvoice' })) return;
     if (!canAccessStudioFeature('voice_dubbing', userProfile, isAdmin)) {
       const rule = FEATURE_MIN_TIER.voice_dubbing;
       if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
@@ -655,6 +659,7 @@ export function useYourVoiceStudio() {
 
   // Audio Isolation (Voice Isolator)
   const handleAudioIsolation = async (audioFile) => {
+    if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'yourvoice' })) return;
     if (!canAccessStudioFeature('audio_isolation', userProfile, isAdmin)) {
       const rule = FEATURE_MIN_TIER.audio_isolation;
       if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');

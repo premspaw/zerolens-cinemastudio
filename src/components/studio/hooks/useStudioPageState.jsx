@@ -5,6 +5,7 @@ import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfi
 import { extractVideoFrame, downloadDirect, getVideoDuration } from '../../../lib/videoUtils';
 import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import {
   getNormalizedPath,
   deduplicateGallery,
@@ -1124,6 +1125,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     }
 
     const resolvedVideoSrc = resolveUrl(rawVideo);
+    if (!ensureSignedInOrRedirect({ returnTab: 'studio' })) return;
     const durSec = Number(overrideOpts?.duration || extensionDuration) || 4;
     const reqCredits = getOmniFlashRatePerSec(overrideOpts?.resolution || resolution || '720p') * durSec;
 
@@ -1310,6 +1312,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       return;
     }
 
+    if (!ensureSignedInOrRedirect({ returnTab: 'studio' })) return;
     const durSec = Number(overrideOpts?.duration || duration || 5);
     const reqCredits = getOmniFlashRatePerSec(overrideOpts?.resolution || resolution || '720p') * durSec;
 
@@ -1474,12 +1477,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
 
   // Handle Generation
   const handleGenerate = async (customPrompt, customEngine, customOptions = {}) => {
-    if (!userId || userId === 'anon' || userId === 'local_user') {
-      const showModal = useAppStore.getState().setShowClaimCreditsModal;
-      if (showModal) {
-        showModal(true);
-        return;
-      }
+    if (!ensureSignedInOrRedirect({ returnTab: 'studio' })) {
+      return;
     }
 
     const now = Date.now();

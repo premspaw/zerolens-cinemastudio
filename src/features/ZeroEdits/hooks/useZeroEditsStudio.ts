@@ -28,6 +28,7 @@ import { fetchGenerationWithPolling, addTokenUsage } from "../lib/studio-generat
 import { calcReelShorts } from "../lib/pricing";
 import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
 import { useAppStore } from "../../../store";
+import { ensureSignedInOrRedirect } from "../../../utils/authRedirect";
 import { getApiUrl } from "../../../config/apiConfig";
 import { SHORTS_COST } from "../../../config/shortsConfig";
 import { canShareVideoFiles, getMobilePlatformInfo } from "../utils/mobileGallerySave";
@@ -2150,6 +2151,12 @@ export function useZeroEditsStudio() {
           : `Directing ${activeFormat} storyboard...`
       );
 
+      // Check sign-in before credit checks so guests are routed to Sign In / Sign Up first
+      if (!ensureSignedInOrRedirect({ returnTab: "edits" })) {
+        setIsGenerating(false);
+        return;
+      }
+
       // Check affordability & deduct Shorts credits before running the AI pipeline
       if (!(canAfford as (action: string, customCost?: number | null) => boolean)("zeroedits_script_gen", reelShorts)) {
         notifyCredits({
@@ -3141,6 +3148,10 @@ export function useZeroEditsStudio() {
             generationStatus: "error",
           },
         ]);
+        return;
+      }
+
+      if (!ensureSignedInOrRedirect({ returnTab: "edits" })) {
         return;
       }
 

@@ -33,6 +33,7 @@ import type { HeaderTab } from "../components/AppleDockNav";
 import { phoneLink, qrImage } from "../mobile-director/phoneLink";
 import { cn } from "../../../lib/utils";
 import { useShorts } from "../../../hooks/useShorts";
+import { ensureSignedInOrRedirect } from "../../../utils/authRedirect";
 import { supabase } from "../../../lib/supabase";
 import { getApiUrl } from "../../../config/apiConfig";
 
@@ -420,6 +421,9 @@ export default function DirectorView({
 
   async function handleAnalyzeReference() {
     setStatusError("");
+    if (!ensureSignedInOrRedirect({ returnTab: "edits" })) {
+      return;
+    }
     if (!referenceFile && !referenceUrl.trim()) {
       setStatusError("Paste a video URL or upload an MP4 or MOV clip first.");
       return;

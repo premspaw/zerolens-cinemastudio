@@ -1,6 +1,7 @@
 import { getApiUrl } from '../../../config/apiConfig';
 import { supabase } from '../../../lib/supabase';
 import { reportCortexSignal } from '../../../utils/cortexClient';
+import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import { VOICE_OPTIONS } from '../../ZeroEdits/types';
 import {
   AUTO_MODE_KEY,
@@ -83,6 +84,7 @@ export function createStylesProductionActions(ctxRef) {
     const topic = String(options.topic || rawTopic || '').trim();
     const plannerInput = String(options.plannerInput || rawTopic || topic).trim();
     if (!topic || busyRef.current) return;
+    if (!ensureSignedInOrRedirect()) return;
     busyRef.current = true;
     stopRequestedRef.current = false;
     const productionController = new AbortController();

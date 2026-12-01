@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabase';
 import BrandLogo from '../common/BrandLogo';
 import { useAppStore } from '../../store';
 import { hasPendingLandingDraftFlag } from '../../utils/landingDraftStorage';
+import { getAuthReturnTarget, clearAuthReturnTarget } from '../../utils/authRedirect';
 
 // ─── DESIGN TOKENS ────────────────────────────────────────────
 const T = {
@@ -76,7 +77,9 @@ function StarField() {
 
 export default function AuthPage({ onAuthSuccess, isModal = false }) {
     const pendingLandingUgcDraft = useAppStore((s) => s.pendingLandingUgcDraft);
+    const setActiveTab = useAppStore((s) => s.setActiveTab);
     const isSampleTrialFlow = Boolean(pendingLandingUgcDraft || hasPendingLandingDraftFlag());
+    const authReturnTarget = !isSampleTrialFlow ? getAuthReturnTarget() : null;
     const [isLogin, setIsLogin] = useState(() => !isSampleTrialFlow);
     const [fullName, setFullName] = useState('');
     const [email, setEmail] = useState('');
@@ -359,6 +362,81 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                         background: 'rgba(255,255,255,0.01)',
                         backdropFilter: 'blur(10px)',
                     }}>
+
+                        {/* Free Credits Context Banner (when launched from Studio pages) */}
+                        {!isSampleTrialFlow && (
+                            <div style={{
+                                marginBottom: 14,
+                                padding: '11px 14px',
+                                borderRadius: 16,
+                                border: '1px solid rgba(200, 241, 53, 0.28)',
+                                background: 'linear-gradient(180deg, rgba(200, 241, 53, 0.1) 0%, rgba(16, 20, 12, 0.85) 100%)',
+                                textAlign: 'left',
+                            }}>
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 8,
+                                    marginBottom: 4,
+                                }}>
+                                    <span style={{
+                                        fontFamily: "'DM Mono',monospace",
+                                        fontSize: 10,
+                                        fontWeight: 700,
+                                        letterSpacing: '0.12em',
+                                        color: T.lime,
+                                        textTransform: 'uppercase',
+                                    }}>
+                                        SIGN IN OR SIGN UP · FREE CREDITS
+                                    </span>
+                                    <span style={{
+                                        fontFamily: "'DM Mono',monospace",
+                                        fontSize: 9.5,
+                                        color: '#08090C',
+                                        background: T.lime,
+                                        padding: '2px 7px',
+                                        borderRadius: 999,
+                                        fontWeight: 700,
+                                    }}>
+                                        60⚡ FREE
+                                    </span>
+                                </div>
+                                <p style={{
+                                    fontFamily: "'Syne',sans-serif",
+                                    fontSize: 12,
+                                    lineHeight: 1.45,
+                                    color: 'rgba(240,237,232,0.9)',
+                                    margin: 0,
+                                }}>
+                                    Get <strong style={{ color: T.lime }}>10⚡ free image credits</strong> (try <strong>3+ free generations on NB2 2.1</strong> + 2 GPT trials) and <strong style={{ color: T.lime }}>50⚡</strong> for 1 free AI video.
+                                    {authReturnTarget?.label ? ` You'll return straight to ${authReturnTarget.label}.` : ''}
+                                </p>
+                                {!isModal && authReturnTarget?.tab && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const backTab = authReturnTarget.tab;
+                                            clearAuthReturnTarget();
+                                            setActiveTab?.(backTab);
+                                        }}
+                                        style={{
+                                            marginTop: 8,
+                                            padding: 0,
+                                            background: 'transparent',
+                                            border: 'none',
+                                            color: 'rgba(240,237,232,0.65)',
+                                            fontFamily: "'DM Mono',monospace",
+                                            fontSize: 10.5,
+                                            cursor: 'pointer',
+                                            textDecoration: 'underline',
+                                        }}
+                                    >
+                                        ← Back to {authReturnTarget.label}
+                                    </button>
+                                )}
+                            </div>
+                        )}
 
                         {/* Free Trial Sample Video Context Banner (when launched from Home Landing Chat Bar) */}
                         {isSampleTrialFlow && (
