@@ -424,6 +424,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
             const baseCost = IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
             const submittedReferenceCount = new Set([
                 ...referenceImages.map(img => img.base64 || img.url),
+                ...(selectedTemplate?.imageUrl ? [selectedTemplate.imageUrl] : []),
                 ...(logoImage ? [logoImage] : []),
                 ...(colorPaletteImage ? [colorPaletteImage] : []),
             ].filter(Boolean)).size;
@@ -1585,11 +1586,28 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 userInstruction = slashResult.expandedPrompt;
             }
 
-            // Build structured behind-the-scenes image brief that deeply understands user prompt + marketing format
-            const hasUploadedPalette = Boolean(colorPaletteImage);
-            const logoSlotIndex = referenceImages.length > 0 ? 2 : 1;
+            // Build exact ordered reference list matching backend (image -> secondImage -> remaining referenceImages)
+            const templateStyleImage = selectedTemplate?.imageUrl || null;
+            const userRefUrls = referenceImages.map(img => img.base64 || img.url).filter(Boolean);
+            const imageToSend = userRefUrls[0] || templateStyleImage || (logoImage ? logoImage : (colorPaletteImage || undefined));
+            const secondImageToSend = userRefUrls.length > 0
+                ? (templateStyleImage || (logoImage ? logoImage : undefined))
+                : (templateStyleImage && logoImage ? logoImage : undefined);
+            const orderedRefs = Array.from(new Set([
+                imageToSend,
+                secondImageToSend,
+                ...userRefUrls,
+                templateStyleImage,
+                logoImage,
+                colorPaletteImage,
+            ].filter(Boolean)));
+            const payloadReferenceImages = orderedRefs;
 
-            const logoDirective = logoImage
+            const hasUploadedPalette = Boolean(colorPaletteImage);
+            const templateSlotIndex = templateStyleImage ? orderedRefs.indexOf(templateStyleImage) + 1 : -1;
+            const logoSlotIndex = logoImage ? orderedRefs.indexOf(logoImage) + 1 : -1;
+
+            const logoDirective = logoImage && logoSlotIndex > 0
                 ? `Brand Logo (Image ${logoSlotIndex}): Image ${logoSlotIndex} is the official brand logo. Place this exact logo cleanly and proportionally in an uncluttered corner or header zone without distorting, stretching, or redrawing it.${!hasUploadedPalette ? ' Analyze this logo to extract the brand’s primary and accent color palette and harmonize the entire creative’s colors and typography with the logo’s identity.' : ''}`
                 : 'Clean finish: no watermarks, no random logos, no garbled text, and no messy collage chunks.';
 
@@ -1598,8 +1616,12 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 : '';
 
             const referenceDirective = referenceImages.length > 0
-                ? 'Subject Reference Fidelity: Use Image 1 (and any additional uploaded product/subject photo(s)) as the hero subject, preserving exact shape, labels, materials, and details faithfully while elevating commercial lighting, shadows, and backdrop cleanliness.'
-                : '';
+                ? (selectedTemplate && templateSlotIndex > 0
+                    ? `CRITICAL TRANSFORMATION RULE: Do NOT return Image 1 unchanged. Image 1 is the user's raw subject/dish photo, and Image ${templateSlotIndex} is the target template style reference ("${selectedTemplate.name}"). Keep ONLY the core food/subject from Image 1, and completely restyle its background, lighting, plating/props, graphic overlays, sketches/annotations, and editorial composition to match Image ${templateSlotIndex} and the template instructions.`
+                    : 'Subject Reference Fidelity: Use Image 1 (and any additional uploaded product/subject photo(s)) as the hero subject, preserving exact shape, labels, materials, and details faithfully while elevating commercial lighting, shadows, and backdrop cleanliness.')
+                : (selectedTemplate && templateSlotIndex > 0
+                    ? `Template Style Reference (Image ${templateSlotIndex}): Follow the visual aesthetic, composition, lighting, and graphic treatment of Image ${templateSlotIndex} ("${selectedTemplate.name}") closely.`
+                    : '');
 
             let textPrompt = '';
             if (isRealEstate) {
@@ -1660,22 +1682,10 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 ].filter(Boolean).join(' ');
             }
 
-            // Use base64 if available, otherwise fall back to URL.
-            // Logo: if there's reference images, logo goes as secondImage for multi-image edit.
-            // If there's NO reference images but there IS a logo, use the logo as the primary image
-            // so gpt-image-2 can use it in edit mode (incorporating it into the design).
-            const payloadReferenceImages = [
-                ...referenceImages.map(img => img.base64 || img.url),
-                ...(colorPaletteImage ? [colorPaletteImage] : []),
-            ];
-            const imageToSend = referenceImages[0]?.base64 || referenceImages[0]?.url || (logoImage ? logoImage : (colorPaletteImage || undefined));
-            const secondImageToSend = (imageToSend && logoImage && referenceImages.length > 0)
-                ? logoImage
-                : undefined;
             const activeCampaign = MARKETING_CAMPAIGN_TYPES.find(c => c.id === marketingCampaignType) || MARKETING_CAMPAIGN_TYPES[0];
-            // When a /slash command or pre-loaded template is active, let it drive the format cleanly with zero conflict
+            // When a pre-loaded template is active, let the template prompt + style reference drive the edit cleanly without generic boilerplate diluting it
             const marketingSystemPrompt = [
-                MARKETING_BASE_SYSTEM_PROMPT,
+                !selectedTemplate ? MARKETING_BASE_SYSTEM_PROMPT : '',
                 !matchedSlashCommand && !selectedTemplate ? `Selected Marketing Format (${activeCampaign.label}): ${activeCampaign.systemPrompt}` : '',
                 colorPaletteDirective,
             ].filter(Boolean).join('\n\n').trim();
