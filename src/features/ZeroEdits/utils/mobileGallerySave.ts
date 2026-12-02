@@ -176,8 +176,10 @@ export async function prepareMediaFileForShare(
   if (cached) return cached;
 
   let resp: Response;
+  const isLocalUri = resolved.startsWith("blob:") || resolved.startsWith("data:");
   try {
-    resp = await fetch(resolved, { cache: "no-store" });
+    // WebKit / iOS Safari throws TypeError if { cache: "no-store" } is passed for blob:/data: URLs
+    resp = isLocalUri ? await fetch(resolved) : await fetch(resolved, { cache: "no-store" });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   } catch (directErr) {
     // Fallback via backend proxy if direct R2/external URL has CORS restrictions
@@ -322,10 +324,16 @@ export async function saveMediaToGallery({
       return null;
     }
     try {
-      await navigator.share({
-        files: [fileToShare],
-        title: title || (kind === "image" ? "ZeroLens Image" : "ZeroLens Video"),
-      });
+      // On iOS Safari, passing `title` alongside `files` can cause the Share Sheet to treat
+      // the share as a mixed bundle and hide "Save Video" / "Save Image" (showing only "Save to Files").
+      // Sharing `{ files: [fileToShare] }` alone guarantees the Photos action appears.
+      const sharePayload: ShareData = isIOS
+        ? { files: [fileToShare] }
+        : {
+            files: [fileToShare],
+            title: title || (kind === "image" ? "ZeroLens Image" : "ZeroLens Video"),
+          };
+      await navigator.share(sharePayload);
       return {
         status: "shared",
         file: fileToShare,
@@ -337,7 +345,7 @@ export async function saveMediaToGallery({
       if (err?.name === "AbortError") {
         return { status: "cancelled", file: fileToShare };
       }
-      if (err?.name === "NotAllowedError") {
+      if (err?.name === "NotAllowedError" || err?.name === "InvalidStateError") {
         return {
           status: "needs_tap",
           file: fileToShare,
@@ -495,10 +503,14 @@ export function useGalleryShareFile(
       (!navigator.canShare || navigator.canShare({ files: [fileToShare] }));
 
     const shareFile = async (fileToShare: File) => {
-      await navigator.share({
-        files: [fileToShare],
-        title: title || (mediaKind === "image" ? "ZeroLens Image" : "ZeroEdits Video Reel"),
-      });
+      // On iOS Safari, pass ONLY `files` so the Share Sheet always shows "Save Video" / "Save Image"
+      const sharePayload: ShareData = isIOS
+        ? { files: [fileToShare] }
+        : {
+            files: [fileToShare],
+            title: title || (mediaKind === "image" ? "ZeroLens Image" : "ZeroEdits Video Reel"),
+          };
+      await navigator.share(sharePayload);
     };
 
     let activeFile: File | null =
@@ -557,11 +569,17 @@ export function useGalleryShareFile(
       if (err?.name === "AbortError") {
         return;
       }
-      if (err?.name === "NotAllowedError") {
-        setFeedback(`Ready! Tap "Save to Gallery" again to open "${actionLabel}".`);
+      if (err?.name === "NotAllowedError" || err?.name === "InvalidStateError") {
+        setFeedback(`Ready! Tap "Save to Gallery" once more to open "${actionLabel}".`);
         return;
       }
-      // Graceful download fallback if Web Share rejects or fetch fails (e.g. mobile responsive emulation / WebView)
+      // If we already prepared the file on a mobile browser that supports file sharing,
+      // don't silently dump it into Files — prompt one quick tap so Web Share runs in 0ms.
+      if (activeFile && canNativeShareFile(activeFile)) {
+        setFeedback(`Ready! Tap "Save to Gallery" once more to open "${actionLabel}".`);
+        return;
+      }
+      // Graceful download fallback if Web Share is unsupported (e.g. desktop / embedded WebView)
       if (activeFile) {
         triggerBlobDownload(activeFile, activeFile.name || safeName);
         setFeedback("Saved to Downloads / Files.");

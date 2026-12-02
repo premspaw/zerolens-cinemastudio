@@ -186,7 +186,11 @@ export default function StudioMobilePreviewGalleryTab({
     if (isPipelineBReel && !effectiveMessage?.audioStory?.finalVideoUrl) {
       return "";
     }
-    const raw = effectiveMessage?.audioStory?.finalVideoUrl || "";
+    const raw =
+      effectiveMessage?.renderedVideoUrl ||
+      effectiveMessage?.audioStory?.finalVideoUrl ||
+      (!isPipelineBReel ? effectiveMessage?.finalDownloadUrl : "") ||
+      "";
     if (!raw) return "";
     return raw.startsWith("/api/") ? getApiUrl(raw) : raw;
   }, [effectiveMessage, isPipelineBReel]);
@@ -204,7 +208,7 @@ export default function StudioMobilePreviewGalleryTab({
       onSelectHistoryItem(effectiveMessage.id);
     }
     if (directReadyMediaUrl) {
-      if (directGalleryShare.canShareFiles && directGalleryShare.isPrepared) {
+      if (directGalleryShare.canShareFiles || directGalleryShare.isMobile) {
         void directGalleryShare.saveToGallery();
         return;
       }
@@ -401,16 +405,25 @@ export default function StudioMobilePreviewGalleryTab({
               <button
                 type="button"
                 onClick={handleSaveToGalleryClick}
-                disabled={isGenerating || isGeneratingCode || directGalleryShare.isSharing}
+                disabled={
+                  isGenerating ||
+                  isGeneratingCode ||
+                  directGalleryShare.isSharing ||
+                  (Boolean(directReadyMediaUrl) && directGalleryShare.isPreparing && !directGalleryShare.isPrepared)
+                }
                 className="h-9 flex-1 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(213,255,64,0.28)] active:scale-[0.98] transition cursor-pointer disabled:opacity-40"
               >
-                {directGalleryShare.isSharing ? (
+                {directGalleryShare.isSharing || (Boolean(directReadyMediaUrl) && directGalleryShare.isPreparing && !directGalleryShare.isPrepared) ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : (
                   <ImageDown size={14} />
                 )}
                 <span>
-                  {directGalleryShare.isSharing ? "Opening Gallery..." : "Save to Gallery"}
+                  {directGalleryShare.isSharing
+                    ? "Opening Gallery..."
+                    : Boolean(directReadyMediaUrl) && directGalleryShare.isPreparing && !directGalleryShare.isPrepared
+                    ? "Preparing Gallery..."
+                    : "Save to Gallery"}
                 </span>
               </button>
             </div>

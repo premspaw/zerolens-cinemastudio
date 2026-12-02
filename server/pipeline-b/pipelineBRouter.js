@@ -1202,6 +1202,7 @@ export default function createPipelineBRouter(deps = {}) {
       return res.json({
         success: true,
         runId,
+        ...(exported.r2Url ? { r2Url: exported.r2Url } : {}),
         downloadUrl: exported.downloadUrl,
         wordsUrl: exported.wordsUrl || `/api/pipeline-b/media/${runId}/words`,
         timelineUrl: exported.timelineUrl || `/api/pipeline-b/media/${runId}/timeline`,

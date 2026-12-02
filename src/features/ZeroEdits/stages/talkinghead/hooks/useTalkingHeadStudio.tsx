@@ -86,6 +86,7 @@ export function useTalkingHeadStudio({
     progress: number;
     stepMessage: string;
     blobUrl?: string;
+    blob?: Blob | null;
     directUrl?: string;
     filename: string;
     error?: string;
@@ -1034,8 +1035,40 @@ export function useTalkingHeadStudio({
       }
 
       const isMobileBrowser =
-        typeof navigator !== "undefined" &&
-        /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
+        getMobilePlatformInfo().isMobile ||
+        (typeof navigator !== "undefined" &&
+          /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
+
+      const exportWords: WordItem[] = effectiveWords.length > 0
+        ? effectiveWords
+        : activeScenes.flatMap((sc) => {
+            const tokens = String(sc.spokenReference || "").trim().split(/\s+/).filter(Boolean);
+            const dur = Math.max(0.2, (sc.end || 1) - (sc.start || 0));
+            const step = tokens.length ? dur / tokens.length : dur;
+            return tokens.map((w, idx) => ({
+              word: w,
+              start: +(sc.start + idx * step).toFixed(2),
+              end: +(sc.start + (idx + 1) * step).toFixed(2),
+            }));
+          });
+
+      const prefetchMobileBlob = async (url: string): Promise<{ blob: Blob | null; blobUrl?: string }> => {
+        if (!isMobileBrowser || !url) return { blob: null };
+        try {
+          setDownloadModal((prev) =>
+            prev ? { ...prev, progress: 92, stepMessage: "Preparing video for Photos / Gallery..." } : null
+          );
+          const res = await fetch(url, { cache: "no-store" });
+          const ctype = (res.headers.get("content-type") || "").toLowerCase();
+          if (res.ok && !ctype.includes("text/html") && !ctype.includes("application/json")) {
+            const b = await res.blob();
+            if (b && b.size >= 4096) {
+              return { blob: b, blobUrl: URL.createObjectURL(b) };
+            }
+          }
+        } catch {}
+        return { blob: null };
+      };
 
       const triggerServerExport = async () => {
         if (!effectiveRunId && !activeVideoSrc) {
@@ -1047,7 +1080,7 @@ export function useTalkingHeadStudio({
             ? {
                 ...prev,
                 progress: 20,
-                stepMessage: "Compositing 1080×1920 master MP4 on server...",
+                stepMessage: "Compositing 1080×1920 master MP4 on GPU...",
               }
             : null
         );
@@ -1086,6 +1119,7 @@ export function useTalkingHeadStudio({
               }),
             }).catch(() => {});
           }
+          const shouldBurnCaptions = !hideCaptions && exportWords.length > 0;
           const exportResult: any = await fetchGenerationWithPolling(
             "/api/pipeline-b/export",
             {
@@ -1093,9 +1127,17 @@ export function useTalkingHeadStudio({
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 runId: effectiveRunId,
-                // Pipeline B default: NO burned-in captions; Caption Studio imports words.json directly
-                burnCaptions: false,
-                hideCaptions: true,
+                burnCaptions: shouldBurnCaptions,
+                hideCaptions: !shouldBurnCaptions,
+                ...(shouldBurnCaptions
+                  ? {
+                      words: exportWords,
+                      captionStyleId,
+                      captionSizeScale,
+                      captionYPercent,
+                      accentColor: palette?.accent,
+                    }
+                  : {}),
               }),
             },
             "Zee Editor Export",
@@ -1106,7 +1148,7 @@ export function useTalkingHeadStudio({
               ? exportResult.r2Url
               : "";
           if (directR2Url) {
-            setDownloadProgress(95);
+            setDownloadProgress(90);
           }
 
           const candidateUrls = [
@@ -1149,8 +1191,9 @@ export function useTalkingHeadStudio({
           if (!readyUrl) {
             throw new Error("Exported MP4 is not ready on server.");
           }
+          const { blob: prefetchedBlob, blobUrl: prefetchedBlobUrl } = await prefetchMobileBlob(readyUrl);
           setDownloadProgress(100);
-          if (!isMobileBrowser && !getMobilePlatformInfo().isMobile) {
+          if (!isMobileBrowser) {
             try {
               const a = document.createElement("a");
               a.href = readyUrl;
@@ -1164,10 +1207,11 @@ export function useTalkingHeadStudio({
             isOpen: true,
             status: "ready",
             progress: 100,
-            stepMessage:
-              isMobileBrowser || getMobilePlatformInfo().isMobile
-                ? 'Ready! Tap "Save to Gallery" below.'
-                : "Your 1080×1920 reel is ready!",
+            stepMessage: isMobileBrowser
+              ? 'Ready! Tap "Save to Photos / Gallery" below.'
+              : "Your 1080×1920 reel is ready!",
+            blob: prefetchedBlob,
+            blobUrl: prefetchedBlobUrl,
             directUrl: readyUrl,
             filename,
           });
@@ -1205,8 +1249,9 @@ export function useTalkingHeadStudio({
         if (!readyUrl) {
           throw new Error("Exported MP4 is not ready on server.");
         }
+        const { blob: prefetchedBlob, blobUrl: prefetchedBlobUrl } = await prefetchMobileBlob(readyUrl);
         setDownloadProgress(100);
-        if (!isMobileBrowser && !getMobilePlatformInfo().isMobile) {
+        if (!isMobileBrowser) {
           try {
             const a = document.createElement("a");
             a.href = readyUrl;
@@ -1220,40 +1265,24 @@ export function useTalkingHeadStudio({
           isOpen: true,
           status: "ready",
           progress: 100,
-          stepMessage:
-            isMobileBrowser || getMobilePlatformInfo().isMobile
-              ? 'Ready! Tap "Save to Gallery" below.'
-              : "Your 1080×1920 reel is ready!",
+          stepMessage: isMobileBrowser
+            ? 'Ready! Tap "Save to Photos / Gallery" below.'
+            : "Your 1080×1920 reel is ready!",
+          blob: prefetchedBlob,
+          blobUrl: prefetchedBlobUrl,
           directUrl: readyUrl,
           filename,
         });
       };
 
-      // For multi-minute Pipeline B videos (>35s desktop, >25s mobile), composite & stream
-      // directly from the server so browser RAM and Cloud Run's 32 MB upload limit never fail long exports.
-      const isMobileClient =
-        getMobilePlatformInfo().isMobile ||
-        (typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
-      if (effectiveRunId && (duration > 35 || (isMobileClient && duration > 25))) {
+      // On mobile (all durations) or long desktop videos (>35s), composite on the Modal NVIDIA T4 GPU
+      // instead of slow phone-CPU frame-by-frame canvas rendering.
+      if (effectiveRunId && (isMobileBrowser || duration > 35)) {
         await triggerServerExport();
         return;
       }
 
-      // Short clips: run the deterministic 1080x1920 (9:16) canvas + animation + caption exporter first
-      // so the downloaded MP4 preserves 9:16 framing and all animations
-      const exportWords: WordItem[] = effectiveWords.length > 0
-        ? effectiveWords
-        : activeScenes.flatMap((sc) => {
-            const tokens = String(sc.spokenReference || "").trim().split(/\s+/).filter(Boolean);
-            const dur = Math.max(0.2, (sc.end || 1) - (sc.start || 0));
-            const step = tokens.length ? dur / tokens.length : dur;
-            return tokens.map((w, idx) => ({
-              word: w,
-              start: +(sc.start + idx * step).toFixed(2),
-              end: +(sc.start + (idx + 1) * step).toFixed(2),
-            }));
-          });
-
+      // Desktop short clips: deterministic 1080x1920 (9:16) canvas + animation + caption exporter
       let mp4Blob: Blob | null = null;
       try {
         mp4Blob = await exportExactExplainerMp4({
@@ -1326,8 +1355,9 @@ export function useTalkingHeadStudio({
         status: "ready",
         progress: 100,
         stepMessage: isMobileDevice
-          ? 'Ready! Tap "Save to Gallery" below.'
+          ? 'Ready! Tap "Save to Photos / Gallery" below.'
           : "Your 1080×1920 reel is ready!",
+        blob: mp4Blob,
         blobUrl,
         directUrl: blobUrl,
         filename,

@@ -101,7 +101,7 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
                 <button
                   type="button"
                   onClick={galleryShare.saveToGallery}
-                  disabled={galleryShare.isSharing}
+                  disabled={galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared)}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-black text-[12px] font-extrabold shadow-md shadow-[#D5FF40]/20 hover:scale-105 active:scale-95 transition cursor-pointer disabled:opacity-60"
                 >
                   {galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared) ? (

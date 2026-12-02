@@ -11,6 +11,7 @@ interface TalkingHeadDownloadModalProps {
     progress?: number;
     directUrl?: string;
     blobUrl?: string;
+    blob?: Blob | null;
     filename?: string;
     error?: string;
   } | null;
@@ -25,8 +26,9 @@ export default function TalkingHeadDownloadModal({
   const galleryShare = useGalleryShareFile(
     readyMediaUrl,
     downloadModal?.filename || "ZeroEdits_Reel.mp4",
-    Boolean(downloadModal?.isOpen && downloadModal?.status === "ready" && readyMediaUrl),
-    downloadModal?.filename
+    Boolean(downloadModal?.isOpen && downloadModal?.status === "ready" && (downloadModal?.blob || readyMediaUrl)),
+    downloadModal?.filename,
+    downloadModal?.blob
   );
 
   if (!downloadModal?.isOpen) return null;
@@ -88,7 +90,7 @@ export default function TalkingHeadDownloadModal({
               <button
                 type="button"
                 onClick={galleryShare.saveToGallery}
-                disabled={galleryShare.isSharing}
+                disabled={galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared)}
                 className="w-full py-2.5 px-4 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-extrabold text-[12px] flex items-center justify-center gap-2 shadow-[0_4px_20px_rgba(213,255,64,0.3)] transition active:scale-95 cursor-pointer mb-2 disabled:opacity-60"
               >
                 {galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared) ? (

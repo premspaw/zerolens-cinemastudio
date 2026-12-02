@@ -260,9 +260,9 @@ export const useVideoExportState = ({
         const isMobileClient =
           getMobilePlatformInfo().isMobile ||
           (typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
-        // For multi-minute Pipeline B videos (>35s desktop, >25s mobile), export on the server
-        // so browser RAM and Cloud Run's 32 MB HTTP body limit never interrupt a 1-5 min download.
-        const preferServerComposite = Boolean(pipelineBRunId) && (expDurCheck > 35 || (isMobileClient && expDurCheck > 25));
+        // On mobile (all durations) or long desktop videos (>35s), export on the Modal NVIDIA T4 GPU
+        // instead of slow phone-CPU frame-by-frame canvas rendering.
+        const preferServerComposite = Boolean(pipelineBRunId) && (isMobileClient || expDurCheck > 35);
 
         // Primary (short clips): Deterministic 1080x1920 (9:16) canvas + Story Explainer + Hydrogen overlay + captions export
         if (cleanSourceUrl && !preferServerComposite) {
@@ -352,11 +352,13 @@ export const useVideoExportState = ({
                   runId: pipelineBRunId,
                   ...(liveFb
                     ? {
+                        burnCaptions: !liveFb.hideCaptions && Array.isArray(liveFb.words) && liveFb.words.length > 0,
                         words: liveFb.words,
                         captionStyleId: liveFb.captionStyleId,
                         captionSizeScale: liveFb.captionSizeScale,
                         captionYPercent: liveFb.captionYPercent,
                         hideCaptions: liveFb.hideCaptions,
+                        accentColor: liveFb.palette?.accent,
                       }
                     : {}),
                 }),
@@ -410,7 +412,16 @@ export const useVideoExportState = ({
           if (!validMobileUrl) {
             throw new Error("Exported MP4 is unavailable on server.");
           }
+          let mobileBlob: Blob | null = null;
+          try {
+            const mobileRes = await fetch(validMobileUrl, { cache: "no-store", signal: abortController.signal });
+            if (mobileRes.ok && !isInvalidMediaResponse(mobileRes)) {
+              const b = await mobileRes.blob();
+              if (b && b.size >= 4096) mobileBlob = b;
+            }
+          } catch {}
           setDownloadUrl(validMobileUrl);
+          setExportedBlob(mobileBlob);
           setExportedFilename(fileName);
           setExportFormat("mp4");
           setRenderedFps(30);

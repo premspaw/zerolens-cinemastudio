@@ -44,14 +44,14 @@ export default function StudioDownloadNotification({
   useEffect(() => {
     if (!notification?.isOpen) return;
     if (notification.status === "downloading") return;
-    if (notification.status === "ready" && galleryShare.isSharing) return;
+    if (notification.status === "ready" && (galleryShare.isSharing || galleryShare.isPreparing)) return;
 
     const timeoutMs =
       notification.status === "error"
-        ? 3600
+        ? 4500
         : isMobileBrowser
-          ? 4500
-          : 2600;
+          ? 20000
+          : 3000;
 
     const timer = setTimeout(() => {
       onClose();
@@ -62,6 +62,7 @@ export default function StudioDownloadNotification({
     notification?.status,
     notification?.downloadUrl,
     galleryShare.isSharing,
+    galleryShare.isPreparing,
     isMobileBrowser,
     onClose,
   ]);
@@ -135,15 +136,17 @@ export default function StudioDownloadNotification({
             onClick={async () => {
               await galleryShare.saveToGallery();
             }}
-            disabled={galleryShare.isSharing}
+            disabled={galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared)}
             className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#D5FF40] hover:bg-[#E5FF7A] text-[#0A0B0E] px-2 py-0.5 mono text-[9.5px] font-extrabold transition active:scale-95 cursor-pointer disabled:opacity-60"
           >
-            {galleryShare.isSharing ? (
+            {galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared) ? (
               <Loader2 size={10} className="animate-spin" />
             ) : (
               <ImageDown size={10} />
             )}
-            <span>Save</span>
+            <span>
+              {galleryShare.isPreparing && !galleryShare.isPrepared ? "Prep…" : "Save"}
+            </span>
           </button>
         )}
 
