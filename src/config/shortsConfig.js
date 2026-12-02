@@ -92,11 +92,12 @@ export const SHORTS_COST = {
     ads_studio_flare: 1.5,
     ads_studio_nano_banana: 1,
 
-    // ZeroEdits Studio (Z Animator & Z Editor — includes +20% extra margin)
+    // ZeroEdits Studio (Z Animator & Z Editor — includes +70% Z Studio margin over wholesale tokens)
     zeroedits_script_gen: 2.4,
     zeroedits_story_render: 6,
     zeroedits_scene_regen: 1.2,
     zeroedits_spark_code: 3.6,
+    zeroedits_token_settle: 1, // Dynamic per-token reconciliation key (overrideAmount passed at settlement)
 
     // Director & Script Room
     director_reference_clone: 2,

@@ -21,7 +21,7 @@ const MODE_ICONS = {
   'audio-isolation': ShieldCheck,
 };
 
-export default function YourVoiceHeader({
+const YourVoiceHeader = React.memo(function YourVoiceHeader({
   setIsSettingsOpen,
   activeVoiceDisplayName,
   shorts,
@@ -46,7 +46,7 @@ export default function YourVoiceHeader({
                 Voice Studio
               </h1>
               <span className="inline-flex text-[8px] font-black uppercase tracking-widest bg-[#D5FF40]/15 text-[#D5FF40] px-2 py-0.5 rounded-full border border-[#D5FF40]/30">
-                {studioMode === 'tts' && ttsEngine === 'gemini' ? 'Standard' : 'Pro Voice'}
+                {studioMode === 'tts' && ttsEngine === 'gemini' ? 'Google Voices' : 'Pro Voice'}
               </span>
             </div>
             <p className="text-[10px] text-[#C0C2B8] truncate">
@@ -64,7 +64,7 @@ export default function YourVoiceHeader({
             title="Configure voice parameters"
           >
             <div className="w-1.5 h-1.5 rounded-full bg-[#D5FF40] animate-pulse" />
-            <span className="text-[#D5FF40] font-black text-[10.5px] uppercase tracking-wider max-w-[140px] truncate">
+            <span className="text-[#D5FF40] font-black text-[10.5px] tracking-tight max-w-[200px] truncate">
               {activeVoiceDisplayName}
             </span>
             <SlidersHorizontal className="w-3 h-3 text-white/40 group-hover:text-[#D5FF40] transition-colors" />
@@ -137,4 +137,6 @@ export default function YourVoiceHeader({
       </div>
     </header>
   );
-}
+});
+
+export default YourVoiceHeader;

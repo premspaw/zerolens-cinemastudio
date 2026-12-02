@@ -134,6 +134,47 @@ let cachedTemplateCatalog: TemplateHouseItem[] | null = null;
 let cachedTemplateCatalogAt = 0;
 const CATALOG_STALE_MS = 60_000;
 const previewCodeCache = new Map<string, string>();
+const TRENDING_STORAGE_KEY = "zerolens_template_house_trending_v1";
+
+function readCachedTrendingSnapshot(): { ids: Set<string>; updatedAtMs: number; pending: boolean } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(TRENDING_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed?.ids)) {
+      return {
+        ids: new Set(parsed.ids.map((x: any) => String(x || "").trim()).filter(Boolean)),
+        updatedAtMs: Number(parsed.updatedAtMs) || 0,
+        pending: Boolean(parsed.pending),
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeCachedTrendingSnapshot(
+  ids: Iterable<string>,
+  updatedAtIso?: string | null,
+  pending = false
+) {
+  if (typeof window === "undefined") return;
+  try {
+    const parsedMs = updatedAtIso ? Date.parse(updatedAtIso) : NaN;
+    window.localStorage.setItem(
+      TRENDING_STORAGE_KEY,
+      JSON.stringify({
+        ids: Array.from(ids),
+        updatedAtMs: Number.isFinite(parsedMs) ? parsedMs : Date.now(),
+        pending,
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function TemplateHouseIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -479,25 +520,55 @@ export default function TemplateHouseModal({
     }
     setCatalogError(null);
     try {
-      const res = await fetch(
-        getApiUrl("/api/template-house"),
-        forceRefresh ? { cache: "no-store" } : undefined
-      );
+      const res = await fetch(getApiUrl("/api/template-house"), {
+        cache: "no-store",
+      });
       const json = await res.json().catch(() => null);
       if (json?.success && Array.isArray(json.data?.templates)) {
         const serverList: TemplateHouseItem[] = json.data.templates;
+        const serverUpdatedMs = json.data?.trendingUpdatedAt
+          ? Date.parse(String(json.data.trendingUpdatedAt))
+          : 0;
+        const localSnap = readCachedTrendingSnapshot();
+        const useLocalSnapshot =
+          Boolean(localSnap) &&
+          (!Number.isFinite(serverUpdatedMs) ||
+            serverUpdatedMs === 0 ||
+            (Boolean(localSnap?.pending) && Date.now() - (localSnap?.updatedAtMs || 0) < 30_000));
+
         const hasNewsroom = serverList.some((t) => t.id === "newsroom");
-        const nextList = hasNewsroom ? serverList : [NEWSROOM_CLIENT_FALLBACK_ITEM, ...serverList];
+        const baseList = hasNewsroom ? serverList : [NEWSROOM_CLIENT_FALLBACK_ITEM, ...serverList];
+        const nextList = useLocalSnapshot && localSnap
+          ? baseList.map((t) => ({ ...t, trending: localSnap.ids.has(String(t.id)) }))
+          : baseList;
+
+        if (!useLocalSnapshot) {
+          const serverTrendingIds = nextList.filter((t) => t.trending).map((t) => String(t.id));
+          writeCachedTrendingSnapshot(serverTrendingIds, json.data?.trendingUpdatedAt || null);
+        }
+
         cachedTemplateCatalog = nextList;
         cachedTemplateCatalogAt = Date.now();
         setItems(nextList);
       } else if (!cachedTemplateCatalog) {
-        setItems([NEWSROOM_CLIENT_FALLBACK_ITEM]);
+        const localSnap = readCachedTrendingSnapshot();
+        setItems([
+          {
+            ...NEWSROOM_CLIENT_FALLBACK_ITEM,
+            trending: Boolean(localSnap?.ids.has("newsroom")),
+          },
+        ]);
         setCatalogError("Could not load full template catalog. Showing Newsroom Print.");
       }
     } catch {
       if (!cachedTemplateCatalog) {
-        setItems([NEWSROOM_CLIENT_FALLBACK_ITEM]);
+        const localSnap = readCachedTrendingSnapshot();
+        setItems([
+          {
+            ...NEWSROOM_CLIENT_FALLBACK_ITEM,
+            trending: Boolean(localSnap?.ids.has("newsroom")),
+          },
+        ]);
         setCatalogError("Could not reach template server. Showing Newsroom Print.");
       }
     } finally {
@@ -541,19 +612,34 @@ export default function TemplateHouseModal({
     setItems((prev) => {
       const updated = prev.map((p) => (p.id === id ? { ...p, trending: next } : p));
       cachedTemplateCatalog = updated;
+      writeCachedTrendingSnapshot(
+        updated.filter((p) => p.trending).map((p) => String(p.id)),
+        null,
+        true
+      );
       return updated;
     });
     try {
-      const res = await fetch(getApiUrl(`/api/template-house/${id}/trending`), {
+      const res = await fetch(getApiUrl(`/api/template-house/${encodeURIComponent(String(id))}/trending`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        cache: "no-store",
         body: JSON.stringify({ trending: next }),
       });
-      if (!res.ok) throw new Error("save failed");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) throw new Error("save failed");
+      if (Array.isArray(json?.data?.trendingIds)) {
+        writeCachedTrendingSnapshot(json.data.trendingIds, json.data.trendingUpdatedAt || null, false);
+      }
     } catch {
       setItems((prev) => {
         const reverted = prev.map((p) => (p.id === id ? { ...p, trending: !next } : p));
         cachedTemplateCatalog = reverted;
+        writeCachedTrendingSnapshot(
+          reverted.filter((p) => p.trending).map((p) => String(p.id)),
+          null,
+          false
+        );
         return reverted;
       });
     }

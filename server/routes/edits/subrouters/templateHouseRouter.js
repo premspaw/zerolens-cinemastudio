@@ -46,24 +46,28 @@ function writeR2ManifestEntry(id, r2Url) {
 }
 
 const TRENDING_PATH = path.join(DEMO_STORAGE_DIR, 'trending.json');
+const TRENDING_R2_KEY = 'template-demos/trending.json';
 
-function readTrendingIds() {
+function readLocalTrendingRecord() {
   try {
     if (fs.existsSync(TRENDING_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(TRENDING_PATH, 'utf-8'));
-      if (Array.isArray(parsed?.ids)) return new Set(parsed.ids.map(sanitizeDemoId));
+      if (Array.isArray(parsed?.ids)) {
+        return {
+          ids: new Set(parsed.ids.map(sanitizeDemoId).filter(Boolean)),
+          updatedAt: parsed.updatedAt || null,
+        };
+      }
     }
   } catch (_) {}
-  return new Set();
+  return { ids: new Set(), updatedAt: null };
 }
 
-function writeTrendingIds(set) {
+function writeLocalTrendingRecord(set, updatedAt = new Date().toISOString()) {
+  const payload = { ids: Array.from(set).map(sanitizeDemoId).filter(Boolean), updatedAt };
   fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
-  fs.writeFileSync(
-    TRENDING_PATH,
-    JSON.stringify({ ids: Array.from(set), updatedAt: new Date().toISOString() }, null, 2),
-    'utf-8'
-  );
+  fs.writeFileSync(TRENDING_PATH, JSON.stringify(payload, null, 2), 'utf-8');
+  return payload;
 }
 
 function loadSavedTemplateDemo(id) {
@@ -1007,11 +1011,121 @@ export function createTemplateHouseRouter(ctx) {
     return nextMap;
   };
 
+  // Durable R2 + local-disk Trending IDs store so ★ Trending survives page refreshes,
+  // multi-instance Cloud Run load balancing, and ephemeral container restarts.
+  let trendingCache = { ids: null, updatedAt: null, expiresAt: 0 };
+
+  const loadTrendingRecord = async ({ forceR2 = false } = {}) => {
+    const now = Date.now();
+    if (!forceR2 && trendingCache.ids && now < trendingCache.expiresAt) {
+      return trendingCache;
+    }
+    const localRec = readLocalTrendingRecord();
+    const canUseR2 =
+      ctx?.storage &&
+      typeof ctx.storage.readFromR2 === 'function' &&
+      typeof ctx.storage.writeToR2 === 'function';
+
+    if (canUseR2) {
+      try {
+        const rawR2 = await ctx.storage.readFromR2(TRENDING_R2_KEY);
+        if (rawR2) {
+          const parsed = typeof rawR2 === 'string' ? JSON.parse(rawR2) : rawR2;
+          if (Array.isArray(parsed?.ids)) {
+            const r2Set = new Set(parsed.ids.map(sanitizeDemoId).filter(Boolean));
+            const r2Time = parsed.updatedAt ? Date.parse(parsed.updatedAt) : 0;
+            const localTime = localRec.updatedAt ? Date.parse(localRec.updatedAt) : 0;
+            // If local disk has a strictly newer timestamp (e.g. written while R2 was unreachable), sync local -> R2
+            if (localTime > r2Time && localRec.ids.size > 0) {
+              await ctx.storage
+                .writeToR2(
+                  TRENDING_R2_KEY,
+                  JSON.stringify({ ids: Array.from(localRec.ids), updatedAt: localRec.updatedAt }),
+                  'application/json'
+                )
+                .catch(() => {});
+              trendingCache = { ids: localRec.ids, updatedAt: localRec.updatedAt, expiresAt: now + 15_000 };
+              return trendingCache;
+            }
+            try {
+              writeLocalTrendingRecord(r2Set, parsed.updatedAt || new Date().toISOString());
+            } catch (_) {}
+            trendingCache = {
+              ids: r2Set,
+              updatedAt: parsed.updatedAt || null,
+              expiresAt: now + 15_000,
+            };
+            return trendingCache;
+          }
+        } else if (localRec.ids.size > 0) {
+          // Seed R2 from existing local trending.json on first run so existing ★ picks persist to cloud
+          const seedTs = localRec.updatedAt || new Date().toISOString();
+          await ctx.storage
+            .writeToR2(
+              TRENDING_R2_KEY,
+              JSON.stringify({ ids: Array.from(localRec.ids), updatedAt: seedTs }),
+              'application/json'
+            )
+            .catch(() => {});
+        }
+      } catch (err) {
+        console.warn('[TemplateHouse] R2 trending read warning:', err?.message || err);
+      }
+    }
+
+    trendingCache = {
+      ids: localRec.ids,
+      updatedAt: localRec.updatedAt,
+      expiresAt: now + 15_000,
+    };
+    return trendingCache;
+  };
+
+  const saveTrendingRecord = async (nextSet) => {
+    const updatedAt = new Date().toISOString();
+    const cleanArray = Array.from(nextSet).map(sanitizeDemoId).filter(Boolean);
+    const cleanSet = new Set(cleanArray);
+    let localErr = null;
+    try {
+      writeLocalTrendingRecord(cleanSet, updatedAt);
+    } catch (err) {
+      localErr = err;
+    }
+
+    let persistedR2 = false;
+    if (ctx?.storage && typeof ctx.storage.writeToR2 === 'function') {
+      try {
+        await ctx.storage.writeToR2(
+          TRENDING_R2_KEY,
+          JSON.stringify({ ids: cleanArray, updatedAt }),
+          'application/json'
+        );
+        persistedR2 = true;
+      } catch (err) {
+        console.warn('[TemplateHouse] R2 trending write warning:', err?.message || err);
+      }
+    }
+
+    if (localErr && !persistedR2) {
+      throw localErr;
+    }
+
+    trendingCache = {
+      ids: cleanSet,
+      updatedAt,
+      expiresAt: Date.now() + 30_000,
+    };
+    return { ids: cleanArray, updatedAt };
+  };
+
   const handleListCatalog = async (_req, res) => {
     fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
     const manifest = readR2Manifest();
-    const r2Discovered = await discoverR2TemplateDemos();
-    const trendingIds = readTrendingIds();
+    const [r2Discovered, trendingRec] = await Promise.all([
+      discoverR2TemplateDemos(),
+      loadTrendingRecord(),
+    ]);
+    const trendingIds = trendingRec.ids || new Set();
     const items = getAllCatalogItems().map((item) => {
       const mp4Path = getDemoMp4Path(item.id);
       const localReady = fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 4096;
@@ -1040,13 +1154,18 @@ export function createTemplateHouseRouter(ctx) {
       };
     });
     res.set('Access-Control-Allow-Origin', '*');
-    res.set(
-      'Cache-Control',
-      process.env.NODE_ENV === 'production'
-        ? 'public, max-age=60, stale-while-revalidate=300'
-        : 'no-store'
-    );
-    res.json({ success: true, data: { templates: items, storageDir: 'workspace/template-demos' } });
+    // Never cache catalog JSON in browser/CDN so ★ Trending toggles are immediately visible after page refresh
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.json({
+      success: true,
+      data: {
+        templates: items,
+        trendingIds: Array.from(trendingIds),
+        trendingUpdatedAt: trendingRec.updatedAt || null,
+        storageDir: 'workspace/template-demos',
+      },
+    });
   };
 
   const handleGetPreviewCode = (req, res) => {
@@ -1139,22 +1258,32 @@ export function createTemplateHouseRouter(ctx) {
     return res.json({ success: true, data: { results } });
   };
 
-  const handleSetTrending = (req, res) => {
+  const handleSetTrending = async (req, res) => {
     const item = findTemplateItem(req.params.id);
     if (!item) {
       return res.status(404).json({ success: false, error: 'Unknown template ID' });
     }
-    const ids = readTrendingIds();
+    const currentRec = await loadTrendingRecord({ forceR2: true });
+    const ids = new Set(currentRec.ids || []);
     const cleanId = sanitizeDemoId(item.id);
     const want = typeof req.body?.trending === 'boolean' ? req.body.trending : !ids.has(cleanId);
     if (want) ids.add(cleanId);
     else ids.delete(cleanId);
     try {
-      writeTrendingIds(ids);
+      const saved = await saveTrendingRecord(ids);
+      res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+      return res.json({
+        success: true,
+        data: {
+          id: item.id,
+          trending: want,
+          trendingIds: saved.ids,
+          trendingUpdatedAt: saved.updatedAt,
+        },
+      });
     } catch (err) {
       return res.status(500).json({ success: false, error: err?.message || 'Could not save trending' });
     }
-    return res.json({ success: true, data: { id: item.id, trending: want } });
   };
 
   // Primary routes (/api/template-house*) + alias (/api/edits/template-house*)

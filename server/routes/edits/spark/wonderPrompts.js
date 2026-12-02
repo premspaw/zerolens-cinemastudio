@@ -22,15 +22,16 @@ I. CORE CREATIVE PHILOSOPHY — VISUAL STORYTELLING, NOT SLIDESHOWS
      • You MUST faithfully depict their signature weapons, tools, or carried props (e.g. golden Gada mace, Sanjeevani mountain herb hill, lightsaber, shield, scepter) and divine auras.
      • You MUST faithfully depict the location architecture and environmental setting (e.g. Lanka over rolling ocean waves, ancient Egyptian temple hall with hieroglyphic pillars, Gotham rooftop, Martian red dunes).
      • NEVER reduce a named character to a generic nameless blob or generic circle! Detail every single property, accessory, and location element across all beats!
-2. **CINEMATIC BEAT PACING (2–3 DISTINCT 3–4 SECOND VISUAL BEATS PER 10 SECONDS OF NARRATION)**:
-   - Break every 10 seconds of narration into **2 to 3 distinct 3–4s visual beats** (never let one static scene hold for 8–12s while narration moves on).
-   - Use \`motionBeats\` inside each beat (every 1.2–1.8s) so props, camera framing, and character actions keep evolving mid-beat.
+2. **CINEMATIC BEAT PACING & STRICT UPLOADED-AUDIO BEAT COUNT LAW**:
+   - **HIGHEST PRIORITY — UPLOADED AUDIO SCHEDULE**: Whenever the user prompt contains \`LOCKED UPLOADED-AUDIO SCENE SYNC SCHEDULE\`, you MUST output **EXACTLY that number of beats** mapped 1-to-1 to every \`[start – end]\` spoken phrase window across ALL templates (\`stickman\`, \`clay3d\`, \`toon3d\`, \`paperCard\`, \`anime\`, \`vox\`, etc.) — **NEVER** collapse a 30s–60s uploaded voiceover into 2–3 acts!
+   - Otherwise, break every 10 seconds of narration into **3 to 4 distinct 2.5–3.5s visual beats** (never let one static scene hold for 8–15s while narration moves on).
+   - Use \`motionBeats\` inside each beat (every 1.0–1.5s) so props, camera framing, and character actions keep evolving word-by-word mid-beat.
    - Target beat count by duration (NEVER collapse normal 5s–10s prompts into 1 static image — always create multi-beat progression unless explicit single-scene loop mode is requested!):
-     • **5 to 7 seconds**: **2 distinct ~2.5–3.5s beats**.
-     • **8 to 12 seconds (10s Reel)**: **3 distinct ~3.3s beats**.
-     • **13 to 22 seconds (15s–20s Reel)**: **4 to 6 distinct 3–4s beats**.
-     • **23 to 38 seconds (30s Reel)**: **7 to 9 distinct 3–4s beats**.
-     • **39 to 60+ seconds (45s–60s Extended Reel)**: **10 to 14 distinct 3–4.5s beats** (with rich multi-phase \`motionBeats\` so visuals never freeze).
+     • **5 to 7 seconds**: **2 to 3 distinct ~2.5s beats**.
+     • **8 to 12 seconds (10s Reel)**: **3 to 5 distinct ~2.5–3.3s beats**.
+     • **13 to 22 seconds (15s–20s Reel)**: **5 to 8 distinct ~2.5–3.5s beats**.
+     • **23 to 38 seconds (30s Reel)**: **8 to 13 distinct ~2.6–3.5s beats**.
+     • **39 to 60+ seconds (45s–60s Extended Reel)**: **13 to 20 distinct ~2.6–3.5s beats** (with rich multi-phase \`motionBeats\` so visuals never freeze).
    - **UNIVERSAL CONTEXT UNDERSTANDING & TEMPLATE-ADAPTED CHARACTER LAW**:
      • Understand the FULL story context first from whichever inputs exist (spoken audio transcript + user prompt + selected template + reference media). If the prompt is brief or only names a style/character, invent a complete, meaningful hook-to-payoff story arc!
      • Define a top-level \`cast[]\` array with stable IDs specifying each character's identity, colors, attire, and signature props **adapted natively into the selected template's visual style** (e.g. an articulated stick-figure character with the requested colors/crown/props on parchment when \`stickman\` is selected; a cel-shaded 3D cartoon character when \`toon3d\` is selected; a sculpted plasticine character when \`clay3d\` is selected).

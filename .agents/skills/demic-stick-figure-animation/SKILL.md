@@ -48,17 +48,17 @@ Draw characters procedurally using SVG `<g>` paths or deterministic `<canvas>` d
   - **Angry / Shouting**: Angled `-25deg` brow slash, wide open oval mouth, jagged acoustic zig-zag shockwaves.
   - **Sad / Wilted**: Downward brow + inverted mouth arc + slight forward head pitch.
 
-## 3. Core Narrative Archetypes (Adaptable to Any Prompt Duration)
+## 3. Core Narrative Archetypes (Adaptable to Any Prompt Duration & Uploaded Audio)
 
-1. **Archetype A — Sequential Rewind ("Wrong Way -> << Rewind -> Right Way")**:
-   - Act 1 shows the negative approach with prop degradation (wilted plant, storm cloud, lightning strike).
-   - Transition inserts crisp horizontal scanlines + twin red rewind triangles (`<< REWIND`) scrubbing the action back cleanly.
-   - Act 2 replays smoothly with the positive approach (kneeling gently, nurturing growth, hatched canopy blooming), followed by the 2-line typewriter moral climax.
+- **CRITICAL MULTI-BEAT & UPLOADED AUDIO RULE**: Never collapse a multi-sentence script or uploaded voiceover (e.g. 20s–60s audio) into just 2–3 static acts! When a storyboard has `N` beats (e.g. 8–20 phrase-synced beats) or `words[]` timestamps, render **every single beat** (`switch (activeIdx)`) with a fresh stickman pose, prop interaction, camera framing, and top 2-line punchline revealed progressively word-by-word via `activeBeat.words` (`currentTime >= w.start`), driving subtle stick-figure gesture/expression/head-tilt micro-pulses on every spoken word!
+1. **Archetype A — Sequential Story / Rewind Progression**:
+   - Early beats act out the setup/problem phrase-by-phrase with evolving props (wilted plant, storm cloud, ticking clock, desk clutter, lightning).
+   - Pivot beat optionally inserts crisp horizontal scanlines + twin red rewind triangles (`<< REWIND`) or an insight spark.
+   - Payoff beats act out each positive step and transformation phrase-by-phrase, culminating in the bold 2-line moral header.
 2. **Archetype B — Simultaneous Split-Screen Race ("Perfectionist vs. Action Taker")**:
-   - Top wall clock hands sweep continuously from `currentTime`.
-   - Left figure hesitates with rising thought-bubble dots (`...`) while counter stays `#1`.
-   - Right figure executes rapid parabolic loops, stacking props and incrementing a red tabular counter (`#1 -> #17`).
-   - Climax freezes the clock and reveals the two-line contrast punchline (`#161614` + `#D93829`).
+   - Top wall clock hands sweep continuously from `currentTime` while each beat escalates the visual contrast, prop stack, expressions, and red tabular counters (`#1 -> #17`).
+3. **Archetype C — Multi-Beat Narrated Stickman Story (Uploaded Voiceover / Long Reels)**:
+   - Each spoken beat (`BEATS[activeIdx]`) stages a distinct stickman vignette matching that exact spoken sentence, while `activeBeat.words` drives word-by-word arm gestures, speaking mouth/brow shifts, prop pops, and progressive 2-line top header word highlights (`#161614` + `#D93829`).
 
 ## 4. Pipeline A Determinism & Gotchas
 - **Zero randomness or wall-clock timers**: Never call `Math.random()`, `Date.now()`, `setInterval`, or `requestAnimationFrame`. Compute every angle, path dashoffset, typewriter slice, particle, and counter from `currentTime`.

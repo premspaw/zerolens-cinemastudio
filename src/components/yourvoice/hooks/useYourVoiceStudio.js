@@ -3,29 +3,37 @@ import { useAppStore } from '../../../store';
 import { getApiUrl } from '../../../config/apiConfig';
 import { useShorts } from '../../../hooks/useShorts';
 import { supabase } from '../../../lib/supabase';
-import { VOICES, LANGUAGES } from '../yourVoiceConstants';
+import {
+  VOICES,
+  LANGUAGES,
+  Z_EDITOR_LANGUAGES,
+  Z_EDITOR_VOICES,
+  VOICE_LANG_TO_SPOKEN,
+  voiceLangOf,
+} from '../yourVoiceConstants';
 import { calculateVoiceShorts } from '../../../config/shortsConfig';
 import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../../config/planTiers';
 import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 
 export function useYourVoiceStudio() {
   const { userProfile } = useAppStore();
-  const showToast = useAppStore(state => state.showToast);
+  const showToast = useAppStore((state) => state.showToast);
   const { shorts, refresh: refreshShorts, isAdmin } = useShorts();
 
   useEffect(() => {
     refreshShorts();
   }, [refreshShorts]);
 
-  // Studio mode & TTS engine (ElevenLabs only)
+  // Studio mode & TTS engine
   const [studioMode, setStudioMode] = useState('tts'); // 'tts' | 'clone' | 'voice-changer' | 'sfx' | 'audio-isolation'
-  const [ttsEngine, setTtsEngine] = useState('elevenlabs');
+  const [ttsEngine, setTtsEngine] = useState('gemini'); // Default to Google Voices (Z Editor catalog) so everyone gets instant high-craft speech
   const [downloadingId, setDownloadingId] = useState(null);
 
-  // Prompt & Gemini TTS synthesis config state
+  // Prompt & Google TTS (Z Editor Character + Language) state
   const [prompt, setPrompt] = useState('');
-  const [voiceName, setVoiceName] = useState('Kore');
-  const [model, setModel] = useState('gemini-3.1-flash-tts-preview');
+  const [voiceName, setVoiceNameState] = useState('EN-IN'); // Z Editor voice ID (e.g. 'EN-IN', 'TE-SHRUTI', 'HI-VIHAAN', 'GEMINI-PUCK')
+  const [selectedVoiceLang, setSelectedVoiceLangState] = useState('EN-IN');
+  const [model, setModel] = useState('gemini-3.8-flash-tts');
   const [selectedStyle, setSelectedStyle] = useState('Default');
   const [selectedPace, setSelectedPace] = useState('Default');
   const [selectedAccent, setSelectedAccent] = useState('Neutral');
@@ -52,6 +60,7 @@ export function useYourVoiceStudio() {
 
   // Execution & conversation state
   const [generating, setGenerating] = useState(false);
+  const [generatingShortsQuote, setGeneratingShortsQuote] = useState(0.5);
   const [cloning, setCloning] = useState(false);
   const [history, setHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -72,12 +81,66 @@ export function useYourVoiceStudio() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeSettingsTab, setActiveSettingsTab] = useState('voice'); // 'voice' | 'director'
 
-  // Refs
+  // Refs for stable callbacks & throttled progress updates
   const textareaRef = useRef(null);
   const chatBottomRef = useRef(null);
   const voicePickerRef = useRef(null);
   const currentAudioElementRef = useRef(null);
   const previewAudioRef = useRef(null);
+  const playingIdRef = useRef(null);
+  const playbackRateRef = useRef(1);
+  const lastProgressTickRef = useRef(0);
+
+  useEffect(() => {
+    playingIdRef.current = playingId;
+  }, [playingId]);
+
+  useEffect(() => {
+    playbackRateRef.current = playbackRate;
+  }, [playbackRate]);
+
+  // Select a Z Editor voice ID (or legacy raw Gemini voice name) and sync language
+  const setVoiceName = useCallback((nextIdOrName) => {
+    const clean = String(nextIdOrName || 'EN-IN').trim();
+    const byId = Z_EDITOR_VOICES.find((v) => v.id === clean);
+    if (byId) {
+      setVoiceNameState(byId.id);
+      setSelectedVoiceLangState(byId.lang);
+      if (byId.spokenLanguage) {
+        setSelectedLanguage(byId.spokenLanguage);
+      }
+      return;
+    }
+    // Legacy raw Gemini prebuilt name like 'Kore' or 'Puck' -> map to GEMINI-*
+    const byGeminiChar = Z_EDITOR_VOICES.find(
+      (v) => v.id === `GEMINI-${clean.toUpperCase()}` || v.characterName.toLowerCase() === clean.toLowerCase()
+    );
+    if (byGeminiChar) {
+      setVoiceNameState(byGeminiChar.id);
+      setSelectedVoiceLangState(byGeminiChar.lang);
+      if (byGeminiChar.spokenLanguage) {
+        setSelectedLanguage(byGeminiChar.spokenLanguage);
+      }
+      return;
+    }
+    setVoiceNameState(clean);
+    setSelectedVoiceLangState(voiceLangOf(clean));
+  }, []);
+
+  // Select a Z Editor language group (e.g. 'TE', 'HI', 'KN', 'TA', 'ML', 'EN-IN', 'EN-US', 'GEMINI')
+  const setSelectedVoiceLang = useCallback((langId) => {
+    setSelectedVoiceLangState(langId);
+    const firstInLang = Z_EDITOR_VOICES.find(
+      (v) => v.lang === langId && (genderFilter === 'all' || genderFilter === 'Cloned' || v.gender === genderFilter)
+    ) || Z_EDITOR_VOICES.find((v) => v.lang === langId);
+    if (firstInLang) {
+      setVoiceNameState(firstInLang.id);
+    }
+    const mappedSpoken = VOICE_LANG_TO_SPOKEN[langId];
+    if (mappedSpoken) {
+      setSelectedLanguage(mappedSpoken);
+    }
+  }, [genderFilter]);
 
   const getAuthToken = useCallback(async () => {
     const session = await supabase.auth.getSession();
@@ -86,6 +149,7 @@ export function useYourVoiceStudio() {
 
   // Close voice picker when clicking outside
   useEffect(() => {
+    if (!isVoicePickerOpen) return undefined;
     function handleClickOutside(event) {
       if (voicePickerRef.current && !voicePickerRef.current.contains(event.target)) {
         setIsVoicePickerOpen(false);
@@ -93,7 +157,7 @@ export function useYourVoiceStudio() {
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  }, [isVoicePickerOpen]);
 
   // Auto-scroll chat to bottom on updates
   const scrollToBottom = useCallback(() => {
@@ -101,7 +165,7 @@ export function useYourVoiceStudio() {
       if (chatBottomRef.current) {
         chatBottomRef.current.scrollIntoView({ behavior: 'smooth' });
       }
-    }, 100);
+    }, 80);
   }, []);
 
   // Fetch ElevenLabs voices + user's cloned voices
@@ -120,9 +184,8 @@ export function useYourVoiceStudio() {
         setElevenLabsVoices(premade);
         setClonedVoices(clones);
 
-        // Keep selectedElevenVoiceId valid
         const combined = [...clones, ...premade];
-        if (combined.length > 0 && !combined.some(v => v.voice_id === selectedElevenVoiceId)) {
+        if (combined.length > 0 && !combined.some((v) => v.voice_id === selectedElevenVoiceId)) {
           setSelectedElevenVoiceId(combined[0].voice_id);
         }
       }
@@ -144,15 +207,14 @@ export function useYourVoiceStudio() {
       try {
         const accessToken = await getAuthToken();
         const resp = await fetch(getApiUrl(`/api/voice-history?userId=${userProfile?.id || ''}`), {
-          headers: { Authorization: `Bearer ${accessToken}` }
+          headers: { Authorization: `Bearer ${accessToken}` },
         });
         const data = await resp.json();
         if (resp.ok && data.history) {
-          const normalized = data.history.map(item => ({
+          const normalized = data.history.map((item) => ({
             ...item,
-            url: item.url || item.audioUrl || ''
+            url: item.url || item.audioUrl || '',
           }));
-          // Server stores newest-first (unshift); feed displays chronological oldest -> newest
           const ordered = [...normalized].reverse();
           setHistory(ordered);
           if (userProfile?.id) {
@@ -167,7 +229,6 @@ export function useYourVoiceStudio() {
         setLoadingHistory(false);
       }
 
-      // Local storage fallback
       try {
         const histKey = userProfile?.id ? `yourvoice_history_${userProfile.id}` : null;
         const savedHistory = histKey ? localStorage.getItem(histKey) : null;
@@ -183,18 +244,6 @@ export function useYourVoiceStudio() {
     fetchHistory();
   }, [userProfile?.id, getAuthToken, scrollToBottom]);
 
-  const saveHistory = useCallback((newHistory) => {
-    setHistory(newHistory);
-    try {
-      const histKey = userProfile?.id ? `yourvoice_history_${userProfile.id}` : null;
-      if (histKey) {
-        localStorage.setItem(histKey, JSON.stringify(newHistory));
-      }
-    } catch (err) {
-      console.warn('Failed to save history to localStorage:', err);
-    }
-  }, [userProfile?.id]);
-
   // Cleanup active audio on unmount
   useEffect(() => {
     return () => {
@@ -203,10 +252,10 @@ export function useYourVoiceStudio() {
     };
   }, []);
 
-  const insertTag = (tag) => {
+  const insertTag = useCallback((tag) => {
     const textarea = textareaRef.current;
     if (!textarea) {
-      setPrompt(prev => prev ? `${prev} ${tag} ` : `${tag} `);
+      setPrompt((prev) => (prev ? `${prev} ${tag} ` : `${tag} `));
       return;
     }
 
@@ -221,8 +270,8 @@ export function useYourVoiceStudio() {
     setTimeout(() => {
       textarea.focus();
       textarea.selectionStart = textarea.selectionEnd = start + tag.length + 1;
-    }, 50);
-  };
+    }, 40);
+  }, []);
 
   // All ElevenLabs voices combined (clones first)
   const allElevenLabsVoices = useMemo(
@@ -231,16 +280,23 @@ export function useYourVoiceStudio() {
   );
 
   const currentElevenVoiceObj = useMemo(
-    () => allElevenLabsVoices.find(v => v.voice_id === selectedElevenVoiceId) || allElevenLabsVoices[0] || null,
+    () => allElevenLabsVoices.find((v) => v.voice_id === selectedElevenVoiceId) || allElevenLabsVoices[0] || null,
     [allElevenLabsVoices, selectedElevenVoiceId]
   );
 
-  const currentGeminiVoiceObj = useMemo(
-    () => VOICES.find(v => v.name === voiceName) || VOICES[0],
-    [voiceName]
-  );
+  const currentGeminiVoiceObj = useMemo(() => {
+    return (
+      Z_EDITOR_VOICES.find((v) => v.id === voiceName) ||
+      Z_EDITOR_VOICES.find((v) => v.characterName.toLowerCase() === String(voiceName || '').toLowerCase()) ||
+      Z_EDITOR_VOICES[0]
+    );
+  }, [voiceName]);
 
-  // Unified active voice display object for Header / Feed
+  const activeGoogleLangObj = useMemo(() => {
+    return Z_EDITOR_LANGUAGES.find((l) => l.id === selectedVoiceLang) || Z_EDITOR_LANGUAGES[0];
+  }, [selectedVoiceLang]);
+
+  // Unified active voice display object for Header / Composer
   const currentVoiceObj = useMemo(() => {
     if (studioMode === 'sfx') {
       return { name: 'ElevenLabs SFX', gender: 'SFX', category: 'sfx' };
@@ -251,12 +307,33 @@ export function useYourVoiceStudio() {
     if (studioMode === 'voice-changer' || ttsEngine === 'elevenlabs') {
       return currentElevenVoiceObj || { name: 'Rachel', gender: 'Female', category: 'premade' };
     }
-    return currentGeminiVoiceObj;
+    return {
+      ...currentGeminiVoiceObj,
+      name: `${currentGeminiVoiceObj.characterName} (${currentGeminiVoiceObj.langLabel})`,
+    };
   }, [studioMode, ttsEngine, currentElevenVoiceObj, currentGeminiVoiceObj]);
 
-  const activeVoiceDisplayName = currentVoiceObj?.name || voiceName;
+  const activeVoiceDisplayName = useMemo(() => {
+    if (studioMode === 'sfx' || studioMode === 'audio-isolation') return currentVoiceObj.name;
+    if (studioMode === 'voice-changer' || ttsEngine === 'elevenlabs') {
+      return currentElevenVoiceObj?.name || 'Rachel';
+    }
+    return `${currentGeminiVoiceObj.flag} ${currentGeminiVoiceObj.characterName} · ${currentGeminiVoiceObj.langLabel}`;
+  }, [studioMode, ttsEngine, currentVoiceObj, currentElevenVoiceObj, currentGeminiVoiceObj]);
+
+  const estimatedShorts = useMemo(() => {
+    return calculateVoiceShorts({
+      mode: studioMode,
+      engine: ttsEngine,
+      text: prompt,
+      model: ttsEngine === 'elevenlabs' ? elevenModelId : model,
+      durationSeconds: sfxDuration,
+      fileBytes: 0,
+    });
+  }, [studioMode, ttsEngine, prompt, model, elevenModelId, sfxDuration]);
 
   const getEstimatedShorts = useCallback((override = {}) => {
+    if (!override || Object.keys(override).length === 0) return estimatedShorts;
     return calculateVoiceShorts({
       mode: override.mode ?? studioMode,
       engine: override.engine ?? ttsEngine,
@@ -265,16 +342,16 @@ export function useYourVoiceStudio() {
       durationSeconds: override.durationSeconds ?? sfxDuration,
       fileBytes: override.fileBytes ?? 0,
     });
-  }, [studioMode, ttsEngine, prompt, model, elevenModelId, sfxDuration]);
+  }, [estimatedShorts, studioMode, ttsEngine, prompt, model, elevenModelId, sfxDuration]);
 
-  // Audio Playback Handler for Chat items
+  // Audio Playback Handler for Chat items (stable ref-driven so YourVoiceFeed stays memoized)
   const handlePlayAudio = useCallback((id, url) => {
     if (previewAudioRef.current) {
       previewAudioRef.current.pause();
       setPlayingPreviewId(null);
     }
 
-    if (playingId === id) {
+    if (playingIdRef.current === id) {
       if (currentAudioElementRef.current) currentAudioElementRef.current.pause();
       setPlayingId(null);
       return;
@@ -283,10 +360,14 @@ export function useYourVoiceStudio() {
     if (currentAudioElementRef.current) currentAudioElementRef.current.pause();
 
     const audio = new Audio(url);
-    audio.playbackRate = playbackRate;
+    audio.playbackRate = playbackRateRef.current;
     currentAudioElementRef.current = audio;
+    setPlaybackProgress(0);
 
     audio.addEventListener('timeupdate', () => {
+      const now = performance.now();
+      if (now - lastProgressTickRef.current < 100) return; // Throttle UI updates to 10Hz
+      lastProgressTickRef.current = now;
       if (audio.duration) {
         setPlaybackProgress((audio.currentTime / audio.duration) * 100);
       }
@@ -299,15 +380,15 @@ export function useYourVoiceStudio() {
 
     audio.play()
       .then(() => setPlayingId(id))
-      .catch(err => {
+      .catch((err) => {
         console.error('Audio play error:', err);
         setPlayingId(null);
         if (showToast) showToast('Playback failed. Please try downloading the audio.', 'error');
       });
-  }, [playingId, playbackRate, showToast]);
+  }, [showToast]);
 
   const appendAndPlay = useCallback((newItem, successMsg) => {
-    setHistory(prev => {
+    setHistory((prev) => {
       const updated = [...prev, newItem];
       try {
         const histKey = userProfile?.id ? `yourvoice_history_${userProfile.id}` : null;
@@ -321,10 +402,10 @@ export function useYourVoiceStudio() {
     scrollToBottom();
     setTimeout(() => {
       handlePlayAudio(newItem.id, newItem.url);
-    }, 300);
+    }, 250);
   }, [userProfile?.id, showToast, scrollToBottom, handlePlayAudio]);
 
-  // Primary Generate (Gemini TTS, ElevenLabs TTS, or ElevenLabs SFX)
+  // Primary Generate (Google Z-Editor TTS, ElevenLabs TTS, or ElevenLabs SFX)
   const handleGenerate = async () => {
     if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'yourvoice' })) return;
     if (!prompt.trim()) {
@@ -339,12 +420,13 @@ export function useYourVoiceStudio() {
       return;
     }
 
-    const estShorts = getEstimatedShorts();
+    const estShorts = estimatedShorts;
     if (!isAdmin && shorts < estShorts) {
       if (showToast) showToast(`Insufficient balance. Requires ~${estShorts}⚡ shorts.`, 'error');
       return;
     }
 
+    setGeneratingShortsQuote(estShorts);
     setGenerating(true);
     scrollToBottom();
 
@@ -396,12 +478,12 @@ export function useYourVoiceStudio() {
       if (ttsEngine === 'elevenlabs') {
         if (!canAccessStudioFeature('elevenlabs_tts_sfx', userProfile, isAdmin)) {
           const rule = FEATURE_MIN_TIER.elevenlabs_tts_sfx;
-          if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above. Switched to Gemini Studio TTS.`, 'info');
+          if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above. Switched to Google Studio Voices.`, 'info');
           setTtsEngine('gemini');
           return;
         }
         const activeVoice = currentElevenVoiceObj;
-        const langObj = LANGUAGES.find(l => l.value === selectedLanguage);
+        const langObj = LANGUAGES.find((l) => l.value === selectedLanguage);
         const resp = await fetch(getApiUrl('/api/elevenlabs/tts'), {
           method: 'POST',
           headers: {
@@ -443,7 +525,10 @@ export function useYourVoiceStudio() {
         return;
       }
 
-      // 3. Google TTS (Vertex AI Gemini TTS)
+      // 3. Google TTS (Vertex AI Gemini 3.8 Flash TTS with Z Editor Character Persona)
+      const displayVoiceLabel = `${currentGeminiVoiceObj.characterName} (${currentGeminiVoiceObj.langLabel})`;
+      const effectiveLanguage = currentGeminiVoiceObj.spokenLanguage || selectedLanguage;
+
       const resp = await fetch(getApiUrl('/api/generate-voice'), {
         method: 'POST',
         headers: {
@@ -452,12 +537,13 @@ export function useYourVoiceStudio() {
         },
         body: JSON.stringify({
           prompt: prompt.trim(),
-          voiceName,
+          voiceId: currentGeminiVoiceObj.id,
+          voiceName: displayVoiceLabel,
           model,
           style: selectedStyle,
           pace: selectedPace,
           accent: selectedAccent,
-          language: selectedLanguage,
+          language: effectiveLanguage,
           userId: userProfile?.id,
         }),
       });
@@ -477,12 +563,14 @@ export function useYourVoiceStudio() {
           provider: 'gemini',
           mode: 'tts',
           prompt: prompt.trim(),
-          voiceName,
+          voiceId: currentGeminiVoiceObj.id,
+          voiceName: displayVoiceLabel,
+          gender: currentGeminiVoiceObj.gender,
           model,
           style: selectedStyle,
           pace: selectedPace,
           accent: selectedAccent,
-          language: selectedLanguage,
+          language: effectiveLanguage,
           format: '24kHz PCM WAV',
           url: data.url,
           timestamp: Date.now(),
@@ -491,7 +579,7 @@ export function useYourVoiceStudio() {
           pricing: data.pricing,
         };
         setPrompt('');
-        appendAndPlay(newItem, `Google TTS generated!${chargedMsg}`);
+        appendAndPlay(newItem, `${currentGeminiVoiceObj.characterName} voice generated!${chargedMsg}`);
       } else {
         throw new Error('No audio URL returned.');
       }
@@ -551,7 +639,7 @@ export function useYourVoiceStudio() {
         useAppStore.setState({ userShorts: data.newBalance });
       }
       if (data.voice) {
-        setClonedVoices(prev => [data.voice, ...prev]);
+        setClonedVoices((prev) => [data.voice, ...prev]);
         setSelectedElevenVoiceId(data.voice.voice_id);
         const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
         if (showToast) showToast(`Voice "${data.voice.name}" cloned!${chargedMsg}`, 'success');
@@ -578,7 +666,7 @@ export function useYourVoiceStudio() {
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Failed to delete cloned voice.');
 
-      setClonedVoices(prev => prev.filter(v => v.voice_id !== voiceId));
+      setClonedVoices((prev) => prev.filter((v) => v.voice_id !== voiceId));
       if (selectedElevenVoiceId === voiceId && elevenLabsVoices.length > 0) {
         setSelectedElevenVoiceId(elevenLabsVoices[0].voice_id);
       }
@@ -589,13 +677,13 @@ export function useYourVoiceStudio() {
     }
   };
 
-  const selectClonedVoiceForTts = (voice) => {
+  const selectClonedVoiceForTts = useCallback((voice) => {
     setSelectedElevenVoiceId(voice.voice_id);
     setTtsEngine('elevenlabs');
     setStudioMode('tts');
     if (showToast) showToast(`Switched to cloned voice "${voice.name}"`, 'success');
     setTimeout(() => textareaRef.current?.focus(), 100);
-  };
+  }, [showToast]);
 
   // Voice Changer / Multilingual AI Dubbing (Speech-to-Speech)
   const handleVoiceChanger = async (audioFile) => {
@@ -616,6 +704,7 @@ export function useYourVoiceStudio() {
       return;
     }
 
+    setGeneratingShortsQuote(stsCost);
     setGenerating(true);
     scrollToBottom();
     try {
@@ -676,6 +765,7 @@ export function useYourVoiceStudio() {
       return;
     }
 
+    setGeneratingShortsQuote(isoCost);
     setGenerating(true);
     scrollToBottom();
     try {
@@ -708,12 +798,16 @@ export function useYourVoiceStudio() {
     }
   };
 
-  // Play voice preview (supports both Gemini voices and ElevenLabs preview_url)
-  const playPreview = async (nameOrVoice, e) => {
+  // Play voice preview (supports both Google Z-Editor voices w/ Bearer auth and ElevenLabs preview_url)
+  const playPreview = useCallback(async (nameOrVoice, e) => {
     if (e) e.stopPropagation();
 
-    const isElevenObj = typeof nameOrVoice === 'object' && nameOrVoice !== null;
-    const previewKey = isElevenObj ? nameOrVoice.voice_id : nameOrVoice;
+    const isElevenObj = typeof nameOrVoice === 'object' && nameOrVoice !== null && Boolean(nameOrVoice.voice_id);
+    const previewKey = isElevenObj
+      ? nameOrVoice.voice_id
+      : typeof nameOrVoice === 'object' && nameOrVoice !== null
+      ? nameOrVoice.id
+      : nameOrVoice;
 
     if (playingPreviewId === previewKey) {
       if (previewAudioRef.current) previewAudioRef.current.pause();
@@ -737,7 +831,13 @@ export function useYourVoiceStudio() {
         }
         audioUrl = nameOrVoice.preview_url;
       } else {
-        const resp = await fetch(getApiUrl(`/api/preview-voice?voiceName=${encodeURIComponent(nameOrVoice)}`));
+        const accessToken = await getAuthToken();
+        const resp = await fetch(
+          getApiUrl(`/api/preview-voice?voiceName=${encodeURIComponent(previewKey)}`),
+          {
+            headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+          }
+        );
         const data = await resp.json();
         if (!resp.ok || !data.url) throw new Error(data.error || 'Failed to load preview');
         audioUrl = data.url;
@@ -753,37 +853,45 @@ export function useYourVoiceStudio() {
       if (showToast) showToast(`Preview unavailable: ${err.message}`, 'error');
       setPlayingPreviewId(null);
     }
-  };
+  }, [playingPreviewId, getAuthToken, showToast]);
 
-  const handleSeek = (e) => {
+  const handleSeek = useCallback((e) => {
     if (!currentAudioElementRef.current || !currentAudioElementRef.current.duration) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const pct = Math.max(0, Math.min(1, clickX / rect.width));
     currentAudioElementRef.current.currentTime = pct * currentAudioElementRef.current.duration;
     setPlaybackProgress(pct * 100);
-  };
+  }, []);
 
-  const cyclePlaybackRate = () => {
+  const cyclePlaybackRate = useCallback(() => {
     const rates = [1, 1.25, 1.5, 2];
-    const nextIndex = (rates.indexOf(playbackRate) + 1) % rates.length;
+    const nextIndex = (rates.indexOf(playbackRateRef.current) + 1) % rates.length;
     const nextRate = rates[nextIndex];
     setPlaybackRate(nextRate);
     if (currentAudioElementRef.current) {
       currentAudioElementRef.current.playbackRate = nextRate;
     }
-  };
+  }, []);
 
-  const handleDeleteHistoryItem = async (id, e) => {
+  const handleDeleteHistoryItem = useCallback(async (id, e) => {
     if (e) e.stopPropagation();
 
-    if (playingId === id && currentAudioElementRef.current) {
+    if (playingIdRef.current === id && currentAudioElementRef.current) {
       currentAudioElementRef.current.pause();
       setPlayingId(null);
     }
 
-    const nextHistory = history.filter(item => item.id !== id);
-    saveHistory(nextHistory);
+    setHistory((prev) => {
+      const nextHistory = prev.filter((item) => item.id !== id);
+      try {
+        const histKey = userProfile?.id ? `yourvoice_history_${userProfile.id}` : null;
+        if (histKey) localStorage.setItem(histKey, JSON.stringify(nextHistory));
+      } catch {
+        // ignore storage errors
+      }
+      return nextHistory;
+    });
 
     try {
       const accessToken = await getAuthToken();
@@ -791,16 +899,16 @@ export function useYourVoiceStudio() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`
+          Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ id, userId: userProfile?.id })
+        body: JSON.stringify({ id, userId: userProfile?.id }),
       });
     } catch (err) {
       console.warn('Failed to delete history item from R2:', err);
     }
-  };
+  }, [userProfile?.id, getAuthToken]);
 
-  const handleReuseSettings = (item) => {
+  const handleReuseSettings = useCallback((item) => {
     if (item.mode === 'sfx') {
       setStudioMode('sfx');
       setPrompt(item.prompt || '');
@@ -822,25 +930,29 @@ export function useYourVoiceStudio() {
       setStudioMode('tts');
       setTtsEngine('gemini');
       setPrompt(item.prompt || '');
-      if (item.voiceName) setVoiceName(item.voiceName);
-      if (item.model) setModel('gemini-3.1-flash-tts-preview');
+      if (item.voiceId || item.voiceName) {
+        setVoiceName(item.voiceId || item.voiceName);
+      }
+      setModel('gemini-3.8-flash-tts');
       if (item.style) setSelectedStyle(item.style);
       if (item.pace) setSelectedPace(item.pace);
       if (item.accent) setSelectedAccent(item.accent);
-      if (item.language) setSelectedLanguage(LANGUAGES.some(l => l.value === item.language) ? item.language : 'English');
+      if (item.language) {
+        setSelectedLanguage(LANGUAGES.some((l) => l.value === item.language) ? item.language : 'English');
+      }
     }
 
     if (showToast) showToast('Prompt and voice settings loaded into composer!', 'info');
     if (textareaRef.current) textareaRef.current.focus();
-  };
+  }, [setVoiceName, showToast]);
 
-  const copyToClipboard = (text) => {
+  const copyToClipboard = useCallback((text) => {
     navigator.clipboard.writeText(text);
     if (showToast) showToast('Audio link copied to clipboard!', 'success');
-  };
+  }, [showToast]);
 
-  // Same-page audio download (never opens a new tab; uses native mobile share/save sheet on iOS/Android)
-  const handleDownloadAudio = async (item) => {
+  // Same-page audio download
+  const handleDownloadAudio = useCallback(async (item) => {
     if (!item?.url) return;
     const isMp3 = item.provider === 'elevenlabs' || item.url.toLowerCase().includes('.mp3');
     const ext = isMp3 ? 'mp3' : 'wav';
@@ -895,31 +1007,57 @@ export function useYourVoiceStudio() {
     } finally {
       setDownloadingId(null);
     }
-  };
+  }, [showToast]);
 
-  // Filtered Gemini voice list
-  const filteredVoices = VOICES.filter(v => {
-    const matchesGender = genderFilter === 'all' || genderFilter === 'Cloned' || v.gender === genderFilter;
-    const matchesSearch = v.name.toLowerCase().includes(voiceSearchQuery.toLowerCase()) ||
-      v.tags.some(tag => tag.toLowerCase().includes(voiceSearchQuery.toLowerCase()));
-    return matchesGender && matchesSearch;
-  });
+  // Memoized Z Editor Google Voices segregated by Language & Gender + cross-language search
+  const charactersForSelectedLang = useMemo(
+    () => Z_EDITOR_VOICES.filter((v) => v.lang === selectedVoiceLang),
+    [selectedVoiceLang]
+  );
 
-  // Filtered ElevenLabs voice list
-  const filteredElevenVoices = allElevenLabsVoices.filter(v => {
-    const matchesGender =
-      genderFilter === 'all' ||
-      (genderFilter === 'Cloned' ? v.category === 'cloned' : v.gender === genderFilter);
-    const q = voiceSearchQuery.toLowerCase();
-    const matchesSearch = !q ||
-      v.name.toLowerCase().includes(q) ||
-      (v.description || '').toLowerCase().includes(q) ||
-      (v.tags || []).some(t => t.toLowerCase().includes(q));
-    return matchesGender && matchesSearch;
-  });
+  const femaleVoices = useMemo(
+    () => charactersForSelectedLang.filter((v) => v.gender === 'Female'),
+    [charactersForSelectedLang]
+  );
 
-  const femaleVoices = VOICES.filter(v => v.gender === 'Female');
-  const maleVoices = VOICES.filter(v => v.gender === 'Male');
+  const maleVoices = useMemo(
+    () => charactersForSelectedLang.filter((v) => v.gender === 'Male'),
+    [charactersForSelectedLang]
+  );
+
+  const filteredVoices = useMemo(() => {
+    const q = voiceSearchQuery.trim().toLowerCase();
+    // When searching, search across ALL languages so user can type "telugu", "shruti", "kannada", "puck", etc.
+    const pool = q ? Z_EDITOR_VOICES : charactersForSelectedLang;
+    return pool.filter((v) => {
+      const matchesGender = genderFilter === 'all' || genderFilter === 'Cloned' || v.gender === genderFilter;
+      if (!matchesGender) return false;
+      if (!q) return true;
+      return (
+        v.characterName.toLowerCase().includes(q) ||
+        v.persona.toLowerCase().includes(q) ||
+        v.langLabel.toLowerCase().includes(q) ||
+        (v.langNativeLabel || '').toLowerCase().includes(q) ||
+        v.name.toLowerCase().includes(q)
+      );
+    });
+  }, [voiceSearchQuery, charactersForSelectedLang, genderFilter]);
+
+  const filteredElevenVoices = useMemo(() => {
+    const q = voiceSearchQuery.trim().toLowerCase();
+    return allElevenLabsVoices.filter((v) => {
+      const matchesGender =
+        genderFilter === 'all' ||
+        (genderFilter === 'Cloned' ? v.category === 'cloned' : v.gender === genderFilter);
+      if (!matchesGender) return false;
+      if (!q) return true;
+      return (
+        v.name.toLowerCase().includes(q) ||
+        (v.description || '').toLowerCase().includes(q) ||
+        (v.tags || []).some((t) => t.toLowerCase().includes(q))
+      );
+    });
+  }, [allElevenLabsVoices, genderFilter, voiceSearchQuery]);
 
   return {
     studioMode,
@@ -930,6 +1068,11 @@ export function useYourVoiceStudio() {
     setPrompt,
     voiceName,
     setVoiceName,
+    selectedVoiceLang,
+    setSelectedVoiceLang,
+    activeGoogleLangObj,
+    currentGeminiVoiceObj,
+    charactersForSelectedLang,
     model,
     setModel,
     selectedStyle,
@@ -973,6 +1116,8 @@ export function useYourVoiceStudio() {
     setStsRemoveNoise,
     // Execution
     generating,
+    generatingShortsQuote,
+    estimatedShorts,
     cloning,
     history,
     loadingHistory,
@@ -1017,6 +1162,7 @@ export function useYourVoiceStudio() {
     filteredVoices,
     femaleVoices,
     maleVoices,
-    shorts
+    shorts,
+    VOICES,
   };
 }

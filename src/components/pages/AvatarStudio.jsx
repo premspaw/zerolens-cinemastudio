@@ -21,48 +21,29 @@ export default function AvatarStudio() {
   }, [state.studio.generating, state.studio.generatedImage]);
 
   return (
-    <div className="flex flex-col h-full bg-[#080A0F] text-white overflow-hidden font-sans">
-      {/* Mobile Switcher (< lg) */}
-      <div className="lg:hidden px-3 py-2 border-b border-white/[0.08] bg-[#0E1016] shrink-0">
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#08090D] border border-white/[0.07]">
-          <button
-            type="button"
-            onClick={() => setMobilePane('controls')}
-            className={cn(
-              'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
-              mobilePane === 'controls'
-                ? 'bg-[#D5FF40] text-[#0A0B0E]'
-                : 'text-[#9CA3AF] hover:text-white'
-            )}
-          >
-            <SlidersHorizontal weight="bold" className="size-4" />
-            <span>Setup</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobilePane('preview')}
-            className={cn(
-              'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
-              mobilePane === 'preview'
-                ? 'bg-[#D5FF40] text-[#0A0B0E]'
-                : 'text-[#9CA3AF] hover:text-white'
-            )}
-          >
-            <ImageSquare weight="bold" className="size-4" />
-            <span>Stage</span>
-          </button>
-        </div>
-      </div>
-
+    <div className="relative flex flex-col h-full bg-[#080A0F] text-white overflow-hidden font-sans">
       {/* Main Split Layout */}
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
         {/* Left Inspector */}
         <aside
           className={cn(
             mobilePane === 'controls' ? 'flex' : 'hidden',
-            'lg:flex w-full lg:w-[392px] border-r border-white/[0.08] bg-[#0F1117] flex-col flex-1 lg:flex-none min-h-0 shrink-0 z-10'
+            'relative lg:flex w-full lg:w-[392px] border-r border-white/[0.08] bg-[#0F1117] flex-col flex-1 lg:flex-none min-h-0 shrink-0 z-10'
           )}
         >
+          {/* Compact Floating 3D Mobile Stage Button (matches other studio pages, zero top row waste) */}
+          <button
+            type="button"
+            onClick={() => setMobilePane('preview')}
+            aria-label="Open Stage Preview"
+            className="lg:hidden absolute bottom-[104px] right-3 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+          >
+            <ImageSquare weight="bold" className="size-3.5" />
+            <span>Stage</span>
+            {(state.studio.generating || state.studio.generatedImage) && (
+              <span className="size-1.5 rounded-full bg-emerald-600 animate-pulse" />
+            )}
+          </button>
           <AvatarStudioHeader
             part="tabs"
             activeMode={state.activeMode}
@@ -143,9 +124,19 @@ export default function AvatarStudio() {
         <main
           className={cn(
             mobilePane === 'preview' ? 'flex' : 'hidden',
-            'lg:flex flex-1 flex-col min-h-0 bg-[#06080C] p-2.5 sm:p-3.5 overflow-hidden'
+            'relative lg:flex flex-1 flex-col min-h-0 bg-[#06080C] p-2.5 sm:p-3.5 overflow-hidden'
           )}
         >
+          {/* Compact Floating 3D Mobile Setup Button (zero top bar waste) */}
+          <button
+            type="button"
+            onClick={() => setMobilePane('controls')}
+            aria-label="Back to Setup"
+            className="lg:hidden absolute bottom-4 right-4 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+          >
+            <SlidersHorizontal weight="bold" className="size-3.5" />
+            <span>← Setup</span>
+          </button>
           <HolographicTurntable
             generating={state.studio.generating}
             generatedImage={state.studio.generatedImage}

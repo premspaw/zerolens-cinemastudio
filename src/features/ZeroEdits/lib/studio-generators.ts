@@ -186,6 +186,7 @@ export default function FullReel${totalSec}s() {
 export interface TokenUsage {
   promptTokens: number;
   completionTokens: number;
+  cachedTokens?: number;
   totalTokens: number;
   estimated?: boolean;
 }
@@ -200,6 +201,7 @@ export function addTokenUsage(
   return {
     promptTokens: (a.promptTokens || 0) + (b.promptTokens || 0),
     completionTokens: (a.completionTokens || 0) + (b.completionTokens || 0),
+    cachedTokens: (a.cachedTokens || 0) + (b.cachedTokens || 0),
     totalTokens: (a.totalTokens || 0) + (b.totalTokens || 0),
     estimated: Boolean(a.estimated || b.estimated),
   };

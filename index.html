@@ -52,6 +52,8 @@
   <link rel="dns-prefetch" href="https://cdn.zerolens.in" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- Preload first hero showcase poster so LCP image starts downloading immediately with HTML -->
+  <link rel="preload" as="image" href="/media/landing/gallery-3-poster.webp" fetchpriority="high" />
   <!-- Load only the 4 landing fonts non-blocking; extra studio/caption fonts load lazily after idle -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;600;700;800&family=Outfit:wght@500;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&display=swap" media="print" onload="this.media='all'" />
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;600;700;800&family=Outfit:wght@500;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&display=swap" /></noscript>
@@ -188,11 +190,10 @@
       b.head.appendChild(l);
     }
     function schedule(){
-      if('requestIdleCallback' in f){f.requestIdleCallback(loadDeferred,{timeout:3800});}
-      else{f.setTimeout(loadDeferred,3500);}
+      f.setTimeout(loadDeferred,7000);
     }
     if(b.readyState==='complete'){schedule();}else{f.addEventListener('load',schedule,{once:true});}
-    ['pointerdown','keydown','touchstart'].forEach(function(ev){f.addEventListener(ev,loadDeferred,{once:true,passive:true});});
+    ['pointerdown','keydown','touchstart','scroll','mousemove'].forEach(function(ev){f.addEventListener(ev,loadDeferred,{once:true,passive:true});});
   }(window,document);
   </script>
   <!-- End Deferred Meta Pixel & Studio Fonts -->

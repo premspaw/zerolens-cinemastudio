@@ -1322,9 +1322,9 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
         onClose={() => studio.setActiveDownloadNotification(null)}
       />
 
-      {/* Template House · 6s Visual Demo Browser */}
+      {/* Template House · 6s Visual Demo Browser (Z Animator only; Z Editor uses its own templates) */}
       <TemplateHouseModal
-        isOpen={isTemplateHouseOpen}
+        isOpen={isTemplateHouseOpen && studio.studioMode !== "autoEdit"}
         onClose={() => setIsTemplateHouseOpen(false)}
         selectedFormat={studio.format}
         onSelectTemplate={(id) => {

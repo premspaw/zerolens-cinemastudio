@@ -172,19 +172,26 @@ export const AVAILABLE_BRAINS = {
     provider: 'vertex-gemini',
     description: 'Vertex AI Gemini 4 Neon heavy-lifting animation coder & multimodal video director with context caching',
   },
+  carbon: {
+    id: 'carbon',
+    label: 'Gemini 4 Carbon (Multimodal & Vision)',
+    models: ['gemini-4-carbon'],
+    provider: 'vertex-gemini',
+    description: 'Vertex AI Gemini 4 Carbon multimodal vision, reference style cloning, and high-craft animation engine',
+  },
   argon: {
     id: 'argon',
     label: 'Gemini 4 Hydrogen (Migrated from Argon)',
-    models: ['gemini-4-hydrogen', 'gemini-4-neon'],
+    models: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'],
     provider: 'vertex-gemini',
-    description: 'Routes legacy Argon requests directly to Vertex AI Gemini 4 Hydrogen / Neon',
+    description: 'Routes legacy Argon requests directly to Vertex AI Gemini 4 Hydrogen / Neon / Carbon',
   },
   gemini: {
     id: 'gemini',
-    label: 'Gemini 4 Hydrogen + Neon',
-    models: ['gemini-4-hydrogen', 'gemini-4-neon'],
+    label: 'Very Smart (Hydrogen + Neon + Carbon)',
+    models: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'],
     provider: 'vertex-gemini',
-    description: 'Google Gemini 4 Hydrogen primary brain paired with Gemini 4 Neon coding agent',
+    description: 'Smart adaptive router combining Gemini 4 Hydrogen (director), Neon (context-cached coder), and Carbon (multimodal vision)',
   },
   codex: {
     id: 'codex',
@@ -204,14 +211,80 @@ export const AVAILABLE_BRAINS = {
 
 export function normalizeBrainKey(input = '') {
   const raw = String(input || '').trim().toLowerCase();
+  if (raw === 'carbon' || raw === 'gemini-4-carbon') return 'carbon';
   if (raw === 'neon' || raw === 'nexxon' || raw === 'gemini-4-neon' || raw === 'coder') return 'neon';
   if (raw === 'hydrogen' || raw === 'gemini-4-hydrogen') return 'hydrogen';
   if (raw === 'spark' || raw === 'meta' || raw === 'muse') return 'hydrogen';
   if (raw === 'openai' || raw === 'codex' || raw === 'gpt' || raw === 'gpt-5.4' || raw === 'ultra') return 'codex';
   if (raw === 'argon' || raw === 'gemini-4-argon') return 'hydrogen';
-  if (raw === 'gemini' || raw === 'google' || raw === 'very_smart') return 'gemini';
+  if (raw === 'gemini' || raw === 'google' || raw === 'very_smart' || raw === 'smart' || raw === 'auto') return 'gemini';
   if (raw === 'claude' || raw === 'anthropic' || raw === 'sonnet' || raw === 'claude-sonnet-5') return 'claude';
-  return raw || 'neon';
+  return raw || 'gemini';
+}
+
+/**
+ * Smart Gemini 4 Model Adapter:
+ * Routes requests across Gemini 4 Carbon (`gemini-4-carbon`), Neon (`gemini-4-neon`),
+ * Hydrogen (`gemini-4-hydrogen`), and 3.8 Flash (`gemini-3.8-flash`) based on:
+ * - Explicit user selection (`carbon`, `neon`, `hydrogen`)
+ * - Or "Very Smart" (`gemini` / `very_smart`) adaptive routing by task role + multimodal media.
+ */
+export function selectSmartGeminiModels({
+  role = 'wonder',
+  engine = 'gemini',
+  hasMultimodalMedia = false,
+  modelOverride = null,
+  hydrogenOnly = false,
+} = {}) {
+  const hydrogenModel = process.env.HYDROGEN_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
+  const neonModel = process.env.CODER_MODEL || 'gemini-4-neon';
+  const carbonModel = process.env.CARBON_MODEL || 'gemini-4-carbon';
+  const flashFallbackModel = 'gemini-3.8-flash';
+
+  if (hydrogenOnly) {
+    return [hydrogenModel];
+  }
+
+  if (modelOverride && typeof modelOverride === 'string' && modelOverride.trim()) {
+    const cleaned = modelOverride.trim().toLowerCase() === 'gemini-4-argon' ? hydrogenModel : modelOverride.trim();
+    return [...new Set([cleaned, neonModel, hydrogenModel, carbonModel, flashFallbackModel].filter(Boolean))];
+  }
+
+  const normalizedRole = String(role || 'wonder').trim().toLowerCase();
+  const isCodegen =
+    normalizedRole === 'coder' ||
+    normalizedRole === 'hydrogen' ||
+    normalizedRole === 'spark';
+  const normalizedEng = normalizeBrainKey(engine);
+
+  // 1. Explicit Carbon selection: prioritize gemini-4-carbon for both storyboard & codegen
+  if (normalizedEng === 'carbon') {
+    return [...new Set([carbonModel, neonModel, hydrogenModel, flashFallbackModel].filter(Boolean))];
+  }
+
+  // 2. Explicit Neon selection: prioritize gemini-4-neon (with context caching) for both storyboard & codegen
+  if (normalizedEng === 'neon') {
+    return [...new Set([neonModel, hydrogenModel, carbonModel, flashFallbackModel].filter(Boolean))];
+  }
+
+  // 3. Explicit Hydrogen selection: prioritize gemini-4-hydrogen for both storyboard & codegen
+  if (normalizedEng === 'hydrogen') {
+    return [...new Set([hydrogenModel, neonModel, carbonModel, flashFallbackModel].filter(Boolean))];
+  }
+
+  // 4. "Very Smart" (`gemini`) Adaptive Router:
+  //    - Codegen (`coder`): Neon first (context-cached 60fps TSX specialist), Carbon second when visual reference keyframes exist, Hydrogen third
+  //    - Multimodal Director (`wonder` + reference image/video frames): Carbon first (multimodal vision specialist) -> Hydrogen -> Neon
+  //    - Text/Audio Director (`wonder`): Hydrogen first (narrative showrunner) -> Carbon -> Neon
+  if (isCodegen) {
+    return hasMultimodalMedia
+      ? [...new Set([neonModel, carbonModel, hydrogenModel, flashFallbackModel].filter(Boolean))]
+      : [...new Set([neonModel, hydrogenModel, carbonModel, flashFallbackModel].filter(Boolean))];
+  }
+  if (hasMultimodalMedia) {
+    return [...new Set([carbonModel, hydrogenModel, neonModel, flashFallbackModel].filter(Boolean))];
+  }
+  return [...new Set([hydrogenModel, carbonModel, neonModel, flashFallbackModel].filter(Boolean))];
 }
 
 let activePrimaryBrain = normalizeBrainKey(process.env.PRIMARY_AI_BRAIN || 'neon');
@@ -390,7 +463,7 @@ export async function callGeminiModel({
             ? 'global'
             : defaultRegion;
           const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
-          const apiVersion = enableGoogleSearch || enableUrlContext || canAttachFunctionTools || /hydrogen|neon|3\.8/i.test(modelId) ? 'v1beta1' : 'v1';
+          const apiVersion = enableGoogleSearch || enableUrlContext || canAttachFunctionTools || /hydrogen|neon|carbon|3\.8/i.test(modelId) ? 'v1beta1' : 'v1';
           const url = `https://${host}/${apiVersion}/projects/${projectId}/locations/${region}/publishers/google/models/${modelId}:generateContent`;
           let authHeaders = { Authorization: `Bearer ${token}` };
 
@@ -508,6 +581,7 @@ export async function callGeminiModel({
                 text,
                 modelUsed: modelId,
                 provider: 'vertex-gemini',
+                finishReason: candidate?.finishReason || null,
                 cachedContentUsed: Boolean(cachedContentName),
                 toolCallsExecuted,
                 usageMetadata: data?.usageMetadata || null,
@@ -523,6 +597,7 @@ export async function callGeminiModel({
                 text: fallbackToolCode.trim(),
                 modelUsed: modelId,
                 provider: 'vertex-gemini',
+                finishReason: candidate?.finishReason || null,
                 cachedContentUsed: Boolean(cachedContentName),
                 toolCallsExecuted,
                 usageMetadata: data?.usageMetadata || null,
@@ -961,30 +1036,21 @@ export async function callUnifiedDirectorLLM({
       ? normalizedEngine
       : currentBrainKey;
 
-  const geminiModels = (() => {
-    if (modelOverride && typeof modelOverride === 'string') {
-      const cleaned = modelOverride.trim() === 'gemini-4-argon' ? hydrogenModel : modelOverride.trim();
-      return [...new Set([cleaned, hydrogenModel, coderModel, flashFallbackModel].filter(Boolean))];
-    }
-    if (isPipelineACodegen) {
-      if (hydrogenOnly) {
-        return [hydrogenModel];
-      }
-      if (effectiveEngine === 'hydrogen' && allowEngineOverride) {
-        return [...new Set([hydrogenModel, coderModel, flashFallbackModel].filter(Boolean))];
-      }
-      return [...new Set([coderModel, hydrogenModel, flashFallbackModel].filter(Boolean))];
-    }
-    // Brain / Director / Writer roles default to Hydrogen, falling back to Neon -> Gemini 3.8 Flash (never legacy Argon)
-    return [...new Set([hydrogenModel, primaryModel, coderModel, flashFallbackModel].filter(Boolean))];
-  })();
+  const hasMultimodalMedia = allMedia.length > 0;
+  const geminiModels = selectSmartGeminiModels({
+    role: normalizedRole,
+    engine: effectiveEngine,
+    hasMultimodalMedia,
+    modelOverride,
+    hydrogenOnly,
+  });
 
   // Default to `medium` thinking for codegen; only escalate to `high` on explicit retry; never use `xhigh`.
   const resolvedCodegenThinking = sanitizeGemini4ThinkingLevel(reasoningEffort, 'medium');
   const shouldUseContextCache =
     typeof enableContextCache === 'boolean'
       ? enableContextCache
-      : isPipelineACodegen;
+      : (isPipelineACodegen || effectiveEngine === 'neon');
 
   const tryGemini = async () =>
     callGeminiModel({
@@ -1045,6 +1111,7 @@ export async function callUnifiedDirectorLLM({
   const enginePriorityMap = {
     hydrogen: [tryGemini],
     neon: [tryGemini],
+    carbon: [tryGemini],
     argon: [tryGemini],
     gemini: [tryGemini],
     muse: [tryGemini],

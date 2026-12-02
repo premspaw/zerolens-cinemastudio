@@ -1234,7 +1234,50 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
       PIPELINE_A_TEMPLATES.paperCard;
 
     const formatDirection = FORMAT_DIRECTIONS[resolvedFormat] || FORMAT_DIRECTIONS.paperCard;
-    const beats = Array.isArray(rawBeats) && rawBeats.length > 0 ? rawBeats : storyboard?.beats || [];
+    const rawCodeAudioWords = Array.isArray(req.body?.audioWords) && req.body.audioWords.length > 0
+      ? req.body.audioWords
+      : Array.isArray(storyboard?.audioWords)
+        ? storyboard.audioWords
+        : [];
+    const cleanCodeAudioWords = rawCodeAudioWords
+      .map((w) => ({
+        word: String(w?.word || w?.text || '').trim(),
+        start: Math.max(0, +Number(w?.start || 0).toFixed(3)),
+        end: Math.min(durationNum, +Number(w?.end || 0).toFixed(3)),
+      }))
+      .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end) && w.end >= w.start);
+    const inputBeatsList = Array.isArray(rawBeats) && rawBeats.length > 0 ? rawBeats : storyboard?.beats || [];
+    const isAudioSyncedCode = Boolean(storyboard?.audioSynced || req.body?.hasUploadedAudio || cleanCodeAudioWords.length > 0);
+    const beats = inputBeatsList.map((b) => {
+      if (Array.isArray(b?.words) && b.words.length > 0) return b;
+      if (!isAudioSyncedCode) return b;
+      const bStart = Math.max(0, Number(b?.start) || 0);
+      const bEnd = Math.max(bStart + 0.3, Number(b?.end) || durationNum);
+      if (cleanCodeAudioWords.length > 0) {
+        const sliced = cleanCodeAudioWords
+          .filter((w) => {
+            const mid = (w.start + w.end) / 2;
+            return mid >= bStart - 0.04 && mid <= bEnd + 0.04;
+          })
+          .map((w) => ({
+            word: w.word,
+            start: +Math.max(bStart, Math.min(bEnd, w.start)).toFixed(3),
+            end: +Math.max(bStart, Math.min(bEnd, w.end)).toFixed(3),
+          }));
+        if (sliced.length > 0) return { ...b, words: sliced };
+      }
+      const toks = String(b?.script || '').trim().split(/\s+/).filter(Boolean);
+      if (!toks.length) return b;
+      const step = (bEnd - bStart) / toks.length;
+      return {
+        ...b,
+        words: toks.map((tok, wi) => ({
+          word: tok,
+          start: +(bStart + wi * step).toFixed(3),
+          end: +(bStart + (wi + 1) * step).toFixed(3),
+        })),
+      };
+    });
 
     // Only use the static locked template engine if explicitly requested via PIPELINE_A_TEMPLATE_FIRST=true or templateFirst: true.
     // By default, run Gemini 4 Hydrogen code synthesis so bespoke characters and scenes are generated for every template (including toon3d).
@@ -1399,7 +1442,16 @@ CRITICAL Z ANIMATOR CHOREOGRAPHY INSTRUCTIONS FOR THIS "${resolvedFormat}" ANIMA
     ? `Honor every explicit style, color, lighting, character, prop, and mood detail in "${topic || storyboard?.title || ''}" directly in your JSX/SVG palette, materials, and rendering.`
     : `Keep the selected "${resolvedFormat}" visual template craft, materials, lighting, and motion style locked, AND build EVERY specific character, costume, color, prop, object, setting, and story detail from "${topic || storyboard?.title || ''}" and the Character Blueprint above inside that "${resolvedFormat}" style!`
 }
-${storyboard?.audioSynced || req.body?.hasUploadedAudio ? `0b. **UPLOADED AUDIO SCENE-SYNC LAW (MANDATORY)**: This animation plays over a user-uploaded audio track. Switch scenes at the EXACT \`beats[i].start\` → \`beats[i].end\` timestamps driven by \`currentTime\`, and animate the exact visual action, character gestures, and props matching what is spoken in \`beats[i].script\` so what the viewer SEES matches what they HEAR at every second. For on-screen text, follow ONLY the selected "${resolvedFormat}" skill's native typography — do NOT force an extra narration subtitle/caption box over the animation unless the user explicitly asked for captions or the template skill calls for it!` : ''}
+${isAudioSyncedCode ? `0b. **ALL-TEMPLATE UPLOADED AUDIO & WORD-TO-WORD SCENE-SYNC LAW (MANDATORY ACROSS ALL ${beats.length} BEATS)**:
+   - This animation plays over a user-uploaded audio track (${durationNum}s, ${beats.length} phrase-synced beats). **NEVER** collapse ${beats.length} beats into 2–3 acts! Render ALL ${beats.length} distinct beat scenes switching strictly at \`beats[i].start\` → \`beats[i].end\` driven by \`currentTime\`.
+   - **EXACT WORD-TO-WORD MICRO-CHOREOGRAPHY (\`activeBeat.words\`)**: Every beat includes \`words: [{ word, start, end }]\` with exact spoken word timestamps. Compute:
+     \`const beatWords = Array.isArray(activeBeat.words) ? activeBeat.words : [];\`
+     \`const activeWordIdx = beatWords.findIndex((w, wi) => currentTime >= w.start && (currentTime < w.end || wi === beatWords.length - 1));\`
+     \`const spokenWordCount = beatWords.filter((w) => currentTime >= w.start).length;\`
+     Use \`activeWordIdx\` and \`spokenWordCount\` to drive **word-by-word visual reactivity** inside every template:
+     • Character gestures, stickman arm/head/mouth articulation, facial expression pulses, prop pops, counters, diagram/chart ticks, and highlighter sweeps step dynamically in sync with each spoken word!
+     • For templates with skill-native on-screen headlines, keyword pills, or single-word captions (\`stickman\` top 2-line punchline, \`clay3d\` pill keyword, \`fable_cutout_story\` single-word caption, \`paperCard\`/\`vox\` highlighter sweep, etc.), reveal or highlight words progressively using \`spokenWordCount\` / \`activeWordIdx\` so text and action land on the exact spoken word!
+   - For on-screen text, follow ONLY the selected "${resolvedFormat}" skill's native typography — do NOT force an extra narration subtitle/caption box over the animation unless the user explicitly asked for captions or the template skill calls for it!` : ''}
 1. Fill 100% of the 9:16 viewport edge-to-edge (no small inner phone box or wrapper!).
 ${
   resolvedFormat === 'newsroom' ||
@@ -1434,8 +1486,8 @@ ${
      • **Environment, Sky, Water/Terrain & Colors**: Build 4 to 6 full-bleed depth layers with gradients, atmospheric perspective, lighting, and color matched to the prompt.
      • **Continuous 60fps Motion**: Drive every limb, wave, rotation, drift, and parallax smoothly from \`currentTime\` across the entire ${durationNum} seconds!`
     : `3. **MULTI-BEAT STORY REEL ARCHITECTURE (${beats.length} BEATS ACROSS ${durationNum}s) — RENDER ALL BEATS**:
-   - Embed the complete \`BEATS\` array with shot \`palettePreset\`, \`castIds\`, \`cameraFraming\`, \`motionBeats\`, \`camera\`, and \`transition\`:
-     \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, palettePreset: b.palettePreset || 'morning_pastoral', ...(b.paletteTokens ? { paletteTokens: b.paletteTokens } : {}), castIds: b.castIds || [], cameraFraming: b.cameraFraming || 'Wide', heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], camera: b.camera || 'static-lock', transition: b.transition || 'cross-dissolve', motionBeats: b.motionBeats || [] })), null, 2)};\`
+   - Embed the complete \`BEATS\` array with shot \`palettePreset\`, \`castIds\`, \`cameraFraming\`, \`words\`, \`motionBeats\`, \`camera\`, and \`transition\`:
+     \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, ...(Array.isArray(b.words) && b.words.length ? { words: b.words } : {}), palettePreset: b.palettePreset || 'morning_pastoral', ...(b.paletteTokens ? { paletteTokens: b.paletteTokens } : {}), castIds: b.castIds || [], cameraFraming: b.cameraFraming || 'Wide', heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], camera: b.camera || 'static-lock', transition: b.transition || 'cross-dissolve', motionBeats: b.motionBeats || [] })), null, 2)};\`
    - **EXPLICIT HYDROGEN PLAYBACK RULE**:
      Schedule every beat at \`shotStart + beat.startSec\`. Start each action from the previous beat’s end state. Keep future reveals hidden until their cue. This prevents all the details from appearing in the first second.
      • For each motion beat in \`activeBeat.motionBeats\`: compute \`const mbTime = (activeBeat.start || 0) + mb.startSec; const isRevealed = currentTime >= mbTime;\`.
@@ -1495,12 +1547,12 @@ ${beats.length >= 5 || durationNum >= 25 ? `5. **COMPACT MODULAR ARCHITECTURE (C
     let lastFinishReason = null;
     let totalTokenUsage = null;
 
-    // Attempt 1: CODER_MODEL (default gemini-4-neon) with Vertex context caching.
-    // Respect explicit UI engine override when provided (e.g. hydrogen, codex, claude).
+    // Attempt 1: Smart Gemini 4 Adapter (Neon / Carbon / Hydrogen / Very Smart) with Vertex context caching.
+    // Respect explicit UI engine override when provided (e.g. carbon, neon, hydrogen, codex, claude).
     const explicitEngineOverride = Boolean(
       provider ||
       req.body?.engineOverride ||
-      ['hydrogen', 'codex', 'claude'].includes(String(resolvedEngine || '').toLowerCase())
+      ['hydrogen', 'neon', 'carbon', 'codex', 'claude'].includes(String(resolvedEngine || '').toLowerCase())
     );
     const isLongMultiBeat = beats.length >= 5 || durationNum >= 25;
     const codegenMaxTokens = beats.length >= 4 || durationNum >= 20 ? 65536 : 32768;
@@ -2001,6 +2053,7 @@ Ensure every beat dispatches a distinct visual composition. Return ONLY the comp
       model: modelUsed || process.env.CODER_MODEL || 'gemini-4-neon',
       inputTokens: totalTokenUsage?.promptTokens || 0,
       outputTokens: totalTokenUsage?.completionTokens || 0,
+      cachedTokens: totalTokenUsage?.cachedTokens || 0,
       infraSeconds: durationNum,
       marginMultiplier: Z_STUDIO_MARGIN_MULTIPLIER,
       minShorts: Math.max(3, Math.ceil((Number(durationNum) || 15) / 15) * 2),

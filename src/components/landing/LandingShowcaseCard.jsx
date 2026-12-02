@@ -55,8 +55,8 @@ export default function LandingShowcaseCard({
     };
     const scheduleAutoActivate = () => {
       if (done || (isConstrainedNetwork && poster)) return;
-      // Cards with crisp posters wait 4.5s after window load unless user interacts earlier
-      const delayMs = poster ? (priority ? 4200 : 5200) : (priority ? 1200 : 1800);
+      // Wait 6.5s after window load unless user interacts earlier (keeps Slow 4G initial payload minimal)
+      const delayMs = priority ? 6500 : 7500;
       timer = window.setTimeout(activate, delayMs);
     };
     if (document.readyState === 'complete') {
@@ -67,6 +67,7 @@ export default function LandingShowcaseCard({
     window.addEventListener('pointerdown', activate, { once: true, passive: true });
     window.addEventListener('touchstart', activate, { once: true, passive: true });
     window.addEventListener('scroll', activate, { once: true, passive: true, capture: true });
+    window.addEventListener('mousemove', activate, { once: true, passive: true });
     window.addEventListener('keydown', activate, { once: true, passive: true });
     return () => {
       if (timer) window.clearTimeout(timer);
@@ -74,6 +75,7 @@ export default function LandingShowcaseCard({
       window.removeEventListener('pointerdown', activate);
       window.removeEventListener('touchstart', activate);
       window.removeEventListener('scroll', activate, true);
+      window.removeEventListener('mousemove', activate);
       window.removeEventListener('keydown', activate);
     };
   }, [deferredReady, isImageItem, poster, priority]);

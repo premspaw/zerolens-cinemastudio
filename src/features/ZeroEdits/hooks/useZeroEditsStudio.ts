@@ -25,7 +25,7 @@ import {
 } from "../types";
 import { SHOWCASE_REELS, REMOVED_SHOWCASE_IDS } from "../constants";
 import { fetchGenerationWithPolling, addTokenUsage } from "../lib/studio-generators";
-import { calcReelShorts } from "../lib/pricing";
+import { calcReelShorts, calcActualReelShortsFromTokens } from "../lib/pricing";
 import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
 import { useAppStore } from "../../../store";
 import { ensureSignedInOrRedirect } from "../../../utils/authRedirect";
@@ -3144,6 +3144,7 @@ export function useZeroEditsStudio() {
             durNum: b.durNum,
             duration: b.duration,
             script: b.script,
+            words: Array.isArray(b.words) ? b.words : undefined,
             headline: b.headline,
             visualDesc: b.visualDesc,
             motion: b.motion,
@@ -3399,6 +3400,7 @@ export function useZeroEditsStudio() {
             durNum: b.durNum,
             duration: b.duration,
             script: b.script,
+            words: Array.isArray(b.words) ? b.words : undefined,
             headline: b.headline,
             visualDesc: b.visualDesc,
             motion: b.motion,
@@ -3629,6 +3631,7 @@ export function useZeroEditsStudio() {
                   topic: effectiveTopic,
                   userScript: uploadedTranscript || undefined,
                   hasUploadedAudio: Boolean(audioFile),
+                  audioWords: uploadedAudioWords.length > 0 ? uploadedAudioWords : undefined,
                   referenceImage: refImageDataUri || undefined,
                   referenceFrames: clonedReferenceFrames.length > 0 ? clonedReferenceFrames : undefined,
                 }),
@@ -3655,19 +3658,63 @@ export function useZeroEditsStudio() {
               }
             );
             if (codeJson.success && codeJson.data?.code) {
+              const mergedUsage = addTokenUsage(json.data.tokenUsage, codeJson.data.tokenUsage);
+              // Reconcile upfront Shorts estimate (`reelShorts`) against exact tokens billed across Stage 1 + Stage 2
+              let settledShorts = reelShorts;
+              if (mergedUsage && (mergedUsage.promptTokens > 0 || mergedUsage.completionTokens > 0)) {
+                const actualShorts = calcActualReelShortsFromTokens({
+                  stage1Usage: json.data.tokenUsage || null,
+                  stage1Model: String(json.data.modelUsed || engine || ""),
+                  stage2Usage: codeJson.data.tokenUsage || null,
+                  stage2Model: String(codeJson.data.model || codeJson.data.modelUsed || engine || ""),
+                  engine,
+                  seconds: totalReelDuration,
+                  voiceEnabled: Boolean(voiceEnabled),
+                  hasUploadedAudio: Boolean(audioFile),
+                  voiceTracks: activeVoiceTracks,
+                  styleReferenceKind,
+                });
+                const delta = Math.round((actualShorts - reelShorts) * 10) / 10;
+                if (delta > 0) {
+                  const extraRes = await (spend as any)(
+                    "zeroedits_token_settle",
+                    delta,
+                    `${generationChargeKey}-tokens`
+                  ).catch(() => null);
+                  if (extraRes?.success) {
+                    settledShorts = actualShorts;
+                    notifyCredits({
+                      type: "spent",
+                      amount: delta,
+                      reason: `Token settlement (${codeJson.data.model || engine})`,
+                    });
+                  }
+                } else if (delta < 0) {
+                  const refundAmt = Math.abs(delta);
+                  await (refund as any)("zeroedits_token_settle", refundAmt).catch(() => null);
+                  settledShorts = actualShorts;
+                  notifyCredits({
+                    type: "refunded",
+                    amount: refundAmt,
+                    reason: `Saved via ${codeJson.data.model || engine} token efficiency`,
+                  });
+                }
+              }
+
               updateMessage(typingMessage.id, {
                 activeJob: undefined,
                 sparkCode: codeJson.data.code,
                 format: lockedFormat,
                 engine,
                 modelUsed: codeJson.data.model,
+                shortsCharged: settledShorts,
                 // Pipeline A A10 delivery bundle: the server-normalized
                 // storyboard (ONE timeline + cue sheet + captions SRT).
                 storyboard: codeJson.data.storyboard || undefined,
                 timeline: codeJson.data.timeline || codeJson.data.storyboard?.timeline,
                 cueSheet: codeJson.data.cueSheet || codeJson.data.storyboard?.cueSheet,
                 captionsSrt: codeJson.data.captionsSrt || codeJson.data.storyboard?.captionsSrt,
-                tokenUsage: addTokenUsage(json.data.tokenUsage, codeJson.data.tokenUsage),
+                tokenUsage: mergedUsage,
                 theme: json.data.theme,
                 generationStatus: "ready",
                 generationError: undefined,

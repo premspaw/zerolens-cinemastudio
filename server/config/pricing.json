@@ -2,6 +2,45 @@
   "version": "1.0.0",
   "updated_at": "2026-11-10T00:00:00Z",
   "models": {
+    "gemini-4-hydrogen": {
+      "provider": "hydrogen",
+      "name": "Gemini 4 Hydrogen (Vertex AI)",
+      "company": "Google Cloud",
+      "inputPerMtok": 2.0,
+      "cachedInputPerMtok": 0.2,
+      "outputPerMtok": 10.0,
+      "costTier": "balanced",
+      "contextWindow": 1048576,
+      "speedScore": 90,
+      "source_url": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verified_at": "2026-12-01T00:00:00Z"
+    },
+    "gemini-4-neon": {
+      "provider": "neon",
+      "name": "Gemini 4 Neon (Vertex AI)",
+      "company": "Google Cloud",
+      "inputPerMtok": 1.25,
+      "cachedInputPerMtok": 0.125,
+      "outputPerMtok": 6.0,
+      "costTier": "balanced",
+      "contextWindow": 1048576,
+      "speedScore": 95,
+      "source_url": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verified_at": "2026-12-01T00:00:00Z"
+    },
+    "gemini-4-carbon": {
+      "provider": "carbon",
+      "name": "Gemini 4 Carbon (Vertex AI)",
+      "company": "Google Cloud",
+      "inputPerMtok": 1.5,
+      "cachedInputPerMtok": 0.15,
+      "outputPerMtok": 7.5,
+      "costTier": "balanced",
+      "contextWindow": 1048576,
+      "speedScore": 92,
+      "source_url": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verified_at": "2026-12-01T00:00:00Z"
+    },
     "gemini-4-argon": {
       "provider": "argon",
       "name": "Gemini 4 Argon (Vertex AI)",

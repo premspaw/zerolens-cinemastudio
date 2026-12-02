@@ -1,4 +1,6 @@
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
 import multer from 'multer';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 import { assertFeatureTierAccess } from '../lib/planTiers.js';
@@ -14,16 +16,118 @@ import {
     elevenLabsGenerateSoundEffect,
     elevenLabsAudioIsolation,
 } from '../services/elevenLabsVoiceService.js';
+import {
+    GEMINI_TTS_VOICE_PROFILES,
+    resolveVoiceProfile,
+} from './edits/shared/voiceProfiles.js';
 
 const audioUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 25 * 1024 * 1024, files: 5 },
 });
 
+const PREVIEW_SAMPLE_LINES = {
+    TE: (charName) => `నమస్కారం! నేను ${charName}. మీ కథను సహజమైన తెలుగు గొంతులో వినిపిస్తాను.`,
+    HI: (charName) => `नमस्ते! मैं ${charName} हूँ। आपकी कहानी को बिल्कुल नैचुरल अंदाज़ में सुनाने के लिए तैयार हूँ।`,
+    HINGLISH: (charName) => `Hey guys! Main hoon ${charName} — chaliye aapke script ko ekdum punchy creator vibe dete hain!`,
+    KN: (charName) => `ನಮಸ್ಕಾರ! ನಾನು ${charName}. ನಿಮ್ಮ ಕಥೆಯನ್ನು ಸ್ಪಷ್ಟ ಮತ್ತು ಸಹಜ ಕನ್ನಡದಲ್ಲಿ ನಿರೂಪಿಸುತ್ತೇನೆ.`,
+    TA: (charName) => `வணக்கம்! நான் ${charName}. உங்கள் கதையை இயல்பான தமிழ் குரலில் வழங்குகிறேன்.`,
+    ML: (charName) => `നമസ്കാരം! ഞാൻ ${charName}. നിങ്ങളുടെ കഥ സ്വാഭാവികമായ മലയാളം ശബ്ദത്തിൽ അവതരിപ്പിക്കാം.`,
+    ES: (charName) => `¡Hola! Soy ${charName}, lista para narrar tu guion con voz natural y expresiva.`,
+    FR: (charName) => `Bonjour ! Je suis ${charName}, prête à donner vie à votre texte avec naturel.`,
+    DE: (charName) => `Hallo! Ich bin ${charName} und spreche dein Skript klar, natürlich und ausdrucksstark.`,
+    'EN-IN': (charName) => `Hey there! I'm ${charName} — ready to bring your script to life with natural Indian creator energy.`,
+    'EN-UK': (charName) => `Hello there! I'm ${charName}, ready to narrate your script with crisp British clarity.`,
+    'EN-US': (charName) => `Hey! I'm ${charName}, ready to deliver your script with studio-grade clarity and punch.`,
+};
+
+function getPreviewSampleText(voiceKey) {
+    const key = String(voiceKey || '');
+    const profile = resolveVoiceProfile(key);
+    // Extract clean character name from label like "Telugu • Shruti (Kore)" or fallback to voiceKey
+    const labelParts = String(profile?.label || '').split('•');
+    const rawChar = (labelParts[1] || labelParts[0] || key).replace(/\([^)]*\)/g, '').trim() || key;
+
+    if (key === 'IN-HINGLISH') return PREVIEW_SAMPLE_LINES.HINGLISH(rawChar);
+    if (key.startsWith('TE-')) return PREVIEW_SAMPLE_LINES.TE(rawChar);
+    if (key.startsWith('HI-')) return PREVIEW_SAMPLE_LINES.HI(rawChar);
+    if (key.startsWith('KN-') || key === 'IN-SOUTH') return PREVIEW_SAMPLE_LINES.KN(rawChar);
+    if (key.startsWith('TA-')) return PREVIEW_SAMPLE_LINES.TA(rawChar);
+    if (key.startsWith('ML-')) return PREVIEW_SAMPLE_LINES.ML(rawChar);
+    if (key.startsWith('ES-')) return PREVIEW_SAMPLE_LINES.ES(rawChar);
+    if (key.startsWith('FR-')) return PREVIEW_SAMPLE_LINES.FR(rawChar);
+    if (key.startsWith('DE-')) return PREVIEW_SAMPLE_LINES.DE(rawChar);
+    if (key === 'EN-IN' || key.startsWith('IN-')) return PREVIEW_SAMPLE_LINES['EN-IN'](rawChar);
+    if (key.startsWith('UK-')) return PREVIEW_SAMPLE_LINES['EN-UK'](rawChar);
+    if (key === 'EN-US' || key === 'GLOBAL-STUDIO' || key.startsWith('US-')) return PREVIEW_SAMPLE_LINES['EN-US'](rawChar);
+    return `Hi! I'm ${rawChar}, ready to bring your story to life with natural studio expression.`;
+}
+
+function buildGeminiDirectorPrompt({ text, voiceKey, style, pace, accent, language }) {
+    const profile = resolveVoiceProfile(voiceKey);
+    const geminiVoiceName = profile.geminiVoice || 'Kore';
+    const notes = [profile.directorNotes];
+
+    if (language && !['none', 'Default', 'None'].includes(language)) {
+        // Reinforce authentic pronunciation when user picks a specific language
+        if (language !== 'English' || (!String(voiceKey || '').startsWith('TE-') && !String(voiceKey || '').startsWith('HI-') && !String(voiceKey || '').startsWith('KN-') && !String(voiceKey || '').startsWith('TA-') && !String(voiceKey || '').startsWith('ML-') && !String(voiceKey || '').startsWith('ES-') && !String(voiceKey || '').startsWith('FR-') && !String(voiceKey || '').startsWith('DE-'))) {
+            if (language !== 'English') {
+                notes.push(`Target language: ${language}. Speak with authentic native ${language} pronunciation and natural phrasing.`);
+            }
+        }
+    }
+
+    if (accent && !['none', 'Default', 'None', 'Neutral'].includes(accent)) {
+        notes.push(`Vocal accent nuance: ${accent} accent.`);
+    }
+
+    if (style && !['none', 'Default', 'None'].includes(style)) {
+        const styleMap = {
+            'Vocal Smile': 'Deliver with a warm vocal smile — bright, sunny, and explicitly inviting tone.',
+            'Newscaster': 'Deliver with authoritative, crisp broadcast newscaster articulation and cadence.',
+            'Whisper': 'Deliver in an intimate, breathy, close-to-mic whisper.',
+            'Empathetic': 'Deliver with warm, empathetic, gentle emotional inflections.',
+            'Promo/Hype': 'Deliver with high-energy, punchy creator hype and dynamic emphasis.',
+            'Deadpan': 'Deliver with dry, flat-affect deadpan comedic timing.',
+        };
+        notes.push(styleMap[style] || `Vocal delivery style: ${style}.`);
+    }
+
+    if (pace && !['none', 'Default', 'None'].includes(pace)) {
+        const paceMap = {
+            'Natural': 'Maintain a relaxed, natural conversational tempo.',
+            'Rapid Fire': 'Speak at a fast, energetic, rapid-fire creator pace with zero dead air.',
+            'The Drift': 'Speak slowly and unhurriedly with calm breathing room between phrases.',
+            'Staccato': 'Use crisp, punchy staccato phrasing with distinct micro-pauses.',
+        };
+        notes.push(paceMap[pace] || `Speech pace: ${pace}.`);
+    }
+
+    notes.push('Keep pacing natural, expressive, and locked to human storytelling without flat monotone or robotic pauses.');
+
+    const directorPrompt = [
+        '# AUDIO PROFILE: ZeroLens Story Narrator',
+        "### DIRECTOR'S NOTES",
+        ...notes.filter(Boolean),
+        '### TRANSCRIPT',
+        String(text || '').trim(),
+    ].join('\n');
+
+    return {
+        geminiVoiceName,
+        profileLabel: profile.label,
+        directorPrompt,
+    };
+}
+
 export default function createRouter(deps) {
     const router = express.Router();
     const utilityAuth = createUtilityAuth(deps.requireAuth);
-    const previewVoices = new Set(['Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi']);
+    const basePreviewVoices = ['Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi'];
+    const previewVoices = new Set([
+        ...basePreviewVoices,
+        ...Object.keys(GEMINI_TTS_VOICE_PROFILES),
+    ]);
     const {
         consumeCredits,
         getUserCreditSummary,
@@ -38,11 +142,23 @@ export default function createRouter(deps) {
     } = deps;
 
     // ── Google Vertex AI TTS ─────────────────────────────────────────────
-    // Gemini 3.1 Flash TTS (Preview) on Vertex AI (aiplatform.googleapis.com)
-    // with the service-account OAuth token. Falls back to the Google AI
-    // Studio API key only when Vertex auth is unavailable.
+    // Uses Gemini 3.8 Flash TTS (with 3.8 Flash-Lite TTS fallback) on Vertex AI,
+    // matching Z Editor's media.js synthesis pipeline.
     const VERTEX_TTS_MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts';
+    const VERTEX_TTS_FALLBACK_MODEL = process.env.GEMINI_TTS_FALLBACK_MODEL || 'gemini-3.8-flash-lite-tts';
+
+    function resolveActiveTtsModel(requestedModel) {
+        const m = String(requestedModel || '').trim();
+        if (!m) return VERTEX_TTS_MODEL;
+        // Remap deprecated/stale client TTS IDs to the live Vertex TTS model
+        if (/gemini-(3\.1|2\.5)-flash.*tts/i.test(m)) return VERTEX_TTS_MODEL;
+        if (!m.toLowerCase().includes('tts')) return VERTEX_TTS_MODEL;
+        return m;
+    }
+
     async function geminiTtsGenerateContent({ text, voiceName, model = VERTEX_TTS_MODEL, apiKey }) {
+        const primaryModel = resolveActiveTtsModel(model);
+        const candidateModels = [...new Set([primaryModel, VERTEX_TTS_FALLBACK_MODEL].filter(Boolean))];
         const body = {
             contents: [{ role: 'user', parts: [{ text }] }],
             generationConfig: {
@@ -55,34 +171,36 @@ export default function createRouter(deps) {
             }
         };
 
-        // 1. PRIMARY: Vertex AI
+        // 1. PRIMARY: Vertex AI (same model + location cascade as Z Editor)
         try {
             const token = typeof getVertexToken === 'function' ? await getVertexToken() : null;
             if (token) {
                 const projectId = VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'zerolensai';
                 const locations = [...new Set([process.env.VERTEX_TTS_LOCATION || 'global', 'global', 'us-central1'])];
                 let lastError = null;
-                for (const location of locations) {
-                    try {
-                        const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
-                        const endpoint = `https://${host}/v1beta1/projects/${projectId}/locations/${location}/publishers/google/models/${model}:generateContent`;
-                        const vertexResp = await fetch(endpoint, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                            body: JSON.stringify(body)
-                        });
-                        const result = await vertexResp.json().catch(() => null);
-                        if (!vertexResp.ok || result?.error) {
-                            throw new Error(result?.error?.message || `Vertex TTS HTTP ${vertexResp.status}`);
+                for (const candidateModel of candidateModels) {
+                    for (const location of locations) {
+                        try {
+                            const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
+                            const endpoint = `https://${host}/v1beta1/projects/${projectId}/locations/${location}/publishers/google/models/${candidateModel}:generateContent`;
+                            const vertexResp = await fetch(endpoint, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                body: JSON.stringify(body)
+                            });
+                            const result = await vertexResp.json().catch(() => null);
+                            if (!vertexResp.ok || result?.error) {
+                                throw new Error(result?.error?.message || `Vertex TTS HTTP ${vertexResp.status}`);
+                            }
+                            if (!result?.candidates?.[0]?.content?.parts?.some(p => p.inlineData?.data)) {
+                                throw new Error('Vertex TTS returned no audio.');
+                            }
+                            console.log(`[TTS] ✅ Vertex AI ${candidateModel} · project=${projectId} · location=${location} · voice=${voiceName}`);
+                            return { result, provider: 'vertex-ai', modelUsed: candidateModel };
+                        } catch (locErr) {
+                            lastError = locErr;
+                            console.warn(`[TTS] Vertex ${candidateModel} @ ${location} failed:`, locErr.message);
                         }
-                        if (!result?.candidates?.[0]?.content?.parts?.some(p => p.inlineData?.data)) {
-                            throw new Error('Vertex TTS returned no audio.');
-                        }
-                        console.log(`[TTS] ✅ Vertex AI ${model} · project=${projectId} · location=${location} · voice=${voiceName}`);
-                        return { result, provider: 'vertex-ai' };
-                    } catch (locErr) {
-                        lastError = locErr;
-                        console.warn(`[TTS] Vertex ${location} failed:`, locErr.message);
                     }
                 }
                 if (lastError) throw lastError;
@@ -93,14 +211,27 @@ export default function createRouter(deps) {
 
         // 2. FALLBACK: Google AI Studio API key
         if (!apiKey) throw new Error('No Vertex AI token and no Google API key configured for TTS.');
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${primaryModel}:generateContent?key=${apiKey}`;
         const studioResp = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body)
         });
         const result = await studioResp.json();
-        return { result, provider: 'google-ai-studio-fallback' };
+        return { result, provider: 'google-ai-studio-fallback', modelUsed: primaryModel };
+    }
+
+    // Helper to wrap raw PCM (24kHz, 1-channel, 16-bit) in a playable WAV header (skips if already WAV/MP3)
+    function ensurePlayableWav(audioBuffer, mimeType = '', sampleRate = 24000, numChannels = 1, bitDepth = 16) {
+        const mime = String(mimeType || '').toLowerCase();
+        const isAlreadyContainer =
+            audioBuffer.length > 4 &&
+            (audioBuffer.slice(0, 4).toString('ascii') === 'RIFF' ||
+             audioBuffer.slice(0, 3).toString('ascii') === 'ID3');
+        if (isAlreadyContainer || mime.includes('wav') || mime.includes('mp3')) {
+            return audioBuffer;
+        }
+        return pcmToWav(audioBuffer, sampleRate, numChannels, bitDepth);
     }
 
     // Helper to wrap raw PCM (24kHz, 1-channel, 16-bit) in a playable WAV header
@@ -129,10 +260,15 @@ export default function createRouter(deps) {
         return Buffer.concat([header, pcmBuffer]);
     }
 
-    // Dynamic voice preview with permanent in-memory and storage caching
+    const LOCAL_PREVIEWS_DIR = path.join(process.cwd(), 'public', 'audio', 'voice-previews');
+    const inFlightPreviews = new Map();
+
+    // Dynamic voice preview with permanent multi-tier sample storage:
+    // 1. In-memory cache -> 2. Local stored sample (public/audio/voice-previews/)
+    // 3. Existing Cloudflare R2 CDN object (HEAD check) -> 4. Synthesize once & store permanently in R2 + local disk
     router.get('/preview-voice', utilityAuth, async (req, res) => {
         const { voiceName } = req.query;
-        if (!previewVoices.has(voiceName)) {
+        if (typeof voiceName !== 'string' || !previewVoices.has(voiceName)) {
             return res.status(400).json({ error: 'Select a supported preview voice.' });
         }
 
@@ -141,35 +277,120 @@ export default function createRouter(deps) {
                 global.voicePreviewCache = {};
             }
 
-            if (global.voicePreviewCache[voiceName]) {
-                return res.json({ url: global.voicePreviewCache[voiceName] });
+            // Tier 1: In-memory cache
+            if (Object.prototype.hasOwnProperty.call(global.voicePreviewCache, voiceName) && global.voicePreviewCache[voiceName]) {
+                return res.json({ url: global.voicePreviewCache[voiceName], cached: 'memory' });
             }
 
-            const fileName = `voices/previews/preview-${voiceName.toLowerCase()}.wav`;
-            
-            const targetUserId = req.utilityUser.id;
-            const rawApiKey = await resolveGoogleApiKey(req, targetUserId);
-            const apiKey = (rawApiKey && rawApiKey !== 'VERTEX_AI_CLIENT') ? rawApiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
-            const promptText = `Hi! I am the voice model, ${voiceName}.`;
+            const safeSlug = voiceName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+            const fileName = `voices/previews/preview-${safeSlug}-v2.wav`;
+            const localFilePath = path.join(LOCAL_PREVIEWS_DIR, `preview-${safeSlug}.wav`);
+            const localPublicUrl = `/audio/voice-previews/preview-${safeSlug}.wav`;
 
-            const { result } = await geminiTtsGenerateContent({ text: promptText, voiceName, apiKey });
-
-            if (result.error) {
-                throw new Error(result.error.message || "Google API preview failed");
+            // Tier 2: Permanently stored local sample file
+            try {
+                if (fs.existsSync(localFilePath) && fs.statSync(localFilePath).size > 200) {
+                    global.voicePreviewCache[voiceName] = localPublicUrl;
+                    return res.json({ url: localPublicUrl, cached: 'local' });
+                }
+            } catch {
+                // ignore local fs errors
             }
 
-            const b64 = result.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
-            if (!b64) {
-                throw new Error("No inline audio data returned");
+            // Tier 3: Permanently stored Cloudflare R2 / CDN object (survives server restarts with zero TTS calls)
+            if (storageService && typeof storageService.getPublicUrl === 'function') {
+                try {
+                    const candidateCdnUrl = storageService.getPublicUrl(fileName);
+                    if (candidateCdnUrl) {
+                        const headResp = await fetch(candidateCdnUrl, { method: 'HEAD' });
+                        if (headResp.ok) {
+                            global.voicePreviewCache[voiceName] = candidateCdnUrl;
+                            return res.json({ url: candidateCdnUrl, cached: 'cdn' });
+                        }
+                    }
+                } catch {
+                    // not stored in R2 yet; proceed to generate once
+                }
             }
 
-            const rawPcmBuffer = Buffer.from(b64, 'base64');
-            const wavBuffer = pcmToWav(rawPcmBuffer);
+            // Deduplicate concurrent preview clicks for the same voice
+            if (inFlightPreviews.has(voiceName)) {
+                const url = await inFlightPreviews.get(voiceName);
+                return res.json({ url, cached: 'inflight' });
+            }
 
-            const publicUrl = await storageService.uploadToGCS(wavBuffer, fileName, 'audio/wav');
-            global.voicePreviewCache[voiceName] = publicUrl;
+            const generateAndStorePromise = (async () => {
+                const targetUserId = req.utilityUser?.id;
+                const rawApiKey = typeof resolveGoogleApiKey === 'function'
+                    ? await resolveGoogleApiKey(req, targetUserId).catch(() => null)
+                    : null;
+                const apiKey = (rawApiKey && rawApiKey !== 'VERTEX_AI_CLIENT')
+                    ? rawApiKey
+                    : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
 
-            res.json({ url: publicUrl });
+                const sampleText = getPreviewSampleText(voiceName);
+                const { geminiVoiceName, directorPrompt } = buildGeminiDirectorPrompt({
+                    text: sampleText,
+                    voiceKey: voiceName,
+                });
+
+                const { result } = await geminiTtsGenerateContent({
+                    text: directorPrompt,
+                    voiceName: geminiVoiceName,
+                    apiKey,
+                });
+
+                if (result?.error) {
+                    throw new Error(result.error.message || 'Google API preview failed');
+                }
+
+                const audioPart = result?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+                const b64 = audioPart?.inlineData?.data;
+                if (!b64) {
+                    throw new Error('No inline audio data returned');
+                }
+
+                const rawPcmBuffer = Buffer.from(b64, 'base64');
+                const wavBuffer = ensurePlayableWav(rawPcmBuffer, audioPart?.inlineData?.mimeType);
+
+                // Persist locally for instant zero-latency playback across restarts
+                let savedLocal = false;
+                try {
+                    if (!fs.existsSync(LOCAL_PREVIEWS_DIR)) {
+                        fs.mkdirSync(LOCAL_PREVIEWS_DIR, { recursive: true });
+                    }
+                    fs.writeFileSync(localFilePath, wavBuffer);
+                    savedLocal = true;
+                } catch (fsErr) {
+                    console.warn('[TTS Preview] Could not write local preview file:', fsErr.message);
+                }
+
+                // Persist permanently to Cloudflare R2 / CDN
+                let publicUrl = null;
+                if (storageService && typeof storageService.uploadToGCS === 'function') {
+                    try {
+                        publicUrl = await storageService.uploadToGCS(wavBuffer, fileName, 'audio/wav');
+                    } catch (uploadErr) {
+                        console.warn('[TTS Preview] Cloud upload failed, using local sample:', uploadErr.message);
+                    }
+                }
+
+                const finalUrl = publicUrl || (savedLocal ? localPublicUrl : null);
+                if (!finalUrl) {
+                    throw new Error('Failed to store generated voice preview sample.');
+                }
+
+                global.voicePreviewCache[voiceName] = finalUrl;
+                return finalUrl;
+            })();
+
+            inFlightPreviews.set(voiceName, generateAndStorePromise);
+            try {
+                const finalUrl = await generateAndStorePromise;
+                res.json({ url: finalUrl, cached: 'generated-and-stored' });
+            } finally {
+                inFlightPreviews.delete(voiceName);
+            }
         } catch (err) {
             console.error('[TTS Preview Route Error]:', err.message);
             res.status(500).json({ error: err.message });
@@ -177,9 +398,7 @@ export default function createRouter(deps) {
     });
 
     router.post('/generate-voice', async (req, res) => {
-        const requiredCredits = 2; // Flat rate for voice generation
         let targetUserId = null;
-        let creditsDeducted = false;
 
         try {
             let user;
@@ -190,15 +409,27 @@ export default function createRouter(deps) {
                 
             }
 
-            const { prompt, voiceName = 'Kore', model = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts', userId, style, pace, accent, language } = req.body;
-            if (!prompt) {
+            const {
+                prompt,
+                voiceId,
+                voiceName = 'EN-IN',
+                model = VERTEX_TTS_MODEL,
+                userId,
+                style,
+                pace,
+                accent,
+                language,
+            } = req.body || {};
+            if (!prompt || !String(prompt).trim()) {
                 return res.status(400).json({ error: 'Prompt text is required.' });
             }
 
             targetUserId = user ? user.id : userId;
+            const ttsModel = resolveActiveTtsModel(model);
+            const voiceKey = voiceId || voiceName || 'EN-IN';
 
             // Estimate credits cost based on prompt length
-            const promptChars = prompt.length;
+            const promptChars = String(prompt).length;
             const estInputTokens = Math.ceil(promptChars / 4);
             const estOutputTokens = Math.ceil(promptChars * 1.67);
             
@@ -207,7 +438,7 @@ export default function createRouter(deps) {
             if (model === 'gemini-3-flash-preview') {
                 baseInputRate = 0.50;
                 baseOutputRate = 3.00;
-            } else if (model.includes('pro')) {
+            } else if (String(model || '').includes('pro')) {
                 baseInputRate = 5.00;
                 baseOutputRate = 80.00;
             }
@@ -254,35 +485,25 @@ export default function createRouter(deps) {
 
             const rawApiKey = await resolveGoogleApiKey(req, targetUserId);
             const apiKey = (rawApiKey && rawApiKey !== 'VERTEX_AI_CLIENT') ? rawApiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
-            // TTS always uses Gemini 3.1 Flash TTS (Preview) on Vertex AI,
-            // even if the client sent a different (text) model name.
-            const ttsModel = String(model || '').includes('tts') ? model : VERTEX_TTS_MODEL;
 
-            // Build final steerable prompt based on selected style, pace, accent, and language
-            let finalPrompt = '';
-            const directives = [];
-            if (style && style !== 'none' && style !== 'Default' && style !== 'None') {
-                directives.push(`style: ${style.toLowerCase()}`);
-            }
-            if (pace && pace !== 'none' && pace !== 'Default' && pace !== 'None') {
-                directives.push(`pace: ${pace.toLowerCase()}`);
-            }
-            if (accent && accent !== 'none' && accent !== 'Default' && accent !== 'None' && accent !== 'Neutral') {
-                directives.push(`accent: ${accent.toLowerCase()}`);
-            }
-            if (language && language !== 'none' && language !== 'Default' && language !== 'None' && language !== 'English') {
-                directives.push(`language: ${language.toLowerCase()}`);
-            }
+            // Build structured Z Editor AUDIO PROFILE + DIRECTOR'S NOTES + TRANSCRIPT
+            const { geminiVoiceName, profileLabel, directorPrompt } = buildGeminiDirectorPrompt({
+                text: prompt,
+                voiceKey,
+                style,
+                pace,
+                accent,
+                language,
+            });
 
-            if (directives.length > 0) {
-                finalPrompt = `[${directives.join(', ')}] ${prompt}`;
-            } else {
-                finalPrompt = prompt;
-            }
-
-            console.log(`[TTS] Requesting Vertex AI Gemini TTS model ${ttsModel} for voice: ${voiceName} with prompt: "${finalPrompt}"...`);
-            const { result, provider: ttsProvider } = await geminiTtsGenerateContent({ text: finalPrompt, voiceName, model: ttsModel, apiKey });
-            console.log(`[TTS] Provider used: ${ttsProvider}`);
+            console.log(`[TTS] Requesting Vertex AI Gemini TTS model ${ttsModel} · profile=${voiceKey} (prebuilt=${geminiVoiceName})...`);
+            const { result, provider: ttsProvider, modelUsed } = await geminiTtsGenerateContent({
+                text: directorPrompt,
+                voiceName: geminiVoiceName,
+                model: ttsModel,
+                apiKey,
+            });
+            console.log(`[TTS] Provider used: ${ttsProvider} (${modelUsed || ttsModel})`);
 
             if (result.error) {
                 console.error("[TTS Error Body]:", JSON.stringify(result.error, null, 2));
@@ -297,39 +518,40 @@ export default function createRouter(deps) {
             const parts = candidate?.content?.parts;
             const hasTextOnly = parts?.some(p => p.text) && !parts?.some(p => p.inlineData);
             if (hasTextOnly) {
-                throw new Error(`The selected model (${model}) returned text instead of audio. Please select a text-to-speech optimized model (e.g., Gemini 3.1 Flash TTS).`);
+                throw new Error(`The selected model (${modelUsed || ttsModel}) returned text instead of audio.`);
             }
 
-            const b64 = parts?.find(p => p.inlineData)?.inlineData?.data;
+            const audioPart = parts?.find(p => p.inlineData?.data);
+            const b64 = audioPart?.inlineData?.data;
             if (!b64) {
                 console.error("[TTS Empty Body]:", JSON.stringify(result, null, 2));
                 throw new Error("Google API returned no audio content");
             }
 
-            // Convert base64 PCM back to binary buffer
+            // Convert base64 PCM back to binary buffer (guarding against double WAV headers)
             const rawPcmBuffer = Buffer.from(b64, 'base64');
-            const wavBuffer = pcmToWav(rawPcmBuffer);
+            const wavBuffer = ensurePlayableWav(rawPcmBuffer, audioPart?.inlineData?.mimeType);
 
             // Upload the WAV file to GCS/R2
             const uuid = uuidv4();
             const fileName = `users/${targetUserId || 'anon'}/generated-voices/${uuid}.wav`;
             const publicUrl = await storageService.uploadToGCS(wavBuffer, fileName, 'audio/wav');
 
-            // --- Token and Pricing Cost Calculation (Base vs 30% margin markup) ---
+            // --- Token and Pricing Cost Calculation (Base vs 5% margin markup) ---
             let inputRate = 1.00;  // per 1M tokens (USD)
             let outputRate = 20.00; // per 1M tokens (USD)
 
             if (model === 'gemini-3-flash-preview') {
                 inputRate = 0.50;
                 outputRate = 3.00;
-            } else if (model.includes('pro')) {
+            } else if (String(model || '').includes('pro')) {
                 inputRate = 5.00;
                 outputRate = 80.00;
             }
 
-            // Estimations for fallbacks
-            const promptTokenCount = result.usageMetadata?.promptTokenCount || Math.ceil(finalPrompt.length / 4);
-            const durationSec = rawPcmBuffer.length / 48000; // 24kHz 16-bit mono PCM = 48000 bytes/sec
+            // Estimations based on user's script length + synthesized audio duration
+            const promptTokenCount = Math.ceil(String(prompt).length / 4);
+            const durationSec = Math.max(0.5, (wavBuffer.length - 44) / 48000); // 24kHz 16-bit mono PCM = 48000 bytes/sec
             const candidatesTokenCount = result.usageMetadata?.candidatesTokenCount || Math.ceil(durationSec * 25);
             const totalTokens = promptTokenCount + candidatesTokenCount;
 
@@ -340,6 +562,9 @@ export default function createRouter(deps) {
             const ourInputCostUSD = googleInputCostUSD * 1.05;
             const ourOutputCostUSD = googleOutputCostUSD * 1.05;
             const totalOurCostUSD = ourInputCostUSD + ourOutputCostUSD;
+
+            const resolvedDisplayVoice = voiceName && voiceName !== voiceKey ? voiceName : (profileLabel || voiceKey);
+            const finalModelName = modelUsed || ttsModel;
 
             // Write detailed transaction record to user's database in R2
             try {
@@ -357,14 +582,19 @@ export default function createRouter(deps) {
                 const newRecord = {
                     id: `tts_${Date.now()}`,
                     timestamp: new Date().toISOString(),
-                    model,
-                    voiceName,
+                    provider: 'gemini',
+                    mode: 'tts',
+                    model: finalModelName,
+                    voiceId: voiceKey,
+                    voiceName: resolvedDisplayVoice,
+                    geminiVoice: geminiVoiceName,
                     prompt: prompt,
                     style: style || 'Default',
                     pace: pace || 'Default',
                     accent: accent || 'Neutral',
                     language: language || 'English',
                     audioUrl: publicUrl,
+                    url: publicUrl,
                     tokens: {
                         input: promptTokenCount,
                         output: candidatesTokenCount,
@@ -389,11 +619,11 @@ export default function createRouter(deps) {
                 await storageService.writeToR2(dbPath, JSON.stringify(userHistory, null, 2), 'application/json');
                 if (typeof saveLocalAsset === 'function') {
                     saveLocalAsset({
-                        name: `${voiceName} — ${prompt.slice(0, 48)}`,
+                        name: `${resolvedDisplayVoice} — ${String(prompt).slice(0, 48)}`,
                         type: 'audio',
                         url: publicUrl,
                         user_id: targetUserId || 'local_user',
-                        metadata: { provider: 'gemini', mode: 'tts', voiceName, model },
+                        metadata: { provider: 'gemini', mode: 'tts', voiceId: voiceKey, voiceName: resolvedDisplayVoice, model: finalModelName },
                     });
                 }
                 console.log(`[TTS DB] Successfully updated user billing records in R2: ${dbPath}`);

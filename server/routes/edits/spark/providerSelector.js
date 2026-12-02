@@ -40,6 +40,39 @@ function loadVerifiedPricing() {
 const FILE_PRICING = loadVerifiedPricing();
 
 export const VERIFIED_PROVIDER_PRICING = {
+  'gemini-4-hydrogen': {
+    provider: 'hydrogen',
+    name: 'Gemini 4 Hydrogen (Vertex AI)',
+    inputPerMtok: 2.0,
+    cachedInputPerMtok: 0.2,
+    outputPerMtok: 10.0,
+    costTier: 'balanced',
+    contextWindow: 1048576,
+    speedScore: 90,
+    ...FILE_PRICING['gemini-4-hydrogen'],
+  },
+  'gemini-4-neon': {
+    provider: 'neon',
+    name: 'Gemini 4 Neon (Vertex AI)',
+    inputPerMtok: 1.25,
+    cachedInputPerMtok: 0.125,
+    outputPerMtok: 6.0,
+    costTier: 'balanced',
+    contextWindow: 1048576,
+    speedScore: 95,
+    ...FILE_PRICING['gemini-4-neon'],
+  },
+  'gemini-4-carbon': {
+    provider: 'carbon',
+    name: 'Gemini 4 Carbon (Vertex AI)',
+    inputPerMtok: 1.5,
+    cachedInputPerMtok: 0.15,
+    outputPerMtok: 7.5,
+    costTier: 'balanced',
+    contextWindow: 1048576,
+    speedScore: 92,
+    ...FILE_PRICING['gemini-4-carbon'],
+  },
   'gemini-4-argon': {
     provider: 'argon',
     name: 'Gemini 4 Argon (Vertex AI)',

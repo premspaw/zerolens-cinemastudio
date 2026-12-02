@@ -37,7 +37,7 @@ export type FormatType =
 
 export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s";
 
-export type EngineType = "spark" | "gemini" | "hydrogen" | "neon" | "codex" | "claude";
+export type EngineType = "spark" | "gemini" | "hydrogen" | "neon" | "carbon" | "codex" | "claude";
 
 export interface EngineOption {
   id: EngineType;
@@ -59,39 +59,51 @@ export const ENGINE_OPTIONS: EngineOption[] = [
   {
     id: "gemini",
     label: "Very Smart",
-    subLabel: "Hydrogen + Neon",
-    modelTag: "Hydrogen + Neon",
+    subLabel: "Hydrogen + Neon + Carbon",
+    modelTag: "Smart Auto Router",
     status: "connected",
     badgeColor: "#38BDF8",
-    desc: "",
+    desc: "Auto-routes Hydrogen (story), Neon (60fps code + cache), and Carbon (vision)",
     userLabel: "Very Smart",
-    userBadge: "Hydrogen + Neon",
-    userDesc: "",
+    userBadge: "Smart Auto",
+    userDesc: "Adaptive Hydrogen + Neon + Carbon routing",
     isDefault: true,
+  },
+  {
+    id: "neon",
+    label: "Neon",
+    subLabel: "Gemini 4 Neon",
+    modelTag: "Neon Coder",
+    status: "connected",
+    badgeColor: "#A855F7",
+    desc: "Fast context-cached 60fps animation coder & audio-sync specialist",
+    userLabel: "Neon",
+    userBadge: "Fast Coder",
+    userDesc: "Fast 60fps animation & context cache",
+  },
+  {
+    id: "carbon",
+    label: "Carbon",
+    subLabel: "Gemini 4 Carbon",
+    modelTag: "Carbon Vision",
+    status: "connected",
+    badgeColor: "#22D3EE",
+    desc: "Multimodal vision, style cloning & rich visual motion synthesis",
+    userLabel: "Carbon",
+    userBadge: "Vision & Craft",
+    userDesc: "Multimodal vision & high-craft motion",
   },
   {
     id: "hydrogen",
     label: "Hydrogen",
-    subLabel: "Full Hydrogen",
+    subLabel: "Gemini 4 Hydrogen",
     modelTag: "Full Hydrogen",
     status: "connected",
     badgeColor: "#D5FF40",
-    desc: "",
+    desc: "Deep narrative director & multi-beat storyboard reasoning",
     userLabel: "Hydrogen",
-    userBadge: "Full Hydrogen",
-    userDesc: "",
-  },
-  {
-    id: "neon",
-    label: "Neon Coder",
-    subLabel: "Top Coder",
-    modelTag: "Neon Coder",
-    status: "connected",
-    badgeColor: "#A855F7",
-    desc: "",
-    userLabel: "Neon Coder",
-    userBadge: "Top Coder",
-    userDesc: "",
+    userBadge: "Story Brain",
+    userDesc: "Deep story & storyboard director",
   },
   {
     id: "claude",
@@ -241,6 +253,11 @@ export interface Beat {
   durNum?: number;
   script: string;
   text?: string;
+  words?: Array<{
+    word: string;
+    start: number;
+    end: number;
+  }>;
   visualDesc?: string;
   motion?: string;
   layout?: string;

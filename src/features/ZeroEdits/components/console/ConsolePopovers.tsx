@@ -701,25 +701,36 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
                       }}
                     />
                   </span>
-                  <span className="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[13px] font-bold">
-                      {isAdmin ? eng.label : eng.userLabel || eng.label}
+                  <span className="flex-1 min-w-0">
+                    <span className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[13px] font-bold">
+                        {isAdmin ? eng.label : eng.userLabel || eng.label}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full mono text-[9px] font-semibold ${
+                          isSelected
+                            ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
+                            : isUnavailable
+                            ? "bg-[#1C1F2B] text-[#9CA3AF] border border-[#2A2E3D]"
+                            : "bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30"
+                        }`}
+                      >
+                        {isUnavailable
+                          ? "Coming soon"
+                          : isAdmin
+                          ? eng.subLabel
+                          : eng.userBadge || eng.subLabel}
+                      </span>
                     </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full mono text-[9px] font-semibold ${
-                        isSelected
-                          ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
-                          : isUnavailable
-                          ? "bg-[#1C1F2B] text-[#9CA3AF] border border-[#2A2E3D]"
-                          : "bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30"
-                      }`}
-                    >
-                      {isUnavailable
-                        ? "Coming soon"
-                        : isAdmin
-                        ? eng.subLabel
-                        : eng.userBadge || eng.subLabel}
-                    </span>
+                    {(isAdmin ? eng.desc : eng.userDesc || eng.desc) ? (
+                      <span
+                        className={`block mono text-[9.5px] mt-0.5 truncate ${
+                          isSelected ? "text-[#0A0B0E]/75" : "text-[#9CA3AF]"
+                        }`}
+                      >
+                        {isAdmin ? eng.desc : eng.userDesc || eng.desc}
+                      </span>
+                    ) : null}
                   </span>
                   {isSelected && <Check size={15} className="text-[#0A0B0E] shrink-0" />}
                 </button>

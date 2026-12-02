@@ -215,7 +215,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
           );
         })()}
 
-        {onOpenTemplateHouse && (
+        {studioMode !== "autoEdit" && onOpenTemplateHouse && (
           <button
             type="button"
             onClick={onOpenTemplateHouse}
