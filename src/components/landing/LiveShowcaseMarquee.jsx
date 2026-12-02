@@ -32,25 +32,31 @@ export default function LiveShowcaseMarquee({
   }, []);
 
   const safeReels = useMemo(
-    () => (Array.isArray(reels) ? reels.filter(Boolean).slice(0, 6) : []),
+    () => (Array.isArray(reels) ? reels.filter(Boolean).slice(0, 12) : []),
     [reels]
   );
 
   // Cap loop size per tier so hidden breakpoints never mount extra <video> elements or observers
   const mobileLoop = useMemo(() => {
     if (tier !== 'mobile' || safeReels.length === 0) return [];
-    const base = safeReels.slice(0, 4);
+    const base = safeReels.slice(0, 6);
     const padded = base.length >= 3 ? base : [...base, ...base];
     return [...padded, ...padded];
   }, [safeReels, tier]);
 
   const desktopColumns = useMemo(() => {
     if (tier === 'mobile' || safeReels.length === 0) return [[], [], []];
-    const rotate = (arr, offset) =>
-      arr.map((_, i) => arr[(i + offset) % arr.length]).slice(0, 4);
-    const c1 = rotate(safeReels, 0);
-    const c2 = rotate(safeReels, Math.min(2, Math.max(1, safeReels.length - 1)));
-    const c3 = tier === 'wide' ? rotate(safeReels, Math.min(4, Math.max(1, safeReels.length - 1))) : [];
+    const len = safeReels.length;
+    const colCount = tier === 'wide' ? 3 : 2;
+    const perCol = Math.min(4, Math.max(2, Math.ceil(len / colCount)));
+    const sliceFrom = (startIdx) =>
+      Array.from({ length: perCol }, (_, i) => safeReels[(startIdx + i) % len]);
+
+    // Spread columns across distinct slices of the pool so adjacent columns don't repeat the same videos
+    const step = len >= colCount * perCol ? perCol : Math.max(1, Math.floor(len / colCount));
+    const c1 = sliceFrom(0);
+    const c2 = sliceFrom(step);
+    const c3 = tier === 'wide' ? sliceFrom(step * 2) : [];
     return [
       [...c1, ...c1],
       [...c2, ...c2],

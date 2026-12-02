@@ -280,6 +280,7 @@ function escapeHtmlText(str = '') {
 }
 
 const SHOWCASE_ASSET_POOLS = [
+  { key: 'allMixAssets', category: 'All Mix Showcase', route: '/' },
   { key: 'viralReelsAssets', category: 'Viral Short Reel', route: '/edits' },
   { key: 'ugcAssets', category: 'My Ad · UGC', route: '/ugc' },
   { key: 'microDramaAssets', category: 'Micro Drama', route: '/cinematic-studio' },

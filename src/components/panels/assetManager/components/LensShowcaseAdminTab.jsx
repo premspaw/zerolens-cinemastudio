@@ -168,7 +168,14 @@ export function LensShowcaseAdminTab({
             );
           })}
         </div>
-        <p className="mt-1.5 text-xs text-[#9EA5B7]">{activeCategory.shortDesc}</p>
+        <p className="mt-1.5 text-xs text-[#9EA5B7]">
+          {activeCategory.shortDesc}
+          {activeCategory.isAllMix && (
+            <span className="ml-1.5 text-[#D5FF40]/90">
+              (Auto-mixes all videos from 18mm–85mm, plus any featured videos you upload here.)
+            </span>
+          )}
+        </p>
       </div>
 
       {/* 2. Mobile-First Quick Add Box (Upload From Phone OR Paste Instagram / Video Link) */}

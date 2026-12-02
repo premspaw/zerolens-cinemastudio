@@ -9,6 +9,7 @@ export const resolveLandingAsset = (url) => {
 };
 
 const TAG_NORMALIZATION = {
+  'ALL MIX': 'All Mix',
   'NEW TAG': 'Creator Reel',
   'FOOD INFLUNCER': 'Food Creator',
   'FOOD VLOG': 'Food Reel',
@@ -100,6 +101,18 @@ export const HERO_HIGHLIGHTS = [
 ];
 
 export const LENS_CATEGORIES = [
+  {
+    id: 'all-mix',
+    focal: '12mm',
+    aperture: 'f/1.4',
+    label: 'All Mix',
+    shortDesc: 'Every studio format mixed together — reels, UGC ads, cinema & 4K creatives',
+    featureId: 'edits',
+    assetKey: 'allMixAssets',
+    isAllMix: true,
+    defaultTag: 'ALL MIX',
+    seoRoute: '/',
+  },
   {
     id: 'reels',
     focal: '18mm',

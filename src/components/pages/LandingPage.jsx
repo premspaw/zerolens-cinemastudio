@@ -97,14 +97,8 @@ export default function LandingPage({
     [userProfile, freeTierTick]
   );
 
-  // Subtle auto-rotation of the ZeroLens Focus Dial until the visitor scrolls/clicks it
-  useEffect(() => {
-    if (lensUserInteracted || playingVideo) return undefined;
-    const timer = window.setInterval(() => {
-      setActiveLensIdx((prev) => (prev + 1) % LENS_CATEGORIES.length);
-    }, 5200);
-    return () => window.clearInterval(timer);
-  }, [lensUserInteracted, playingVideo]);
+  // Keep 12mm "All Mix" locked as the default landing lens until the visitor turns the dial manually.
+  // (No auto-rotation away into single-category lenses that may have fewer videos.)
 
   // Preserve dynamic asset sync with Admin Asset Manager (instant updates on mobile & desktop)
   useEffect(() => {
@@ -167,7 +161,8 @@ export default function LandingPage({
 
   const activeLens = LENS_CATEGORIES[activeLensIdx] || LENS_CATEGORIES[0];
 
-  // Strictly distinct per-category showcase pools so every Lens stop displays its own dedicated creatives
+  // Strictly distinct per-category showcase pools, plus default 12mm "All Mix"
+  // which round-robin interleaves every uploaded video across all lens categories.
   const heroLensReels = useMemo(() => {
     const dedupe = (list) => {
       const seen = new Set();
@@ -177,6 +172,35 @@ export default function LandingPage({
         return true;
       });
     };
+
+    if (activeLens.isAllMix) {
+      const pinnedMix = normalizeMediaList(
+        assets?.[activeLens.assetKey],
+        activeLens.defaultTag || 'All Mix',
+        'all-mix'
+      );
+
+      // Build one normalized pool per category, then interleave round-robin (1 from each category per pass)
+      const categoryPools = LENS_CATEGORIES.filter((cat) => !cat.isAllMix)
+        .map((cat) =>
+          normalizeMediaList(
+            assets?.[cat.assetKey],
+            cat.defaultTag || cat.label,
+            `mix-${cat.id}`
+          )
+        )
+        .filter((pool) => pool.length > 0);
+
+      const interleaved = [];
+      const maxLen = categoryPools.reduce((m, p) => Math.max(m, p.length), 0);
+      for (let round = 0; round < maxLen; round += 1) {
+        for (const pool of categoryPools) {
+          if (pool[round]) interleaved.push(pool[round]);
+        }
+      }
+
+      return dedupe([...pinnedMix, ...interleaved, ...galleryVideos]);
+    }
 
     const rawCategoryItems = Array.isArray(assets?.[activeLens.assetKey])
       ? assets[activeLens.assetKey]
@@ -460,7 +484,7 @@ export default function LandingPage({
                     onClick={() => handleFeatureClick(activeLens.featureId)}
                     className="hidden sm:inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-white/70 transition hover:border-[#D5FF40]/45 hover:text-[#D5FF40] cursor-pointer"
                   >
-                    <span>Open {activeLens.label.split(' ')[0]}</span>
+                    <span>{activeLens.isAllMix ? 'Open Studio' : `Open ${activeLens.label.split(' ')[0]}`}</span>
                     <ArrowUpRight className="size-3" />
                   </button>
                 </div>
