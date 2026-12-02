@@ -5,7 +5,7 @@
 // - pollJob() calls GET https://api.tein.ai/v1/jobs/{id} during each frontend GET /api/magi2/status/:jobId request
 // No background CPU polling loop required! Persists job metadata in memory + Redis (if configured).
 
-import { resolveRedisUrl, isRedisReachable, createBullRedisConnection } from '../lib/redisConfig.js';
+import { resolveRedisUrl, isRedisReachable, createBullRedisConnection, redisSetJson, redisGetJson } from '../lib/redisConfig.js';
 
 const TEIN_GENERATE_ENDPOINT = 'https://api.tein.ai/v1/generate';
 const TEIN_JOB_STATUS_BASE = 'https://api.tein.ai/v1/jobs';
@@ -74,7 +74,6 @@ export class Magi2JobQueue {
   }
 
   async _syncRecordToRedis(record) {
-    if (!this.isRedisActive || !this.redisClient) return;
     try {
       const safe = {
         jobId: record.jobId,
@@ -99,7 +98,11 @@ export class Magi2JobQueue {
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
       };
-      await this.redisClient.set(`magi2:job:${record.jobId}`, JSON.stringify(safe), 'EX', 14400);
+      if (this.isRedisActive && this.redisClient) {
+        await this.redisClient.set(`magi2:job:${record.jobId}`, JSON.stringify(safe), 'EX', 14400);
+      } else {
+        await redisSetJson(`magi2:job:${record.jobId}`, safe, 14400);
+      }
     } catch (_) {}
   }
 
@@ -116,6 +119,11 @@ export class Magi2JobQueue {
           return parsed;
         }
       } catch (_) {}
+    }
+    const fromKv = await redisGetJson(`magi2:job:${jobId}`).catch(() => null);
+    if (fromKv && fromKv.jobId === jobId) {
+      this.jobs.set(jobId, fromKv);
+      return fromKv;
     }
     return null;
   }

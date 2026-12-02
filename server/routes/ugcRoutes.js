@@ -18,6 +18,7 @@ import * as moodBoardService from '../../services/moodBoardService.js';
 import * as masterExportService from '../../services/masterExportService.js';
 import * as storageService from '../../services/storageService.js';
 import { editsRenderQueue } from '../lib/editsQueue.js';
+import { redisSetJson, redisGetJson } from '../lib/redisConfig.js';
 import { fetchAllowedProxyResource } from '../utils/safeProxy.js';
 import { isValidUuid } from '../utils/validateUuid.js';
 import { validateExportInput } from '../utils/exportTemp.js';
@@ -1880,7 +1881,9 @@ Return ONLY valid JSON.`
         if (parsed.error) return res.status(parsed.errorStatus).json({ error: parsed.error });
         const jobId = `pcplan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const planningStartedAt = Date.now();
-        pipelineCPlanJobs.set(jobId, { status: 'planning', createdAt: planningStartedAt });
+        const initialPlanJob = { status: 'planning', createdAt: planningStartedAt };
+        pipelineCPlanJobs.set(jobId, initialPlanJob);
+        void redisSetJson(`pipeline-c:plan:${jobId}`, initialPlanJob, 5400).catch(() => {});
         // 90-minute TTL comfortably covers 3-4 serial clips + keyframes + verbatim/safety retries
         setTimeout(() => pipelineCPlanJobs.delete(jobId), 90 * 60 * 1000).unref?.();
         console.info(`[PIPELINE-C] Async planning started (${jobId}): template=${parsed.args.templateId}, duration=${parsed.args.duration}s, beats=${parsed.args.beatDurations.length}, agentMode=${parsed.args.agentMode}`);
@@ -1891,7 +1894,9 @@ Return ONLY valid JSON.`
                     ...parsed.args,
                     onAgentProgress: (patch) => {
                         const cur = pipelineCPlanJobs.get(jobId) || {};
-                        pipelineCPlanJobs.set(jobId, { ...cur, ...patch });
+                        const next = { ...cur, ...patch };
+                        pipelineCPlanJobs.set(jobId, next);
+                        void redisSetJson(`pipeline-c:plan:${jobId}`, next, 5400).catch(() => {});
                     },
                 });
                 const billingUserId = req.utilityUser?.id || req.user?.id;
@@ -1903,24 +1908,28 @@ Return ONLY valid JSON.`
                     }
                 }
                 console.info(`[PIPELINE-C] Async planning completed (${jobId}) in ${Date.now() - planningStartedAt}ms: model=${modelUsed}, tokens=${tokenUsage?.totalTokens || 0}, shorts=${costBreakdown?.shortsDeducted || 0}`);
-                pipelineCPlanJobs.set(jobId, { status: 'completed', plan, modelUsed, schedule, tokenUsage, costBreakdown, completedAt: Date.now() });
+                const doneJob = { status: 'completed', plan, modelUsed, schedule, tokenUsage, costBreakdown, completedAt: Date.now() };
+                pipelineCPlanJobs.set(jobId, doneJob);
+                await redisSetJson(`pipeline-c:plan:${jobId}`, doneJob, 5400).catch(() => {});
             } catch (error) {
                 console.error(`[PIPELINE-C] Async Argon story planning failed (${jobId}):`, error);
-                pipelineCPlanJobs.set(jobId, {
+                const errJob = {
                     status: 'error',
                     error: error.message || 'Pipeline C story planning failed.',
                     errorStatus: error.status || 500,
                     ...(Array.isArray(error.validationErrors) ? { validationErrors: error.validationErrors } : {}),
                     ...(error.scriptDiff ? { scriptDiff: error.scriptDiff } : {}),
-                });
+                };
+                pipelineCPlanJobs.set(jobId, errJob);
+                await redisSetJson(`pipeline-c:plan:${jobId}`, errJob, 5400).catch(() => {});
             }
         })();
 
         return res.json({ jobId, status: 'planning' });
     });
 
-    router.get('/pipeline-c/plan-story/status/:jobId', localUgcAiAuth, (req, res) => {
-        const job = pipelineCPlanJobs.get(req.params.jobId);
+    router.get('/pipeline-c/plan-story/status/:jobId', localUgcAiAuth, async (req, res) => {
+        const job = pipelineCPlanJobs.get(req.params.jobId) || (await redisGetJson(`pipeline-c:plan:${req.params.jobId}`).catch(() => null));
         if (!job) return res.status(404).json({ status: 'error', error: 'Planning job not found or expired.' });
         // Always return HTTP 200 for tracked job states (including 'error') so statusData.error
         // is surfaced cleanly instead of generating noisy 502/500 polling errors in DevTools.

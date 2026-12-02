@@ -549,7 +549,7 @@ if (!globalThis.File) {
 // -------------------------------------------------------------
 // REDIS / BULLMQ QUEUE SETUP (Optional - graceful no-op fallback)
 // -------------------------------------------------------------
-import { resolveRedisUrl, isRedisReachable, createBullRedisConnection } from './server/lib/redisConfig.js';
+import { resolveRedisUrl, isRedisReachable, createBullRedisConnection, redisSetJson, redisGetJson } from './server/lib/redisConfig.js';
 import { editsRenderQueue } from './server/lib/editsQueue.js';
 import { imageGenerationQueue } from './server/lib/imageGenerationQueue.js';
 import { globalPipelineBQueue } from './server/pipeline-b/queue/jobQueue.js';
@@ -560,15 +560,29 @@ let videoQueue = null;
 let isRedisConnected = false;
 const inMemoryJobStatus = new Map();
 
+// Always mirror cross-page job status (Cinema Studio, Image Studio, Omni Flash, Seedance, Kling, UGC, Remix, Ads, MCP)
+// to Upstash REST / shared KV Redis so multi-instance Cloud Run shares status with zero idle polling commands!
 let updateJobStatus = async (jobId, state, data = null, error = null) => {
-    const previous=inMemoryJobStatus.get(jobId);
-    if(previous?.userId && data?.userId && previous.userId!==data.userId)throw new Error('Job owner mismatch');
+    const previous = inMemoryJobStatus.get(jobId) || (await redisGetJson(`job-status:${jobId}`).catch(() => null));
+    if (previous?.userId && data?.userId && previous.userId !== data.userId) throw new Error('Job owner mismatch');
     const statusData = { ...previous, ...data, state, timestamp: Date.now(), error };
     inMemoryJobStatus.set(jobId, statusData);
-    setTimeout(() => inMemoryJobStatus.delete(jobId), 3600_000);
+    setTimeout(() => inMemoryJobStatus.delete(jobId), 3600_000).unref?.();
+    await redisSetJson(`job-status:${jobId}`, statusData, 3600).catch(() => {});
 };
 
-let getJobStatus = async (jobId) => inMemoryJobStatus.get(jobId) || null;
+let getJobStatus = async (jobId) => {
+    const local = inMemoryJobStatus.get(jobId);
+    if (local && (local.state === 'completed' || local.state === 'failed' || local.state === 'nsfw')) {
+        return local;
+    }
+    const remote = await redisGetJson(`job-status:${jobId}`).catch(() => null);
+    if (remote) {
+        inMemoryJobStatus.set(jobId, remote);
+        return remote;
+    }
+    return local || null;
+};
 
 const disableRedisQueues = process.env.DISABLE_REDIS_QUEUES === '1';
 if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000)) {
@@ -2196,7 +2210,8 @@ app.get('/api/health', (req, res) => {
     res.json({
         ok: true,
         env: process.env.NODE_ENV || 'development',
-        redisConnected: isRedisConnected,
+        redisConnected: Boolean(isRedisConnected || process.env.UPSTASH_REDIS_REST_URL || REDIS_URL),
+        redisMode: process.env.UPSTASH_REDIS_REST_URL ? 'upstash-rest' : (isRedisConnected ? 'bullmq-tcp' : 'memory'),
         appOrigin: APP_ORIGIN,
         uptimeSec: Math.round(process.uptime())
     });
