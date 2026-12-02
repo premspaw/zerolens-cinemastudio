@@ -2,7 +2,7 @@
 # Builds the multi-stage Dockerfile with Vite build args and pushes to Artifact Registry.
 # Usage:
 #   gcloud builds submit --config=cloudbuild.yaml \
-#     --substitutions=_IMAGE="us-central1-docker.pkg.dev/$PROJECT_ID/zerolens-repo/zerolens-studio:latest",_VITE_API_URL="https://zerolens.in",_VITE_WS_URL="wss://zerolens.in",_VITE_SUPABASE_URL="...",_VITE_SUPABASE_ANON_KEY="..."
+#     --substitutions=_IMAGE="us-central1-docker.pkg.dev/zerolensai/zerolens-repo/zerolens-studio:latest",_VITE_API_URL="https://zerolens.in",_VITE_WS_URL="wss://zerolens.in",_VITE_SUPABASE_URL="...",_VITE_SUPABASE_ANON_KEY="..."
 
 steps:
   - name: 'gcr.io/cloud-builders/docker'
@@ -32,7 +32,7 @@ options:
 timeout: '1800s'
 
 substitutions:
-  _IMAGE: 'us-central1-docker.pkg.dev/new-zerolens-api/zerolens-repo/zerolens-studio:latest'
+  _IMAGE: 'us-central1-docker.pkg.dev/zerolensai/zerolens-repo/zerolens-studio:latest'
   _VITE_API_URL: 'https://zerolens.in'
   _VITE_WS_URL: 'wss://zerolens.in'
   _VITE_SUPABASE_URL: ''

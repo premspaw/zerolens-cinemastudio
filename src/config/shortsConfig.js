@@ -184,15 +184,18 @@ export function calculateVoiceShorts({
 }
 
 /**
- * Gemini Omni 1.2 Flash per-second credit rate (+30% margin @ ₹96/USD,
- * accounting for $1.50/1M input + $9.00/1M text output + $12.00/1M video output).
+ * Gemini Omni 1.2 Flash per-second credit rate (@ ₹96/USD, $12.00/1M video output tokens):
+ * - 360p/320p (+20% margin): ₹2.22/s × 1.20 = 2.7⚡/s
+ * - 720p (+20% margin):      ₹6.67/s × 1.20 = 8⚡/s
+ * - 1080p (+30% margin):     ₹10.01/s × 1.30 = 13⚡/s
+ * - 4K (+30% margin):        ₹20.02/s × 1.30 = 27⚡/s
  */
 export function getOmniFlashRatePerSec(resolution = '720p') {
     const resLower = String(resolution || '720p').toLowerCase();
     if (resLower === '4k') return 27;
-    if (resLower === '1080p') return 14;
-    if (resLower === '360p') return 3;
-    return 9; // 720p default
+    if (resLower === '1080p') return 13;
+    if (resLower === '360p' || resLower === '320p') return 2.7;
+    return 8; // 720p default
 }
 
 /**
@@ -252,19 +255,19 @@ export function calculateEngineCredits(engineId, options = {}) {
         // Motion Control Easy (Omni 1.2 Flash - 10s fixed)
         const motionDur = 10;
         const motionRes = (resLower === '1080p' || motionMode === 'pro' || motionMode === '1080p') ? '1080p' : resLower;
-        return getOmniFlashRatePerSec(motionRes) * motionDur;
+        return Math.ceil(getOmniFlashRatePerSec(motionRes) * motionDur);
     }
 
     // 2. Video Extension (Gemini Omni 1.2 Flash)
     if ((panelTab === 'omni-multi' && extensionSourceVideo) || engLower === 'omni_video_extension') {
-        return getOmniFlashRatePerSec(resLower) * (Number(extensionDuration) || 4);
+        return Math.ceil(getOmniFlashRatePerSec(resLower) * (Number(extensionDuration) || 4));
     }
 
     // 3. Video Transition
     if (panelTab === 'transition') {
         const isOmniKeyframe = transitionSubTab === 'omni-keyframe' || engLower.includes('omni');
         if (isOmniKeyframe) {
-            return getOmniFlashRatePerSec(resLower) * dur;
+            return Math.ceil(getOmniFlashRatePerSec(resLower) * dur);
         }
         const isMini = engLower.includes('mini') || seedanceSubModel === 'seedance-mini';
         const costPerSec = isMini
@@ -282,7 +285,7 @@ export function calculateEngineCredits(engineId, options = {}) {
             return SHORTS_COST.ai_influencer || 6;
         }
         const remixDur = Math.max(4, Math.min(10, Math.round(Number(motionRefVideoDuration) || dur || 5)));
-        return getOmniFlashRatePerSec(resLower) * remixDur;
+        return Math.ceil(getOmniFlashRatePerSec(resLower) * remixDur);
     }
 
     // 4.4. Magic 2 (Tein AI Starter Tier + 40% margin @ ₹96/USD, 24 fps; images/audio/SFX add 0)
@@ -319,7 +322,7 @@ export function calculateEngineCredits(engineId, options = {}) {
 
     // 5. Gemini Omni 1.2 Flash (omni-flash, gemini-omni-1.2-flash, gemini-omni-1.1-flash, omni)
     if (panelTab === 'omni' || panelTab === 'omni-multi' || engLower.includes('omni')) {
-        return getOmniFlashRatePerSec(resLower) * dur;
+        return Math.ceil(getOmniFlashRatePerSec(resLower) * dur);
     }
 
     // 6. Veo 3.1 (veo-3.1-generate-preview, veo-3.1-fast-generate-preview, veo-3.1-lite-generate-preview, veo3)

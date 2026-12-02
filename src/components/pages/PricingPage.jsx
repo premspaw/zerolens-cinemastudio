@@ -22,6 +22,7 @@ import { useShorts } from '../../hooks/useShorts';
 import { openRazorpayCheckout } from '../../utils/paymentCheckout';
 import { redirectToAuthForGeneration } from '../../utils/authRedirect';
 import { resolveTierDisplayName } from '../../config/planTiers';
+import { trackMetaEvent } from '../../utils/metaPixel';
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const PROMO_TIMER_KEY = 'zerolens_pricing_promo_end_v1';
@@ -556,6 +557,23 @@ export default function PricingPage() {
 
   const handleCheckout = (pack) => {
     if (pack?.link) {
+      trackMetaEvent(
+        'InitiateCheckout',
+        {
+          value: isUsd ? Number(pack.priceUsd || 0) : Number(pack.priceInr || 0),
+          currency: isUsd ? 'USD' : 'INR',
+          content_name: pack.name || pack.id,
+          content_ids: [String(pack.id || pack.name || 'pack')],
+          content_type: 'product',
+          num_items: 1,
+        },
+        {
+          userData: {
+            email: userProfile?.email,
+            externalId: userProfile?.id,
+          },
+        }
+      );
       openRazorpayCheckout(pack.link, { userProfile });
     }
   };

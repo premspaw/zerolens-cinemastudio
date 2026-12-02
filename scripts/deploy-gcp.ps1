@@ -9,18 +9,24 @@
   5. Cleans up temporary env-vars YAML immediately after deploy.
 #>
 param(
-  [string]$ProjectId = "new-zerolens-api",
+  [string]$ProjectId = "zerolensai",
   [string]$Region = "us-central1",
   [string]$ServiceName = "zerolens-studio",
   [string]$RepoName = "zerolens-repo",
   [string]$PublicUrl = "https://zerolens.in",
   [string]$WsUrl = "wss://zerolens.in",
-  [int]$MaxInstances = 5,
+  [int]$MaxInstances = 2,
   [int]$MinInstances = 0,
+  [string]$Cpu = "2",
+  [string]$Memory = "2Gi",
   [switch]$SkipBuild
 )
 
 $ErrorActionPreference = "Stop"
+if ($PSVersionTable.PSVersion.Major -ge 7) {
+  $PSNativeCommandUseErrorActionPreference = $false
+}
+$GcloudCmd = if (Get-Command "gcloud.cmd" -ErrorAction SilentlyContinue) { "gcloud.cmd" } else { "gcloud" }
 
 # Ensure DAK/resource attribution header if running via CLI
 $env:CLOUDSDK_METRICS_ENVIRONMENT = if ($env:CLOUDSDK_METRICS_ENVIRONMENT) {
@@ -90,8 +96,12 @@ if (-not $SkipBuild) {
 
   Push-Location $RepoRoot
   try {
-    gcloud builds submit --project=$ProjectId --config=cloudbuild.yaml --substitutions=$subs --quiet .
-    if ($LASTEXITCODE -ne 0) { throw "Cloud Build failed with exit code $LASTEXITCODE" }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $GcloudCmd builds submit --project=$ProjectId --config=cloudbuild.yaml --substitutions=$subs --quiet .
+    $buildExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($buildExit -ne 0) { throw "Cloud Build failed with exit code $buildExit" }
   } finally {
     Pop-Location
   }
@@ -109,30 +119,37 @@ try {
   [System.IO.File]::WriteAllLines($tmpEnvYaml, $yamlLines, (New-Object System.Text.UTF8Encoding($false)))
 
   Write-Host ">>> Deploying $ServiceName to Cloud Run ($Region) ..." -ForegroundColor Cyan
-  gcloud run deploy $ServiceName `
+  $prevEap = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  & $GcloudCmd run deploy $ServiceName `
     --project=$ProjectId `
     --region=$Region `
     --image=$ImageTag `
     --platform=managed `
     --execution-environment=gen2 `
-    --cpu=2 `
-    --memory=4Gi `
+    --cpu=$Cpu `
+    --memory=$Memory `
     --cpu-boost `
-    --no-cpu-throttling `
+    --cpu-throttling `
     --timeout=900 `
-    --concurrency=20 `
+    --concurrency=40 `
     --min-instances=$MinInstances `
     --max-instances=$MaxInstances `
     --session-affinity `
-    --allow-unauthenticated `
+    --no-invoker-iam-check `
     --env-vars-file=$tmpEnvYaml `
     --quiet
+  $deployExit = $LASTEXITCODE
+  $ErrorActionPreference = $prevEap
 
-  if ($LASTEXITCODE -ne 0) { throw "Cloud Run deploy failed with exit code $LASTEXITCODE" }
+  if ($deployExit -ne 0) { throw "Cloud Run deploy failed with exit code $deployExit" }
 } finally {
   if (Test-Path $tmpEnvYaml) { Remove-Item $tmpEnvYaml -Force -ErrorAction SilentlyContinue }
 }
 
-$serviceUrl = gcloud run services describe $ServiceName --project=$ProjectId --region=$Region --format="value(status.url)" --quiet
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$serviceUrl = (& $GcloudCmd run services describe $ServiceName --project=$ProjectId --region=$Region --format="value(status.url)" --quiet | Select-Object -Last 1)
+$ErrorActionPreference = $prevEap
 Write-Host ">>> Deployed successfully: $serviceUrl" -ForegroundColor Green
 Write-Host ">>> Health check: $serviceUrl/api/health" -ForegroundColor Green

@@ -79,7 +79,7 @@ if (R2_CONFIGURED) {
             CORSRules: [
                 {
                     AllowedHeaders: ['*'],
-                    AllowedMethods: ['GET', 'HEAD'],
+                    AllowedMethods: ['PUT', 'GET', 'HEAD'],
                     AllowedOrigins: ['*'],
                     ExposeHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'ETag'],
                     MaxAgeSeconds: 3600,
@@ -410,6 +410,27 @@ export const createPrivateR2UploadUrl = async ({ key, contentType = 'application
         Metadata: { visibility: 'private', purpose: 'reels-original' },
     });
     return getSignedUrl(r2Client, command, { expiresIn: Math.max(60, Math.min(900, Number(expiresIn) || 900)) });
+};
+
+/** Issue a short-lived upload URL for admin/public CDN assets (bypasses Cloud Run 32 MiB JSON limit for large mobile MP4s). */
+export const createPublicR2UploadUrl = async ({ key, contentType = 'video/mp4', expiresIn = 900 } = {}) => {
+    if (!r2Client || !R2_BUCKET) return null;
+    const cleanKey = String(key || '').replace(/^\/+/, '');
+    if (!cleanKey) return null;
+    const isVideo = String(contentType || '').startsWith('video/');
+    const command = new PutObjectCommand({
+        Bucket: R2_BUCKET,
+        Key: cleanKey,
+        ContentType: contentType,
+        CacheControl: isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000',
+        ...(isVideo ? { Metadata: { 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' } } : {}),
+    });
+    const uploadUrl = await getSignedUrl(r2Client, command, { expiresIn: Math.max(60, Math.min(900, Number(expiresIn) || 900)) });
+    return {
+        uploadUrl,
+        publicUrl: toPublicUrl(cleanKey, R2_BUCKET),
+        key: cleanKey,
+    };
 };
 
 /** Issue a short-lived read/download URL for an object in the primary R2 CDN bucket (bypasses Cloud Run 32 MiB response cap). */

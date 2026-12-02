@@ -392,7 +392,7 @@ export function ParametersSection({
                 }
               }}
               options={[
-                { value: 'omni', label: 'Omni Flash 1.2', desc: '9⚡/s HD · Fast Video Edit (4–10s)' },
+                { value: 'omni', label: 'Omni Flash 1.2', desc: '8⚡/s HD · Fast Video Edit (4–10s)' },
                 { value: 'seedance-2.5', label: 'Seedance 2.5', desc: 'Topview Omni-Ref · 4–30s Video Edit' }
               ].map(shortEngineLabel)}
               accentColor="lime"

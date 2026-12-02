@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useInView, useReducedMotion } from 'framer-motion';
-import { Play } from 'lucide-react';
+import { Play, Sparkles } from 'lucide-react';
 import { landingVideoPoster } from '../../config/landingMedia';
 import { observePreviewSlot } from '../../lib/previewBudget';
 import { hasPreviewMediaError, syncPreviewPlayback } from '../../lib/previewPlayback';
@@ -27,14 +27,49 @@ export default function LandingShowcaseCard({
   const [pageVisible, setPageVisible] = useState(() => (typeof document !== 'undefined' ? !document.hidden : true));
   const [hasSlot, setHasSlot] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
 
+  const isImageItem = item?.mediaType === 'image';
   const resolvedSrc = resolveLandingAsset(item?.src);
-  const poster = item?.poster || landingVideoPoster(item?.src) || landingVideoPoster(resolvedSrc);
+  const poster = isImageItem
+    ? resolvedSrc
+    : item?.poster || landingVideoPoster(item?.src) || landingVideoPoster(resolvedSrc);
 
-  const eligible = Boolean(resolvedSrc) && inView && pageVisible && !reducedMotion && !videoFailed && !previewPaused;
-  const shouldPlay = eligible && (!playbackGroup || hasSlot);
+  // Defer heavy MP4 network requests until after initial LCP paint (or first scroll/tap) so dashboard opens instantly
+  const [deferredReady, setDeferredReady] = useState(false);
+  useEffect(() => {
+    if (deferredReady || isImageItem) return undefined;
+    let done = false;
+    const activate = () => {
+      if (done) return;
+      done = true;
+      setDeferredReady(true);
+    };
+    const delayMs = priority ? 350 : poster ? 950 : 450;
+    const timer = window.setTimeout(activate, delayMs);
+    window.addEventListener('pointerdown', activate, { once: true, passive: true });
+    window.addEventListener('scroll', activate, { once: true, passive: true, capture: true });
+    window.addEventListener('keydown', activate, { once: true, passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', activate);
+      window.removeEventListener('scroll', activate, true);
+      window.removeEventListener('keydown', activate);
+    };
+  }, [deferredReady, isImageItem, poster, priority]);
+
+  const eligible =
+    deferredReady &&
+    !isImageItem &&
+    Boolean(resolvedSrc) &&
+    inView &&
+    pageVisible &&
+    !reducedMotion &&
+    !videoFailed &&
+    !previewPaused;
+  const shouldPlay = eligible && (!playbackGroup || hasSlot || hovered);
 
   useEffect(() => {
     setVideoFailed(false);
@@ -56,27 +91,36 @@ export default function LandingShowcaseCard({
       eligible,
       onChange(active) {
         slotGrantedRef.current = active;
-        if (!active) syncPreviewPlayback(videoRef.current, false);
+        if (!active && !hovered) syncPreviewPlayback(videoRef.current, false);
         setHasSlot(active);
         if (active) setHasStarted(true);
       },
     });
-  }, [playbackGroup, resolvedSrc, eligible]);
+  }, [playbackGroup, resolvedSrc, eligible, hovered]);
 
   useEffect(() => {
     const video = videoRef.current;
-    syncPreviewPlayback(video, shouldPlay && (!playbackGroup || slotGrantedRef.current));
+    syncPreviewPlayback(video, shouldPlay && (!playbackGroup || slotGrantedRef.current || hovered));
     return () => syncPreviewPlayback(video, false);
-  }, [resolvedSrc, nearView, shouldPlay, playbackGroup]);
+  }, [resolvedSrc, nearView, shouldPlay, playbackGroup, hovered]);
 
-  const attachSrc = nearView && !videoFailed && (!playbackGroup || hasSlot || hasStarted || !poster);
+  // Strict lazy load: ONLY attach <video src> when granted an active playback slot (or hovered),
+  // preventing 15-20 cards from downloading MP4 chunks simultaneously.
+  const attachSrc =
+    deferredReady &&
+    nearView &&
+    !videoFailed &&
+    (!playbackGroup || hasSlot || hasStarted || hovered);
 
   return (
     <button
       ref={containerRef}
       type="button"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       onClick={() => onPlay?.(item)}
       aria-label={`Play ${item?.name || 'studio reel'}`}
+      style={{ contentVisibility: 'auto' }}
       className={cn(
         'group relative w-full overflow-hidden rounded-2xl border border-white/10 bg-[#11131A] text-left cursor-pointer',
         'transition-transform duration-200 ease-out active:scale-[0.98] hover:border-[#D5FF40]/45',
@@ -85,15 +129,15 @@ export default function LandingShowcaseCard({
         className
       )}
     >
-      {/* Crisp guaranteed poster base layer */}
+      {/* Crisp guaranteed poster / 4K creative image base layer */}
       {poster ? (
         <img
           src={poster}
-          alt={item?.name || 'Studio reel preview'}
+          alt={item?.alt || item?.name || 'Studio creative preview'}
           loading={priority ? 'eager' : 'lazy'}
           fetchpriority={priority ? 'high' : undefined}
           decoding={priority ? 'sync' : 'async'}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
         />
       ) : (
         <div
@@ -103,7 +147,7 @@ export default function LandingShowcaseCard({
       )}
 
       {/* Progressive video layer — fades in once playing, silently hides on codec/network error */}
-      {resolvedSrc && !videoFailed && (
+      {!isImageItem && resolvedSrc && !videoFailed && (
         <video
           ref={videoRef}
           src={attachSrc ? resolvedSrc : undefined}
@@ -135,12 +179,16 @@ export default function LandingShowcaseCard({
         className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/90 via-black/45 to-transparent"
       />
 
-      {/* Persistent touch-friendly play indicator */}
+      {/* Persistent touch-friendly play/preview indicator */}
       <span
         aria-hidden="true"
         className="absolute right-3 top-3 inline-flex size-8 items-center justify-center rounded-full border border-white/20 bg-black/70 text-[#D5FF40] transition-transform duration-150 ease-out group-hover:scale-105 group-hover:bg-[#D5FF40] group-hover:text-[#08090C]"
       >
-        <Play className="size-3.5 fill-current translate-x-[0.5px]" />
+        {isImageItem ? (
+          <Sparkles className="size-3.5" />
+        ) : (
+          <Play className="size-3.5 fill-current translate-x-[0.5px]" />
+        )}
       </span>
 
       {/* Bottom metadata */}

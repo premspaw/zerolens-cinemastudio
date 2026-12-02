@@ -70,9 +70,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     { id: '16:9', label: '16:9 Wide', sub: 'YouTube & Desktop' },
   ];
   const RESOLUTION_OPTIONS = [
-    { id: '360p', label: '360p Draft', sub: 'Fast low-cost (~3⚡/s)' },
-    { id: '720p', label: '720p HD', sub: 'Recommended (9⚡/s)' },
-    { id: '1080p', label: '1080p Full HD', sub: 'Highest detail (14⚡/s)' },
+    { id: '360p', label: '360p Draft', sub: 'Fast low-cost (~2.7⚡/s)' },
+    { id: '720p', label: '720p HD', sub: 'Recommended (8⚡/s)' },
+    { id: '1080p', label: '1080p Full HD', sub: 'Highest detail (13⚡/s)' },
   ];
   const [durationMenuOpen, setDurationMenuOpen] = React.useState(false);
   const [durationMenuPos, setDurationMenuPos] = React.useState({ left: 12, bottom: 80 });

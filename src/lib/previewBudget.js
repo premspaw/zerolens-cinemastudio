@@ -37,12 +37,24 @@ export function createPreviewBudget(getLimit) {
     };
 }
 
+function getEffectiveBudgetLimit() {
+    if (typeof window === 'undefined') return 1;
+    const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
+    if (conn?.saveData) return 0;
+    const eff = String(conn?.effectiveType || '').toLowerCase();
+    if (eff === 'slow-2g' || eff === '2g') return 0;
+    if (eff === '3g') return 1;
+    if (window.innerWidth < 768) return 1;
+    if (window.innerWidth < 1280) return 2;
+    return 3;
+}
+
 const groups = new Map();
 export function observePreviewSlot({ group, element, source, eligible, onChange }) {
     if (!group || !element) return () => {};
     let entry = groups.get(group);
     if (!entry) {
-        const budget = createPreviewBudget(() => window.innerWidth < 768 ? 1 : 3);
+        const budget = createPreviewBudget(getEffectiveBudgetLimit);
         let frame = null;
         const refresh = () => {
             if (frame !== null) return;

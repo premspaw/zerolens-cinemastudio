@@ -9,6 +9,7 @@ import {
   Maximize2,
   RectangleHorizontal,
   RectangleVertical,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -63,6 +64,12 @@ export default function LandingPage({
   const pendingLandingUgcDraft = useAppStore((state) => state.pendingLandingUgcDraft);
   const clearPendingLandingUgcDraft = useAppStore((state) => state.clearPendingLandingUgcDraft);
 
+  const effectiveIsAdmin = Boolean(
+    isAdmin ||
+      userProfile?.role === 'admin' ||
+      userProfile?.email === 'premspaw@gmail.com'
+  );
+
   const effectiveIsSignedIn =
     typeof isSignedIn === 'boolean'
       ? isSignedIn
@@ -99,33 +106,29 @@ export default function LandingPage({
     return () => window.clearInterval(timer);
   }, [lensUserInteracted, playingVideo]);
 
-  // Preserve dynamic asset sync with Admin Asset Manager
+  // Preserve dynamic asset sync with Admin Asset Manager (instant updates on mobile & desktop)
   useEffect(() => {
     let active = true;
     const fetchAssets = async () => {
       try {
-        const response = await fetch(getApiUrl('/api/get-landing-assets'));
+        const response = await fetch(getApiUrl(`/api/get-landing-assets?t=${Date.now()}`), {
+          cache: 'no-store',
+        });
         if (!response.ok) return;
         const data = await response.json();
         if (!active || !data || Object.keys(data).length === 0) return;
 
-        setAssets((prev) => {
-          const hasChanges = Object.keys(data).some((key) => {
-            if (Array.isArray(data[key])) {
-              if (!Array.isArray(prev[key]) || data[key].length !== prev[key].length) return true;
-              return data[key].some((item, i) => item?.src !== prev[key]?.[i]?.src);
-            }
-            return data[key] !== prev[key];
-          });
-          return hasChanges ? { ...prev, ...data } : prev;
-        });
+        setAssets((prev) => ({ ...prev, ...data }));
       } catch {
         // Fallback silently to static INITIAL_ASSETS config
       }
     };
     fetchAssets();
+    const onAssetsUpdated = () => fetchAssets();
+    window.addEventListener('zerolens_landing_assets_updated', onAssetsUpdated);
     return () => {
       active = false;
+      window.removeEventListener('zerolens_landing_assets_updated', onAssetsUpdated);
     };
   }, []);
 
@@ -135,23 +138,36 @@ export default function LandingPage({
   );
 
   const ugcVideos = useMemo(
-    () => normalizeMediaList(assets?.ugcAssets, 'UGC', 'ugc'),
+    () => normalizeMediaList(assets?.ugcAssets, 'My Ad', 'ugc'),
     [assets?.ugcAssets]
   );
 
-  const productVideos = useMemo(
-    () => normalizeMediaList(assets?.productAssets, 'Product', 'product'),
-    [assets?.productAssets]
-  );
+  const productVideos = useMemo(() => {
+    const merged = [...(assets?.creativeAssets || []), ...(assets?.productAssets || [])];
+    const seen = new Set();
+    return normalizeMediaList(
+      merged.filter((it) => {
+        if (!it?.src || seen.has(it.src)) return false;
+        seen.add(it.src);
+        return true;
+      }),
+      'Creative',
+      'product'
+    );
+  }, [assets?.creativeAssets, assets?.productAssets]);
 
   const cinemaVideo = useMemo(() => {
-    const list = normalizeMediaList(assets?.cinemaAssets, 'Cinema', 'cinema');
-    return list[0] || null;
-  }, [assets?.cinemaAssets]);
+    const list = normalizeMediaList(
+      assets?.cinemaAssets?.length ? assets.cinemaAssets : assets?.microDramaAssets,
+      'Cinema',
+      'cinema'
+    );
+    return list.find((item) => item.mediaType !== 'image') || list[0] || null;
+  }, [assets?.cinemaAssets, assets?.microDramaAssets]);
 
   const activeLens = LENS_CATEGORIES[activeLensIdx] || LENS_CATEGORIES[0];
 
-  // Segment-aware reel pool for the Hero Right Showcase Wall (ready for per-segment videos while keeping existing gallery lush today)
+  // Strictly distinct per-category showcase pools so every Lens stop displays its own dedicated creatives
   const heroLensReels = useMemo(() => {
     const dedupe = (list) => {
       const seen = new Set();
@@ -162,18 +178,29 @@ export default function LandingPage({
       });
     };
 
-    let primary = galleryVideos;
-    if (activeLens.id === 'ugc') {
-      primary = [...ugcVideos, ...galleryVideos];
-    } else if (activeLens.id === 'marketing' || activeLens.id === 'image') {
-      primary = [...productVideos, ...galleryVideos];
-    } else if (activeLens.id === 'cinema') {
-      primary = cinemaVideo ? [cinemaVideo, ...galleryVideos] : galleryVideos;
-    } else {
-      primary = [...galleryVideos, ...ugcVideos];
+    const rawCategoryItems = Array.isArray(assets?.[activeLens.assetKey])
+      ? assets[activeLens.assetKey]
+      : [];
+    const dedicated = normalizeMediaList(
+      rawCategoryItems,
+      activeLens.defaultTag || activeLens.label,
+      activeLens.id
+    );
+
+    if (dedicated.length > 0) {
+      return dedupe(dedicated);
     }
-    return dedupe(primary);
-  }, [activeLens.id, cinemaVideo, galleryVideos, productVideos, ugcVideos]);
+
+    // Only if a category has zero items configured yet, use its legacy fallback pool
+    const fallbackKey = activeLens.legacyFallbackKey;
+    const fallbackItems = fallbackKey && Array.isArray(assets?.[fallbackKey]) ? assets[fallbackKey] : [];
+    const fallbackNormalized = normalizeMediaList(
+      fallbackItems,
+      activeLens.defaultTag || activeLens.label,
+      `${activeLens.id}-fallback`
+    );
+    return dedupe(fallbackNormalized.length > 0 ? fallbackNormalized : galleryVideos);
+  }, [activeLens, assets, galleryVideos]);
 
   const visibleUgcVideos = showAllUgc ? ugcVideos : ugcVideos.slice(0, 6);
 
@@ -409,14 +436,34 @@ export default function LandingPage({
                   </AnimatePresence>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleFeatureClick(activeLens.featureId)}
-                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-white/70 transition hover:border-[#D5FF40]/45 hover:text-[#D5FF40] cursor-pointer"
-                >
-                  <span>Open {activeLens.label.split(' ')[0]}</span>
-                  <ArrowUpRight className="size-3" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {effectiveIsAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          sessionStorage.setItem('zl_admin_lens_category', activeLens.id);
+                        } catch {
+                          // ignore
+                        }
+                        setActiveTab('admin');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#D5FF40]/45 bg-[#D5FF40]/12 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#D5FF40] transition hover:bg-[#D5FF40]/22 cursor-pointer"
+                    >
+                      <SlidersHorizontal className="size-3" />
+                      <span>Manage Lens</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleFeatureClick(activeLens.featureId)}
+                    className="hidden sm:inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-white/70 transition hover:border-[#D5FF40]/45 hover:text-[#D5FF40] cursor-pointer"
+                  >
+                    <span>Open {activeLens.label.split(' ')[0]}</span>
+                    <ArrowUpRight className="size-3" />
+                  </button>
+                </div>
               </div>
 
               {/* Frameless Optical Lens Rail Merged Directly Into the Live Vertical Showcase Wall */}
@@ -957,11 +1004,12 @@ export default function LandingPage({
         }}
       />
 
-      {/* Video Lightbox Modal */}
+      {/* Video / Creative Lightbox Modal */}
       <LandingVideoModal
         video={playingVideo}
         onClose={() => setPlayingVideo(null)}
         onEnter={onEnter}
+        onOpenFeature={handleFeatureClick}
       />
     </div>
   );

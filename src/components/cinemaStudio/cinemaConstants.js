@@ -94,7 +94,7 @@ export const LOADING_MESSAGES = [
 
 export const ENGINES = [
   { id: 'vortex-3.0',                    label: 'Flash Pro',       icon: '🌀', desc: 'Wan 3.0 · 4 Slots · Up to 30s (5.8–23⚡/s)', cost: 11.5 },
-  { id: 'omni-flash',                    label: 'Omni Flash 1.2',  icon: '✨', desc: 'Google Gemini Omni 1.2 Flash — 9⚡/s HD (3–27⚡/s)', cost: 9 },
+  { id: 'omni-flash',                    label: 'Omni Flash 1.2',  icon: '✨', desc: 'Google Gemini Omni 1.2 Flash — 8⚡/s HD (2.7–27⚡/s)', cost: 8 },
   { id: 'seedance-2.5',                  label: 'Seedance 2.5',    icon: '⚡', desc: 'ByteDance — 8⚡/s (480p) / 10⚡/s (720p)', cost: 10 },
   { id: 'seedance-fast',                 label: 'Seedance Fast',   icon: '🚀', desc: 'ByteDance — 5⚡/s (480p) / 12⚡/s (720p)', cost: 5 },
   { id: 'seedace',                       label: 'Seedance 2.0',    icon: '🎯', desc: 'ByteDance — 15⚡/s (720p) / 35⚡/s (1080p)', cost: 15 },

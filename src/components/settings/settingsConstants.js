@@ -3,7 +3,7 @@ export const SHORTS_RATE_GUIDE = [
     id: 'ugc_ad',
     label: 'UGC / Product Ad (5–10s)',
     cost: '~70⚡ avg',
-    detail: 'Omni Flash 1.2 (9⚡/s HD) / Seedance',
+    detail: 'Omni Flash 1.2 (8⚡/s HD) / Seedance',
     color: 'text-cyan-300 bg-cyan-500/10 border-cyan-500/25'
   },
   {

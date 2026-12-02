@@ -11,15 +11,30 @@ import {
   Icon3DAvatar,
   Icon3DStudio,
   Icon3DMarketing,
+  Icon3DAdmin,
   Icon3DSettings,
 } from './Sidebar3DIcons';
 import { cn } from '../../lib/utils';
 import { motion } from 'framer-motion';
+import { useAppStore } from '../../store';
 
 export function MobileNav({ activeTab, setActiveTab }) {
   const itemRefs = useRef({});
   const scrollTrackRef = useRef(null);
   const dragRef = useRef({ isDown: false, startX: 0, scrollLeft: 0, dragged: false });
+  const userProfile = useAppStore((state) => state.userProfile);
+  const storeIsAdmin = useAppStore((state) => state.isAdmin);
+  const isLocalhost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname.endsWith('.local'));
+  const isAdmin = Boolean(
+    storeIsAdmin ||
+      userProfile?.role === 'admin' ||
+      userProfile?.email === 'premspaw@gmail.com' ||
+      isLocalhost
+  );
 
   const mainNavItems = [
     { id: 'edits', label: 'EDITS', icon: Icon3DEdits, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
@@ -33,6 +48,9 @@ export function MobileNav({ activeTab, setActiveTab }) {
     { id: 'avatar', label: 'Character', icon: Icon3DAvatar, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
     { id: 'studio', label: 'Cinema', icon: Icon3DStudio, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
     { id: 'marketing', label: 'Marketing', icon: Icon3DMarketing, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
+    ...(isAdmin
+      ? [{ id: 'admin', label: 'Admin', icon: Icon3DAdmin, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.38)' }]
+      : []),
     { id: 'settings', label: 'Settings', icon: Icon3DSettings, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.28)' },
   ];
 

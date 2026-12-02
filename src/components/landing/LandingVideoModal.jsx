@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X, ArrowRight } from 'lucide-react';
+import { X, ArrowRight, ExternalLink } from 'lucide-react';
 import { resolveLandingAsset } from './landingData';
 
-export default function LandingVideoModal({ video, onClose, onEnter }) {
+export default function LandingVideoModal({ video, onClose, onEnter, onOpenFeature }) {
   useEffect(() => {
     if (!video) return undefined;
     const handleKeyDown = (e) => {
@@ -14,6 +14,25 @@ export default function LandingVideoModal({ video, onClose, onEnter }) {
   }, [video, onClose]);
 
   const resolvedSrc = resolveLandingAsset(video?.src);
+  const isImage = video?.mediaType === 'image';
+  const ctaUrl = String(video?.ctaUrl || '').trim();
+  const isExternalCta = /^https?:\/\//i.test(ctaUrl);
+
+  const handlePrimaryAction = () => {
+    onClose?.();
+    if (ctaUrl) {
+      if (isExternalCta) {
+        window.open(ctaUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      const tab = ctaUrl.replace(/^\/+/, '');
+      if (tab && typeof onOpenFeature === 'function') {
+        onOpenFeature(tab);
+        return;
+      }
+    }
+    onEnter?.();
+  };
 
   return (
     <AnimatePresence>
@@ -21,7 +40,7 @@ export default function LandingVideoModal({ video, onClose, onEnter }) {
         <motion.div
           role="dialog"
           aria-modal="true"
-          aria-label={video.name || 'Video preview'}
+          aria-label={video.name || 'Creative preview'}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -49,7 +68,7 @@ export default function LandingVideoModal({ video, onClose, onEnter }) {
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close video preview"
+                aria-label="Close creative preview"
                 className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-white transition-colors duration-150 hover:bg-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
               >
                 <X className="size-4" />
@@ -57,30 +76,49 @@ export default function LandingVideoModal({ video, onClose, onEnter }) {
             </div>
 
             <div className="flex min-h-0 flex-1 items-center justify-center bg-black">
-              <video
-                src={resolvedSrc}
-                autoPlay
-                controls
-                playsInline
-                className="max-h-[65dvh] w-full object-contain"
-              />
+              {isImage ? (
+                <img
+                  src={resolvedSrc}
+                  alt={video.alt || video.name || '4K Studio Creative'}
+                  className="max-h-[65dvh] w-full object-contain"
+                />
+              ) : (
+                <video
+                  src={resolvedSrc}
+                  poster={video.poster || undefined}
+                  autoPlay
+                  controls
+                  playsInline
+                  className="max-h-[65dvh] w-full object-contain"
+                />
+              )}
             </div>
 
             <div className="flex flex-col gap-2 border-t border-white/10 bg-[#0D0F15] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-[#A1A6B4] text-pretty">
-                Produced inside ZeroLens Studio.
+                {video.description || 'Produced inside ZeroLens Studio.'}
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose?.();
-                  onEnter?.();
-                }}
-                className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-2 text-xs font-bold text-[#08090C] transition-colors duration-150 hover:bg-[#C4F02E] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
-              >
-                <span>Start Creating</span>
-                <ArrowRight className="size-3.5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {video.sourceLink && /^https?:\/\//i.test(video.sourceLink) && (
+                  <a
+                    href={video.sourceLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-white/85 transition-colors hover:border-white/30 hover:text-white"
+                  >
+                    <span>View Post</span>
+                    <ExternalLink className="size-3.5" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={handlePrimaryAction}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-2 text-xs font-bold text-[#08090C] transition-colors duration-150 hover:bg-[#C4F02E] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                >
+                  <span>{isExternalCta ? 'Open Link' : 'Create Similar'}</span>
+                  <ArrowRight className="size-3.5" />
+                </button>
+              </div>
             </div>
           </motion.div>
         </motion.div>

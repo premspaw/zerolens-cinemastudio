@@ -8,6 +8,7 @@ import { Toast } from './components/common/Toast';
 import { useAppStore } from './store';
 import { hasPendingLandingDraftFlag, loadPendingLandingDraft } from './utils/landingDraftStorage';
 import { getAuthReturnTarget, clearAuthReturnTarget } from './utils/authRedirect';
+import { trackMetaPageView } from './utils/metaPixel';
 
 const ClaimFreeCreditsModal = lazyWithRetry(() => import('./components/common/ClaimFreeCreditsModal'));
 
@@ -354,6 +355,11 @@ function App() {
 
     if (currentPath !== expectedPath) {
       window.history.pushState({ tab: activeTab }, '', expectedPath);
+      const currentProfile = useAppStore.getState().userProfile;
+      trackMetaPageView({
+        email: currentProfile?.email,
+        externalId: currentProfile?.id,
+      });
     }
   }, [activeTab]);
 

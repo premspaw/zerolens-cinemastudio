@@ -129,6 +129,12 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
 
 const CATEGORIES = ["Trending", "3D Motion", "Character & Story", "Editorial & Minimal", "High Impact", "Generative"];
 
+// Module-level caches so reopening Templates or switching categories is instant
+let cachedTemplateCatalog: TemplateHouseItem[] | null = null;
+let cachedTemplateCatalogAt = 0;
+const CATALOG_STALE_MS = 60_000;
+const previewCodeCache = new Map<string, string>();
+
 export function TemplateHouseIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
     <svg
@@ -166,6 +172,7 @@ function TemplateDemoCard({
   item,
   isSelected,
   isAdmin,
+  scrollRootRef,
   onSelect,
   onDemoGenerated,
   onToggleTrending,
@@ -173,13 +180,17 @@ function TemplateDemoCard({
   item: TemplateHouseItem;
   isSelected: boolean;
   isAdmin: boolean;
+  scrollRootRef: React.RefObject<HTMLDivElement | null>;
   onSelect: () => void;
   onDemoGenerated: (id: FormatType | string) => void;
   onToggleTrending: () => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
-  const [isVisible, setIsVisible] = useState(false);
-  const [previewCode, setPreviewCode] = useState<string>("");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [hasEnteredView, setHasEnteredView] = useState(false);
+  const [isInView, setIsInView] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const [previewCode, setPreviewCode] = useState<string>(() => previewCodeCache.get(String(item.id)) || "");
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [renderingMp4, setRenderingMp4] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
@@ -187,27 +198,43 @@ function TemplateDemoCard({
   useEffect(() => {
     const el = cardRef.current;
     if (!el || typeof IntersectionObserver === "undefined") {
-      setIsVisible(true);
+      setHasEnteredView(true);
+      setIsInView(true);
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setIsVisible(true);
-          observer.disconnect();
-        }
+        const visible = entries.some((e) => e.isIntersecting);
+        setIsInView(visible);
+        if (visible) setHasEnteredView(true);
       },
-      { rootMargin: "160px" }
+      { root: scrollRootRef.current || null, rootMargin: "100px 0px" }
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [scrollRootRef]);
 
   const showStoredMp4 = (item.demoReady || Boolean(item.r2Url)) && !videoFailed;
   const resolvedVideoSrc = item.r2Url || getApiUrl(`${item.demoVideoUrl}?v=2`);
 
+  // Play video only while in viewport; pause immediately when scrolled off-screen
   useEffect(() => {
-    if (!isVisible || showStoredMp4 || previewCode) return;
+    const vid = videoRef.current;
+    if (!vid || !showStoredMp4 || !hasEnteredView) return;
+    if (isInView) {
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  }, [isInView, showStoredMp4, hasEnteredView, videoReady]);
+
+  useEffect(() => {
+    if (!hasEnteredView || showStoredMp4 || previewCode) return;
+    const cached = previewCodeCache.get(String(item.id));
+    if (cached) {
+      setPreviewCode(cached);
+      return;
+    }
     let cancelled = false;
     setLoadingPreview(true);
     fetch(getApiUrl(item.previewEndpoint))
@@ -215,14 +242,18 @@ function TemplateDemoCard({
       .then((json) => {
         if (!cancelled) {
           if (json?.data?.previewCode) {
-            setPreviewCode(String(json.data.previewCode));
+            const code = String(json.data.previewCode);
+            previewCodeCache.set(String(item.id), code);
+            setPreviewCode(code);
           } else if (item.id === "newsroom") {
+            previewCodeCache.set(String(item.id), NEWSROOM_INLINE_PREVIEW_CODE);
             setPreviewCode(NEWSROOM_INLINE_PREVIEW_CODE);
           }
         }
       })
       .catch(() => {
         if (!cancelled && item.id === "newsroom") {
+          previewCodeCache.set(String(item.id), NEWSROOM_INLINE_PREVIEW_CODE);
           setPreviewCode(NEWSROOM_INLINE_PREVIEW_CODE);
         }
       })
@@ -232,7 +263,7 @@ function TemplateDemoCard({
     return () => {
       cancelled = true;
     };
-  }, [isVisible, showStoredMp4, previewCode, item.previewEndpoint]);
+  }, [hasEnteredView, showStoredMp4, previewCode, item.id, item.previewEndpoint]);
 
   const srcDoc = useMemo(() => {
     if (!previewCode) return "";
@@ -284,29 +315,47 @@ function TemplateDemoCard({
       }`}
     >
       {/* 9:16 Auto-Looping 6s Demo Stage — title & Use This button overlaid directly on the video */}
-      <div className="relative w-full aspect-[9/16] rounded-[11px] sm:rounded-[14px] overflow-hidden border border-[#2A2E3D] bg-[#0A0B0E]">
+      <div
+        className="relative w-full aspect-[9/16] rounded-[11px] sm:rounded-[14px] overflow-hidden border border-[#2A2E3D] bg-[#0A0B0E]"
+        style={{ backgroundImage: item.swatch }}
+      >
         {showStoredMp4 ? (
-          <video
-            src={resolvedVideoSrc}
-            autoPlay
-            loop
-            muted
-            playsInline
-            onError={() => setVideoFailed(true)}
-            className="w-full h-full object-cover"
-          />
-        ) : srcDoc ? (
+          hasEnteredView ? (
+            <>
+              {!videoReady && (
+                <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 text-[#C0C2B8]">
+                  <Loader2 size={14} className="animate-spin text-[#D5FF40]" />
+                </div>
+              )}
+              <video
+                ref={videoRef}
+                src={resolvedVideoSrc}
+                preload="metadata"
+                loop
+                muted
+                playsInline
+                onLoadedData={() => setVideoReady(true)}
+                onError={() => setVideoFailed(true)}
+                className={`w-full h-full object-cover transition-opacity duration-200 ${videoReady ? "opacity-100" : "opacity-0"}`}
+              />
+            </>
+          ) : (
+            <div className="w-full h-full bg-black/45" />
+          )
+        ) : srcDoc && isInView ? (
           <iframe
             title={`${item.label} 6s demo preview`}
             srcDoc={srcDoc}
             sandbox="allow-scripts"
             className="w-full h-full border-0 pointer-events-none"
           />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 sm:gap-2 text-[#C0C2B8] p-2 text-center">
+        ) : loadingPreview ? (
+          <div className="w-full h-full bg-black/55 flex flex-col items-center justify-center gap-1.5 sm:gap-2 text-[#C0C2B8] p-2 text-center">
             <Loader2 size={16} className="animate-spin text-[#D5FF40]" />
             <span className="font-mono text-[9px] uppercase tracking-wider">Loading demo…</span>
           </div>
+        ) : (
+          <div className="w-full h-full bg-black/45" />
         )}
 
         {/* Top overlay pills */}
@@ -405,30 +454,52 @@ export default function TemplateHouseModal({
   const userProfile = useAppStore((s: any) => s.userProfile);
   const storeIsAdmin = useAppStore((s: any) => s.isAdmin);
   const isAdmin = Boolean(storeIsAdmin || userProfile?.email === "premspaw@gmail.com");
-  const [items, setItems] = useState<TemplateHouseItem[]>([]);
+  const [items, setItems] = useState<TemplateHouseItem[]>(() => cachedTemplateCatalog || []);
   const [loading, setLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [category, setCategory] = useState("Trending");
   const [searchQuery, setSearchQuery] = useState("");
   const [warmingAll, setWarmingAll] = useState(false);
+  const scrollRootRef = useRef<HTMLDivElement>(null);
 
-  const loadCatalog = async () => {
-    setLoading(true);
+  const loadCatalog = async (forceRefresh = false) => {
+    const hasFreshCache =
+      !forceRefresh &&
+      cachedTemplateCatalog &&
+      cachedTemplateCatalog.length > 0 &&
+      Date.now() - cachedTemplateCatalogAt < CATALOG_STALE_MS;
+
+    if (cachedTemplateCatalog && cachedTemplateCatalog.length > 0 && items.length === 0) {
+      setItems(cachedTemplateCatalog);
+    }
+    if (hasFreshCache) return;
+
+    if (!cachedTemplateCatalog || cachedTemplateCatalog.length === 0) {
+      setLoading(true);
+    }
     setCatalogError(null);
     try {
-      const res = await fetch(getApiUrl("/api/template-house"), { cache: "no-store" });
+      const res = await fetch(
+        getApiUrl("/api/template-house"),
+        forceRefresh ? { cache: "no-store" } : undefined
+      );
       const json = await res.json().catch(() => null);
       if (json?.success && Array.isArray(json.data?.templates)) {
         const serverList: TemplateHouseItem[] = json.data.templates;
         const hasNewsroom = serverList.some((t) => t.id === "newsroom");
-        setItems(hasNewsroom ? serverList : [NEWSROOM_CLIENT_FALLBACK_ITEM, ...serverList]);
-      } else {
+        const nextList = hasNewsroom ? serverList : [NEWSROOM_CLIENT_FALLBACK_ITEM, ...serverList];
+        cachedTemplateCatalog = nextList;
+        cachedTemplateCatalogAt = Date.now();
+        setItems(nextList);
+      } else if (!cachedTemplateCatalog) {
         setItems([NEWSROOM_CLIENT_FALLBACK_ITEM]);
         setCatalogError("Could not load full template catalog. Showing Newsroom Print.");
       }
     } catch {
-      setItems([NEWSROOM_CLIENT_FALLBACK_ITEM]);
-      setCatalogError("Could not reach template server. Showing Newsroom Print.");
+      if (!cachedTemplateCatalog) {
+        setItems([NEWSROOM_CLIENT_FALLBACK_ITEM]);
+        setCatalogError("Could not reach template server. Showing Newsroom Print.");
+      }
     } finally {
       setLoading(false);
     }
@@ -467,7 +538,11 @@ export default function TemplateHouseModal({
   });
 
   const handleToggleTrending = async (id: FormatType | string, next: boolean) => {
-    setItems((prev) => prev.map((p) => (p.id === id ? { ...p, trending: next } : p)));
+    setItems((prev) => {
+      const updated = prev.map((p) => (p.id === id ? { ...p, trending: next } : p));
+      cachedTemplateCatalog = updated;
+      return updated;
+    });
     try {
       const res = await fetch(getApiUrl(`/api/template-house/${id}/trending`), {
         method: "POST",
@@ -476,7 +551,11 @@ export default function TemplateHouseModal({
       });
       if (!res.ok) throw new Error("save failed");
     } catch {
-      setItems((prev) => prev.map((p) => (p.id === id ? { ...p, trending: !next } : p)));
+      setItems((prev) => {
+        const reverted = prev.map((p) => (p.id === id ? { ...p, trending: !next } : p));
+        cachedTemplateCatalog = reverted;
+        return reverted;
+      });
     }
   };
 
@@ -485,7 +564,7 @@ export default function TemplateHouseModal({
     setWarmingAll(true);
     try {
       await fetch(getApiUrl("/api/template-house/generate-all"), { method: "POST" });
-      await loadCatalog();
+      await loadCatalog(true);
     } catch {
       // ignore
     } finally {
@@ -579,7 +658,10 @@ export default function TemplateHouseModal({
         </div>
 
         {/* Visual Cards Grid — own scroll area + isolated stacking so videos/iframes can't overlap the filter bar */}
-        <div className="relative z-0 isolate flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 custom-scrollbar">
+        <div
+          ref={scrollRootRef}
+          className="relative z-0 isolate flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 custom-scrollbar"
+        >
           {loading && items.length === 0 ? (
             <div className="py-20 flex flex-col items-center justify-center gap-2 text-[#C0C2B8]">
               <Loader2 size={24} className="animate-spin text-[#D5FF40]" />
@@ -590,7 +672,7 @@ export default function TemplateHouseModal({
               <span className="font-mono text-xs text-rose-300">{catalogError}</span>
               <button
                 type="button"
-                onClick={loadCatalog}
+                onClick={() => loadCatalog(true)}
                 className="px-3.5 py-1.5 rounded-full bg-[#D5FF40] text-[#0A0B0E] font-mono text-xs font-bold cursor-pointer"
               >
                 Retry
@@ -603,15 +685,18 @@ export default function TemplateHouseModal({
                   key={item.id}
                   item={item}
                   isAdmin={isAdmin}
+                  scrollRootRef={scrollRootRef}
                   isSelected={selectedFormat === item.id || (Boolean(item.targetFormat) && selectedFormat === item.targetFormat && item.id === "motion3d")}
                   onSelect={() => {
                     onSelectTemplate((item.targetFormat || item.id) as FormatType, item.samplePrompt);
                     onClose();
                   }}
                   onDemoGenerated={(id) =>
-                    setItems((prev) =>
-                      prev.map((p) => (p.id === id ? { ...p, demoReady: true } : p))
-                    )
+                    setItems((prev) => {
+                      const updated = prev.map((p) => (p.id === id ? { ...p, demoReady: true } : p));
+                      cachedTemplateCatalog = updated;
+                      return updated;
+                    })
                   }
                   onToggleTrending={() => handleToggleTrending(item.id, !item.trending)}
                 />

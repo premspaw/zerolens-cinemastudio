@@ -388,18 +388,18 @@ export default function createRouter(deps) {
             );
             console.log(`[OMNI-I2V] Task: ${requestedTask || 'auto'} | CreditReason: ${req.body.creditReason || 'default'} | HasVideo: ${hasAnyVideo} | RefImages: ${(req.body.ref_images || req.body.refImages || []).length}`);
 
-            // Deduct credits: Gemini Omni 1.2 Flash billed per second (+30% margin @ ₹96/USD,
-            // accounting for $1.50/1M input + $9.00/1M text output + $12.00/1M video output)
+            // Deduct credits: Gemini Omni 1.2 Flash billed per second (@ ₹96/USD, $12.00/1M video output tokens)
+            // 360p/320p: +20% margin (2.7⚡/s), 720p: +20% margin (8⚡/s), 1080p: +30% margin (13⚡/s), 4K: +30% margin (27⚡/s)
             let requiredCredits = 10; // Default
             const modelLower = (model || '').toLowerCase();
             if (requestedTask === 'extend' || requestedTask === 'edit' || modelLower.includes('omni-flash') || modelLower.includes('flash') || modelLower.includes('omni')) {
-                let costPerSec = 9; // default 720p (₹6.77/s wholesale × 1.30 = ₹8.80/s → 9⚡/s)
+                let costPerSec = 8; // default 720p (₹6.67/s wholesale × 1.20 = ₹8.01/s → 8⚡/s)
                 if (validResolution === '4k') {
-                    costPerSec = 27; // ₹20.12/s wholesale × 1.30 = ₹26.15/s → 27⚡/s
+                    costPerSec = 27; // ₹20.02/s wholesale × 1.30 = ₹26.02/s → 27⚡/s
                 } else if (validResolution === '1080p') {
-                    costPerSec = 14; // ₹10.11/s wholesale × 1.30 = ₹13.14/s → 14⚡/s
+                    costPerSec = 13; // ₹10.01/s wholesale × 1.30 = ₹13.01/s → 13⚡/s
                 } else if (validResolution === '360p') {
-                    costPerSec = 3;  // ₹2.32/s wholesale × 1.30 = ₹3.02/s → 3⚡/s
+                    costPerSec = 2.7; // ₹2.22/s wholesale × 1.20 = ₹2.67/s → 2.7⚡/s
                 }
                 requiredCredits = Math.ceil(costPerSec * validDuration);
             }

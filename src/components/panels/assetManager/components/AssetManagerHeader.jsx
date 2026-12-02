@@ -1,82 +1,100 @@
 import React from 'react';
+import { ArrowLeft, Check } from 'lucide-react';
+import { useAppStore } from '../../../../store';
 
 export const AssetManagerHeader = ({
-    activeTab,
-    setActiveTab,
-    saveChanges,
-    isSaving,
-    status,
+  activeTab,
+  setActiveTab,
+  saveChanges,
+  isSaving,
+  status,
 }) => {
-    return (
-        <>
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 border-b border-white/10 pb-4 font-['Poppins']">
-                <div>
-                    <h2 className="text-3xl font-black bg-gradient-to-r from-[#D5FF40] to-purple-400 bg-clip-text text-transparent italic tracking-tighter uppercase">
-                        Landing Admin
-                    </h2>
-                    <div className="flex flex-wrap gap-3 mt-3">
-                        <button 
-                            onClick={() => setActiveTab('config')}
-                            className={`text-xs font-bold tracking-widest uppercase pb-1 border-b-2 transition-all ${activeTab === 'config' ? 'border-[#D5FF40] text-[#D5FF40]' : 'border-transparent text-[#C0C2B8] hover:text-white'}`}
-                        >
-                            Configuration
-                        </button>
-                        <button 
-                            onClick={() => setActiveTab('library')}
-                            className={`text-xs font-bold tracking-widest uppercase pb-1 border-b-2 transition-all ${activeTab === 'library' ? 'border-purple-500 text-purple-400' : 'border-transparent text-[#C0C2B8] hover:text-white'}`}
-                        >
-                            Asset Library (DB)
-                        </button>
-                        <button 
-                            onClick={() => setActiveTab('templates')}
-                            className={`text-xs font-bold tracking-widest uppercase pb-1 border-b-2 transition-all ${activeTab === 'templates' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-[#C0C2B8] hover:text-white'}`}
-                        >
-                            Scene Templates
-                        </button>
-                        <button 
-                            onClick={() => setActiveTab('hermes')}
-                            className={`text-xs font-bold tracking-widest uppercase pb-1 border-b-2 transition-all ${activeTab === 'hermes' ? 'border-blue-500 text-blue-400' : 'border-transparent text-[#C0C2B8] hover:text-white'}`}
-                        >
-                            Hermes Skills
-                        </button>
-                        <button 
-                            onClick={() => setActiveTab('hooks')}
-                            className={`text-xs font-bold tracking-widest uppercase pb-1 border-b-2 transition-all ${activeTab === 'hooks' ? 'border-orange-500 text-orange-400' : 'border-transparent text-[#C0C2B8] hover:text-white'}`}
-                        >
-                            Hooks (UGC)
-                        </button>
-                        <button 
-                            onClick={() => setActiveTab('sync')}
-                            className={`text-xs font-bold tracking-widest uppercase pb-1 border-b-2 transition-all ${activeTab === 'sync' ? 'border-[#D5FF40] text-[#D5FF40]' : 'border-transparent text-[#C0C2B8] hover:text-white'}`}
-                        >
-                            Sync KIE Video
-                        </button>
-                    </div>
-                </div>
-                {activeTab === 'config' && (
-                    <button
-                        onClick={saveChanges}
-                        disabled={isSaving}
-                        className={`px-6 py-2.5 rounded-full font-bold text-xs uppercase tracking-wider transition-all ${isSaving
-                            ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-                            : 'bg-[#D5FF40] text-black hover:scale-105 active:scale-95 shadow-lg shadow-[#D5FF40]/20'
-                            }`}
-                    >
-                        {isSaving ? 'Saving...' : 'Save Changes'}
-                    </button>
-                )}
+  const setGlobalTab = useAppStore((state) => state.setActiveTab);
+
+  const tabs = [
+    { id: 'lens', label: 'Lens Showcase', accent: 'border-[#D5FF40] text-[#D5FF40]' },
+    { id: 'config', label: 'Page Sections', accent: 'border-[#D5FF40] text-[#D5FF40]' },
+    { id: 'library', label: 'CDN Library', accent: 'border-purple-500 text-purple-400' },
+    { id: 'templates', label: 'Templates', accent: 'border-emerald-500 text-emerald-400' },
+    { id: 'hooks', label: 'Hooks (UGC)', accent: 'border-orange-500 text-orange-400' },
+    { id: 'hermes', label: 'Skills', accent: 'border-blue-500 text-blue-400' },
+    { id: 'sync', label: 'Sync KIE', accent: 'border-[#D5FF40] text-[#D5FF40]' },
+  ];
+
+  return (
+    <>
+      <div className="mb-4 border-b border-white/10 pb-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setGlobalTab?.('home')}
+              aria-label="Back to Dashboard"
+              className="inline-flex size-9 items-center justify-center rounded-xl border border-white/12 bg-white/[0.04] text-white/85 transition hover:border-[#D5FF40]/45 hover:text-[#D5FF40] cursor-pointer"
+            >
+              <ArrowLeft className="size-4" />
+            </button>
+            <div>
+              <h2
+                className="text-lg font-extrabold tracking-tight text-white sm:text-2xl"
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+              >
+                Dashboard &amp; Lens Admin
+              </h2>
+              <p className="text-[11px] text-[#9EA5B7]">
+                Mobile-ready creative uploader · Live CDN &amp; Google Video SEO
+              </p>
             </div>
+          </div>
 
-            {status.message && (
-                <div className={`mb-6 p-4 rounded-xl border font-['Poppins'] text-xs font-medium ${
-                    status.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/50 text-emerald-400' :
-                    status.type === 'error' ? 'bg-red-500/10 border-red-500/50 text-red-400' :
-                    'bg-[#D5FF40]/10 border-[#D5FF40]/50 text-[#D5FF40]'
-                }`}>
-                    {status.message}
-                </div>
-            )}
-        </>
-    );
+          {(activeTab === 'lens' || activeTab === 'config') && (
+            <button
+              type="button"
+              onClick={saveChanges}
+              disabled={isSaving}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+                isSaving
+                  ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
+                  : 'bg-[#D5FF40] text-[#08090C] hover:bg-[#c8f135] shadow-[0_0_20px_rgba(213,255,64,0.22)]'
+              }`}
+            >
+              <Check className="size-3.5" />
+              <span>{isSaving ? 'Publishing...' : 'Publish All'}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="mt-3 flex gap-3 overflow-x-auto pb-1 no-scrollbar">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={`shrink-0 border-b-2 pb-1.5 text-[11px] font-bold uppercase tracking-wider transition cursor-pointer ${
+                activeTab === t.id
+                  ? t.accent
+                  : 'border-transparent text-[#9EA5B7] hover:text-white'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {status.message && (
+        <div
+          className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+            status.type === 'success'
+              ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-300'
+              : status.type === 'error'
+                ? 'border-red-500/45 bg-red-500/10 text-red-300'
+                : 'border-[#D5FF40]/45 bg-[#D5FF40]/10 text-[#D5FF40]'
+          }`}
+        >
+          {status.message}
+        </div>
+      )}
+    </>
+  );
 };
-

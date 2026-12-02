@@ -6,6 +6,13 @@ import crypto from 'crypto';
 import rateLimit from 'express-rate-limit';
 import { fileURLToPath } from 'url';
 import { saveOwnedRecord } from '../utils/ownedRecord.js';
+import {
+    loadActiveLandingAssets,
+    setLandingAssetsCache,
+    invalidateLandingAssetsCache,
+    slugifySeoAssetName,
+    downloadShowcaseMediaFromLink,
+} from '../services/landingAssetsStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,16 +51,23 @@ export default function createRouter(deps) {
         const adminClient = supabaseAdmin || supabase;
         if (!adminClient) throw Object.assign(new Error('Database not configured'), { status: 503 });
 
+        const ownerEmail = String(process.env.ADMIN_OWNER_EMAIL || 'premspaw@gmail.com').trim().toLowerCase();
+        const userEmail = String(user.email || '').trim().toLowerCase();
+        if (userEmail && userEmail === ownerEmail) {
+            return user;
+        }
+
         const { data: profile, error } = await adminClient
             .from('profiles')
-            .select('role')
+            .select('role, email')
             .eq('id', user.id)
             .single();
 
-        if (error || profile?.role !== 'admin') {
-            throw Object.assign(new Error('Forbidden: Admin access required'), { status: 403 });
+        const profileEmail = String(profile?.email || '').trim().toLowerCase();
+        if (!error && (profile?.role === 'admin' || (profileEmail && profileEmail === ownerEmail))) {
+            return user;
         }
-        return user;
+        throw Object.assign(new Error('Forbidden: Admin access required'), { status: 403 });
     }
 
     // Admin Google API key status. Never return the secret to the browser.
@@ -1069,61 +1083,33 @@ export default function createRouter(deps) {
         }
     });
 
-    // Get Landing Page Assets Configuration (remains public for static site rendering)
+    // Get Landing Page Assets Configuration (Live Supabase first -> R2 backup -> Local fallback)
     router.get('/get-landing-assets', async (req, res) => {
-        const defaultAssets = {
-            heroBackground: "",
-            backgroundMusic: "",
-            pipelineDemo: "",
-            gallery: []
-        };
-
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         try {
-            try {
-                const landingMod = await import('../../src/config/landingAssets.js');
-                if (landingMod?.LANDING_ASSETS) {
-                    console.log("[SERVER] Loaded landing assets from local ES module (Priority 1).");
-                    return res.json(landingMod.LANDING_ASSETS);
-                }
-            } catch (fileErr) {
-                console.warn("[SERVER] Local config fetch failed:", fileErr.message);
-            }
-
-            if (supabase) {
-                try {
-                    const { data, error } = await supabase
-                        .from('app_settings')
-                        .select('setting_value')
-                        .eq('setting_key', 'landing_assets')
-                        .single();
-
-                    if (!error && data?.setting_value) {
-                        console.log("[SERVER] Fetched landing assets from Supabase (Priority 2).");
-                        return res.json(data.setting_value);
-                    }
-                } catch (supaErr) {
-                    console.warn("[SERVER] Supabase landing assets fetch exception:", supaErr.message);
-                }
-            }
-
-            return res.json(defaultAssets);
+            const activeAssets = await loadActiveLandingAssets({
+                supabase: supabaseAdmin || supabase,
+                storageService,
+            });
+            return res.json(activeAssets);
         } catch (error) {
             console.error('Final Landing Assets Catch:', error);
             if (!res.headersSent) {
-                return res.json(defaultAssets);
+                return res.json({ heroBackground: '', pipelineDemo: '', gallery: [] });
             }
         }
     });
 
-    // Update Landing Assets (secured: admin only)
+    // Update Landing Assets (secured: admin only — saves to Supabase + R2 backup + local fallback)
     router.post('/update-landing-assets', async (req, res) => {
         try {
             await requireAdmin(req);
             const { assets } = req.body;
-            if (!assets) throw new Error("No assets provided");
+            if (!assets || typeof assets !== 'object') throw new Error("No assets provided");
 
-            if (supabase) {
-                const { error: dbError } = await supabase
+            const dbClient = supabaseAdmin || supabase;
+            if (dbClient) {
+                const { error: dbError } = await dbClient
                     .from('app_settings')
                     .upsert({
                         setting_key: 'landing_assets',
@@ -1136,6 +1122,14 @@ export default function createRouter(deps) {
                     throw new Error(`Supabase update failed: ${dbError.message}`);
                 }
                 console.log("[SERVER] Updated landing assets in Supabase.");
+            }
+
+            if (storageService?.writeToR2) {
+                try {
+                    await storageService.writeToR2('landing/config.json', JSON.stringify(assets, null, 2), 'application/json', 'no-store');
+                } catch (r2Err) {
+                    console.warn("[SERVER] R2 landing/config.json backup skipped:", r2Err.message);
+                }
             }
 
             const filePath = path.join(__dirname, '..', '..', 'src', 'config', 'landingAssets.js');
@@ -1155,7 +1149,10 @@ export default function createRouter(deps) {
                 console.warn("[SERVER] Local file update failed (likely read-only FS):", fsErr.message);
             }
 
-            res.json({ success: true, message: 'Landing assets updated successfully (Supabase + Local)' });
+            invalidateLandingAssetsCache();
+            setLandingAssetsCache(assets);
+
+            res.json({ success: true, message: 'Dashboard creatives published live!', assets });
         } catch (error) {
             console.error('Update Landing Assets Error:', error);
             res.status(error.status || 500).json({ error: error.message });
@@ -1170,19 +1167,21 @@ export default function createRouter(deps) {
                 return res.json({ assets: [] });
             }
 
-            const folders = ['videos/', 'generated/', 'refs/'];
+            const folders = ['landing/', 'videos/', 'generated/', 'refs/'];
             const allAssets = [];
 
             for (const folder of folders) {
                 const items = await storageService.listAssetsGCS(folder).catch(() => []);
-                const files = (items || []).map(file => ({
-                    id: file.id || file.name,
-                    name: file.name,
-                    url: file.url,
-                    type: String(file.name).match(/\.(mp4|webm|mov)$/i) ? 'video' : 'image',
-                    size: file.size || 0,
-                    created_at: file.date || null
-                }));
+                const files = (items || [])
+                    .filter((file) => !String(file.name || '').endsWith('.json'))
+                    .map(file => ({
+                        id: file.id || file.name,
+                        name: file.name,
+                        url: file.url,
+                        type: String(file.name).match(/\.(mp4|webm|mov)$/i) ? 'video' : 'image',
+                        size: file.size || 0,
+                        created_at: file.date || null
+                    }));
                 allAssets.push(...files);
             }
 
@@ -1703,25 +1702,120 @@ The response MUST be a JSON object with the following fields:
         }
     });
 
-    // Upload Landing Assets (New Route, secures files uploads via admin panel)
+    // Direct R2 presigned upload URL for large mobile videos (bypasses Cloud Run 32 MiB JSON limit)
+    router.post('/landing-assets-upload-url', async (req, res) => {
+        try {
+            await requireAdmin(req);
+            const { fileName, category = 'reels', contentType = 'video/mp4', seoTitle = '' } = req.body || {};
+            const safeCat = slugifySeoAssetName(category, 'reels');
+            const slug = slugifySeoAssetName(seoTitle || fileName, 'zerolens-creative');
+            const extMatch = String(fileName || '').match(/\.([a-z0-9]{2,5})$/i);
+            const rawExt = (extMatch?.[1] || (String(contentType).startsWith('image/') ? 'webp' : 'mp4')).toLowerCase();
+            const ext = ['mp4', 'webm', 'mov', 'jpg', 'jpeg', 'png', 'webp'].includes(rawExt) ? rawExt : 'mp4';
+            const key = `landing/${safeCat}/${slug}-${Date.now().toString(36)}.${ext}`;
+
+            if (typeof storageService?.createPublicR2UploadUrl !== 'function') {
+                return res.json({ directSupported: false });
+            }
+            const signed = await storageService.createPublicR2UploadUrl({ key, contentType });
+            if (!signed?.uploadUrl) {
+                return res.json({ directSupported: false });
+            }
+            return res.json({
+                success: true,
+                directSupported: true,
+                uploadUrl: signed.uploadUrl,
+                publicUrl: signed.publicUrl,
+                key: signed.key,
+            });
+        } catch (err) {
+            console.error('[Landing Admin] Signed upload URL error:', err);
+            return res.status(err.status || 500).json({ error: err.message });
+        }
+    });
+
+    // Import Creative from Link (Instagram Reel, Shorts, TikTok, or direct MP4/Image link) -> Re-hosts on ZeroLens CDN for fast playback + SEO
+    router.post('/landing-assets-import-link', async (req, res) => {
+        try {
+            await requireAdmin(req);
+            const { url, category = 'reels', title = '' } = req.body || {};
+            if (!url || typeof url !== 'string') {
+                return res.status(400).json({ error: 'Paste a valid video, image, or Instagram Reel link.' });
+            }
+
+            const downloaded = await downloadShowcaseMediaFromLink(url);
+            const safeCat = slugifySeoAssetName(category, 'reels');
+            const finalTitle = String(title || downloaded.title || '').trim();
+            const slug = slugifySeoAssetName(finalTitle || category, 'zerolens-reel');
+            const ext = downloaded.mediaType === 'image'
+                ? (downloaded.mimeType.includes('webp') ? 'webp' : downloaded.mimeType.includes('png') ? 'png' : 'jpg')
+                : (downloaded.mimeType.includes('webm') ? 'webm' : 'mp4');
+            const stamp = Date.now().toString(36);
+            const filePath = `landing/${safeCat}/${slug}-${stamp}.${ext}`;
+
+            const publicUrl = await storageService.uploadToGCS(downloaded.buffer, filePath, downloaded.mimeType, BUCKET_NAME);
+
+            let posterUrl = null;
+            if (downloaded.posterBuffer && downloaded.posterMime) {
+                const pExt = downloaded.posterMime.includes('webp') ? 'webp' : downloaded.posterMime.includes('png') ? 'png' : 'jpg';
+                const posterPath = `landing/${safeCat}/${slug}-${stamp}-poster.${pExt}`;
+                try {
+                    posterUrl = await storageService.uploadToGCS(downloaded.posterBuffer, posterPath, downloaded.posterMime, BUCKET_NAME);
+                } catch (pErr) {
+                    console.warn('[Landing Admin] Poster upload skipped:', pErr.message);
+                }
+            }
+
+            const dbClient = supabaseAdmin || supabase;
+            if (dbClient) {
+                try {
+                    await dbClient.from('assets').insert([{
+                        name: finalTitle || `${slug}.${ext}`,
+                        type: downloaded.mediaType,
+                        url: publicUrl,
+                        user_id: 'landing_assets',
+                        created_at: new Date().toISOString()
+                    }]);
+                } catch {
+                    // optional audit record
+                }
+            }
+
+            return res.json({
+                success: true,
+                url: publicUrl,
+                poster: posterUrl,
+                mediaType: downloaded.mediaType,
+                suggestedTitle: finalTitle,
+                suggestedDescription: downloaded.description || '',
+                sourceLink: url.trim(),
+            });
+        } catch (err) {
+            console.error('[Landing Admin] Link import error:', err);
+            return res.status(err.status || 500).json({ error: err.message });
+        }
+    });
+
+    // Upload Landing Assets (New Route, secures files uploads via admin panel with SEO-clean filenames)
     router.post('/landing-assets-upload', async (req, res) => {
         try {
             await requireAdmin(req);
-            const { fileName, category, type, base64 } = req.body;
+            const { fileName, category, type, base64, seoTitle } = req.body;
             if (!base64) {
                 return res.status(400).json({ error: 'No file data provided' });
             }
 
             // Extract base64 details
             let buffer;
-            let mimeType = type === 'video' ? 'video/mp4' : 'image/png';
-            let ext = type === 'video' ? 'mp4' : 'png';
+            let mimeType = type === 'video' ? 'video/mp4' : 'image/jpeg';
+            let ext = type === 'video' ? 'mp4' : 'jpg';
 
             if (base64.startsWith('data:')) {
                 const match = base64.match(/^data:([^;]+);base64,(.+)$/);
                 if (match) {
                     mimeType = match[1];
-                    ext = mimeType.split('/')[1] || ext;
+                    const sub = (mimeType.split('/')[1] || '').toLowerCase();
+                    ext = sub === 'quicktime' ? 'mov' : sub === 'jpeg' ? 'jpg' : (sub || ext);
                     buffer = Buffer.from(match[2], 'base64');
                 } else {
                     buffer = Buffer.from(base64, 'base64');
@@ -1730,8 +1824,10 @@ The response MUST be a JSON object with the following fields:
                 buffer = Buffer.from(base64, 'base64');
             }
 
-            const timestamp = Date.now();
-            const filePath = `landing/assets/uploaded_${timestamp}.${ext}`;
+            const safeCat = slugifySeoAssetName(category || 'gallery', 'gallery');
+            const slug = slugifySeoAssetName(seoTitle || fileName, 'zerolens-creative');
+            const stamp = Date.now().toString(36);
+            const filePath = `landing/${safeCat}/${slug}-${stamp}.${ext}`;
 
             console.log(`[Landing Admin] Uploading asset: ${filePath} (${mimeType})`);
             const publicUrl = await storageService.uploadToGCS(buffer, filePath, mimeType, BUCKET_NAME);
@@ -1741,8 +1837,8 @@ The response MUST be a JSON object with the following fields:
             if (dbClient) {
                 try {
                     await dbClient.from('assets').insert([{
-                        name: fileName || `landing_${timestamp}.${ext}`,
-                        type: type || 'image',
+                        name: fileName || `${slug}.${ext}`,
+                        type: type || (mimeType.startsWith('video/') ? 'video' : 'image'),
                         url: publicUrl,
                         user_id: 'landing_assets',
                         created_at: new Date().toISOString()

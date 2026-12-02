@@ -910,7 +910,7 @@ export function createStylesProductionActions(ctxRef) {
             }
             videoUrl = candidateUrl;
             const resLower = String(activeResolution).toLowerCase();
-            const fallbackRate = resLower === '1080p' ? 14 : (resLower === '360p' || resLower === '320p') ? 3 : 9;
+            const fallbackRate = resLower === '1080p' ? 13 : (resLower === '360p' || resLower === '320p') ? 2.7 : 8;
             segmentCredits = Number(data.creditsCharged) || Math.ceil(fallbackRate * segmentPlan.duration);
             refreshShorts?.();
             break;

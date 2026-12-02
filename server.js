@@ -58,6 +58,7 @@ import {
     prefersMarkdown
 } from './server/http/markdownNegotiation.js';
 import { NOINDEX_ROUTES, injectRouteSeoMeta, generateDynamicSitemapXml } from './server/lib/seoRouteMeta.js';
+import { loadActiveLandingAssets } from './server/services/landingAssetsStore.js';
 import { resolveUpgradedTier } from './server/lib/planTiers.js';
 import { discoveryLinkMiddleware, handleApiCatalogRequest } from './server/http/apiCatalog.js';
 import { handleAuthMdRequest } from './server/http/authMd.js';
@@ -187,6 +188,8 @@ import { Storage } from '@google-cloud/storage';
 import crypto from 'crypto'; // For Razorpay webhook HMAC-SHA256 verification
 import { sendPaymentSuccessEmail, sendWelcomeEmail } from './server/services/emailService.js';
 import { createWelcomeEmailHandler } from './server/services/welcomeEmailHandler.js';
+import { sendMetaCapiEvent } from './server/services/metaCapiService.js';
+import { createMetaCapiRouter } from './server/routes/metaCapiRoutes.js';
 
 // ─────────────────────────────────────────────────────────────
 // VERTEX AI & GCS AUTH via Service Account
@@ -837,11 +840,15 @@ app.use((req, res, next) => {
     next();
 });
 
-// Dynamic XML sitemap generated from canonical SEO routes + industry/legal pages
-app.get('/sitemap.xml', (req, res) => {
+// Dynamic XML sitemap + Google Video Sitemap generated from canonical SEO routes + live Lens showcase videos
+app.get('/sitemap.xml', async (req, res) => {
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    return res.send(generateDynamicSitemapXml());
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    const activeAssets = await loadActiveLandingAssets({
+        supabase: supabaseAdmin || supabase,
+        storageService,
+    }).catch(() => null);
+    return res.send(generateDynamicSitemapXml(activeAssets));
 });
 
 // IndexNow ownership verification key file (Option 1: root /{key}.txt)
@@ -1796,6 +1803,30 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
                             transactionId: transaction_id
                         }).catch(e => console.error('[RAZORPAY_EMAIL] Failed to send payment confirmation email:', e));
                     }
+
+                    // Server-side Meta Conversions API (Purchase event deduplicated via Razorpay transaction_id)
+                    const [firstName, ...restName] = String(webhookResult?.profile?.full_name || '').trim().split(/\s+/);
+                    sendMetaCapiEvent({
+                        eventName: 'Purchase',
+                        eventId: `razorpay_${transaction_id}`,
+                        eventSourceUrl: `${APP_ORIGIN}/pricing`,
+                        actionSource: 'website',
+                        userData: {
+                            email: recipientEmail,
+                            phone: payment.contact || webhookResult?.profile?.phone,
+                            firstName: firstName || undefined,
+                            lastName: restName.join(' ') || undefined,
+                            externalId: userId,
+                        },
+                        customData: {
+                            value: amount_in_rs,
+                            currency: String(payment.currency || 'INR').toUpperCase(),
+                            content_name: planName,
+                            content_type: 'product',
+                            content_ids: [String(targetTier || planName)],
+                            num_items: 1,
+                        },
+                    }).catch(e => console.warn('[META_CAPI] Purchase dispatch failed:', e?.message || e));
                 }
             } else {
                 console.warn(`[RAZORPAY_WEBHOOK] Payment received (${transaction_id}) but could not match any user_id or email (${customerEmail})`);
@@ -1836,9 +1867,9 @@ app.get('/.well-known/openai-apps-challenge', (req, res) => {
     res.send('ft2QfXJHHo2eTq7c4RbGnsTyHNZpEkQ3vCTpU_IEr1A');
 });
 
-// Shared SPA HTML renderer so '/' and all app tabs receive route SEO meta, runtime env,
+// Shared SPA HTML renderer so '/' and all app tabs receive route SEO meta, VideoObject JSON-LD, runtime env,
 // and route-scoped preloads (landing hero poster is preloaded only on '/').
-function sendSpaIndexHtml(res, routePath) {
+async function sendSpaIndexHtml(res, routePath) {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     const indexPath = path.join(__dirname, 'dist', 'index.html');
     if (!fs.existsSync(indexPath)) {
@@ -1848,8 +1879,14 @@ function sendSpaIndexHtml(res, routePath) {
         if (NOINDEX_ROUTES.has(routePath)) {
             res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         }
+        const activeAssets = NOINDEX_ROUTES.has(routePath)
+            ? null
+            : await loadActiveLandingAssets({
+                  supabase: supabaseAdmin || supabase,
+                  storageService,
+              }).catch(() => null);
         let html = fs.readFileSync(indexPath, 'utf8');
-        html = injectRouteSeoMeta(html, routePath);
+        html = injectRouteSeoMeta(html, routePath, activeAssets);
         const envScript = `<script>window.__ENV__=${JSON.stringify({
             VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
             VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '',
@@ -1864,7 +1901,7 @@ function sendSpaIndexHtml(res, routePath) {
     }
 }
 
-app.get(['/', '/index.html'], (req, res) => sendSpaIndexHtml(res, '/'));
+app.get(['/', '/index.html'], (req, res) => { void sendSpaIndexHtml(res, '/'); });
 
 // Production static serving. Apply cache policy at the FIRST static handler.
 app.use(express.static(path.join(__dirname, 'dist'), staticAssetOptions(path.join(__dirname, 'dist'))));
@@ -2151,6 +2188,9 @@ app.use('/api/pipeline-b', createPipelineBRouter(deps));
 // ── PRISM Agent Sandbox Lab (Isolated from Pipeline B & C) ───────────────────
 app.use('/api/prism-agent', createPrismRouter(deps));
 
+// ── Meta Conversions API (CAPI) ─────────────────────────────────────────────
+app.use('/api/meta', createMetaCapiRouter());
+
 // ── Health & Queue Diagnostics (Railway + 100-User Monitoring) ───────────────
 app.get('/api/health', (req, res) => {
     res.json({
@@ -2220,7 +2260,7 @@ app.get(/^\/(?!api).*/, (req, res) => {
         return res.send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | ZeroLens</title></head><body><main><h1>Page not found</h1><p>The page you requested does not exist.</p><p><a href="/">Go to ZeroLens home</a></p></main></body></html>');
     }
     
-    return sendSpaIndexHtml(res, routePath);
+    void sendSpaIndexHtml(res, routePath);
 });
 
 // Global Express error handler — cleanly swallows client-aborted uploads/fetches

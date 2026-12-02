@@ -10,6 +10,7 @@ import BrandLogo from '../common/BrandLogo';
 import { useAppStore } from '../../store';
 import { hasPendingLandingDraftFlag } from '../../utils/landingDraftStorage';
 import { getAuthReturnTarget, clearAuthReturnTarget } from '../../utils/authRedirect';
+import { trackMetaEvent } from '../../utils/metaPixel';
 
 // ─── DESIGN TOKENS ────────────────────────────────────────────
 const T = {
@@ -246,9 +247,19 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                 if (data?.user && !data.user.identities?.length) {
                     setError('An account with this email already exists.');
                 } else if (data?.session) {
+                    trackMetaEvent(
+                        'CompleteRegistration',
+                        { status: 'confirmed', content_name: 'ZeroLens Account' },
+                        { userData: { email, externalId: data.user?.id, firstName: fullName.split(/\s+/)[0] } }
+                    );
                     await ensureProfile(data.user);
                     onAuthSuccess(data.user);
                 } else {
+                    trackMetaEvent(
+                        'CompleteRegistration',
+                        { status: 'pending_email', content_name: 'ZeroLens Account' },
+                        { userData: { email, externalId: data?.user?.id, firstName: fullName.split(/\s+/)[0] } }
+                    );
                     setSuccess('Account created! Check your email for a confirmation link.');
                     setIsLogin(true);
                     setPassword('');

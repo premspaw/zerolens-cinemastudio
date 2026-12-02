@@ -7,7 +7,7 @@
 #   - --cpu=4 --memory=16Gi       (minimum required for L4)
 
 param(
-  [string]$ProjectId = "new-zerolens-api",
+  [string]$ProjectId = "zerolensai",
   [string]$Region = "us-central1",
   [string]$ServiceName = "zerolens-gpu-worker",
   [string]$RepoName = "zerolens-repo",

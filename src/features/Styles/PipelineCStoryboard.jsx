@@ -137,7 +137,7 @@ export default function PipelineCStoryboard({
   const planShorts = Number(workspace.planCostBreakdown?.shortsDeducted || 0);
   const imageShorts = generatedImagesCount * 1;
   const resNorm = String(workspace.resolution || '720p').toLowerCase();
-  const videoRatePerSec = resNorm === '1080p' ? 14 : (resNorm === '360p' || resNorm === '320p') ? 3 : 9;
+  const videoRatePerSec = resNorm === '1080p' ? 13 : (resNorm === '360p' || resNorm === '320p') ? 2.7 : 8;
   const videoShorts = countedVideos.reduce(
     (sum, a) => sum + (Number(a.creditsCharged) > 0 ? Number(a.creditsCharged) : Math.ceil(videoRatePerSec * Math.max(0, Number(a.duration) || 0))),
     0

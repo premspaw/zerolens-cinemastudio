@@ -1,6 +1,6 @@
 const BASE_URL = 'https://zerolens.in';
 
-export const NOINDEX_ROUTES = new Set(['/auth', '/settings', '/assets', '/mobile-record', '/app', '/forge']);
+export const NOINDEX_ROUTES = new Set(['/admin', '/auth', '/settings', '/assets', '/mobile-record', '/app', '/forge']);
 
 export const SEO_ROUTE_META = {
   '/': {
@@ -279,21 +279,118 @@ function escapeHtmlText(str = '') {
     .replace(/>/g, '&gt;');
 }
 
-function buildSsrFallbackHtml(routePath, meta) {
+const SHOWCASE_ASSET_POOLS = [
+  { key: 'viralReelsAssets', category: 'Viral Short Reel', route: '/edits' },
+  { key: 'ugcAssets', category: 'My Ad · UGC', route: '/ugc' },
+  { key: 'microDramaAssets', category: 'Micro Drama', route: '/cinematic-studio' },
+  { key: 'marketingAssets', category: 'Marketing', route: '/marketing' },
+  { key: 'trendingAssets', category: 'Trending', route: '/templates' },
+  { key: 'creativeAssets', category: '4K Creatives', route: '/image' },
+  { key: 'cinemaAssets', category: 'Cinema Studio', route: '/cinematic-studio' },
+  { key: 'gallery', category: 'Studio Showcase', route: '/' },
+];
+
+const STATIC_POSTER_FALLBACKS = new Map([
+  ['https://cdn.zerolens.in/landing-assets/IMG_5525.MP4', `${BASE_URL}/media/landing/brand-story-poster.webp`],
+  ['https://cdn.zerolens.in/landing/assets/uploaded_1783622383095.mp4', `${BASE_URL}/media/landing/skin-care-poster.webp`],
+  ['https://cdn.zerolens.in/landing/assets/uploaded_1783622460440.mp4', `${BASE_URL}/media/landing/gallery-0-poster.webp`],
+  ['https://cdn.zerolens.in/landing/assets/uploaded_1783622487836.mp4', `${BASE_URL}/media/landing/gallery-1-poster.webp`],
+  ['https://cdn.zerolens.in/landing/assets/uploaded_1783622589711.mp4', `${BASE_URL}/media/landing/gallery-2-poster.webp`],
+  ['https://cdn.zerolens.in/landing/assets/uploaded_1783860814681.mp4', `${BASE_URL}/media/landing/gallery-3-poster.webp`],
+  ['https://cdn.zerolens.in/landing/assets/uploaded_1783860851501.mp4', `${BASE_URL}/media/landing/gallery-4-poster.webp`],
+  ['https://cdn.zerolens.in/landing/assets/uploaded_1783860835485.mp4', `${BASE_URL}/media/landing/gallery-5-poster.webp`],
+  ['https://cdn.zerolens.in/landing/assets/uploaded_1783876275036.mp4', `${BASE_URL}/media/landing/gallery-6-poster.webp`],
+  ['https://cdn.zerolens.in/landing/assets/uploaded_1783879817633.mp4', `${BASE_URL}/media/landing/gallery-7-poster.webp`],
+]);
+
+function toAbsoluteSeoUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+  if (/^https?:\/\//i.test(clean)) return clean;
+  return `${BASE_URL}${clean.startsWith('/') ? '' : '/'}${clean}`;
+}
+
+export function extractSeoShowcaseVideos(landingAssets) {
+  if (!landingAssets || typeof landingAssets !== 'object') return [];
+  const seen = new Set();
+  const videos = [];
+
+  for (const pool of SHOWCASE_ASSET_POOLS) {
+    const items = Array.isArray(landingAssets[pool.key]) ? landingAssets[pool.key] : [];
+    for (const item of items) {
+      const rawSrc = String(item?.src || '').trim();
+      if (!rawSrc || seen.has(rawSrc)) continue;
+      const cleanPath = rawSrc.split('?')[0].toLowerCase();
+      if (item?.mediaType === 'image' || /\.(jpg|jpeg|png|webp|avif|gif)$/.test(cleanPath)) continue;
+      // Skip legacy broken suffix URLs from XML sitemaps unless valid video URL
+      if (cleanPath.endsWith('.mp4_')) continue;
+
+      seen.add(rawSrc);
+      const contentUrl = toAbsoluteSeoUrl(rawSrc);
+      const thumbnailUrl =
+        toAbsoluteSeoUrl(item?.poster || item?.thumbnail) ||
+        STATIC_POSTER_FALLBACKS.get(rawSrc) ||
+        `${BASE_URL}/og-image.jpg`;
+      const name = String(item?.name || `${pool.category} AI Video`).trim();
+      const description =
+        String(item?.description || '').trim() ||
+        `${name} — ${pool.category} generated inside ZeroLens AI Video Studio.`;
+      const uploadDate =
+        /^\d{4}-\d{2}-\d{2}/.test(String(item?.uploadedAt || ''))
+          ? `${String(item.uploadedAt).slice(0, 10)}T00:00:00+05:30`
+          : '2026-04-01T00:00:00+05:30';
+      const targetRoute = String(item?.ctaUrl || pool.route || '/').startsWith('/')
+        ? String(item?.ctaUrl || pool.route || '/')
+        : pool.route;
+
+      videos.push({
+        name,
+        description,
+        contentUrl,
+        thumbnailUrl,
+        uploadDate,
+        category: pool.category,
+        route: targetRoute,
+      });
+    }
+  }
+  return videos;
+}
+
+function buildSsrFallbackHtml(routePath, meta, showcaseVideos = []) {
   const bullets = (meta.highlights || [])
     .map((h) => `<li>${escapeHtmlText(h)}</li>`)
     .join('');
+
+  const videoCardsHtml =
+    routePath === '/' && showcaseVideos.length > 0
+      ? `<section aria-label="ZeroLens Showcase Videos" style="margin:2rem 0">` +
+        `<h2 style="font-size:1.35rem;margin-bottom:.75rem;color:#fff">Featured AI Reels, Micro Dramas &amp; Commercials</h2>` +
+        `<ul style="padding-left:1.25rem;color:#d4d4d4">` +
+        showcaseVideos
+          .slice(0, 12)
+          .map(
+            (v) =>
+              `<li><a href="${escapeHtmlAttr(v.route)}" style="color:#c8f135">${escapeHtmlText(v.name)}</a> (${escapeHtmlText(v.category)}) — ${escapeHtmlText(v.description)}</li>`
+          )
+          .join('') +
+        `</ul></section>`
+      : '';
+
   return (
     `<main data-ssr-shell="true" style="max-width:960px;margin:0 auto;padding:10vh 24px 64px;color:#f5f5f5;font-family:Inter,Arial,sans-serif;line-height:1.65">` +
     `<p style="color:#c8f135;font-size:.8rem;letter-spacing:.18em;text-transform:uppercase">ZeroLens · AI Video Creation Studio</p>` +
     `<h1 style="max-width:820px;font-size:clamp(2.2rem,6vw,4.5rem);line-height:1.05;margin:1rem 0">${escapeHtmlText(meta.h1 || meta.title)}</h1>` +
     `<p style="max-width:680px;color:#c7c7c7;font-size:1.1rem">${escapeHtmlText(meta.description)}</p>` +
     (bullets ? `<ul style="margin:1.5rem 0;padding-left:1.25rem;color:#d4d4d4">${bullets}</ul>` : '') +
+    videoCardsHtml +
     `<nav aria-label="ZeroLens Studios" style="display:flex;flex-wrap:wrap;gap:1rem;margin:2rem 0">` +
-    `<a href="/cinematic-studio" style="color:#c8f135">AI Cinema Studio</a>` +
+    `<a href="/cinematic-studio" style="color:#c8f135">AI Cinema &amp; Micro Drama Studio</a>` +
     `<a href="/ugc" style="color:#c8f135">UGC Video Ads</a>` +
     `<a href="/ads-studio" style="color:#c8f135">Product Commercials</a>` +
     `<a href="/edits" style="color:#c8f135">AI Reel Editor</a>` +
+    `<a href="/marketing" style="color:#c8f135">Marketing Studio</a>` +
+    `<a href="/templates" style="color:#c8f135">Trending Templates</a>` +
     `<a href="/ai-influencer" style="color:#c8f135">AI Influencer</a>` +
     `<a href="/pricing" style="color:#c8f135">Pricing</a>` +
     `<a href="/blog" style="color:#c8f135">Blog</a>` +
@@ -307,9 +404,11 @@ function buildSsrFallbackHtml(routePath, meta) {
   );
 }
 
-export function injectRouteSeoMeta(html, routePath) {
+export function injectRouteSeoMeta(html, routePath, landingAssets = null) {
   const meta = SEO_ROUTE_META[routePath];
   if (!meta) return html;
+
+  const showcaseVideos = extractSeoShowcaseVideos(landingAssets);
 
   const safeTitle = escapeHtmlText(meta.title);
   const safeAttrTitle = escapeHtmlAttr(meta.title);
@@ -335,6 +434,42 @@ export function injectRouteSeoMeta(html, routePath) {
     );
   }
 
+  // Inject VideoObject ItemList structured data so Google Video Search indexes all uploaded Lens videos
+  const matchingVideos =
+    routePath === '/'
+      ? showcaseVideos.slice(0, 18)
+      : showcaseVideos.filter((v) => v.route === routePath).slice(0, 12);
+
+  if (matchingVideos.length > 0) {
+    const videoListLd = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      name: `ZeroLens ${meta.h1 || 'AI Video'} Showcase`,
+      itemListElement: matchingVideos.map((v, idx) => ({
+        '@type': 'ListItem',
+        position: idx + 1,
+        item: {
+          '@type': 'VideoObject',
+          name: v.name,
+          description: v.description,
+          thumbnailUrl: [v.thumbnailUrl],
+          contentUrl: v.contentUrl,
+          uploadDate: v.uploadDate,
+          genre: v.category,
+          publisher: {
+            '@type': 'Organization',
+            name: 'ZeroLens',
+            logo: {
+              '@type': 'ImageObject',
+              url: `${BASE_URL}/zerolens-icon-512.png`,
+            },
+          },
+        },
+      })),
+    });
+    out = out.replace('</head>', `<script type="application/ld+json">${videoListLd}</script></head>`);
+  }
+
   // Inject route-specific BreadcrumbList JSON-LD for sub-routes
   if (routePath !== '/') {
     const breadcrumbLd = JSON.stringify({
@@ -349,13 +484,40 @@ export function injectRouteSeoMeta(html, routePath) {
   }
 
   // Pre-render semantic HTML inside <div id="root"> so crawlers read full HTML immediately before JS hydrates
-  const ssrHtml = buildSsrFallbackHtml(routePath, meta);
+  const ssrHtml = buildSsrFallbackHtml(routePath, meta, showcaseVideos);
   out = out.replace('<div id="root"></div>', `<div id="root">${ssrHtml}</div>`);
   return out;
 }
 
-export function generateDynamicSitemapXml() {
+function escapeXml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export function generateDynamicSitemapXml(landingAssets = null) {
   const lastmod = new Date().toISOString().slice(0, 10);
+  const showcaseVideos = extractSeoShowcaseVideos(landingAssets);
+
+  const videosByLoc = new Map();
+  for (const v of showcaseVideos) {
+    const homeLoc = `${BASE_URL}/`;
+    if (!videosByLoc.has(homeLoc)) videosByLoc.set(homeLoc, []);
+    if (videosByLoc.get(homeLoc).length < 25) {
+      videosByLoc.get(homeLoc).push(v);
+    }
+    if (v.route && v.route !== '/' && SEO_ROUTE_META[v.route]) {
+      const subLoc = SEO_ROUTE_META[v.route].canonical;
+      if (!videosByLoc.has(subLoc)) videosByLoc.set(subLoc, []);
+      if (videosByLoc.get(subLoc).length < 15) {
+        videosByLoc.get(subLoc).push(v);
+      }
+    }
+  }
+
   const routeEntries = Object.values(SEO_ROUTE_META).map((m) => ({
     loc: m.canonical,
     priority: m.priority || '0.8',
@@ -363,10 +525,31 @@ export function generateDynamicSitemapXml() {
   }));
   const allEntries = [...routeEntries, ...EXTRA_SITEMAP_URLS];
   const body = allEntries
-    .map(
-      (u) =>
-        `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
-    )
+    .map((u) => {
+      const pageVideos = videosByLoc.get(u.loc) || [];
+      const videoXml = pageVideos
+        .map(
+          (v) =>
+            `    <video:video>\n` +
+            `      <video:thumbnail_loc>${escapeXml(v.thumbnailUrl)}</video:thumbnail_loc>\n` +
+            `      <video:title>${escapeXml(v.name)}</video:title>\n` +
+            `      <video:description>${escapeXml(v.description)}</video:description>\n` +
+            `      <video:content_loc>${escapeXml(v.contentUrl)}</video:content_loc>\n` +
+            `      <video:publication_date>${escapeXml(v.uploadDate)}</video:publication_date>\n` +
+            `      <video:family_friendly>yes</video:family_friendly>\n` +
+            `    </video:video>`
+        )
+        .join('\n');
+      return (
+        `  <url>\n` +
+        `    <loc>${u.loc}</loc>\n` +
+        `    <lastmod>${lastmod}</lastmod>\n` +
+        `    <changefreq>${u.changefreq}</changefreq>\n` +
+        `    <priority>${u.priority}</priority>\n` +
+        (videoXml ? `${videoXml}\n` : '') +
+        `  </url>`
+      );
+    })
     .join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">\n${body}\n</urlset>\n`;
 }

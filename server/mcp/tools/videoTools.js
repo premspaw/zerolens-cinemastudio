@@ -116,20 +116,20 @@ export async function executeGenerateVideo(args, user, deps) {
   const durationSec = Math.max(Number(duration) || 10, 1);
 
   // Per-second rate calculation
-  let costPerSec = 9;
+  let costPerSec = 8;
   if (engine === 'seedance-fast') {
     costPerSec = 5;
   } else if (engine.toLowerCase().includes('omni')) {
     const resLower = String(resolution || '720p').toLowerCase();
-    costPerSec = resLower === '4k' ? 27 : (resLower === '1080p' ? 14 : (resLower === '360p' ? 3 : 9));
+    costPerSec = resLower === '4k' ? 27 : (resLower === '1080p' ? 13 : ((resLower === '360p' || resLower === '320p') ? 2.7 : 8));
   } else if (engine === 'seedance-2.5') {
     costPerSec = (resolution === '480p' ? 8 : 10);
   } else if (engine === 'seedace') {
     costPerSec = 15;
   }
 
-  // Total cost = costPerSec * durationSec
-  const cost = costPerSec * durationSec;
+  // Total cost = Math.ceil(costPerSec * durationSec)
+  const cost = Math.ceil(costPerSec * durationSec);
 
   const {
     consumeCredits,

@@ -47,7 +47,9 @@
   <!-- Critical minimal shell CSS so initial paint never flashes white while main CSS loads -->
   <style>*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;background:#050505;color:#f5f5f5;font-family:Inter,system-ui,-apple-system,sans-serif;overflow-x:hidden}#root{width:100%;min-height:100vh}</style>
 
-  <!-- Preconnect to Google Fonts to start DNS+TLS handshake immediately -->
+  <!-- Preconnect to ZeroLens R2 Video CDN & Google Fonts to start DNS+TLS handshake immediately -->
+  <link rel="preconnect" href="https://cdn.zerolens.in" crossorigin />
+  <link rel="dns-prefetch" href="https://cdn.zerolens.in" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <!-- Load display & editor fonts non-blocking so initial paint/LCP is never delayed -->
@@ -166,9 +168,28 @@
     ]
   }
   </script>
+  <!-- Meta Pixel Code -->
+  <script>
+  !function(f,b,e,v,n,t,s)
+  {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+  n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+  if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+  n.queue=[];t=b.createElement(e);t.async=!0;
+  t.src=v;s=b.getElementsByTagName(e)[0];
+  s.parentNode.insertBefore(t,s)}(window, document,'script',
+  'https://connect.facebook.net/en_US/fbevents.js');
+  fbq('init', '937740248650918');
+  fbq('track', 'PageView');
+  </script>
+  <!-- End Meta Pixel Code -->
 </head>
 
 <body>
+  <!-- Meta Pixel Code (noscript) -->
+  <noscript><img height="1" width="1" style="display:none"
+  src="https://www.facebook.com/tr?id=937740248650918&ev=PageView&noscript=1"
+  /></noscript>
+  <!-- End Meta Pixel Code (noscript) -->
   <div id="root"></div>
   <noscript>
     <main style="max-width:960px;margin:0 auto;padding:12vh 24px 64px;color:#f5f5f5;font-family:Inter,Arial,sans-serif;line-height:1.65">

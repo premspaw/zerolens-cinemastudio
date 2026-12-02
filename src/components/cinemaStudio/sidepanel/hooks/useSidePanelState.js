@@ -2482,7 +2482,7 @@ export function useSidePanelState(props) {
   const multiRefEngineOptions = useMemo(() => [
     { value: 'vortex-3.0', label: 'Flash Pro', desc: 'Wan 3.0 · Up to 30s · Audio & Thinking' },
     { value: 'seedance-2.5', label: 'Seedance 2.5', desc: 'Topview · Up to 30s · Multi-Ref & Audio' },
-    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash 1.2', desc: 'Google Omni 1.2 · Up to 15s · 9⚡/s HD' }
+    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash 1.2', desc: 'Google Omni 1.2 · Up to 15s · 8⚡/s HD' }
   ], []);
 
   const seedanceDurationOptions = useMemo(() => [
@@ -2540,9 +2540,9 @@ export function useSidePanelState(props) {
         ];
       }
       return [
-        { value: '360p', label: '360p SD', desc: '3⚡/s · Fast edit preview' },
-        { value: '720p', label: '720p HD', desc: '9⚡/s · Crisp HD edit (Default)' },
-        { value: '1080p', label: '1080p FHD', desc: '14⚡/s · High-def master' }
+        { value: '360p', label: '360p SD', desc: '2.7⚡/s · Fast edit preview' },
+        { value: '720p', label: '720p HD', desc: '8⚡/s · Crisp HD edit (Default)' },
+        { value: '1080p', label: '1080p FHD', desc: '13⚡/s · High-def master' }
       ];
     }
     if ((panelTab === 'omni' || panelTab === 'omni-multi') && multiRefEngine === 'seedance-2.5') {
@@ -2561,9 +2561,9 @@ export function useSidePanelState(props) {
     }
     if ((panelTab === 'transition' && transitionSubTab === 'omni-keyframe') || panelTab === 'omni' || panelTab === 'omni-multi' || (activeEngine && (activeEngine.includes('omni') || activeEngine.includes('flash')))) {
       return [
-        { value: '360p', label: '360p SD', desc: '3⚡/s · Fast preview' },
-        { value: '720p', label: '720p HD', desc: '9⚡/s · Crisp HD render' },
-        { value: '1080p', label: '1080p FHD', desc: '14⚡/s · High-def master' },
+        { value: '360p', label: '360p SD', desc: '2.7⚡/s · Fast preview' },
+        { value: '720p', label: '720p HD', desc: '8⚡/s · Crisp HD render' },
+        { value: '1080p', label: '1080p FHD', desc: '13⚡/s · High-def master' },
         { value: '4k', label: '4K UHD', desc: '27⚡/s · Cinema quality' }
       ];
     }

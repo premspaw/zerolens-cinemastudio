@@ -13,7 +13,13 @@ const TAG_NORMALIZATION = {
   'FOOD INFLUNCER': 'Food Creator',
   'FOOD VLOG': 'Food Reel',
   VLOG: 'Creator Vlog',
-  UGC: 'UGC Ad',
+  UGC: 'My Ad',
+  'MY AD': 'My Ad',
+  'MICRO DRAMA': 'Micro Drama',
+  MICRODRAMA: 'Micro Drama',
+  TRENDING: 'Trending',
+  MARKETING: 'Marketing',
+  'VIRAL REEL': 'Viral Reel',
   PRODUCT: 'Product Shoot',
   CINEMA: 'Cinema',
   CINEMATIC: 'Cinema',
@@ -53,24 +59,42 @@ export function cleanMediaTag(value, fallback = 'Studio') {
   return cleanMediaLabel(trimmed, fallback);
 }
 
+function inferMediaType(src, explicitType) {
+  if (explicitType === 'image' || explicitType === 'video') return explicitType;
+  const clean = String(src || '').split('?')[0].toLowerCase();
+  if (/\.(jpg|jpeg|png|webp|avif|gif)$/.test(clean)) return 'image';
+  return 'video';
+}
+
 export function normalizeMediaList(items, fallbackTag, prefix) {
   return (Array.isArray(items) ? items : [])
     .filter((item) => Boolean(item?.src && String(item.src).trim()))
-    .map((item, idx) => ({
-      id: `${prefix}-${idx}-${item.src}`,
-      src: item.src,
-      poster: item.poster || item.thumbnail || null,
-      tag: cleanMediaTag(item.tag, fallbackTag),
-      name: cleanMediaLabel(item.name, `${fallbackTag} ${idx + 1}`),
-      meta: item.meta || '9:16 · Studio Output',
-    }));
+    .map((item, idx) => {
+      const name = cleanMediaLabel(item.name, `${fallbackTag} ${idx + 1}`);
+      const tag = cleanMediaTag(item.tag, fallbackTag);
+      const mediaType = inferMediaType(item.src, item.mediaType || item.type);
+      return {
+        id: `${prefix}-${idx}-${item.src}`,
+        src: item.src,
+        mediaType,
+        poster: item.poster || item.thumbnail || null,
+        tag,
+        name,
+        description: String(item.description || item.seoDescription || '').trim(),
+        alt: String(item.alt || item.seoAlt || `${name} - ${tag} produced in ZeroLens AI Studio`).trim(),
+        ctaUrl: String(item.ctaUrl || '').trim(),
+        sourceLink: String(item.sourceLink || '').trim(),
+        uploadedAt: item.uploadedAt || null,
+        meta: item.meta || '9:16 · Studio Output',
+      };
+    });
 }
 
 export const HERO_HIGHLIGHTS = [
   'Just Talk, AI Edits Your Reels',
   'Instant Viral Reels & UGC Ads',
   'Trending Carousels & Brand Kit',
-  'Make Cinematic Movies & Avatars',
+  'Make Micro Dramas & Avatars',
   'Zero Tech Skills, Just Clicks',
   'Pay As You Go Freedom',
 ];
@@ -80,46 +104,71 @@ export const LENS_CATEGORIES = [
     id: 'reels',
     focal: '18mm',
     aperture: 'f/1.4',
-    label: 'Viral Reels & Shorts',
-    shortDesc: 'Auto-cut 9:16 hooks & captions',
+    label: 'Viral Short Reel',
+    shortDesc: 'Auto-cut 9:16 hooks, kinetic captions & SFX',
     featureId: 'edits',
-    assetKey: 'gallery',
+    assetKey: 'viralReelsAssets',
+    legacyFallbackKey: 'gallery',
+    defaultTag: 'VIRAL REEL',
+    seoRoute: '/edits',
   },
   {
     id: 'ugc',
     focal: '24mm',
     aperture: 'f/1.8',
-    label: 'UGC Video Ads',
-    shortDesc: 'Creator demos & ad hooks',
+    label: 'My Ad · UGC',
+    shortDesc: 'Creator demos, unboxings & ad hooks',
     featureId: 'ugc',
     assetKey: 'ugcAssets',
+    defaultTag: 'MY AD',
+    seoRoute: '/ugc',
   },
   {
-    id: 'cinema',
+    id: 'micro-drama',
     focal: '35mm',
     aperture: 'f/1.4',
-    label: 'Cinema Studio',
-    shortDesc: 'Widescreen previs & camera moves',
+    label: 'Micro Drama',
+    shortDesc: 'Episodic stories, suspense & cinema scenes',
     featureId: 'cinematic-studio',
-    assetKey: 'cinemaAssets',
+    assetKey: 'microDramaAssets',
+    legacyFallbackKey: 'cinemaAssets',
+    defaultTag: 'MICRO DRAMA',
+    seoRoute: '/cinematic-studio',
   },
   {
     id: 'marketing',
     focal: '50mm',
     aperture: 'f/1.2',
-    label: 'Marketing & Brand',
-    shortDesc: 'Commercials & product promos',
+    label: 'Marketing',
+    shortDesc: 'Brand promos, commercials & carousels',
     featureId: 'marketing',
-    assetKey: 'productAssets',
+    assetKey: 'marketingAssets',
+    legacyFallbackKey: 'productAssets',
+    defaultTag: 'MARKETING',
+    seoRoute: '/marketing',
   },
   {
-    id: 'image',
+    id: 'trending',
+    focal: '70mm',
+    aperture: 'f/1.6',
+    label: 'Trending',
+    shortDesc: 'Viral formats, remixes & motion templates',
+    featureId: 'templates',
+    assetKey: 'trendingAssets',
+    defaultTag: 'TRENDING',
+    seoRoute: '/templates',
+  },
+  {
+    id: 'creatives',
     focal: '85mm',
     aperture: 'f/1.4',
-    label: '4K Image Studio',
-    shortDesc: 'Editorial shoots & packshots',
+    label: '4K Creatives',
+    shortDesc: 'Editorial shoots, hero packshots & ads',
     featureId: 'image',
-    assetKey: 'productAssets',
+    assetKey: 'creativeAssets',
+    legacyFallbackKey: 'productAssets',
+    defaultTag: 'CREATIVE',
+    seoRoute: '/image',
   },
 ];
 
