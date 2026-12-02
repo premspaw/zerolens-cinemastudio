@@ -319,7 +319,7 @@ export function normalizeWonderStoryboard(raw = {}, opts = {}) {
   return validateWonderStoryboard(rawObj, opts);
 }
 
-export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = 'paperCard', prompt = '', aspectRatio = '9:16', singleSceneMode = false, soundEffectsEnabled = true, characterBible = null } = {}) {
+export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = 'paperCard', prompt = '', aspectRatio = '9:16', singleSceneMode = false, soundEffectsEnabled = true, characterBible = null, audioLockedSchedule = [] } = {}) {
   const templateTheme = PIPELINE_A_TEMPLATES[formatUsed] || PIPELINE_A_TEMPLATES.paperCard;
   const rawBeatsInput = Array.isArray(raw?.beats) && raw.beats.length > 0
     ? raw.beats
@@ -327,7 +327,12 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
     ? raw.scenes
     : [];
 
-  const isSingleScene = Boolean(singleSceneMode && rawBeatsInput.length <= 1);
+  const validAudioSlots = Array.isArray(audioLockedSchedule)
+    ? audioLockedSchedule.filter((s) => s && typeof s.start === 'number' && typeof s.end === 'number' && s.end > s.start)
+    : [];
+  const hasLockedAudioSlots = !singleSceneMode && validAudioSlots.length >= 2;
+
+  const isSingleScene = Boolean(!hasLockedAudioSlots && singleSceneMode && rawBeatsInput.length <= 1);
   const rawBeats = isSingleScene && rawBeatsInput.length > 1
     ? [
         {
@@ -349,21 +354,32 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
       ]
     : rawBeatsInput;
 
-  // Duration-proportional natural count (~3.2s-4.0s per beat):
-  // 5s->2, 10s->3, 15s->4, 20s->5-6, 30s->7-8, 45-60s->10-12 shots;
-  // when explicit rawBeats (>= 2) are passed in, preserve their count.
+  // Duration-proportional natural count (~2.6s-3.2s per beat when audio uploaded, ~3.4s otherwise):
   const durationShotCap =
-    durationNum <= 6 ? 2 : durationNum <= 12 ? 4 : durationNum <= 22 ? 6 : durationNum <= 38 ? 9 : 12;
+    durationNum <= 6 ? 2 : durationNum <= 12 ? 5 : durationNum <= 22 ? 8 : durationNum <= 38 ? 13 : 20;
   const naturalCount =
-    Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 3.6)));
+    Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 3.2)));
 
-  const targetCount = isSingleScene ? 1 : rawBeats.length >= 2 ? rawBeats.length : naturalCount;
+  // HARD AUDIO-BEAT ENFORCEMENT LAW:
+  // When uploaded audio schedule exists (`hasLockedAudioSlots`), NEVER accept a collapsed 2-3 beat LLM output!
+  // Always lock `targetCount` strictly to `validAudioSlots.length` across ALL templates.
+  const targetCount = isSingleScene
+    ? 1
+    : hasLockedAudioSlots
+      ? validAudioSlots.length
+      : rawBeats.length >= 2
+        ? rawBeats.length
+        : naturalCount;
   const step = +(durationNum / targetCount).toFixed(2);
-  const minBeatDur = Math.max(0.8, Math.min(1.8, +(step * 0.75).toFixed(2)));
+  const minBeatDur = Math.max(0.6, Math.min(1.8, +(step * 0.65).toFixed(2)));
 
   // Calculate raw total duration so we can proportionally scale beats to fit durationNum cleanly
   const rawDurations = [];
   for (let i = 0; i < targetCount; i++) {
+    if (hasLockedAudioSlots && validAudioSlots[i]) {
+      rawDurations.push(Math.max(0.5, validAudioSlots[i].end - validAudioSlots[i].start));
+      continue;
+    }
     const rb = rawBeats[i] || {};
     const d = Number(rb.durNum) || (typeof rb.end === 'number' && typeof rb.start === 'number' && rb.end > rb.start ? rb.end - rb.start : step);
     rawDurations.push(Math.max(0.5, d));
@@ -375,16 +391,45 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
   const beats = [];
   const usedSfxKeys = new Set();
 
+  const deriveHeadlineFromPhrase = (phrase = '', fallbackIdx = 0) => {
+    const stop = new Set(['the', 'and', 'but', 'for', 'with', 'that', 'this', 'from', 'into', 'they', 'them', 'their', 'have', 'been', 'were', 'when', 'what', 'your', 'just', 'very', 'then']);
+    const cleaned = String(phrase || '')
+      .replace(/[^\w\s'-]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!cleaned.length) return `SCENE ${fallbackIdx + 1}`;
+    const salient = cleaned.filter((w) => w.length > 2 && !stop.has(w.toLowerCase()));
+    const picked = (salient.length >= 2 ? salient.slice(0, 4) : cleaned.slice(0, 4)).join(' ').toUpperCase();
+    return picked || `MOMENT ${fallbackIdx + 1}`;
+  };
+
   for (let i = 0; i < targetCount; i++) {
-    const rb = rawBeats[i] || {};
+    const audioSlot = hasLockedAudioSlots ? validAudioSlots[i] : null;
+    const mappedRawIdx = rawBeats.length === targetCount
+      ? i
+      : rawBeats.length > 0
+        ? Math.min(rawBeats.length - 1, Math.floor((i / Math.max(1, targetCount)) * rawBeats.length))
+        : 0;
+    const isSubdividedBeat = rawBeats.length > 0 && rawBeats.length !== targetCount;
+    const rb = (rawBeats.length === targetCount ? rawBeats[i] : rawBeats[mappedRawIdx]) || {};
     const isLast = i === targetCount - 1;
-    const scaledDur = +(rawDurations[i] * scaleFactor).toFixed(2);
-    const maxRemainingForThisBeat = Math.max(minBeatDur, durationNum - cursor - (targetCount - 1 - i) * minBeatDur);
-    const clampedDur = Math.max(minBeatDur, Math.min(maxRemainingForThisBeat, scaledDur || step));
-    const start = +cursor.toFixed(2);
-    const end = isLast ? +durationNum.toFixed(2) : +Math.min(durationNum - (targetCount - 1 - i) * minBeatDur, start + clampedDur).toFixed(2);
-    const durNum = +Math.max(0.6, end - start).toFixed(2);
-    cursor = end;
+    let start;
+    let end;
+    let durNum;
+    if (audioSlot) {
+      start = +Math.max(0, audioSlot.start).toFixed(2);
+      end = isLast ? +durationNum.toFixed(2) : +Math.max(start + 0.5, audioSlot.end).toFixed(2);
+      durNum = +Math.max(0.5, end - start).toFixed(2);
+      cursor = end;
+    } else {
+      const scaledDur = +(rawDurations[i] * scaleFactor).toFixed(2);
+      const maxRemainingForThisBeat = Math.max(minBeatDur, durationNum - cursor - (targetCount - 1 - i) * minBeatDur);
+      const clampedDur = Math.max(minBeatDur, Math.min(maxRemainingForThisBeat, scaledDur || step));
+      start = +cursor.toFixed(2);
+      end = isLast ? +durationNum.toFixed(2) : +Math.min(durationNum - (targetCount - 1 - i) * minBeatDur, start + clampedDur).toFixed(2);
+      durNum = +Math.max(0.6, end - start).toFixed(2);
+      cursor = end;
+    }
 
     const roles = ['hook', 'context', 'build', 'conflict', 'mechanism', 'shift', 'climax', 'revelation', 'payoff', 'takeaway', 'cta'];
     const role = isSingleScene
@@ -406,24 +451,29 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
       return String(val).trim();
     };
 
-    const script = normStr(rb.script || rb.text || rb.voiceover?.script, prompt || `Scene ${i + 1}`);
-    const headline = normStr(
-      rb.headline,
-      script
-        .split(/\s+/)
-        .slice(0, 5)
-        .join(' ')
-        .toUpperCase()
-    );
-    const visualDesc = normStr(
+    const slotScript = audioSlot?.text ? String(audioSlot.text).trim() : '';
+    const script = slotScript || normStr(rb.script || rb.text || rb.voiceover?.script, prompt || `Scene ${i + 1}`);
+    const headline = isSubdividedBeat
+      ? deriveHeadlineFromPhrase(script, i)
+      : normStr(
+          rb.headline,
+          deriveHeadlineFromPhrase(script, i)
+        );
+    const baseVisualDesc = normStr(
       rb.visualDesc,
       `Detailed hero illustration depicting "${prompt || headline}" with custom character anatomy, environment colors, multi-plane depth, and continuous lighting.`
     );
+    const visualDesc = isSubdividedBeat
+      ? `Scene ${i + 1} (${formatUsed}) visually acting out "${script}" (${headline}): ${baseVisualDesc}`
+      : baseVisualDesc;
     const motion = normStr(
       rb.motion,
       'Smooth character and environment motion across depth layers.'
     );
-    const camera = normStr(rb.camera, i % 2 === 0 ? 'Slow cinematic push-in' : 'Dynamic pan');
+    const cameraCycle = ['auto-zoom-in', 'parallax-drift', 'pan-right', 'zoom-out', 'handheld-breathe', 'tilt-up'];
+    const camera = isSubdividedBeat
+      ? cameraCycle[i % cameraCycle.length]
+      : normStr(rb.camera, i % 2 === 0 ? 'Slow cinematic push-in' : 'Dynamic pan');
     const layout = String(rb.layout || (isSingleScene ? 'full-bleed-scene' : i === 0 ? 'hero-center-stage' : i % 2 === 1 ? 'split-diagram-card' : 'full-bleed-showcase')).trim();
     const lighting = String(rb.lighting || templateTheme.effect).trim();
     const transition = String(rb.transition || (isSingleScene || i === targetCount - 1 ? 'continuous-loop' : 'whip-pan-morph')).trim();
@@ -625,7 +675,35 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
         ? rb.cast.map((c) => (typeof c === 'string' ? c.trim() : String(c?.id || '').trim())).filter(Boolean)
         : [];
     const framingCycle = ['Wide', 'Medium Action', 'Mood Cut'];
-    const cameraFraming = String(rb.cameraFraming || framingCycle[i % framingCycle.length]).trim();
+    const cameraFraming = isSubdividedBeat
+      ? framingCycle[i % framingCycle.length]
+      : String(rb.cameraFraming || framingCycle[i % framingCycle.length]).trim();
+
+    const rawWordList = Array.isArray(audioSlot?.words) && audioSlot.words.length > 0
+      ? audioSlot.words
+      : Array.isArray(rb.words) && rb.words.length > 0
+        ? rb.words
+        : [];
+    const beatWords = rawWordList.length > 0
+      ? rawWordList
+          .map((w) => ({
+            word: String(w?.word || w?.text || '').trim(),
+            start: +Math.max(start, Math.min(end, Number(w?.start ?? start))).toFixed(3),
+            end: +Math.max(start, Math.min(end, Number(w?.end ?? end))).toFixed(3),
+          }))
+          .filter((w) => w.word && w.end >= w.start)
+      : (hasLockedAudioSlots && script)
+        ? (() => {
+            const toks = script.split(/\s+/).filter(Boolean);
+            if (!toks.length) return [];
+            const wStep = durNum / toks.length;
+            return toks.map((tok, wi) => ({
+              word: tok,
+              start: +(start + wi * wStep).toFixed(3),
+              end: +(start + (wi + 1) * wStep).toFixed(3),
+            }));
+          })()
+        : [];
 
     beats.push({
       id: i + 1,
@@ -640,6 +718,7 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
       subtitle,
       script,
       text: script,
+      ...(beatWords.length > 0 ? { words: beatWords } : {}),
       visualDesc,
       palettePreset,
       ...(paletteTokens ? { paletteTokens } : {}),

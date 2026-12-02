@@ -52,9 +52,9 @@
   <link rel="dns-prefetch" href="https://cdn.zerolens.in" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <!-- Load display & editor fonts non-blocking so initial paint/LCP is never delayed -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=JetBrains+Mono:wght@400;700&family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&family=Anton&family=Caveat:wght@600;700&family=Gochi+Hand&family=Inter:wght@400;600;700;800&family=Montserrat:ital,wght@0,700;0,800;0,900;1,700&family=Noto+Sans+Kannada:wght@500;700;800&family=Outfit:wght@500;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&family=Poppins:wght@600;700;800&display=swap" media="print" onload="this.media='all'" />
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=JetBrains+Mono:wght@400;700&family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&family=Anton&family=Caveat:wght@600;700&family=Gochi+Hand&family=Inter:wght@400;600;700;800&family=Montserrat:ital,wght@0,700;0,800;0,900;1,700&family=Noto+Sans+Kannada:wght@500;700;800&family=Outfit:wght@500;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&family=Poppins:wght@600;700;800&display=swap" /></noscript>
+  <!-- Load only the 4 landing fonts non-blocking; extra studio/caption fonts load lazily after idle -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;600;700;800&family=Outfit:wght@500;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&display=swap" media="print" onload="this.media='all'" />
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;600;700;800&family=Outfit:wght@500;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&display=swap" /></noscript>
   
   <!-- Structured Data (@graph: Organization + WebSite + SoftwareApplication + FAQPage) -->
   <script type="application/ld+json">
@@ -168,20 +168,34 @@
     ]
   }
   </script>
-  <!-- Meta Pixel Code -->
+  <!-- Deferred Meta Pixel + Studio Fonts Loader (queues fbq immediately, loads third-party scripts after load/interaction so LCP & TBT stay fast) -->
   <script>
-  !function(f,b,e,v,n,t,s)
-  {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-  n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-  if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-  n.queue=[];t=b.createElement(e);t.async=!0;
-  t.src=v;s=b.getElementsByTagName(e)[0];
-  s.parentNode.insertBefore(t,s)}(window, document,'script',
-  'https://connect.facebook.net/en_US/fbevents.js');
-  fbq('init', '937740248650918');
-  fbq('track', 'PageView');
+  !function(f,b){
+    if(!f.fbq){
+      var n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+      if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];
+    }
+    f.fbq('init','937740248650918');
+    f.fbq('track','PageView');
+    var loaded=false;
+    function loadDeferred(){
+      if(loaded)return;
+      loaded=true;
+      var s=b.createElement('script');s.async=true;s.src='https://connect.facebook.net/en_US/fbevents.js';
+      b.head.appendChild(s);
+      var l=b.createElement('link');l.rel='stylesheet';
+      l.href='https://fonts.googleapis.com/css2?family=Bebas+Neue&family=JetBrains+Mono:wght@400;700&family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&family=Anton&family=Caveat:wght@600;700&family=Gochi+Hand&family=Montserrat:ital,wght@0,700;0,800;0,900;1,700&family=Noto+Sans+Kannada:wght@500;700;800&family=Poppins:wght@600;700;800&display=swap';
+      b.head.appendChild(l);
+    }
+    function schedule(){
+      if('requestIdleCallback' in f){f.requestIdleCallback(loadDeferred,{timeout:3800});}
+      else{f.setTimeout(loadDeferred,3500);}
+    }
+    if(b.readyState==='complete'){schedule();}else{f.addEventListener('load',schedule,{once:true});}
+    ['pointerdown','keydown','touchstart'].forEach(function(ev){f.addEventListener(ev,loadDeferred,{once:true,passive:true});});
+  }(window,document);
   </script>
-  <!-- End Meta Pixel Code -->
+  <!-- End Deferred Meta Pixel & Studio Fonts -->
 </head>
 
 <body>

@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { useInView, useReducedMotion } from 'framer-motion';
 import { syncPreviewPlayback, hasPreviewMediaError } from '../../lib/previewPlayback';
 import { landingVideoPoster } from '../../config/landingMedia';
 import { observePreviewSlot } from '../../lib/previewBudget';
+import { usePrefersReducedMotion, useViewportInView } from '../../lib/useViewportInView';
 
 /** Warm metadata near the viewport, but decode/play only after initial paint & while visible. */
 export default function ViewportVideo({ src, muted = true, loop = true, style, poster, playbackGroup, autoPlay = true, playOnHover = false, ...props }) {
     const ref = useRef(null);
     const slotGrantedRef = useRef(false);
-    const nearView = useInView(ref, { once: true, margin: '200px' });
-    const inView = useInView(ref, { margin: '0px' });
-    const reducedMotion = useReducedMotion();
+    const nearView = useViewportInView(ref, { once: true, margin: '200px' });
+    const inView = useViewportInView(ref, { margin: '0px' });
+    const reducedMotion = usePrefersReducedMotion();
     const [pageVisible, setPageVisible] = useState(() => !document.hidden);
     const [failed, setFailed] = useState(false);
     const [hovered, setHovered] = useState(false);
@@ -28,13 +28,15 @@ export default function ViewportVideo({ src, muted = true, loop = true, style, p
             done = true;
             setMediaReady(true);
         };
-        const timer = window.setTimeout(activate, 1800);
+        const timer = window.setTimeout(activate, 4200);
         window.addEventListener('pointerdown', activate, { once: true, passive: true });
+        window.addEventListener('touchstart', activate, { once: true, passive: true });
         window.addEventListener('scroll', activate, { once: true, passive: true, capture: true });
         window.addEventListener('keydown', activate, { once: true, passive: true });
         return () => {
             window.clearTimeout(timer);
             window.removeEventListener('pointerdown', activate);
+            window.removeEventListener('touchstart', activate);
             window.removeEventListener('scroll', activate, true);
             window.removeEventListener('keydown', activate);
         };

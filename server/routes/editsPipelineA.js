@@ -482,7 +482,13 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     const durationNum = hasUploadedAudio && uploadedAudioDuration > 0
       ? Math.max(4, Math.min(60, +uploadedAudioDuration.toFixed(2)))
       : Math.max(5, Math.min(60, maxTimestampEnd > parsedTimingNum ? maxTimestampEnd : parsedTimingNum));
-    const audioWords = Array.isArray(req.body?.audioWords) ? req.body.audioWords : [];
+    const audioWords = (Array.isArray(req.body?.audioWords) ? req.body.audioWords : [])
+      .map((w) => ({
+        word: String(w?.word || w?.text || '').trim(),
+        start: Math.max(0, +Number(w?.start || 0).toFixed(3)),
+        end: Math.min(durationNum, +Number(w?.end || 0).toFixed(3)),
+      }))
+      .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end) && w.end >= w.start);
     const audioSegments = ensureMultiBeatAudioSegments(
       Array.isArray(req.body?.audioSegments) ? req.body.audioSegments : [],
       audioWords,
@@ -490,31 +496,90 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       durationNum
     );
 
+    const sliceWordsForWindow = (winStart, winEnd, fallbackText = '') => {
+      if (audioWords.length > 0) {
+        const matched = audioWords.filter((w) => {
+          const mid = (w.start + w.end) / 2;
+          return mid >= winStart - 0.04 && mid <= winEnd + 0.04;
+        });
+        if (matched.length > 0) {
+          return matched.map((w) => ({
+            word: w.word,
+            start: +Math.max(winStart, Math.min(winEnd, w.start)).toFixed(3),
+            end: +Math.max(winStart, Math.min(winEnd, w.end)).toFixed(3),
+          }));
+        }
+      }
+      const toks = String(fallbackText || '').trim().split(/\s+/).filter(Boolean);
+      if (!toks.length) return [];
+      const dur = Math.max(0.2, winEnd - winStart);
+      const step = dur / toks.length;
+      return toks.map((tok, i) => ({
+        word: tok,
+        start: +(winStart + i * step).toFixed(3),
+        end: +(winStart + (i + 1) * step).toFixed(3),
+      }));
+    };
+
     // Helper: group uploaded-audio ASR segments into contiguous, phrase-aligned scene windows
-    // spanning 0s -> durationNum so every scene cut and visual matches the exact spoken audio.
-    const buildAudioLockedSchedule = (segments, totalDur, maxScenes = 12) => {
-      const clean = (Array.isArray(segments) ? segments : [])
+    // spanning 0s -> durationNum so every scene cut and visual matches the exact spoken audio across ALL templates.
+    const buildAudioLockedSchedule = (segments, totalDur, maxScenes = 20) => {
+      let clean = (Array.isArray(segments) ? segments : [])
         .map((s) => ({
           start: Math.max(0, Number(s?.start) || 0),
           end: Math.min(totalDur, Number(s?.end) || 0),
           text: String(s?.text || '').trim(),
+          words: Array.isArray(s?.words) ? s.words : undefined,
         }))
         .filter((s) => s.text && s.end > s.start)
         .sort((a, b) => a.start - b.start);
+
+      // Guardrail: if ASR returned very few long segments (e.g. 2-3 blocks over 44s), subdivide long blocks
+      // before grouping so `desiredScenes` is NEVER clamped down to 3 beats!
+      const minExpectedBeats = totalDur < 4.5 ? 1 : Math.max(2, Math.min(maxScenes, Math.round(totalDur / 2.8)));
+      if (clean.length > 0 && clean.length < minExpectedBeats) {
+        const expanded = [];
+        for (const seg of clean) {
+          const segDur = Math.max(0.4, seg.end - seg.start);
+          const toks = seg.text.split(/\s+/).filter(Boolean);
+          const subN = segDur > 3.6 && toks.length >= 4
+            ? Math.min(Math.max(2, Math.round(segDur / 2.75)), Math.max(2, Math.floor(toks.length / 2)))
+            : 1;
+          if (subN <= 1) {
+            expanded.push(seg);
+          } else {
+            const segWords = sliceWordsForWindow(seg.start, seg.end, seg.text);
+            const perSub = Math.ceil(segWords.length / subN);
+            for (let k = 0; k < subN; k++) {
+              const wSlice = segWords.slice(k * perSub, (k + 1) * perSub);
+              if (!wSlice.length) break;
+              expanded.push({
+                start: wSlice[0].start,
+                end: Math.max(wSlice[0].start + 0.3, wSlice[wSlice.length - 1].end),
+                text: wSlice.map((w) => w.word).join(' '),
+                words: wSlice,
+              });
+            }
+          }
+        }
+        if (expanded.length > clean.length) clean = expanded;
+      }
+
       if (clean.length === 0) {
-        if (!hasUploadedAudio || totalDur < 5.2) return [];
+        if (!hasUploadedAudio || totalDur < 4.5) return [];
         // Even for instrumental / unintelligible uploaded audio, create multi-beat visual progression windows!
-        const silentBeatCount = Math.max(2, Math.min(maxScenes, Math.round(totalDur / 3.6)));
+        const silentBeatCount = Math.max(2, Math.min(maxScenes, Math.round(totalDur / 3.0)));
         return Array.from({ length: silentBeatCount }, (_, idx) => ({
           start: +((idx / silentBeatCount) * totalDur).toFixed(2),
           end: +(((idx + 1) / silentBeatCount) * totalDur).toFixed(2),
           text: '',
+          words: [],
         }));
       }
 
       const desiredScenes = Math.max(
-        totalDur < 5.2 ? 1 : 2,
-        Math.min(maxScenes, Math.max(clean.length >= 2 ? 2 : 1, Math.min(clean.length, Math.round(totalDur / 3.6))))
+        totalDur < 4.5 ? 1 : 2,
+        Math.min(maxScenes, Math.max(clean.length >= 2 ? 2 : 1, Math.min(clean.length, Math.round(totalDur / 2.75))))
       );
       const targetChunkDur = totalDur / desiredScenes;
       const groups = [];
@@ -532,7 +597,7 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
           const mustSplitNow = remainingSegs <= remainingSlots - 1;
           const shouldSplit =
             groups.length < desiredScenes - 1 &&
-            (mustSplitNow || (curDur >= Math.max(2.0, targetChunkDur * 0.65) && nextDur > targetChunkDur * 1.12));
+            (mustSplitNow || (curDur >= Math.max(1.6, targetChunkDur * 0.62) && nextDur > targetChunkDur * 1.08));
           if (shouldSplit) {
             groups.push(cur);
             cur = { start: seg.start, end: seg.end, texts: [seg.text] };
@@ -544,16 +609,21 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       }
       if (cur) groups.push(cur);
 
-      // Make windows strictly contiguous from 0s to totalDur on real phrase midpoints
+      // Make windows strictly contiguous from 0s to totalDur on real phrase midpoints + attach exact words[]
       return groups.map((g, idx) => {
         const prev = idx > 0 ? groups[idx - 1] : null;
         const next = idx < groups.length - 1 ? groups[idx + 1] : null;
         const start = idx === 0 ? 0 : +(((prev.end + g.start) / 2)).toFixed(2);
-        const end = idx === groups.length - 1 ? +totalDur.toFixed(2) : +(((g.end + next.start) / 2)).toFixed(2);
+        const end = Math.max(
+          +(start + 0.6).toFixed(2),
+          idx === groups.length - 1 ? +totalDur.toFixed(2) : +(((g.end + next.start) / 2)).toFixed(2)
+        );
+        const text = g.texts.join(' ').trim();
         return {
           start,
-          end: Math.max(start + 0.8, end),
-          text: g.texts.join(' ').trim(),
+          end,
+          text,
+          words: sliceWordsForWindow(start, end, text),
         };
       });
     };
@@ -649,11 +719,12 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
         ? Math.min(12, numberedPromptSteps.length)
         : 0;
 
-    // Scale shot count naturally (~3.4s-3.8s per beat: 5s->2, 10s->3, 15s->4, 20s->6, 30s->8, 45s->10, 60s->12)
+    // Scale shot count naturally (~2.7s per beat when audio uploaded, ~3.5s otherwise)
     const explicitShotCount =
-      timestampedShots.length >= 2 ? Math.min(12, timestampedShots.length) : explicitNumberedCount;
-    const durationShotCap =
-      durationNum <= 6
+      timestampedShots.length >= 2 ? Math.min(20, timestampedShots.length) : explicitNumberedCount;
+    const durationShotCap = hasUploadedAudioSegments
+      ? (durationNum <= 6 ? 3 : durationNum <= 12 ? 5 : durationNum <= 22 ? 9 : durationNum <= 38 ? 14 : 20)
+      : durationNum <= 6
         ? Math.max(2, Math.min(3, explicitShotCount || 2))
         : durationNum <= 12
         ? Math.max(4, Math.min(6, explicitShotCount || 4))
@@ -661,9 +732,9 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
         ? Math.max(6, Math.min(8, explicitShotCount || 6))
         : durationNum <= 35
         ? Math.max(9, Math.min(10, explicitShotCount || 9))
-        : 12;
+        : 14;
     const naturalBeatCount =
-      Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 3.6)));
+      Math.max(2, Math.min(durationShotCap, Math.round(durationNum / (hasUploadedAudioSegments ? 2.75 : 3.5))));
 
     const audioLockedSchedule = buildAudioLockedSchedule(audioSegments, durationNum, durationShotCap);
     const targetBeatCount = isExplicitSingleScene
@@ -835,15 +906,77 @@ ${sfxRequested ? `3. Design rich, frame-synced **ElevenLabs Sound Effects** cues
       reasoningEffort: durationNum <= 15 ? 'low' : 'medium',
       maxOutputTokens: storyboardMaxTokens,
       temperature: 0.65,
-      preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'hydrogen' || engine === 'argon' || referenceImage),
+      preferGemini: Boolean(preferGemini || ['gemini', 'hydrogen', 'neon', 'carbon', 'argon'].includes(String(engine || '').toLowerCase()) || referenceImage),
       enableGoogleSearch: Boolean(internetSearchEnabled),
       enableUrlContext: sourceUrls.length > 0,
       timeoutMs: 600000,
     });
 
+    let extraRepairUsage = null;
     let parsedRaw = extractJsonObject(llmResult?.text);
     if (parsedRaw && !Array.isArray(parsedRaw.beats) && Array.isArray(parsedRaw.scenes)) {
       parsedRaw.beats = parsedRaw.scenes;
+    }
+
+    // ALL-TEMPLATE AUDIO BEAT COUNT REPAIR GATE:
+    // If uploaded audio requires N phrase-locked beats (e.g. 15-16 beats for 44s audio) and the LLM
+    // collapsed them into far fewer beats (e.g. 3 acts in stickman/anime/paperCard), run a fast targeted
+    // expansion pass so every spoken phrase window gets its own bespoke scene direction before normalization!
+    if (
+      audioLockedSchedule.length >= 4 &&
+      parsedRaw &&
+      Array.isArray(parsedRaw.beats) &&
+      parsedRaw.beats.length > 0 &&
+      parsedRaw.beats.length < Math.ceil(audioLockedSchedule.length * 0.7)
+    ) {
+      console.warn(
+        `[/api/generate] Director returned only ${parsedRaw.beats.length} beats for ${audioLockedSchedule.length}-slot uploaded audio (${durationNum}s, ${resolvedFormat}); expanding 1-to-1 to match audio windows...`
+      );
+      req.editsJob?.setProgress?.(
+        'storyboard',
+        `Syncing ${audioLockedSchedule.length} ${resolvedFormat} beats word-for-word to audio...`
+      );
+      try {
+        const expandPrompt = `Your previous storyboard only generated ${parsedRaw.beats.length} beats, which breaks audio-visual sync for this ${durationNum}s uploaded audio!
+You MUST output a valid Wonder Storyboard JSON containing **EXACTLY ${audioLockedSchedule.length} beats** mapped 1-to-1 to these exact spoken audio windows in "${resolvedFormat}" style:
+${audioLockedSchedule
+  .map((s, idx) => `- Beat ${idx + 1} [${s.start.toFixed(2)}s – ${s.end.toFixed(2)}s]: "${s.text}"`)
+  .join('\n')}
+
+TOPIC: "${cleanPrompt}"
+TEMPLATE: "${resolvedFormat}"
+CAST TO PRESERVE: ${JSON.stringify(parsedRaw.cast || [])}
+
+RULES:
+- Output EXACTLY ${audioLockedSchedule.length} items in \`beats[]\`. NEVER merge multiple windows into 3 acts!
+- Every Beat i MUST use \`start: ${'slot.start'}\`, \`end: ${'slot.end'}\`, \`script\` = exact spoken window text, a punchy 3–5 word \`headline\`, a distinct \`visualDesc\`, character pose/action, props, and \`cameraFraming\` acting out THAT exact spoken phrase in "${resolvedFormat}" style!
+- Keep fields crisp so JSON completes cleanly. Return ONLY valid JSON.`;
+        const expandRes = await callUnifiedDirectorLLM({
+          deps,
+          role: 'wonder',
+          engine,
+          systemInstruction: WONDER_MASTER_SYSTEM_PROMPT,
+          userPrompt: expandPrompt,
+          jsonSchema: WONDER_STORYBOARD_JSON_SCHEMA,
+          jsonMode: true,
+          reasoningEffort: 'low',
+          maxOutputTokens: 24576,
+          temperature: 0.45,
+          preferGemini: true,
+          timeoutMs: 180000,
+        });
+        extraRepairUsage = addTokenUsage(extraRepairUsage, expandRes?.usage || null);
+        const expandedParsed = extractJsonObject(expandRes?.text);
+        if (expandedParsed && !Array.isArray(expandedParsed.beats) && Array.isArray(expandedParsed.scenes)) {
+          expandedParsed.beats = expandedParsed.scenes;
+        }
+        if (expandedParsed && Array.isArray(expandedParsed.beats) && expandedParsed.beats.length > parsedRaw.beats.length) {
+          if (!expandedParsed.cast && parsedRaw.cast) expandedParsed.cast = parsedRaw.cast;
+          parsedRaw = expandedParsed;
+        }
+      } catch (expandErr) {
+        console.warn('[/api/generate] Audio beat expansion pass warning (deterministic schedule lock will still enforce):', expandErr?.message);
+      }
     }
 
     if (!parsedRaw || !Array.isArray(parsedRaw.beats) || parsedRaw.beats.length === 0) {
@@ -916,15 +1049,24 @@ ${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
       singleSceneMode: isExplicitSingleScene,
       soundEffectsEnabled: sfxRequested,
       characterBible: isCleanEditorialOrNoDecor ? null : characterDeepCheck,
+      audioLockedSchedule,
     });
     if (characterDeepCheck && !validatedStoryboard.characterBible) {
       validatedStoryboard.characterBible = characterDeepCheck;
     }
-    if (audioLockedSchedule.length > 0 && Array.isArray(validatedStoryboard.beats) && validatedStoryboard.beats.length === audioLockedSchedule.length) {
+    if (audioLockedSchedule.length > 0 && Array.isArray(validatedStoryboard.beats) && validatedStoryboard.beats.length > 0) {
       validatedStoryboard.audioSynced = true;
+      if (audioWords.length > 0) {
+        validatedStoryboard.audioWords = audioWords;
+      }
       validatedStoryboard.beats = validatedStoryboard.beats.map((b, idx) => {
-        const slot = audioLockedSchedule[idx];
-        const dur = +Math.max(0.6, slot.end - slot.start).toFixed(2);
+        const slot = audioLockedSchedule[Math.min(idx, audioLockedSchedule.length - 1)];
+        const dur = +Math.max(0.5, slot.end - slot.start).toFixed(2);
+        const wordsForBeat = Array.isArray(slot.words) && slot.words.length > 0
+          ? slot.words
+          : Array.isArray(b.words) && b.words.length > 0
+            ? b.words
+            : sliceWordsForWindow(slot.start, slot.end, slot.text || b.script);
         return {
           ...b,
           start: slot.start,
@@ -932,6 +1074,7 @@ ${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
           durNum: dur,
           duration: `${dur}s`,
           script: slot.text || b.script,
+          ...(wordsForBeat.length > 0 ? { words: wordsForBeat } : {}),
         };
       });
     }
@@ -986,17 +1129,20 @@ ${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
     });
 
     // Token accounting for this planning stage + durable generation log
-    const tokenUsage =
+    const baseTokenUsage =
       llmResult.usage ||
       buildTokenUsage({
         systemInstruction: WONDER_MASTER_SYSTEM_PROMPT,
         userPrompt: userDirectorPrompt,
         outputText: llmResult.text || '',
       });
+    const tokenUsage = extraRepairUsage ? addTokenUsage(baseTokenUsage, extraRepairUsage) : baseTokenUsage;
     const costBreakdown = calculateVertexShortsCost({
       model: llmResult.modelUsed || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
       inputTokens: tokenUsage?.promptTokens || 0,
       outputTokens: tokenUsage?.completionTokens || 0,
+      cachedTokens: tokenUsage?.cachedTokens || 0,
+      asrSeconds: hasUploadedAudio ? durationNum : 0,
       marginMultiplier: Z_STUDIO_MARGIN_MULTIPLIER,
       minShorts: 1,
     });

@@ -61,14 +61,16 @@ async function captureClientVideoPosterDataUrl(file) {
       try {
         const vw = video.videoWidth || 720;
         const vh = video.videoHeight || 1280;
-        const scale = Math.min(1, 720 / Math.max(vw, vh));
+        const scale = Math.min(1, 520 / Math.max(vw, vh));
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(vw * scale));
         canvas.height = Math.max(1, Math.round(vh * scale));
         const ctx = canvas.getContext('2d');
         if (!ctx) return done(null);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        done(canvas.toDataURL('image/jpeg', 0.82));
+        // Prefer WebP for ~60% smaller poster size on mobile LCP; fall back to JPEG on older Safari
+        const webpUrl = canvas.toDataURL('image/webp', 0.78);
+        done(webpUrl.startsWith('data:image/webp') ? webpUrl : canvas.toDataURL('image/jpeg', 0.78));
       } catch {
         done(null);
       }
@@ -116,7 +118,7 @@ async function uploadSingleMediaFile(file, category = 'reels', seoTitle = '') {
                   method: 'POST',
                   headers,
                   body: JSON.stringify({
-                    fileName: `${seoTitle || file.name}-poster.jpg`,
+                    fileName: `${seoTitle || file.name}-poster.${posterDataUrl.startsWith('data:image/webp') ? 'webp' : 'jpg'}`,
                     category,
                     type: 'image',
                     seoTitle: `${seoTitle || file.name}-poster`,

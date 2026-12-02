@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useInView, useReducedMotion } from 'framer-motion';
 import { Play, Sparkles } from 'lucide-react';
 import { landingVideoPoster } from '../../config/landingMedia';
 import { observePreviewSlot } from '../../lib/previewBudget';
 import { hasPreviewMediaError, syncPreviewPlayback } from '../../lib/previewPlayback';
+import { usePrefersReducedMotion, useViewportInView } from '../../lib/useViewportInView';
 import { cn } from '../../lib/utils';
 import { resolveLandingAsset } from './landingData';
 
@@ -20,9 +20,9 @@ export default function LandingShowcaseCard({
   const videoRef = useRef(null);
   const slotGrantedRef = useRef(false);
 
-  const nearView = useInView(containerRef, { once: true, margin: '200px' });
-  const inView = useInView(containerRef, { margin: '0px' });
-  const reducedMotion = useReducedMotion();
+  const nearView = useViewportInView(containerRef, { once: true, margin: '200px' });
+  const inView = useViewportInView(containerRef, { margin: '0px' });
+  const reducedMotion = usePrefersReducedMotion();
 
   const [pageVisible, setPageVisible] = useState(() => (typeof document !== 'undefined' ? !document.hidden : true));
   const [hasSlot, setHasSlot] = useState(false);
@@ -37,24 +37,42 @@ export default function LandingShowcaseCard({
     ? resolvedSrc
     : item?.poster || landingVideoPoster(item?.src) || landingVideoPoster(resolvedSrc);
 
-  // Defer heavy MP4 network requests until after initial LCP paint (or first scroll/tap) so dashboard opens instantly
+  // Defer heavy MP4 network requests until after initial LCP/load window (or first user interaction)
+  // so Slow 4G / mobile initial page load never downloads multi-MB video files before interactive paint.
   const [deferredReady, setDeferredReady] = useState(false);
   useEffect(() => {
     if (deferredReady || isImageItem) return undefined;
+    const conn = typeof navigator !== 'undefined' ? navigator.connection || navigator.mozConnection || navigator.webkitConnection : null;
+    const isConstrainedNetwork = Boolean(
+      conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g'
+    );
     let done = false;
+    let timer = null;
     const activate = () => {
       if (done) return;
       done = true;
       setDeferredReady(true);
     };
-    const delayMs = priority ? 350 : poster ? 950 : 450;
-    const timer = window.setTimeout(activate, delayMs);
+    const scheduleAutoActivate = () => {
+      if (done || (isConstrainedNetwork && poster)) return;
+      // Cards with crisp posters wait 4.5s after window load unless user interacts earlier
+      const delayMs = poster ? (priority ? 4200 : 5200) : (priority ? 1200 : 1800);
+      timer = window.setTimeout(activate, delayMs);
+    };
+    if (document.readyState === 'complete') {
+      scheduleAutoActivate();
+    } else {
+      window.addEventListener('load', scheduleAutoActivate, { once: true });
+    }
     window.addEventListener('pointerdown', activate, { once: true, passive: true });
+    window.addEventListener('touchstart', activate, { once: true, passive: true });
     window.addEventListener('scroll', activate, { once: true, passive: true, capture: true });
     window.addEventListener('keydown', activate, { once: true, passive: true });
     return () => {
-      window.clearTimeout(timer);
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('load', scheduleAutoActivate);
       window.removeEventListener('pointerdown', activate);
+      window.removeEventListener('touchstart', activate);
       window.removeEventListener('scroll', activate, true);
       window.removeEventListener('keydown', activate);
     };
@@ -134,6 +152,8 @@ export default function LandingShowcaseCard({
         <img
           src={poster}
           alt={item?.alt || item?.name || 'Studio creative preview'}
+          width={360}
+          height={560}
           loading={priority ? 'eager' : 'lazy'}
           fetchpriority={priority ? 'high' : undefined}
           decoding={priority ? 'sync' : 'async'}

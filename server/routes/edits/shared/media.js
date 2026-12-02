@@ -345,11 +345,12 @@ export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], tr
     }))
     .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end) && w.end >= w.start);
 
-  const desiredMinBeats = totalDur < 5.2 ? 1 : Math.max(2, Math.min(14, Math.round(totalDur / 3.6)));
+  // Aim for crisp ~2.5s–2.8s spoken phrase beats (e.g. 15s->6, 30s->11, 44s->16, 60s->20)
+  const desiredMinBeats = totalDur < 4.5 ? 1 : Math.max(2, Math.min(20, Math.round(totalDur / 2.75)));
   const longestSeg = cleanSegs.reduce((m, s) => Math.max(m, s.end - s.start), 0);
 
-  // If ASR already produced enough well-sized phrase segments, keep them
-  if (cleanSegs.length >= desiredMinBeats && longestSeg <= 5.5) {
+  // If ASR already produced enough crisp phrase segments with no overly long holds, keep them
+  if (cleanSegs.length >= desiredMinBeats && longestSeg <= 4.0) {
     return cleanSegs;
   }
 
@@ -375,16 +376,17 @@ export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], tr
       const shouldCut =
         built.length < desiredMinBeats - 1 &&
         canStillFillRemaining &&
-        bucket.length >= 3 &&
-        ((curDur >= targetDur * 0.65 && (endsPunct || pauseGap >= 0.24)) ||
-          (curDur >= targetDur * 0.85 && (endsComma || pauseGap >= 0.14)) ||
-          curDur >= targetDur * 1.12);
+        bucket.length >= 2 &&
+        ((curDur >= targetDur * 0.58 && (endsPunct || pauseGap >= 0.2)) ||
+          (curDur >= targetDur * 0.78 && (endsComma || pauseGap >= 0.12)) ||
+          curDur >= targetDur * 1.05);
 
       if (shouldCut) {
         built.push({
           start: +bucket[0].start.toFixed(3),
-          end: +Math.max(bucket[0].start + 0.3, w.end).toFixed(3),
+          end: +Math.max(bucket[0].start + 0.25, w.end).toFixed(3),
           text: bucket.map((x) => x.word).join(' ').trim(),
+          words: bucket.map((x) => ({ word: x.word, start: x.start, end: x.end })),
         });
         bucket = [];
       }
@@ -392,11 +394,42 @@ export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], tr
     if (bucket.length > 0) {
       built.push({
         start: +bucket[0].start.toFixed(3),
-        end: +Math.max(bucket[0].start + 0.3, bucket[bucket.length - 1].end).toFixed(3),
+        end: +Math.max(bucket[0].start + 0.25, bucket[bucket.length - 1].end).toFixed(3),
         text: bucket.map((x) => x.word).join(' ').trim(),
+        words: bucket.map((x) => ({ word: x.word, start: x.start, end: x.end })),
       });
     }
     if (built.length >= 2) return built;
+  }
+
+  // If ASR returned a few coarse segments (e.g. 2-3 long segments across 44s) without word timestamps,
+  // subdivide any long segment (> 4.0s) proportionally by its words so it never stays stuck at 3 beats!
+  if (cleanSegs.length > 0 && desiredMinBeats >= 2) {
+    const subdivided = [];
+    for (const seg of cleanSegs) {
+      const segDur = Math.max(0.4, seg.end - seg.start);
+      const segTokens = seg.text.split(/\s+/).filter(Boolean);
+      const subCount = segDur > 4.0 && segTokens.length >= 4
+        ? Math.min(Math.max(2, Math.round(segDur / 2.8)), Math.max(2, Math.floor(segTokens.length / 2)))
+        : 1;
+      if (subCount <= 1) {
+        subdivided.push(seg);
+      } else {
+        const perSub = Math.ceil(segTokens.length / subCount);
+        for (let k = 0; k < subCount; k++) {
+          const slice = segTokens.slice(k * perSub, (k + 1) * perSub);
+          if (!slice.length) break;
+          subdivided.push({
+            start: +(seg.start + (k / subCount) * segDur).toFixed(3),
+            end: +(seg.start + ((k + 1) / subCount) * segDur).toFixed(3),
+            text: slice.join(' '),
+          });
+        }
+      }
+    }
+    if (subdivided.length >= Math.min(desiredMinBeats, 4)) {
+      return subdivided;
+    }
   }
 
   // Fallback: split transcript text proportionally across totalDur

@@ -218,14 +218,17 @@ export const uploadToGCS = async (data, fileName, contentType = 'image/png', tar
 
     if (r2Client) {
         const isVideo = contentType.startsWith('video/');
+        const isImmutableLanding = String(fileName || '').replace(/^\/+/, '').startsWith('landing/');
         const putParams = {
             Bucket:        R2_BUCKET,
             Key:           fileName,
             Body:          buffer,
             ContentType:   contentType,
             ContentLength: buffer.length,   // ← critical: prevents chunked encoding that breaks range requests
-            // Videos MUST use no-store to prevent Chrome ERR_CACHE_OPERATION_NOT_SUPPORTED on 206 sparse range cache
-            CacheControl:  isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000',
+            // Immutable timestamped landing showcase assets cache 1y; mutable videos use no-store
+            CacheControl:  isImmutableLanding
+                ? 'public, max-age=31536000, immutable'
+                : (isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000'),
             // For video: signal range-request support so CDN can forward Accept-Ranges correctly
             ...(isVideo ? {
                 Metadata: {
@@ -418,11 +421,14 @@ export const createPublicR2UploadUrl = async ({ key, contentType = 'video/mp4', 
     const cleanKey = String(key || '').replace(/^\/+/, '');
     if (!cleanKey) return null;
     const isVideo = String(contentType || '').startsWith('video/');
+    const isImmutableLanding = cleanKey.startsWith('landing/');
     const command = new PutObjectCommand({
         Bucket: R2_BUCKET,
         Key: cleanKey,
         ContentType: contentType,
-        CacheControl: isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000',
+        CacheControl: isImmutableLanding
+            ? 'public, max-age=31536000, immutable'
+            : (isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000'),
         ...(isVideo ? { Metadata: { 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' } } : {}),
     });
     const uploadUrl = await getSignedUrl(r2Client, command, { expiresIn: Math.max(60, Math.min(900, Number(expiresIn) || 900)) });
