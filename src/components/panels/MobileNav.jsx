@@ -64,7 +64,7 @@ export function MobileNav({ activeTab, setActiveTab }) {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 w-full z-[100] bg-black/90 backdrop-blur-2xl border-t border-white/10 py-1 pb-safe shadow-[0_-10px_35px_rgba(0,0,0,0.85)]"
+      className="md:hidden fixed bottom-0 inset-x-0 w-full z-[100] bg-[#08090C]/96 border-t border-white/10 py-1 pb-safe shadow-[0_-10px_35px_rgba(0,0,0,0.85)]"
     >
       <div
         ref={scrollTrackRef}

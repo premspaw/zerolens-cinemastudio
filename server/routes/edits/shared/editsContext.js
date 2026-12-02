@@ -6,6 +6,7 @@ import multer from 'multer';
 import fetch from 'node-fetch';
 import * as defaultStorageService from '../../../../services/storageService.js';
 import { callGeminiModel } from '../../editsPipelineA.js';
+import { redisGetJson, redisSetJson } from '../../../lib/redisConfig.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
 
@@ -51,17 +52,17 @@ async function persistEditsJob(job, { awaitR2 = false } = {}) {
     if (!fs.existsSync(EDITS_JOBS_DIR)) fs.mkdirSync(EDITS_JOBS_DIR, { recursive: true });
     fs.writeFileSync(editsJobDiskPath(job.jobId), raw, 'utf8');
   } catch (_) {}
+  const redisPromise = redisSetJson(`zerolens:edits-job:${job.jobId}`, raw, 2700).catch(() => false);
   const st = activeJobStorage;
-  if (st && typeof st.writeToR2 === 'function') {
-    if (raw.length < 25 * 1024 * 1024) {
-      const writePromise = st.writeToR2(`edits-jobs/${job.jobId}.json`, raw, 'application/json').catch(() => {});
-      if (awaitR2) {
-        await Promise.race([
-          writePromise,
-          new Promise((resolve) => setTimeout(resolve, 5000)),
-        ]);
-      }
-    }
+  let r2Promise = Promise.resolve();
+  if (st && typeof st.writeToR2 === 'function' && raw.length < 25 * 1024 * 1024) {
+    r2Promise = st.writeToR2(`edits-jobs/${job.jobId}.json`, raw, 'application/json').catch(() => {});
+  }
+  if (awaitR2) {
+    await Promise.race([
+      Promise.allSettled([redisPromise, r2Promise]),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
   }
 }
 
@@ -70,7 +71,18 @@ async function loadEditsJob(jobId) {
   const inMem = EDITS_ASYNC_JOBS.get(jobId);
   if (inMem) return inMem;
 
-  // Multi-instance source of truth: check R2 first when configured, with local disk as cache/fallback.
+  // 1. Fast multi-instance check via Redis / Upstash (<5ms)
+  try {
+    const fromRedis = await redisGetJson(`zerolens:edits-job:${jobId}`);
+    if (fromRedis && fromRedis.jobId === jobId) {
+      if (fromRedis.status !== 'running') {
+        EDITS_ASYNC_JOBS.set(jobId, fromRedis);
+      }
+      return fromRedis;
+    }
+  } catch (_) {}
+
+  // 2. Durable multi-instance source of truth: check R2, with local disk as cache/fallback.
   const st = activeJobStorage;
   if (st && typeof st.readFromR2 === 'function') {
     try {

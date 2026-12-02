@@ -260,9 +260,23 @@ const IS_LOCALHOST = typeof window !== 'undefined' && (
 function App() {
   const activeTab = useAppStore(state => state.activeTab)
   const setActiveTab = useAppStore(state => state.setActiveTab)
+  const isEditsBusyGenerating = useAppStore(state => Boolean(state.isEditsBusyGenerating))
+  const isStudioBusyGenerating = useAppStore(state => Boolean(state.isStudioBusyGenerating))
+  const [isMobileScreen, setIsMobileScreen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  )
   const [hasVisitedEdits, setHasVisitedEdits] = useState(() => activeTab === 'edits')
   const [hasVisitedUgc, setHasVisitedUgc] = useState(() => activeTab === 'ugc')
   const [hasVisitedStudio, setHasVisitedStudio] = useState(() => activeTab === 'studio')
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const mq = window.matchMedia('(max-width: 767px)')
+    const sync = () => setIsMobileScreen(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
   const [user, setUser] = useState(null)
   const [authChecked, setAuthChecked] = useState(false)
   const [isRecoveringPassword, setIsRecoveringPassword] = useState(false)
@@ -716,8 +730,8 @@ function App() {
   return (
     <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
       <div className={getContainerClass()}>
-        {/* Keep AI Reel Editor / Animator, UGC Studio, and Studio Generator mounted once visited so in-progress generations survive switching tabs/pages */}
-        {hasVisitedEdits && (
+        {/* On desktop, keep visited studios mounted; on mobile (<768px), unmount idle off-screen studios to prevent RAM pressure & jank while keeping actively generating studios alive */}
+        {hasVisitedEdits && (activeTab === 'edits' || isEditsBusyGenerating || !isMobileScreen) && (
           <div
             className={activeTab === 'edits' ? 'h-full w-full' : 'hidden'}
             aria-hidden={activeTab !== 'edits'}
@@ -729,7 +743,7 @@ function App() {
             </StudioErrorBoundary>
           </div>
         )}
-        {hasVisitedUgc && (
+        {hasVisitedUgc && (activeTab === 'ugc' || !isMobileScreen) && (
           <div
             className={activeTab === 'ugc' ? 'h-full w-full' : 'hidden'}
             aria-hidden={activeTab !== 'ugc'}
@@ -741,14 +755,14 @@ function App() {
             </StudioErrorBoundary>
           </div>
         )}
-        {hasVisitedStudio && (
+        {hasVisitedStudio && (activeTab === 'studio' || isStudioBusyGenerating || !isMobileScreen) && (
           <div
             className={activeTab === 'studio' ? 'h-full w-full' : 'hidden'}
             aria-hidden={activeTab !== 'studio'}
           >
             <StudioErrorBoundary key="studio-persistent">
               <Suspense fallback={<StudioLoader />}>
-                <StudioPage />
+                <StudioPage isPageVisible={activeTab === 'studio'} />
               </Suspense>
             </StudioErrorBoundary>
           </div>

@@ -74,8 +74,46 @@ function slimReelsForStorage(list: ChatMessageItem[]): ChatMessageItem[] {
         waveform: undefined,
       };
     }
+    if (next.activeJob?.codeRequestMeta && typeof next.activeJob.codeRequestMeta === "object") {
+      const meta = { ...next.activeJob.codeRequestMeta };
+      if (typeof meta.referenceImage === "string" && meta.referenceImage.length > 65536) {
+        meta.referenceImage = undefined;
+      }
+      if (Array.isArray(meta.referenceFrames)) {
+        meta.referenceFrames = undefined;
+      }
+      next.activeJob = { ...next.activeJob, codeRequestMeta: meta };
+    }
     return next;
   });
+}
+
+function hasResumableActiveJob(m: any): boolean {
+  const j = m?.activeJob;
+  if (!j?.jobId) return false;
+  const age = Date.now() - (Number(j.startedAt) || 0);
+  return age >= -60_000 && age < 40 * 60 * 1000;
+}
+
+const REFUNDED_REELS_STORAGE_KEY = "zeroedits_refunded_reels_v1";
+function hasRefundedChargeKey(key?: string | null): boolean {
+  if (!key || typeof window === "undefined") return false;
+  try {
+    const raw = localStorage.getItem(REFUNDED_REELS_STORAGE_KEY);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) && list.includes(key);
+  } catch {
+    return false;
+  }
+}
+function markRefundedChargeKey(key?: string | null): void {
+  if (!key || typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(REFUNDED_REELS_STORAGE_KEY);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    const next = Array.from(new Set([...(Array.isArray(list) ? list : []).slice(-120), key]));
+    localStorage.setItem(REFUNDED_REELS_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
 }
 
 // Only real, user-generated reels belong in the durable library — not the
@@ -308,6 +346,11 @@ export function useZeroEditsStudio() {
   const didInitialStoryboardScrollRef = useRef(false);
   const skipSelectedPersistRef = useRef(true);
   const autoUpgradedHistoryIdsRef = useRef<Set<string>>(new Set());
+  const inFlightMsgIdsRef = useRef<Set<string>>(new Set());
+  const messagesRef = useRef<ChatMessageItem[]>(messages);
+  messagesRef.current = messages;
+  const selectedMessageIdRef = useRef<string | null>(selectedMessageId);
+  selectedMessageIdRef.current = selectedMessageId;
 
   const isDeadLegacyMediaUrl = (u?: unknown) =>
     typeof u === "string" &&
@@ -316,7 +359,17 @@ export function useZeroEditsStudio() {
 
   const filterValidHydratedReel = (m: any) => {
     if (!m || typeof m !== "object") return false;
-    if (m?.typing) return false;
+    // Never discard an active or interrupted user generation — only skip transient empty chat typing bubbles
+    if (
+      m?.typing &&
+      !m?.generationStatus &&
+      !m?.activeJob &&
+      !m?.pipelineBRunId &&
+      !m?.shortsCharged &&
+      !m?.topic
+    ) {
+      return false;
+    }
     if (typeof m?.proceduralStory?.sceneScript === "string") return false;
     if (typeof m?.sparkCode === "string" && m.sparkCode.includes("Most people get")) return false;
     if (typeof m?.sparkCode === "string" && m.sparkCode.includes("const SCENE_SCRIPT =")) return false;
@@ -392,13 +445,6 @@ export function useZeroEditsStudio() {
         setActiveHeaderTab(targetTab);
       }
     }
-    const handlePageShow = (e: PageTransitionEvent) => {
-      if (e.persisted) {
-        window.location.reload();
-      }
-    };
-    window.addEventListener("pageshow", handlePageShow);
-
     try {
       // Purge legacy unscoped localStorage keys so reels from a previous account on this browser can never leak
       ["paper_studio_reels_v1", "paper_studio_reels_v2", "paper_studio_reels_v3", "paper_studio_reels_v4", "paper_studio_selected_reel_v1"].forEach((k) => {
@@ -412,7 +458,6 @@ export function useZeroEditsStudio() {
         Number.isFinite(savedScroll) && savedScroll >= 0 ? savedScroll : null;
     } catch {}
     hasHydratedHistoryRef.current = true;
-    return () => window.removeEventListener("pageshow", handlePageShow);
   }, []);
 
   useEffect(() => {
@@ -427,37 +472,87 @@ export function useZeroEditsStudio() {
     }
   }, [selectedMessageId, selectedStorageKey]);
 
-  // Save history to per-user localStorage cache only after this exact user's library has hydrated
-  useEffect(() => {
-    if (!hasHydratedHistoryRef.current) return;
-    if (!effectiveUserId || !reelsStorageKey) return;
-    if (cloudHydratedForRef.current !== effectiveUserId) return;
-    if (!messages || messages.length === 0) return;
-    const timer = setTimeout(() => {
+  const flushReelsToLocalStorage = useCallback(
+    (list: ChatMessageItem[], selId?: string | null) => {
+      if (!effectiveUserId || !reelsStorageKey) return;
       try {
-        const ownedMessages = messages.filter(
+        const ownedMessages = (list || []).filter(
           (m: any) => !isRealReel(m) || !m?.ownerUserId || m.ownerUserId === effectiveUserId
         );
-        localStorage.setItem(
-          reelsStorageKey,
-          JSON.stringify(slimReelsForStorage(ownedMessages))
-        );
+        localStorage.setItem(reelsStorageKey, JSON.stringify(slimReelsForStorage(ownedMessages)));
+        if (selId && selectedStorageKey) {
+          localStorage.setItem(selectedStorageKey, selId);
+        }
       } catch {
         try {
-          const ultraSlim = slimReelsForStorage(messages.slice(-5)).map((m: any) => ({
+          const ultraSlim = slimReelsForStorage((list || []).slice(-6)).map((m: any) => ({
             ...m,
             audioStory: m?.audioStory
               ? { ...m.audioStory, audioDataUrl: undefined, waveform: undefined }
               : undefined,
           }));
           localStorage.setItem(reelsStorageKey, JSON.stringify(ultraSlim));
+          if (selId && selectedStorageKey) {
+            localStorage.setItem(selectedStorageKey, selId);
+          }
         } catch {
           // Browser storage full — R2 copy remains the durable store
         }
       }
-    }, 600);
+    },
+    [effectiveUserId, reelsStorageKey, selectedStorageKey]
+  );
+
+  // Save history to per-user localStorage cache immediately during active generation, or debounced otherwise
+  useEffect(() => {
+    if (!hasHydratedHistoryRef.current) return;
+    if (!effectiveUserId || !reelsStorageKey) return;
+    if (!messages || messages.length === 0) return;
+    const hasActiveOrOwnedReel = messages.some(
+      (m: any) =>
+        isRealReel(m) &&
+        (m.ownerUserId === effectiveUserId ||
+          m.generationStatus === "storyboarding" ||
+          m.generationStatus === "rendering" ||
+          Boolean(m.activeJob?.jobId))
+    );
+    if (cloudHydratedForRef.current !== effectiveUserId && !hasActiveOrOwnedReel) return;
+
+    const isActivelyGeneratingNow = messages.some(
+      (m: any) =>
+        m?.typing ||
+        m?.generationStatus === "storyboarding" ||
+        m?.generationStatus === "rendering" ||
+        Boolean(m?.activeJob?.jobId)
+    );
+    if (isActivelyGeneratingNow) {
+      flushReelsToLocalStorage(messages, selectedMessageId);
+      return;
+    }
+    const timer = setTimeout(() => {
+      flushReelsToLocalStorage(messages, selectedMessageId);
+    }, 450);
     return () => clearTimeout(timer);
-  }, [messages, effectiveUserId, reelsStorageKey]);
+  }, [messages, selectedMessageId, effectiveUserId, reelsStorageKey, flushReelsToLocalStorage]);
+
+  // Flush synchronously whenever the user switches browser tabs / apps on mobile or closes the tab
+  useEffect(() => {
+    if (typeof window === "undefined" || !effectiveUserId || !reelsStorageKey) return;
+    const handleHide = () => {
+      if (messagesRef.current && messagesRef.current.length > 0) {
+        flushReelsToLocalStorage(messagesRef.current, selectedMessageIdRef.current);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") handleHide();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("pagehide", handleHide);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("pagehide", handleHide);
+    };
+  }, [effectiveUserId, reelsStorageKey, flushReelsToLocalStorage]);
 
   // ── Per-user reel library in R2 + server disk: users/<userId>/zeroedits-reels.json ──
   // Reset state cleanly whenever the signed-in user changes so Admin/User A videos
@@ -504,10 +599,14 @@ export function useZeroEditsStudio() {
               m?.id === "reel-procedural-dusk" || m?.proceduralStory
                 ? { ...m, proceduralStory: undefined }
                 : m;
+            const resumable =
+              hasResumableActiveJob(strippedProcedural) ||
+              Boolean(strippedProcedural?.pipelineBRunId) ||
+              inFlightMsgIdsRef.current.has(String(strippedProcedural?.id || ""));
             const stuck =
+              !resumable &&
               (strippedProcedural?.generationStatus === "storyboarding" ||
                 strippedProcedural?.generationStatus === "rendering") &&
-              !strippedProcedural?.pipelineBRunId &&
               !strippedProcedural?.sparkCode &&
               !strippedProcedural?.videoUrl &&
               !strippedProcedural?.audioStory &&
@@ -519,25 +618,39 @@ export function useZeroEditsStudio() {
               ? {
                   ...strippedProcedural,
                   typing: false,
+                  activeJob: undefined,
                   generationStatus: "error",
                   text: hasStoryboard
                     ? "Your storyboard is saved. Press Retry to generate the animation."
-                    : cleanedText ||
-                      "This generation was interrupted. Press Generate to try again.",
+                    : `⚠️ Generation was interrupted before starting on the server${
+                        strippedProcedural?.shortsCharged && strippedProcedural?.creditChargeKey
+                          ? ` — ${strippedProcedural.shortsCharged}⚡ Shorts refunded`
+                          : ""
+                      }. Press Generate to try again.`,
                   generationError: hasStoryboard
                     ? "Animation generation was interrupted. Your storyboard is saved — press Retry to finish the video."
-                    : "Interrupted before any scenes were planned. Your other reels are untouched.",
+                    : "Interrupted before scenes were sent to the server. Your other reels are untouched.",
                 }
               : { ...strippedProcedural, text: cleanedText };
           });
           if (repaired.length > 0) {
             localInitial = repaired;
+            const activeInFlight = [...repaired]
+              .reverse()
+              .find(
+                (m: any) =>
+                  m?.generationStatus === "storyboarding" ||
+                  m?.generationStatus === "rendering" ||
+                  hasResumableActiveJob(m)
+              );
             const lastRealReel = [...repaired].reverse().find(isRealReel);
-            const fallbackId = lastRealReel?.id || repaired[repaired.length - 1]?.id || "reel-1";
+            const fallbackId =
+              activeInFlight?.id || lastRealReel?.id || repaired[repaired.length - 1]?.id || "reel-1";
             preferredSelectedId =
-              savedSelectedId && repaired.some((m: any) => m?.id === savedSelectedId)
+              activeInFlight?.id ||
+              (savedSelectedId && repaired.some((m: any) => m?.id === savedSelectedId)
                 ? savedSelectedId
-                : fallbackId;
+                : fallbackId);
           }
         }
       }
@@ -695,14 +808,18 @@ export function useZeroEditsStudio() {
               if (isRealReel(m) && m.ownerUserId && m.ownerUserId !== effectiveUserId) return;
               mergedMap.set(m.id, m);
             });
-            // Merge cloud messages, keeping the richest version of sparkCode / beats
+            // Merge cloud messages, keeping live in-flight jobs untouched and preserving the richest version of sparkCode / beats
             cleaned.forEach((cm: any) => {
               const existing = mergedMap.get(cm.id);
+              if (existing && inFlightMsgIdsRef.current.has(String(cm.id))) {
+                return;
+              }
               if (!existing) {
+                const resumable = hasResumableActiveJob(cm) || Boolean(cm?.pipelineBRunId);
                 const cloudStuck =
+                  !resumable &&
                   (cm?.generationStatus === "storyboarding" ||
                     cm?.generationStatus === "rendering") &&
-                  !cm?.pipelineBRunId &&
                   !cm?.sparkCode &&
                   !cm?.renderedVideoUrl &&
                   !cm?.videoUrl &&
@@ -714,6 +831,7 @@ export function useZeroEditsStudio() {
                     ? {
                         ...cm,
                         typing: false,
+                        activeJob: undefined,
                         generationStatus: "error",
                         generationError:
                           cm.generationError ||
@@ -723,13 +841,18 @@ export function useZeroEditsStudio() {
                 );
               } else {
                 const hasCode = Boolean(cm.sparkCode || existing.sparkCode || cm.renderedVideoUrl || existing.renderedVideoUrl);
+                const mergedActiveJob = existing.activeJob || cm.activeJob;
+                const resumable =
+                  hasResumableActiveJob({ activeJob: mergedActiveJob }) ||
+                  Boolean(cm.pipelineBRunId || existing.pipelineBRunId);
                 const mergedStatus = hasCode
                   ? "ready"
-                  : cm.generationStatus || existing.generationStatus;
+                  : existing.generationStatus === "ready" || cm.generationStatus === "ready"
+                  ? "ready"
+                  : existing.generationStatus || cm.generationStatus;
                 const mergedStuck =
+                  !resumable &&
                   (mergedStatus === "storyboarding" || mergedStatus === "rendering") &&
-                  !cm.pipelineBRunId &&
-                  !existing.pipelineBRunId &&
                   !hasCode &&
                   !cm.videoUrl &&
                   !existing.videoUrl &&
@@ -741,6 +864,8 @@ export function useZeroEditsStudio() {
                   ...existing,
                   ...cm,
                   ownerUserId: effectiveUserId,
+                  activeJob: hasCode || mergedStuck ? undefined : mergedActiveJob,
+                  creditChargeKey: existing.creditChargeKey || cm.creditChargeKey,
                   sparkCode: cm.sparkCode || existing.sparkCode || "",
                   renderedVideoUrl: cm.renderedVideoUrl || existing.renderedVideoUrl,
                   storyboard: cm.storyboard || existing.storyboard,
@@ -1348,6 +1473,415 @@ export function useZeroEditsStudio() {
   // Once a reel is generated, it stays locked in History & R2 without auto-regenerating on click.
   // Users can explicitly retake the full animation from the Preview Panel (handleRetrySpark(true))
   // or recreate an individual scene from the Storyboard.
+
+  const refundInterruptedReelOnce = useCallback(
+    async (msg: ChatMessageItem, reasonText = "Interrupted generation — refunded") => {
+      const chargeKey = msg.creditChargeKey;
+      const amt = Number(msg.shortsCharged) || 0;
+      if (!chargeKey || amt <= 0 || hasRefundedChargeKey(chargeKey)) return false;
+      const hasStoryboardSaved =
+        (Array.isArray(msg.beats) && msg.beats.length > 0) || Boolean(msg.storyboard);
+      if (hasStoryboardSaved || msg.sparkCode || msg.videoUrl || msg.audioStory) return false;
+      markRefundedChargeKey(chargeKey);
+      const refundAction =
+        msg.pipeline === "pipeline-b" ? "zeroedits_story_render" : "zeroedits_script_gen";
+      try {
+        await (refund as any)(refundAction, amt);
+        notifyCredits({
+          type: "refunded",
+          amount: amt,
+          reason: reasonText,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [refund, notifyCredits]
+  );
+
+  // Auto-refund any reel that was interrupted before receiving a server jobId,
+  // AND automatically resume polling for any hydrated Z Animator (`activeJob`) or Z Editor (`pipelineBRunId`) run!
+  useEffect(() => {
+    if (!effectiveUserId || !messages || messages.length === 0) return;
+
+    for (const msg of messages) {
+      if (!msg?.id || inFlightMsgIdsRef.current.has(msg.id)) continue;
+
+      // 1. One-time safe refund if a reel landed in error state without storyboard/media after being charged
+      if (
+        msg.generationStatus === "error" &&
+        msg.creditChargeKey &&
+        Number(msg.shortsCharged) > 0 &&
+        !hasRefundedChargeKey(msg.creditChargeKey) &&
+        !msg.sparkCode &&
+        !msg.videoUrl &&
+        !msg.audioStory &&
+        !(Array.isArray(msg.beats) && msg.beats.length > 0)
+      ) {
+        void refundInterruptedReelOnce(msg);
+        continue;
+      }
+
+      const isActiveStatus =
+        msg.generationStatus === "storyboarding" || msg.generationStatus === "rendering";
+      if (!isActiveStatus) continue;
+
+      // 2. Resume Z Animator async job (/api/edits/jobs/:jobId) across reloads or tab switches
+      if (hasResumableActiveJob(msg) && msg.activeJob?.jobId) {
+        const jobMeta = msg.activeJob;
+        inFlightMsgIdsRef.current.add(msg.id);
+        setSelectedMessageId(msg.id);
+        setIsGenerating(true);
+        setGeneratingStep("Resuming your animation in progress...");
+
+        void (async () => {
+          try {
+            const pollUrl = jobMeta.pollBaseUrl || "/api/edits/jobs";
+            const res: any = await fetchGenerationWithPolling(
+              "/api/generate",
+              {
+                method: "POST",
+                headers: effectiveUserId ? { "x-user-id": effectiveUserId } : {},
+              },
+              "Zee",
+              pollUrl,
+              ({ progressText, elapsedMs }) => {
+                if (progressText) {
+                  const mins =
+                    elapsedMs && elapsedMs >= 60000
+                      ? `${Math.floor(elapsedMs / 60000)}m ${Math.floor((elapsedMs % 60000) / 1000)}s`
+                      : "";
+                  setGeneratingStep(mins ? `${progressText} (${mins})` : progressText);
+                }
+              },
+              { resumeJobId: jobMeta.jobId }
+            );
+
+            if (jobMeta.kind === "storyBeatReel") {
+              const payload = res?.data;
+              if (!res?.success || !payload) throw new Error(res?.error || "Image Story failed");
+              updateMessage(msg.id, {
+                typing: false,
+                activeJob: undefined,
+                generationStatus: "ready",
+                generationError: undefined,
+                format: "storyBeatReel",
+                timing: payload.timing || msg.timing || "20s",
+                text: `Your Image Story reel is ready (${payload.beats?.length || 0} illustrated beats with audio).`,
+                beats: payload.beats || [],
+                ...(payload.tokenUsage ? { tokenUsage: payload.tokenUsage } : {}),
+                audioStory: payload.audioStory,
+              });
+              return;
+            }
+
+            if (jobMeta.kind === "imageStory" || jobMeta.kind === "imageStory2") {
+              if (!res?.success) throw new Error(res?.error || "Storyteller failed");
+              const isS2 = jobMeta.kind === "imageStory2";
+              updateMessage(msg.id, {
+                typing: false,
+                activeJob: undefined,
+                generationStatus: "ready",
+                generationError: undefined,
+                format: isS2 ? "imageStory2" : "imageStory",
+                beats: res.beats || [],
+                text: `✨ Illustrated ${res.scenes?.length || 4} scenes (${Math.round(res.duration || 15)}s) with AI voiceover.`,
+                audioStory: {
+                  runId: res.runId,
+                  audioUrl: res.audioUrl,
+                  finalVideoUrl: res.finalVideoUrl,
+                  referenceImageUrl: res.referenceImageUrl,
+                  characterAndWorldBible: res.characterAndWorldBible,
+                  scenes: (res.scenes || []).map((sc: any) => ({
+                    ...sc,
+                    assetUrl: sc.imageUrl || sc.assetUrl || sc.imageDataUri,
+                  })),
+                  words: res.transcriptWords,
+                  duration: res.duration,
+                  aspectRatio: res.aspectRatio || msg.aspectRatio || "9:16",
+                  title: res.title,
+                  style: res.style || "cinematic",
+                },
+              });
+              return;
+            }
+
+            if (jobMeta.kind === "code") {
+              if (!res?.success || !res?.data?.code) {
+                throw new Error(res?.error || "Animation synthesis did not return code.");
+              }
+              updateMessage(msg.id, {
+                typing: false,
+                activeJob: undefined,
+                sparkCode: res.data.code,
+                modelUsed: res.data.model,
+                storyboard: res.data.storyboard || msg.storyboard,
+                timeline: res.data.timeline || res.data.storyboard?.timeline,
+                cueSheet: res.data.cueSheet || res.data.storyboard?.cueSheet,
+                captionsSrt: res.data.captionsSrt || res.data.storyboard?.captionsSrt,
+                generationStatus: "ready",
+                generationError: undefined,
+                text: `✨ Synthesized your continuous **${msg.format || "animated"}** video reel! Watch it in the preview or inspect each scene below.`,
+              });
+              return;
+            }
+
+            // kind === "chainedGenerate" or "generate"
+            if (!res?.success || !res?.data) {
+              throw new Error(res?.error || "Storyboard generation failed.");
+            }
+            const lockedFormat = (res.data.format || msg.format || "paperCard") as FormatType;
+            const generatedBeats: Beat[] = res.data.beats || [];
+            const totalReelDuration =
+              Number(res.data.storyboard?.duration) ||
+              Number(String(res.data.timing || msg.timing || "15s").replace(/\D/g, "")) ||
+              15;
+            const storyboardObj = {
+              ...(res.data.storyboard || {}),
+              duration: totalReelDuration,
+              beats: generatedBeats,
+              format: lockedFormat,
+              theme: res.data.theme,
+              characterBible: res.data.characterBible || res.data.storyboard?.characterBible || null,
+            };
+
+            if (res.animationResult?.success && res.animationResult?.data?.code) {
+              updateMessage(msg.id, {
+                typing: false,
+                activeJob: undefined,
+                beats: generatedBeats,
+                storyboard: res.animationResult.data.storyboard || storyboardObj,
+                sparkCode: res.animationResult.data.code,
+                format: lockedFormat,
+                theme: res.data.theme,
+                generationStatus: "ready",
+                generationError: undefined,
+                text: `✨ Synthesized your continuous **${lockedFormat}** video reel! Watch it in the preview or inspect each scene below.`,
+              });
+              return;
+            }
+
+            // Storyboard finished while tab was away — chain seamlessly into /api/code!
+            updateMessage(msg.id, {
+              typing: false,
+              generationStatus: "rendering",
+              format: lockedFormat,
+              theme: res.data.theme,
+              beats: generatedBeats,
+              storyboard: storyboardObj,
+              text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes. Synthesizing your high-definition animation...`,
+            });
+            setGeneratingStep(`Coding 60fps ${lockedFormat} animations...`);
+
+            const meta = jobMeta.codeRequestMeta || {};
+            const codeJson: any = await fetchGenerationWithPolling(
+              "/api/code",
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(effectiveUserId ? { "x-user-id": effectiveUserId } : {}),
+                },
+                body: JSON.stringify({
+                  storyboard: storyboardObj,
+                  beats: generatedBeats,
+                  duration: totalReelDuration,
+                  timing: `${Math.round(totalReelDuration)}s`,
+                  format: lockedFormat,
+                  customStyleMode: Boolean(meta.customStyleMode),
+                  customStyle: meta.customStyle || storyboardObj.customStyle || undefined,
+                  engine: msg.engine || meta.engine || "gemini",
+                  theme: res.data.theme,
+                  topic: meta.topic || msg.topic || "",
+                  userScript: meta.userScript || undefined,
+                  hasUploadedAudio: Boolean(meta.hasUploadedAudio),
+                }),
+              },
+              "Zee",
+              "/api/edits/jobs",
+              ({ progressText }) => {
+                if (progressText) setGeneratingStep(progressText);
+              },
+              {
+                onJobCreated: (codeJobId) => {
+                  updateMessage(msg.id, {
+                    activeJob: {
+                      jobId: codeJobId,
+                      kind: "code",
+                      pollBaseUrl: "/api/edits/jobs",
+                      startedAt: Date.now(),
+                    },
+                  });
+                },
+              }
+            );
+
+            if (codeJson?.success && codeJson?.data?.code) {
+              updateMessage(msg.id, {
+                typing: false,
+                activeJob: undefined,
+                sparkCode: codeJson.data.code,
+                format: lockedFormat,
+                modelUsed: codeJson.data.model,
+                storyboard: codeJson.data.storyboard || storyboardObj,
+                timeline: codeJson.data.timeline || codeJson.data.storyboard?.timeline,
+                cueSheet: codeJson.data.cueSheet || codeJson.data.storyboard?.cueSheet,
+                captionsSrt: codeJson.data.captionsSrt || codeJson.data.storyboard?.captionsSrt,
+                generationStatus: "ready",
+                generationError: undefined,
+                text: `✨ Synthesized your continuous **${lockedFormat}** video reel! Watch it in the preview or inspect each scene below.`,
+              });
+            } else {
+              throw new Error(codeJson?.error || "Animation synthesis did not return code.");
+            }
+          } catch (resumeErr: any) {
+            const latestMsg = messagesRef.current.find((x) => x.id === msg.id) || msg;
+            const hasSavedBeats =
+              (Array.isArray(latestMsg.beats) && latestMsg.beats.length > 0) ||
+              Boolean(latestMsg.storyboard);
+            const refunded = hasSavedBeats ? false : await refundInterruptedReelOnce(latestMsg);
+            const errText = resumeErr?.message || "Generation could not finish.";
+            updateMessage(msg.id, {
+              typing: false,
+              activeJob: undefined,
+              generationStatus: "error",
+              generationError: errText,
+              text: hasSavedBeats
+                ? "Your storyboard is saved. Press Retry to finish rendering the animation."
+                : `⚠️ ${errText}${
+                    refunded && latestMsg.shortsCharged
+                      ? ` (${latestMsg.shortsCharged}⚡ Shorts refunded)`
+                      : ""
+                  }`,
+            });
+          } finally {
+            inFlightMsgIdsRef.current.delete(msg.id);
+            setIsGenerating(false);
+            setGeneratingStep("");
+          }
+        })();
+        continue;
+      }
+
+      // 3. Continuously poll active Z Editor Pipeline B runs (`pipelineBRunId`) across reloads / tab switches
+      if (msg.pipelineBRunId && msg.generationStatus === "rendering") {
+        inFlightMsgIdsRef.current.add(msg.id);
+        setSelectedMessageId(msg.id);
+        setIsGenerating(true);
+        setGeneratingStep("Resuming your Auto-Edit video in progress...");
+
+        void (async () => {
+          const runId = msg.pipelineBRunId!;
+          const started = Date.now();
+          let notFoundCount = 0;
+          try {
+            while (Date.now() - started < 20 * 60 * 1000) {
+              await new Promise((r) => setTimeout(r, 2500));
+              const resp = await fetch(getApiUrl(`/api/pipeline-b/status/${encodeURIComponent(runId)}`), {
+                headers: { "x-user-id": effectiveUserId },
+                cache: "no-store",
+              }).catch(() => null);
+              if (!resp) continue;
+              if (resp.status === 404) {
+                notFoundCount += 1;
+                if (notFoundCount >= 4) {
+                  throw new Error("Auto-Edit job expired on server. Please retry.");
+                }
+                continue;
+              }
+              notFoundCount = 0;
+              const data = await resp.json().catch(() => null);
+              const st = data?.state || data?.result;
+              const isDone =
+                data?.status === "COMPLETED" ||
+                st?.status === "completed" ||
+                st?.currentStage === "PREVIEW_READY";
+              if (st && isDone && (st.editPlan || st.manifest)) {
+                const unwrappedSt =
+                  st?.editPlan && typeof st.editPlan === "object" && st.editPlan.editPlan
+                    ? { ...st, ...st.editPlan }
+                    : st;
+                const editPlan = unwrappedSt?.editPlan || unwrappedSt;
+                if (editPlan?.samBox) delete editPlan.samBox.frameMasks;
+                const beats = buildBeatsFromEditPlan(editPlan);
+                const rId = st.runId || runId;
+                const bust = Date.now();
+                const resolvedCleanUrl =
+                  data?.cleanVideoUrl ||
+                  st?.cleanVideoUrl ||
+                  editPlan?.cleanVideoUrl ||
+                  `/api/pipeline-b/media/${rId}/clean?t=${bust}`;
+                const resolvedSfx =
+                  data?.soundEffectsUrl || st?.soundEffectsUrl || editPlan?.soundEffectsUrl;
+                updateMessage(msg.id, {
+                  ownerUserId: effectiveUserId,
+                  typing: false,
+                  generationStatus: "ready",
+                  generationError: undefined,
+                  pipeline: "pipeline-b",
+                  pipelineBRunId: rId,
+                  videoUrl: resolvedCleanUrl,
+                  finalDownloadUrl:
+                    data?.finalVideoUrl ||
+                    st?.finalVideoUrl ||
+                    `/api/pipeline-b/media/${rId}/final?t=${bust}`,
+                  sparkCode:
+                    data?.sparkCode ||
+                    data?.motionCode ||
+                    st?.sparkCode ||
+                    st?.motionCode ||
+                    editPlan?.sparkCode ||
+                    editPlan?.motionCode ||
+                    msg.sparkCode ||
+                    "",
+                  soundEffectsTrack:
+                    data?.soundEffectsTrack ||
+                    st?.soundEffectsTrack ||
+                    editPlan?.soundEffectsTrack ||
+                    msg.soundEffectsTrack ||
+                    (resolvedSfx ? { url: resolvedSfx } : undefined),
+                  editPlan,
+                  beats: beats.length > 0 ? beats : msg.beats,
+                  text: "✨ Zee is done! Your edited reel is ready in the preview area.",
+                });
+                return;
+              }
+              const isFailed =
+                data?.status === "FAILED" ||
+                data?.status === "ERROR" ||
+                st?.status === "failed" ||
+                st?.status === "error" ||
+                st?.currentStage === "FAILED";
+              if (isFailed) {
+                throw new Error(st?.error || data?.error || "Auto-Edit failed on server.");
+              }
+              if (st?.currentStage) {
+                setGeneratingStep(`Editing video (${String(st.currentStage).replace(/_/g, " ").toLowerCase()})...`);
+              }
+            }
+          } catch (pbErr: any) {
+            const latestMsg = messagesRef.current.find((x) => x.id === msg.id) || msg;
+            const refunded = await refundInterruptedReelOnce(latestMsg, "Auto-Edit failed — refunded");
+            updateMessage(msg.id, {
+              typing: false,
+              generationStatus: "error",
+              generationError: pbErr?.message || "Auto-Edit failed",
+              text: `❌ ${pbErr?.message || "Auto-Edit was interrupted."}${
+                refunded && latestMsg.shortsCharged
+                  ? ` (${latestMsg.shortsCharged}⚡ Shorts refunded)`
+                  : ""
+              }`,
+            });
+          } finally {
+            inFlightMsgIdsRef.current.delete(msg.id);
+            setIsGenerating(false);
+            setGeneratingStep("");
+          }
+        })();
+      }
+    }
+  }, [messages, effectiveUserId, refundInterruptedReelOnce]);
 
   const handlePreviewReady = () => {
     if (activeMessage?.generationStatus !== "rendering" || !activeMessage.sparkCode) return;
@@ -2112,6 +2646,7 @@ export function useZeroEditsStudio() {
 
       const initialUserMsg: ChatMessageItem = {
         id: userMsgId,
+        ownerUserId: effectiveUserId || undefined,
         role: "user",
         engine,
         text: `${activeFormat === "auto" ? "✨ AI Decides" : `🎨 ${activeFormat}`} (${engineBadgeText})${
@@ -2121,6 +2656,7 @@ export function useZeroEditsStudio() {
 
       const initialBotMsg: ChatMessageItem = {
         id: botMsgId,
+        ownerUserId: effectiveUserId || undefined,
         role: "assistant",
         text:
           activeFormat === "auto"
@@ -2138,6 +2674,7 @@ export function useZeroEditsStudio() {
         shortsCharged: reelShorts,
       };
 
+      inFlightMsgIdsRef.current.add(botMsgId);
       setMessages((prev) => [...prev, initialUserMsg, initialBotMsg]);
       setSelectedMessageId(botMsgId);
       setActiveBeat(0);
@@ -2153,28 +2690,25 @@ export function useZeroEditsStudio() {
 
       // Check sign-in before credit checks so guests are routed to Sign In / Sign Up first
       if (!ensureSignedInOrRedirect({ returnTab: "edits" })) {
+        inFlightMsgIdsRef.current.delete(botMsgId);
         setIsGenerating(false);
         return;
       }
 
       // Check affordability & deduct Shorts credits before running the AI pipeline
       if (!(canAfford as (action: string, customCost?: number | null) => boolean)("zeroedits_script_gen", reelShorts)) {
+        inFlightMsgIdsRef.current.delete(botMsgId);
         notifyCredits({
           type: "error",
           amount: reelShorts,
           reason: "Insufficient Shorts balance",
           message: "Top up Shorts to generate",
         });
-        setMessages((prev) => [
-          ...prev,
-          initialUserMsg,
-          {
-            ...initialBotMsg,
-            typing: false,
-            generationStatus: "error",
-            text: `⚠️ Insufficient Shorts credits (${reelShorts}⚡ required). Please top up Shorts to generate this reel.`,
-          },
-        ]);
+        updateMessage(botMsgId, {
+          typing: false,
+          generationStatus: "error",
+          text: `⚠️ Insufficient Shorts credits (${reelShorts}⚡ required). Please top up Shorts to generate this reel.`,
+        });
         setSelectedMessageId(botMsgId);
         setIsGenerating(false);
         return;
@@ -2183,26 +2717,23 @@ export function useZeroEditsStudio() {
       const generationChargeKey = `zgen-${botMsgId}`;
       const spendResult = await (spend as any)("zeroedits_script_gen", reelShorts, generationChargeKey);
       if (!spendResult?.success) {
+        inFlightMsgIdsRef.current.delete(botMsgId);
         notifyCredits({
           type: "error",
           amount: reelShorts,
           reason: "Could not deduct Shorts",
           message: "Sign in or top up balance",
         });
-        setMessages((prev) => [
-          ...prev,
-          initialUserMsg,
-          {
-            ...initialBotMsg,
-            typing: false,
-            generationStatus: "error",
-            text: "⚠️ Could not deduct Shorts credits. Please sign in or top up your balance.",
-          },
-        ]);
+        updateMessage(botMsgId, {
+          typing: false,
+          generationStatus: "error",
+          text: "⚠️ Could not deduct Shorts credits. Please sign in or top up your balance.",
+        });
         setSelectedMessageId(botMsgId);
         setIsGenerating(false);
         return;
       }
+      updateMessage(botMsgId, { creditChargeKey: generationChargeKey });
       notifyCredits({
         type: "spent",
         amount: reelShorts,
@@ -2445,6 +2976,18 @@ export function useZeroEditsStudio() {
                   : "";
                 setGeneratingStep(mins ? `${progressText} (${mins})` : progressText);
               }
+            },
+            {
+              onJobCreated: (jid) => {
+                updateMessage(botMsgId, {
+                  activeJob: {
+                    jobId: jid,
+                    kind: "storyBeatReel",
+                    pollBaseUrl: "/api/edits/jobs",
+                    startedAt: Date.now(),
+                  },
+                });
+              },
             }
           );
           if (!res?.success || !res?.data) {
@@ -2453,6 +2996,7 @@ export function useZeroEditsStudio() {
           const payload = res.data;
           updateMessage(botMsgId, {
             typing: false,
+            activeJob: undefined,
             generationStatus: "ready",
             generationError: undefined,
             format: "storyBeatReel",
@@ -2466,6 +3010,7 @@ export function useZeroEditsStudio() {
           });
           setIsMobilePreviewOpen(true);
         } catch (err: any) {
+          markRefundedChargeKey(generationChargeKey);
           await (refund as any)("zeroedits_script_gen", reelShorts);
           notifyCredits({
             type: "refunded",
@@ -2474,11 +3019,13 @@ export function useZeroEditsStudio() {
           });
           updateMessage(botMsgId, {
             typing: false,
+            activeJob: undefined,
             generationStatus: "error",
             generationError: err?.message || "Failed to generate Image Story reel",
             text: `Image Story error: ${err?.message || "Generation failed"}`,
           });
         } finally {
+          inFlightMsgIdsRef.current.delete(botMsgId);
           setIsGenerating(false);
           setGeneratingStep("");
         }
@@ -2571,6 +3118,18 @@ export function useZeroEditsStudio() {
             "/api/edits/jobs",
             ({ progressText }) => {
               if (progressText) setGeneratingStep(progressText);
+            },
+            {
+              onJobCreated: (jid) => {
+                updateMessage(botMsgId, {
+                  activeJob: {
+                    jobId: jid,
+                    kind: isStory2 ? "imageStory2" : "imageStory",
+                    pollBaseUrl: "/api/edits/jobs",
+                    startedAt: Date.now(),
+                  },
+                });
+              },
             }
           );
           if (!data?.success) {
@@ -2596,6 +3155,7 @@ export function useZeroEditsStudio() {
 
           updateMessage(botMsgId, {
             typing: false,
+            activeJob: undefined,
             generationStatus: "ready",
             generationError: undefined,
             format: isStory2 ? "imageStory2" : "imageStory",
@@ -2650,6 +3210,7 @@ export function useZeroEditsStudio() {
               .catch(() => {});
           }
         } catch (err: any) {
+          markRefundedChargeKey(generationChargeKey);
           await (refund as any)("zeroedits_script_gen", reelShorts);
           notifyCredits({
             type: "refunded",
@@ -2658,11 +3219,13 @@ export function useZeroEditsStudio() {
           });
           updateMessage(botMsgId, {
             typing: false,
+            activeJob: undefined,
             generationStatus: "error",
             generationError: err.message,
             text: `❌ ${storyLabel} error: ${err.message}`,
           });
         } finally {
+          inFlightMsgIdsRef.current.delete(botMsgId);
           setIsGenerating(false);
           setGeneratingStep("");
         }
@@ -2761,6 +3324,7 @@ export function useZeroEditsStudio() {
           setGeneratingStep("Directing camera & motion choreography...");
         }, 5000);
 
+        const isChainedSilent = !soundEffectsEnabled && !voiceEnabled && !audioFile;
         const json = await fetchGenerationWithPolling(
           "/api/generate",
           {
@@ -2782,7 +3346,7 @@ export function useZeroEditsStudio() {
               voiceEnabled: Boolean(voiceEnabled || audioFile),
               voiceoverEnabled: Boolean(voiceEnabled || audioFile),
               soundEffectsEnabled: Boolean(soundEffectsEnabled),
-              chainSilentAnimation: !soundEffectsEnabled && !voiceEnabled && !audioFile,
+              chainSilentAnimation: isChainedSilent,
               referenceImage: refImageDataUri,
               referenceFrames: clonedReferenceFrames.length > 0 ? clonedReferenceFrames : undefined,
               aiVisualDirection: aiVisualDirection || undefined,
@@ -2799,6 +3363,26 @@ export function useZeroEditsStudio() {
               if (stepTimer2) { clearTimeout(stepTimer2); stepTimer2 = null; }
               setGeneratingStep(progressText);
             }
+          },
+          {
+            onJobCreated: (jid) => {
+              updateMessage(typingMessage.id, {
+                activeJob: {
+                  jobId: jid,
+                  kind: isChainedSilent ? "chainedGenerate" : "generate",
+                  pollBaseUrl: "/api/edits/jobs",
+                  startedAt: Date.now(),
+                  codeRequestMeta: {
+                    customStyleMode: Boolean(isNoTemplateSelected && aiIsCustomStyle),
+                    customStyle: aiCustomStyle || undefined,
+                    engine,
+                    topic: effectiveTopic,
+                    userScript: uploadedTranscript || undefined,
+                    hasUploadedAudio: Boolean(audioFile),
+                  },
+                },
+              });
+            },
           }
         );
         if (stepTimer1) { clearTimeout(stepTimer1); stepTimer1 = null; }
@@ -3056,10 +3640,23 @@ export function useZeroEditsStudio() {
                   const mins = elapsedMs && elapsedMs >= 60000 ? `${Math.floor(elapsedMs / 60000)}m ${Math.floor((elapsedMs % 60000) / 1000)}s` : "";
                   setGeneratingStep(mins ? `${progressText} (${mins})` : progressText);
                 }
+              },
+              {
+                onJobCreated: (jid) => {
+                  updateMessage(typingMessage.id, {
+                    activeJob: {
+                      jobId: jid,
+                      kind: "code",
+                      pollBaseUrl: "/api/edits/jobs",
+                      startedAt: Date.now(),
+                    },
+                  });
+                },
               }
             );
             if (codeJson.success && codeJson.data?.code) {
               updateMessage(typingMessage.id, {
+                activeJob: undefined,
                 sparkCode: codeJson.data.code,
                 format: lockedFormat,
                 engine,
@@ -3087,6 +3684,7 @@ export function useZeroEditsStudio() {
           } catch (codeErr: any) {
             console.warn("Animation code synthesis error:", codeErr);
             updateMessage(typingMessage.id, {
+              activeJob: undefined,
               generationStatus: "error",
               text: "Your storyboard is saved. Zee needs another try to finish the preview.",
               generationError:
@@ -3098,6 +3696,7 @@ export function useZeroEditsStudio() {
           throw new Error(json.error || "Failed to generate beats");
         }
       } catch (err: any) {
+        markRefundedChargeKey(generationChargeKey);
         await (refund as any)("zeroedits_script_gen", reelShorts);
         notifyCredits({
           type: "refunded",
@@ -3108,12 +3707,14 @@ export function useZeroEditsStudio() {
           err.message || "Zee could not create the storyboard. Shorts credits refunded.";
         updateMessage(typingMessage.id, {
           typing: false,
+          activeJob: undefined,
           text: message,
           generationStatus: "error",
           generationError: message,
         });
         setInput(trimmed);
       } finally {
+        inFlightMsgIdsRef.current.delete(typingMessage.id);
         if (stepTimer1) clearTimeout(stepTimer1);
         if (stepTimer2) clearTimeout(stepTimer2);
         setIsGenerating(false);
@@ -3215,6 +3816,7 @@ export function useZeroEditsStudio() {
 
       const stagedUser: ChatMessageItem = {
         id: userMsgId,
+        ownerUserId: effectiveUserId || undefined,
         role: "user",
         text: `🎬 Auto-Edit: ${sourceName} (${Math.round(
           editVideoDuration || 0
@@ -3223,20 +3825,25 @@ export function useZeroEditsStudio() {
         }`,
       };
 
+      const autoEditChargeKey = `zedit-${botMsgId}`;
       const clientRunId = `run-b-${new Date()
         .toISOString()
         .replace(/[:.]/g, "-")}-${Math.random().toString(36).substring(2, 7)}`;
       const stagedReply: ChatMessageItem = {
         id: botMsgId,
+        ownerUserId: effectiveUserId || undefined,
         role: "assistant",
         text: "Hey, I’m Zee! Analyzing your talking-head video & script to craft your best clean cut...",
         topic: userNote || userScriptContent || sourceName,
         generationStatus: "rendering",
         pipeline: "pipeline-b",
         pipelineBRunId: clientRunId,
+        shortsCharged: autoEditShortsCost,
+        creditChargeKey: autoEditChargeKey,
         aspectRatio,
       };
 
+      inFlightMsgIdsRef.current.add(botMsgId);
       setMessages((prev) => [...prev, stagedUser, stagedReply]);
       setSelectedMessageId(botMsgId);
       setInput("");
@@ -3620,6 +4227,7 @@ export function useZeroEditsStudio() {
         setIsMobilePreviewOpen(true);
       } catch (err: any) {
         if (pollTimer) clearInterval(pollTimer);
+        markRefundedChargeKey(autoEditChargeKey);
         await Promise.resolve().then(() => refund("zeroedits_story_render")).catch(() => {});
         updateMessage(botMsgId, {
           generationStatus: "error",
@@ -3629,6 +4237,7 @@ export function useZeroEditsStudio() {
           text: `❌ Pipeline B error: ${err.message}`,
         });
       } finally {
+        inFlightMsgIdsRef.current.delete(botMsgId);
         if (pollTimer) clearInterval(pollTimer);
         autoEditInFlight.current = false;
         setIsGenerating(false);

@@ -193,6 +193,13 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
   const isBusyGenerating = Boolean(studio.isGenerating || studio.isGeneratingCode);
 
   React.useEffect(() => {
+    useAppStore.setState({ isEditsBusyGenerating: isBusyGenerating });
+    return () => {
+      useAppStore.setState({ isEditsBusyGenerating: false });
+    };
+  }, [isBusyGenerating]);
+
+  React.useEffect(() => {
     if (wasGeneratingRef.current && !isBusyGenerating && !isPageVisible) {
       useAppStore.getState().showToast?.(
         "Your animation is ready in AI Reel Editor!",
@@ -905,33 +912,35 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
 
           {/* Main Studio Viewport (Edit) */}
           <div className="mx-auto max-w-[1600px] w-full flex-1 min-h-0 h-full flex flex-col lg:flex-row overflow-hidden">
-            {/* Left History Sidebar */}
-            <div className="hidden lg:block w-full shrink-0 lg:w-[180px] xl:w-[204px] h-full">
-            <StudioHistorySidebar
-              onNewReel={studio.handleNewReel}
-              activeProject={studio.activeProject}
-              onNextSeriesEpisode={studio.handleNextSeriesEpisode}
-              onOpenNewReelModal={() => studio.setIsNewReelModalOpen(true)}
-              onClearProject={() => studio.setActiveProject(null)}
-              messages={studio.messages}
-              activeMessage={studio.activeMessage || null}
-              onSelectHistoryItem={studio.handleSelectHistoryItem}
-              onDeleteHistoryItem={studio.handleDeleteHistoryItem}
-              onOpenSampleReel={studio.handleOpenFullReel}
-              onSelectPrompt={studio.handleSelectPrompt}
-              promptSuggestions={PROMPT_SUGGESTIONS}
-              studioMode={studio.studioMode}
-              autoEditTemplate={studio.autoEditTemplate}
-              galleryClips={studio.galleryClips}
-              setGalleryClips={studio.setGalleryClips}
-              galleryFolderName={studio.galleryFolderName || ""}
-              galleryFolderInputRef={studio.galleryFolderInputRef}
-              galleryFilesInputRef={studio.galleryFilesInputRef}
-              editFileInputRef={studio.editFileInputRef}
-              onSetStudioMode={studio.setStudioMode}
-              onSetAutoEditTemplate={studio.setAutoEditTemplate}
-            />
-            </div>
+            {/* Left History Sidebar — mounted only on lg+ desktop viewports to avoid hidden mobile DOM/thumbnail overhead */}
+            {isDesktopViewport && (
+              <div className="hidden lg:block w-full shrink-0 lg:w-[180px] xl:w-[204px] h-full">
+                <StudioHistorySidebar
+                  onNewReel={studio.handleNewReel}
+                  activeProject={studio.activeProject}
+                  onNextSeriesEpisode={studio.handleNextSeriesEpisode}
+                  onOpenNewReelModal={() => studio.setIsNewReelModalOpen(true)}
+                  onClearProject={() => studio.setActiveProject(null)}
+                  messages={studio.messages}
+                  activeMessage={studio.activeMessage || null}
+                  onSelectHistoryItem={studio.handleSelectHistoryItem}
+                  onDeleteHistoryItem={studio.handleDeleteHistoryItem}
+                  onOpenSampleReel={studio.handleOpenFullReel}
+                  onSelectPrompt={studio.handleSelectPrompt}
+                  promptSuggestions={PROMPT_SUGGESTIONS}
+                  studioMode={studio.studioMode}
+                  autoEditTemplate={studio.autoEditTemplate}
+                  galleryClips={studio.galleryClips}
+                  setGalleryClips={studio.setGalleryClips}
+                  galleryFolderName={studio.galleryFolderName || ""}
+                  galleryFolderInputRef={studio.galleryFolderInputRef}
+                  galleryFilesInputRef={studio.galleryFilesInputRef}
+                  editFileInputRef={studio.editFileInputRef}
+                  onSetStudioMode={studio.setStudioMode}
+                  onSetAutoEditTemplate={studio.setAutoEditTemplate}
+                />
+              </div>
+            )}
 
             {/* MOBILE ONLY (< lg): Tab 2 — Preview Area + Scene Controls + Download + Gallery */}
             {!isDesktopViewport && mobileEditTab === "preview" && (

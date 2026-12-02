@@ -130,7 +130,7 @@ try {
     --cpu=$Cpu `
     --memory=$Memory `
     --cpu-boost `
-    --cpu-throttling `
+    --no-cpu-throttling `
     --timeout=900 `
     --concurrency=40 `
     --min-instances=$MinInstances `

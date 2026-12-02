@@ -290,6 +290,16 @@ export interface ChatMessageItem {
   modelUsed?: string;
   /** Shorts deducted when this reel was generated (engine + length + voice). */
   shortsCharged?: number;
+  /** Unique idempotency key for this reel's Shorts charge / refund guard. */
+  creditChargeKey?: string;
+  /** Durable server async job pointer so tab switches / reloads auto-resume polling. */
+  activeJob?: {
+    jobId: string;
+    kind: "storyBeatReel" | "imageStory" | "imageStory2" | "generate" | "code" | "chainedGenerate";
+    pollBaseUrl?: string;
+    startedAt: number;
+    codeRequestMeta?: Record<string, any>;
+  };
   tokenUsage?: {
     promptTokens: number;
     completionTokens: number;

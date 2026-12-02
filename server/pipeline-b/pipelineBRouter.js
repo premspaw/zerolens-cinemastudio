@@ -17,7 +17,7 @@ import { generateHydrogenVisualOverlay } from './media/motionDirector.js';
 import { generatePipelineBSoundEffects } from './media/sfxPlanner.js';
 import { callArgonSearchTool } from './brain/argonDirector.js';
 import { buildCaptionSegments } from './media/wordTranscriber.js';
-import { isAsyncJobRequest, runAsyncJob, getAsyncJob } from '../routes/edits/shared/asyncJobs.js';
+import { isAsyncJobRequest, runAsyncJob, getAsyncJob, loadAsyncJob } from '../routes/edits/shared/asyncJobs.js';
 
 const MAX_PIPELINE_B_BYTES = Number(process.env.PIPELINE_B_MAX_BYTES) || 500 * 1024 * 1024;
 const MAX_PIPELINE_B_DURATION_SEC = Number(process.env.PIPELINE_B_MAX_DURATION_SEC) || 180;
@@ -1216,8 +1216,8 @@ export default function createPipelineBRouter(deps = {}) {
     return handleExportPipelineB(req, res);
   });
 
-  router.get('/jobs/:jobId', (req, res) => {
-    const job = getAsyncJob('pipeline-b', req.params.jobId);
+  router.get('/jobs/:jobId', async (req, res) => {
+    const job = await loadAsyncJob('pipeline-b', req.params.jobId);
     if (!job) return res.status(404).json({ success: false, error: 'Job not found or expired. Please retry.' });
     return res.json({
       success: true, jobId: job.jobId, stage: job.stage, status: job.status,

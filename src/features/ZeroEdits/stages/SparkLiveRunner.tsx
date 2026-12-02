@@ -98,16 +98,32 @@ export default function SparkLiveRunner({
     return `muse-spark-layer-positions-${hash >>> 0}`;
   }, [code]);
   const hasExternalClock = playbackTime !== undefined || typeof onRegisterSeek === "function";
+  const targetFps = typeof window !== "undefined" && window.innerWidth < 768 ? 30 : 60;
   const srcDoc = useMemo(() => createSparkPreviewDocument({
     code,
     duration: totalVideoDuration,
     background,
     ink,
     previewId,
-    fps: 60,
+    fps: targetFps,
     externalSync: hasExternalClock,
     ...(transparent ? { stageWidth: 1080, stageHeight: 1920 } : {}),
-  }), [code, totalVideoDuration, background, ink, previewId, hasExternalClock, transparent]);
+  }), [code, totalVideoDuration, background, ink, previewId, targetFps, hasExternalClock, transparent]);
+
+  // Suspend iframe animation loop whenever browser tab is backgrounded so mobile tabs burn 0% CPU
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => {
+      if (!isLoadedRef.current || !iframeRef.current?.contentWindow) return;
+      if (document.hidden) {
+        iframeRef.current.contentWindow.postMessage({ type: "SET_PLAYING", previewId, isPlaying: false }, "*");
+      } else if (playbackIsPlaying !== false) {
+        iframeRef.current.contentWindow.postMessage({ type: "SET_PLAYING", previewId, isPlaying: true }, "*");
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [previewId, playbackIsPlaying]);
   const visibleError = errorMessage || renderError;
 
   useEffect(() => {

@@ -1,7 +1,23 @@
 import crypto from 'crypto';
+import * as defaultStorageService from '../../../../services/storageService.js';
+import { redisGetJson, redisSetJson } from '../../../lib/redisConfig.js';
 
 const JOB_STORES = new Map();
-const DEFAULT_TTL_MS = 15 * 60 * 1000;
+const DEFAULT_TTL_MS = 30 * 60 * 1000;
+
+function isSafeAsyncJobId(jobId) {
+  return typeof jobId === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(jobId);
+}
+
+async function persistSharedAsyncJob(namespace, job) {
+  if (!job || !isSafeAsyncJobId(job.jobId)) return;
+  const raw = JSON.stringify(job);
+  const key = `zerolens:async-job:${namespace}:${job.jobId}`;
+  void redisSetJson(key, raw, 2700).catch(() => {});
+  if (typeof defaultStorageService?.writeToR2 === 'function' && raw.length < 25 * 1024 * 1024) {
+    void defaultStorageService.writeToR2(`edits-jobs/${namespace}-${job.jobId}.json`, raw, 'application/json').catch(() => {});
+  }
+}
 
 function getStore(namespace) {
   let store = JOB_STORES.get(namespace);
@@ -47,6 +63,7 @@ export function runAsyncJob(namespace, req, res, stage, handler) {
     updatedAt: now,
   };
   store.set(jobId, job);
+  void persistSharedAsyncJob(namespace, job);
 
   let settled = false;
   const captureRes = {
@@ -65,6 +82,7 @@ export function runAsyncJob(namespace, req, res, stage, handler) {
       job.status = job.httpStatus >= 400 || payload?.success === false ? 'failed' : 'completed';
       job.error = job.status === 'failed' ? payload?.error || `${stage} failed (HTTP ${job.httpStatus})` : null;
       job.updatedAt = Date.now();
+      void persistSharedAsyncJob(namespace, job);
       return this;
     },
     send(payload) {
@@ -82,6 +100,7 @@ export function runAsyncJob(namespace, req, res, stage, handler) {
       job.error = err?.message || `${stage} failed`;
       job.result = { success: false, error: job.error };
       job.updatedAt = Date.now();
+      void persistSharedAsyncJob(namespace, job);
     });
 
   return res.status(202).json({
@@ -96,5 +115,34 @@ export function runAsyncJob(namespace, req, res, stage, handler) {
 export function getAsyncJob(namespace, jobId) {
   const store = getStore(namespace);
   return store.get(jobId) || null;
+}
+
+export async function loadAsyncJob(namespace, jobId) {
+  if (!isSafeAsyncJobId(jobId)) return null;
+  const inMem = getAsyncJob(namespace, jobId);
+  if (inMem) return inMem;
+
+  const fromRedis = await redisGetJson(`zerolens:async-job:${namespace}:${jobId}`).catch(() => null);
+  if (fromRedis && fromRedis.jobId === jobId) {
+    if (fromRedis.status !== 'running') getStore(namespace).set(jobId, fromRedis);
+    return fromRedis;
+  }
+
+  if (typeof defaultStorageService?.readFromR2 === 'function') {
+    try {
+      const raw = await Promise.race([
+        defaultStorageService.readFromR2(`edits-jobs/${namespace}-${jobId}.json`),
+        new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
+      ]);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.jobId === jobId) {
+          if (parsed.status !== 'running') getStore(namespace).set(jobId, parsed);
+          return parsed;
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
 }
 

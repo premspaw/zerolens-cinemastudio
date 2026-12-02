@@ -224,12 +224,18 @@ export async function readGenerationResponse(response: Response, stage: string) 
  * GET /api/edits/jobs/:jobId) so requests never hit Cloudflare's 100s HTTP 524
  * origin timeout when accessed over a domain.
  */
+export interface GenerationPollingOptions {
+  onJobCreated?: (jobId: string) => void;
+  resumeJobId?: string;
+}
+
 export async function fetchGenerationWithPolling(
   url: string,
   init: RequestInit,
   stage: string,
   pollBaseUrl = "/api/edits/jobs",
-  onProgress?: (info: { stage?: string; progressText?: string; elapsedMs?: number }) => void
+  onProgress?: (info: { stage?: string; progressText?: string; elapsedMs?: number }) => void,
+  options?: GenerationPollingOptions
 ) {
   const resolvedUrl = url.startsWith("http") ? url : getApiUrl(url);
   const resolvedPollBaseUrl = pollBaseUrl.startsWith("http") ? pollBaseUrl : getApiUrl(pollBaseUrl);
@@ -239,8 +245,8 @@ export async function fetchGenerationWithPolling(
 
   // Resume the same silent reel after a lost connection or tab reload.
   let resumeKey = "";
-  let savedJob = "";
-  if (url === "/api/generate" && typeof init.body === "string") {
+  let savedJob = options?.resumeJobId || "";
+  if (!savedJob && url === "/api/generate" && typeof init.body === "string") {
     try {
       const parsedBody = JSON.parse(init.body);
       if (parsedBody?.chainSilentAnimation) {
@@ -288,6 +294,13 @@ export async function fetchGenerationWithPolling(
 
     jobId = initialPayload.jobId;
     remember(jobId);
+    try {
+      options?.onJobCreated?.(jobId);
+    } catch {}
+  } else {
+    try {
+      options?.onJobCreated?.(jobId);
+    } catch {}
   }
   const maxWaitMs = 30 * 60 * 1000;
   const startedAt = Date.now();
@@ -298,7 +311,12 @@ export async function fetchGenerationWithPolling(
     if (init.signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
     }
-    const pollDelayMs = consecutivePollErrors > 0 ? Math.min(4000, 1500 + consecutivePollErrors * 400) : 1500;
+    const isHidden = typeof document !== "undefined" && document.hidden;
+    const pollDelayMs = isHidden
+      ? 3500
+      : consecutivePollErrors > 0
+      ? Math.min(4000, 1500 + consecutivePollErrors * 400)
+      : 1500;
     await new Promise((resolve) => setTimeout(resolve, pollDelayMs));
     if (init.signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
@@ -317,8 +335,27 @@ export async function fetchGenerationWithPolling(
       if (netErr?.name === "AbortError" || init.signal?.aborted) {
         throw netErr;
       }
+      // Mobile browsers suspend sockets while the tab/app is backgrounded — do not penalize backgrounded tabs!
+      if (typeof document !== "undefined" && document.hidden) {
+        await new Promise<void>((resolve) => {
+          const onVis = () => {
+            if (!document.hidden) {
+              document.removeEventListener("visibilitychange", onVis);
+              clearTimeout(fallbackTimer);
+              resolve();
+            }
+          };
+          const fallbackTimer = setTimeout(() => {
+            document.removeEventListener("visibilitychange", onVis);
+            resolve();
+          }, 5000);
+          document.addEventListener("visibilitychange", onVis);
+        });
+        consecutivePollErrors = 0;
+        continue;
+      }
       consecutivePollErrors += 1;
-      if (consecutivePollErrors >= 24) {
+      if (consecutivePollErrors >= 30) {
         throw new Error(`${stage} failed: lost connection while waiting for result. Please retry.`);
       }
       continue;
