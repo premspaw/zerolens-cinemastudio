@@ -510,44 +510,37 @@ export default function createRouter(deps) {
                 const trimmedBase64 = buffer.toString('base64');
 
                 let uri = null;
-                // Priority 1 for Vertex AI: Upload directly to GCS so Vertex AI Interactions API gets native gs:// URI!
-                if (token || VERTEX_PROJECT_ID) {
+                const isVertexPrimary = Boolean(token || VERTEX_PROJECT_ID);
+                // Priority 1 for Vertex AI: Upload directly to GCS so Vertex AI Interactions API gets native gs:// URI.
+                if (isVertexPrimary) {
                     try {
                         console.log(`[OMNI-I2V] Uploading reference video (${buffer.length} bytes) to GCS for Vertex AI...`);
                         const gsUri = await uploadToGcs(buffer, mimeType);
-                        if (gsUri) {
+                        if (gsUri && gsUri.startsWith('gs://')) {
                             uri = gsUri;
                         }
                     } catch (gcsErr) {
-                        console.warn(`[OMNI-I2V] GCS upload failed (${gcsErr.message}), falling back to Google File API...`);
+                        console.warn(`[OMNI-I2V] GCS upload failed (${gcsErr.message}), falling back to inline base64 for Vertex AI.`);
                     }
+                    // Vertex AI Interactions API ONLY accepts gs:// URIs or inline base64 data.
+                    // Never pass Google AI Studio File API URIs (generativelanguage.googleapis.com) or R2 URLs to Vertex.
+                    if (uri && uri.startsWith('gs://')) {
+                        return { uri };
+                    }
+                    return { data: trimmedBase64 };
                 }
 
-                // Priority 2: Google File API via API key or Vertex token (for Google AI Studio)
-                if (!uri && (apiKey || token)) {
+                // Non-Vertex fallback: Google File API via API key
+                if (!uri && apiKey) {
                     try {
                         console.log(`[OMNI-I2V] Uploading reference video (${buffer.length} bytes) to Google File API...`);
-                        const fileApiUri = await uploadToGoogleFileApi(trimmedBase64, mimeType || 'video/mp4', apiKey, token);
+                        const fileApiUri = await uploadToGoogleFileApi(trimmedBase64, mimeType || 'video/mp4', apiKey, null);
                         if (fileApiUri) {
                             console.log(`[OMNI-I2V] ✅ Reference video uploaded to Google File API: ${fileApiUri}`);
                             uri = fileApiUri;
                         }
                     } catch (fileErr) {
-                        console.warn(`[OMNI-I2V] Google File API upload failed (${fileErr.message}), falling back to Cloudflare R2...`);
-                    }
-                }
-
-                // Priority 3: Cloudflare R2 (for non-Vertex engines or storage)
-                if (!uri && uploadVideoToSupabase) {
-                    try {
-                        console.log(`[OMNI-I2V] Uploading reference video (${buffer.length} bytes) to Cloudflare R2...`);
-                        const r2Url = await uploadVideoToSupabase(buffer, targetUserId || 'anon', validAspectRatio, 'reference', 'Omni Reference Video', 'Omni Flash');
-                        if (r2Url) {
-                            console.log(`[OMNI-I2V] ✅ Reference video uploaded to Cloudflare R2: ${r2Url}`);
-                            uri = r2Url;
-                        }
-                    } catch (r2Err) {
-                        console.warn(`[OMNI-I2V] Cloudflare R2 upload failed (${r2Err.message})`);
+                        console.warn(`[OMNI-I2V] Google File API upload failed (${fileErr.message}), falling back to inline base64.`);
                     }
                 }
 
@@ -1124,6 +1117,25 @@ export default function createRouter(deps) {
                                 return await createVertexOmniInteraction({
                                     ...params,
                                     generation_config: { ...params.generation_config, video_config: restVideoConfig },
+                                }, token);
+                            }
+                            // When extending a clip (especially with multi-ref images attached), if Vertex rejects
+                            // video_config.task='edit' with 400, retry once as 'reference_to_video' with aspect_ratio.
+                            if (err?.status === 400 && finalTaskType === 'extend' && params.generation_config?.video_config?.task === 'edit') {
+                                console.warn('[OMNI-I2V] Vertex Interactions rejected task="edit" for extend (400); retrying with task="reference_to_video"...');
+                                return await createVertexOmniInteraction({
+                                    ...params,
+                                    response_format: {
+                                        ...params.response_format,
+                                        aspect_ratio: validAspectRatio,
+                                    },
+                                    generation_config: {
+                                        ...params.generation_config,
+                                        video_config: {
+                                            ...params.generation_config.video_config,
+                                            task: 'reference_to_video',
+                                        },
+                                    },
                                 }, token);
                             }
                             throw err;

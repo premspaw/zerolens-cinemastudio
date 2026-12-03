@@ -446,10 +446,26 @@ export default function createRouter(deps) {
                 return Buffer.from(str, 'base64');
             };
 
+            const detectImageMime = (buf) => {
+                if (!buf || buf.length < 12) return { mime: 'image/png', ext: 'png' };
+                if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
+                if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') {
+                    return { mime: 'image/webp', ext: 'webp' };
+                }
+                return { mime: 'image/png', ext: 'png' };
+            };
+
             const r2Url = await activeImageQueue.run(
                 async () => {
                     const imageBuffer = await toBuffer(imageBase64);
                     const maskBuffer = await toBuffer(maskBase64);
+                    if (!imageBuffer?.length || !maskBuffer?.length) {
+                        const badReq = new Error('Could not decode base image or mask image. Please reload and try again.');
+                        badReq.status = 400;
+                        throw badReq;
+                    }
+                    const imgInfo = detectImageMime(imageBuffer);
+                    const maskInfo = detectImageMime(maskBuffer);
 
                     let buffer;
 
@@ -467,13 +483,13 @@ export default function createRouter(deps) {
                         const parts = [
                             {
                                 inlineData: {
-                                    mimeType: 'image/png',
+                                    mimeType: imgInfo.mime,
                                     data: imageBuffer.toString('base64')
                                 }
                             },
                             {
                                 inlineData: {
-                                    mimeType: 'image/png',
+                                    mimeType: maskInfo.mime,
                                     data: maskBuffer.toString('base64')
                                 }
                             }
@@ -483,10 +499,11 @@ export default function createRouter(deps) {
                             try {
                                 console.log('[Inpaint] Downloading style/guidance reference image...');
                                 const refBuffer = await toBuffer(referenceImage);
-                                if (refBuffer) {
+                                if (refBuffer?.length) {
+                                    const refInfo = detectImageMime(refBuffer);
                                     parts.push({
                                         inlineData: {
-                                            mimeType: 'image/png',
+                                            mimeType: refInfo.mime,
                                             data: refBuffer.toString('base64')
                                         }
                                     });
@@ -511,86 +528,57 @@ export default function createRouter(deps) {
                         const requestBody = {
                             contents: [{ role: 'user', parts }],
                             safetySettings,
-                            generationConfig: { responseModalities: ["IMAGE"] }
+                            generationConfig: { responseModalities: ["IMAGE", "TEXT"] }
                         };
 
                         let b64 = null;
                         let lastError = null;
 
-                        // 1. Vertex AI Primary (global location for gemini-3.1-flash-image)
+                        // 1. Vertex AI ONLY (try activeModel, then fallback within Vertex AI image models if needed)
                         const token = await getVertexToken();
+                        const vertexModelsToTry = [...new Set([activeModel, 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image-preview'])];
                         if (token || apiKey === 'VERTEX_AI_CLIENT') {
-                            try {
-                                const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${activeModel}:generateContent`;
-                                console.log(`[Inpaint] [Vertex AI PRIMARY] Calling ${vertexUrl} with active model: ${activeModel}`);
+                            for (const vModel of vertexModelsToTry) {
+                                if (b64) break;
+                                try {
+                                    const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vModel}:generateContent`;
+                                    console.log(`[Inpaint] [Vertex AI PRIMARY] Calling ${vertexUrl} with active model: ${vModel}`);
 
-                                const vResp = await fetch(vertexUrl, {
-                                    method: 'POST',
-                                    headers: {
-                                        'Content-Type': 'application/json',
-                                        'Authorization': `Bearer ${token}`
-                                    },
-                                    body: JSON.stringify(requestBody),
-                                    signal: editController.signal,
-                                });
+                                    const vResp = await fetch(vertexUrl, {
+                                        method: 'POST',
+                                        headers: {
+                                            'Content-Type': 'application/json',
+                                            'Authorization': `Bearer ${token}`
+                                        },
+                                        body: JSON.stringify(requestBody),
+                                        signal: editController.signal,
+                                    });
 
-                                const vData = await vResp.json();
-                                if (vResp.ok) {
-                                    const candidate = vData.candidates?.[0];
-                                    if (candidate && candidate.finishReason === 'SAFETY') {
-                                        throw new Error("SAFETY_REFUSAL: The edit was blocked by safety filters.");
+                                    const vData = await vResp.json().catch(() => ({}));
+                                    if (vResp.ok) {
+                                        const candidate = vData.candidates?.[0];
+                                        if (candidate && candidate.finishReason === 'SAFETY') {
+                                            throw new Error("SAFETY_REFUSAL: The edit was blocked by safety filters.");
+                                        }
+                                        const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
+                                        if (inlineData?.data) {
+                                            b64 = inlineData.data;
+                                            console.log(`[Inpaint] [Vertex AI PRIMARY] Inpaint succeeded with ${vModel} (${b64.length} base64 chars)`);
+                                        }
+                                    } else {
+                                        const errMsg = vData.error?.message || JSON.stringify(vData.error || vData);
+                                        console.warn(`[Inpaint] [Vertex AI PRIMARY] ${vModel} Error (${vResp.status}):`, errMsg);
+                                        lastError = errMsg;
                                     }
-                                    const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
-                                    if (inlineData?.data) {
-                                        b64 = inlineData.data;
-                                        console.log(`[Inpaint] [Vertex AI PRIMARY] Inpaint succeeded (${b64.length} base64 chars)`);
-                                    }
-                                } else {
-                                    const errMsg = vData.error?.message || JSON.stringify(vData.error || vData);
-                                    console.warn(`[Inpaint] [Vertex AI PRIMARY] Error (${vResp.status}):`, errMsg);
-                                    lastError = errMsg;
+                                } catch (vErr) {
+                                    if (editController.signal.aborted || String(vErr?.message || '').startsWith('SAFETY_REFUSAL')) throw vErr;
+                                    console.warn(`[Inpaint] [Vertex AI PRIMARY] ${vModel} Exception:`, vErr.message);
+                                    lastError = vErr.message;
                                 }
-                            } catch (vErr) {
-                                if (editController.signal.aborted) throw vErr;
-                                console.warn(`[Inpaint] [Vertex AI PRIMARY] Exception:`, vErr.message);
-                                lastError = vErr.message;
                             }
                         }
 
-                        // Vertex AI ONLY for Nano Banana inpainting (never spend AI Studio Prepay key on image models)
-                        if (false && !b64 && apiKey && apiKey !== 'VERTEX_AI_CLIENT') {
-                            try {
-                                const studioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
-                                console.log(`[Inpaint] [AI Studio FALLBACK] Calling model ${activeModel} via API Key`);
-
-                                const studioResp = await fetch(studioUrl, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify(requestBody),
-                                    signal: editController.signal,
-                                });
-
-                                const sData = await studioResp.json();
-                                if (studioResp.ok) {
-                                    const candidate = sData.candidates?.[0];
-                                    if (candidate && candidate.finishReason === 'SAFETY') {
-                                        throw new Error("SAFETY_REFUSAL: The creative prompt was blocked by safety filters.");
-                                    }
-                                    const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
-                                    if (inlineData?.data) {
-                                        b64 = inlineData.data;
-                                        console.log(`[Inpaint] [AI Studio FALLBACK] Inpaint succeeded (${b64.length} base64 chars)`);
-                                    }
-                                } else {
-                                    console.warn(`[Inpaint] [AI Studio FALLBACK] Error:`, sData.error?.message);
-                                    if (!lastError) lastError = sData.error?.message;
-                                }
-                            } catch (sErr) {
-                                if (editController.signal.aborted) throw sErr;
-                                console.warn(`[Inpaint] [AI Studio FALLBACK] Exception:`, sErr.message);
-                                if (!lastError) lastError = sErr.message;
-                            }
-                        }
+                        // Vertex AI ONLY for Nano Banana inpainting (AI Studio fallback intentionally omitted)
 
                         if (!b64) {
                             throw new Error(lastError || "Failed to generate inpaint edit image via Vertex AI.");
@@ -604,11 +592,20 @@ export default function createRouter(deps) {
                         const { default: OpenAI, toFile } = await import('openai');
                         const openai = new OpenAI({ apiKey });
 
-                        const targetModel = model || 'gpt-image-2';
-                        console.log(`[Inpaint] Calling OpenAI edit API with model: ${targetModel}...`);
+                        const normalizedModel = String(model || 'gpt-image-2').trim();
+                        const targetModel =
+                            normalizedModel === 'gpt' || normalizedModel === 'gpt2'
+                                ? 'gpt-image-2'
+                                : normalizedModel === 'sunburst'
+                                ? 'gpt-image-2.6-sunburst'
+                                : normalizedModel === 'flare'
+                                ? 'gpt-image-2.6-flare'
+                                : normalizedModel;
+                        console.log(`[Inpaint] Calling OpenAI edit API with model: ${targetModel} (${imgInfo.mime})...`);
 
-                        const imageFile = await toFile(imageBuffer, 'image.png');
-                        // OpenAI needs an RGBA mask where transparent pixels = edit region
+                        // OpenAI /v1/images/edits requires explicit image MIME type (otherwise SDK sends application/octet-stream -> 400!)
+                        const imageFile = await toFile(imageBuffer, `image.${imgInfo.ext}`, { type: imgInfo.mime });
+                        // OpenAI needs an RGBA PNG mask where transparent pixels = edit region
                         const oaiMaskBuffer = openaiMaskBase64 ? await toBuffer(openaiMaskBase64) : maskBuffer;
                         const maskFile = await toFile(oaiMaskBuffer, 'mask.png', { type: 'image/png' });
 
@@ -616,8 +613,9 @@ export default function createRouter(deps) {
                         if (referenceImage) {
                             try {
                                 const refBuffer = await toBuffer(referenceImage);
-                                if (refBuffer) {
-                                    const refFile = await toFile(refBuffer, 'reference.png');
+                                if (refBuffer?.length) {
+                                    const refInfo = detectImageMime(refBuffer);
+                                    const refFile = await toFile(refBuffer, `reference.${refInfo.ext}`, { type: refInfo.mime });
                                     imagesList.push(refFile);
                                 }
                             } catch (refErr) {

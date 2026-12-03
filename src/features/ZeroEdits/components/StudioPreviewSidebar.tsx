@@ -70,9 +70,23 @@ export default function StudioPreviewSidebar({
   onVideoFinalized,
   handleRecreateSingleScene,
 }: StudioPreviewSidebarProps) {
+  const activeRatio =
+    activeMessage?.aspectRatio ||
+    activeMessage?.audioStory?.aspectRatio ||
+    aspectRatio;
+  const isWidePreview = activeRatio === "16:9";
+
   return (
-    <aside className="hidden lg:flex w-[396px] shrink-0 border-l border-white/[0.08] bg-gradient-to-b from-[#10131C] via-[#0B0D14] to-[#080A0F] flex-col items-center h-full overflow-y-auto scrollbar-none shadow-[-8px_0_32px_-12px_rgba(0,0,0,0.65)] z-30">
-      <div className="py-2.5 px-3 w-full max-w-[376px] flex flex-col">
+    <aside
+      className={`hidden lg:flex ${
+        isWidePreview ? "w-[476px]" : "w-[396px]"
+      } shrink-0 border-l border-white/[0.08] bg-gradient-to-b from-[#10131C] via-[#0B0D14] to-[#080A0F] flex-col items-center h-full overflow-y-auto scrollbar-none shadow-[-8px_0_32px_-12px_rgba(0,0,0,0.65)] z-30 transition-[width] duration-200`}
+    >
+      <div
+        className={`py-2.5 px-3 w-full ${
+          isWidePreview ? "max-w-[456px]" : "max-w-[376px]"
+        } flex flex-col`}
+      >
         <div className="flex items-center justify-between mb-2 px-1">
           <div className="flex items-center gap-1.5 mono text-[10px] uppercase tracking-widest text-neutral-300 font-bold">
             <span className="w-1.5 h-1.5 rounded-full bg-[#c8f135] animate-pulse" />

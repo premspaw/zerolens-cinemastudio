@@ -6,6 +6,7 @@ import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 import { LazyVideo } from '../LazyVideo';
 import { LOADING_MESSAGES } from '../cinemaConstants';
+import { CinemaSetGeneratingCard } from './CinemaSetGeneratingCard';
 
 export function CyclingLoadingText() {
   const [idx, setIdx] = useState(0);
@@ -34,6 +35,7 @@ export function CyclingLoadingText() {
 
 export const GalleryItemCard = React.memo(function GalleryItemCard({
   item,
+  fillCell = false,
   activeTab,
   pollMsg,
   isUpscaling,
@@ -45,47 +47,47 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
   onExtendVideo,
   onDownload
 }) {
+  const rawAspect = (item.aspect || item.aspectRatio || '16:9').trim();
+  const isWideAspect = rawAspect !== '9:16' && rawAspect !== '1:1';
+  const cardAspectClass = fillCell
+    ? 'h-full w-full'
+    : rawAspect === '9:16'
+    ? 'aspect-[9/16]'
+    : rawAspect === '1:1'
+    ? 'aspect-square'
+    : rawAspect === '4:3'
+    ? 'aspect-[4/3]'
+    : rawAspect === '21:9'
+    ? 'aspect-[21/9]'
+    : 'aspect-video';
+
   if (item.isLoader || item.loading || item.status === 'generating') {
     const isUpscaleLoader = item.engine === '1080p HD Upscaler' || item.prompt?.includes('1080p HD Upscal');
     const isImageLoader = !isUpscaleLoader && (item.type === 'image' || (item.isLoader && activeTab === 'image'));
     return (
-      <div className="rounded-2xl border border-fuchsia-500/25 bg-black/70 backdrop-blur-lg overflow-hidden shadow-[0_0_25px_rgba(217,70,239,0.15)] relative">
-        <div
-          className="absolute inset-0 bg-gradient-to-r from-transparent via-fuchsia-500/10 to-transparent pointer-events-none"
-          style={{ animation: 'shimmer 1.8s infinite', transform: 'translateX(-100%)' }}
+      <div
+        className={cn(
+          'rounded-2xl border border-[#D5FF40]/40 bg-[#07090F] overflow-hidden shadow-[0_14px_38px_rgba(213,255,64,0.15)] relative',
+          cardAspectClass
+        )}
+      >
+        <CinemaSetGeneratingCard
+          type={isImageLoader ? 'image' : 'video'}
+          engineLabel={isUpscaleLoader ? '1080p HD Upscaler' : item.engine || 'Cinema Studio'}
+          aspectLabel={rawAspect}
+          durationSec={item.duration || 5}
+          promptText={item.prompt || ''}
+          progressMsg={isUpscaleLoader ? 'Refining to 1080p HD…' : pollMsg || ''}
+          isWide={isWideAspect}
+          onCancel={
+            onDeleteItem && item.id
+              ? (e) => {
+                  e.stopPropagation();
+                  onDeleteItem(item.id, e);
+                }
+              : undefined
+          }
         />
-        <div className={cn(
-          "flex flex-col items-center justify-center p-6 space-y-4 relative z-10",
-          item.aspect === '9:16' ? 'aspect-[9/16]' : item.aspect === '1:1' ? 'aspect-square' : 'aspect-video'
-        )}>
-          <div className="relative w-14 h-14">
-            <div className="absolute inset-0 rounded-full border-2 border-fuchsia-500/20 animate-ping" />
-            <div className="absolute inset-0 rounded-full border-2 border-t-fuchsia-400 border-r-transparent border-b-transparent border-l-transparent animate-spin" />
-            {isUpscaleLoader ? (
-              <Zap className="absolute inset-0 m-auto w-5 h-5 text-fuchsia-400 fill-fuchsia-400" />
-            ) : isImageLoader ? (
-              <ImageIcon className="absolute inset-0 m-auto w-5 h-5 text-fuchsia-400" />
-            ) : (
-              <Film className="absolute inset-0 m-auto w-5 h-5 text-fuchsia-400" />
-            )}
-          </div>
-          <div className="text-center space-y-1.5 max-w-[200px]">
-            <span className="text-[8px] font-black uppercase text-fuchsia-400 tracking-[0.2em] block">
-              {isUpscaleLoader ? '✨ 1080p HD Upscaler' : item.loading ? (item.type === 'image' ? 'Developing canvas' : 'Compiling frames') : (pollMsg || (activeTab === 'image' ? 'Developing canvas' : 'Compiling frames'))}
-            </span>
-            {isUpscaleLoader ? (
-              <p className="text-white/80 text-[10px] font-black uppercase tracking-wider text-center animate-pulse">
-                Refining to 1080p HD...
-              </p>
-            ) : isImageLoader ? (
-              <p className="text-white/60 text-xs font-black uppercase tracking-widest text-center max-w-xs animate-pulse">
-                🎨 Sketching fine details...
-              </p>
-            ) : (
-              <CyclingLoadingText />
-            )}
-          </div>
-        </div>
       </div>
     );
   }
@@ -93,16 +95,14 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
   return (
     <div
       className={cn(
-        "rounded-2xl border border-white/5 bg-white/[0.02] overflow-hidden group cursor-pointer hover:border-fuchsia-500/20 transition-all",
+        "rounded-2xl border border-white/5 bg-white/[0.02] overflow-hidden group cursor-pointer hover:border-[#D5FF40]/30 transition-all",
+        fillCell && "h-full w-full",
         item.isNew && "gallery-item-appear"
       )}
       onClick={() => onOpenLightbox(item)}
     >
       {/* Media Content */}
-      <div className={cn(
-        "relative overflow-hidden bg-black",
-        item.aspect === '9:16' ? 'aspect-[9/16]' : item.aspect === '1:1' ? 'aspect-square' : 'aspect-video'
-      )}>
+      <div className={cn("relative overflow-hidden bg-black", cardAspectClass)}>
         {item.type === 'image' ? (
           <>
             <img

@@ -150,12 +150,20 @@ export default function createRouter(deps) {
                 return res.status(400).json({ error: 'Board type is required.' });
             }
 
-            // 1. Charge credits conditionally (5 credits for Nano Banana Pro, 2 for Nano Banana 2.1, 3 for GPT Image 2)
-            const isBananaPro = model === 'banana' || model === 'banana-pro' || model === 'gemini-3-pro-image-preview';
-            const isBanana2 = model === 'banana2' || model === 'banana-2' || model === 'nb2' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1' || model === 'nano-banana-2-lite';
-            const isSeedream = model === 'seedream5' || model === 'seedream-5-pro';
+            // 1. Charge credits conditionally (5 cr Nano Banana Pro, 4 cr Seedream 5, 2 cr Nano Banana 2.1 / 2.6 Flare, 3 cr 2.6 Sunburst / GPT Image 2)
+            const modelLower = String(model || 'gpt2').toLowerCase();
+            const isBananaPro = modelLower === 'banana' || modelLower === 'banana-pro' || modelLower === 'gemini-3-pro-image-preview';
+            const isBanana2 = modelLower === 'banana2' || modelLower === 'banana-2' || modelLower === 'nb2' || modelLower === 'nano-banana-2.1' || modelLower === 'gemini-nano-banana-2.1' || modelLower === 'nano-banana-2-lite';
+            const isSeedream = modelLower === 'seedream5' || modelLower === 'seedream-5-pro';
+            const isGpt26Flare = modelLower.includes('2.6-flare') || modelLower === 'flare';
+            const isGpt26Sunburst = modelLower.includes('2.6-sunburst') || modelLower === 'sunburst';
+            const openaiImageModel = isGpt26Sunburst
+                ? 'gpt-image-2.6-sunburst'
+                : isGpt26Flare
+                ? 'gpt-image-2.6-flare'
+                : 'gpt-image-2';
             const isRawPrompt = boardType === 'CUSTOM' || Boolean(boardMeta?.rawPrompt);
-            const requiredCredits = isSeedream ? 4 : isBananaPro ? 5 : isBanana2 ? 2 : 3;
+            const requiredCredits = isSeedream ? 4 : isBananaPro ? 5 : (isBanana2 || isGpt26Flare) ? 2 : 3;
 
             const seedreamRefs = [refImageUrl, leftProfileRefUrl, rightProfileRefUrl, wardrobeRefUrl, propRefUrl]
                 .filter((u) => u && !['null', 'undefined', 'none'].includes(String(u).trim().toLowerCase()));
@@ -685,18 +693,18 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                         } catch (e) { console.warn('[Avatar Board] Failed to add prop to edit list:', e.message); }
                     }
 
-                    console.log('[Avatar Board] Querying OpenAI GPT Image 2 (Edits/Reference)...');
+                    console.log(`[Avatar Board] Querying OpenAI ${openaiImageModel} (Edits/Reference)...`);
                     response = await openai.images.edit({
-                        model: 'gpt-image-2',
+                        model: openaiImageModel,
                         image: imagesList.length > 1 ? imagesList : imageFile,
                         prompt: `${prompt}\n\nIMPORTANT: Do NOT render any text, words, letters, numbers, captions, banners, labels, or watermarks on the image.`,
                         size: gptSize,
                         n: 1
                     });
                 } else {
-                    console.log('[Avatar Board] Querying OpenAI GPT Image 2 (Generate)...');
+                    console.log(`[Avatar Board] Querying OpenAI ${openaiImageModel} (Generate)...`);
                     response = await openai.images.generate({
-                        model: 'gpt-image-2',
+                        model: openaiImageModel,
                         prompt: `${prompt}\n\nIMPORTANT: Do NOT render any text, words, letters, numbers, captions, banners, labels, or watermarks on the image.`,
                         quality: 'high',
                         size: gptSize,
@@ -709,7 +717,7 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                 const dallEUrl = response.data?.[0]?.url;
 
                 if (b64) {
-                    console.log('[Avatar Board] Successfully received Base64 from gpt-image-2...');
+                    console.log(`[Avatar Board] Successfully received Base64 from ${openaiImageModel}...`);
                     buffer = Buffer.from(b64, 'base64');
                 } else if (dallEUrl) {
                     console.log(`[Avatar Board] Downloading from OpenAI CDN: ${dallEUrl.slice(0, 100)}...`);
@@ -719,7 +727,7 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                     }
                     buffer = await dallEResp.buffer();
                 } else {
-                    throw new Error('GPT Image 2 failed to return an image.');
+                    throw new Error(`${openaiImageModel} failed to return an image.`);
                 }
 
                 const uuid = uuidv4();

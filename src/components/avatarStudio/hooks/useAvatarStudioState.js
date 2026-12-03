@@ -158,7 +158,7 @@ export function useAvatarStudioState() {
     ? 4
     : selectedEngine === 'banana'
     ? 5
-    : selectedEngine === 'banana2'
+    : selectedEngine === 'banana2' || selectedEngine === 'gpt-image-2.6-flare'
     ? 2
     : 3;
 
@@ -213,6 +213,28 @@ export function useAvatarStudioState() {
         desc: '2K multi-reference & stylised sheet engine',
         icon: PaintBrushBroad,
         iconColor: 'text-fuchsia-300',
+        comingSoon: false,
+      },
+      {
+        id: 'gpt-image-2.6-sunburst',
+        name: 'GPT Image 2.6 Sunburst',
+        shortName: '2.6 Sunburst',
+        badge: '3 cr',
+        badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-400/45',
+        desc: 'Flagship OpenAI 2.6 fidelity, likeness & fabric detail',
+        icon: Sparkle,
+        iconColor: 'text-amber-300',
+        comingSoon: false,
+      },
+      {
+        id: 'gpt-image-2.6-flare',
+        name: 'GPT Image 2.6 Flare',
+        shortName: '2.6 Flare',
+        badge: '2 cr',
+        badgeColor: 'bg-orange-500/20 text-orange-300 border-orange-400/45',
+        desc: 'Fast OpenAI 2.6 multi-reference character sheet model',
+        icon: Lightning,
+        iconColor: 'text-orange-300',
         comingSoon: false,
       },
       {

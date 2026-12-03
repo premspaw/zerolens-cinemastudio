@@ -88,7 +88,7 @@ export function SidePanelTabs({
       onSelect: () => {
         setPanelTab('omni-multi');
         setActiveTab('video');
-        setActiveEngine(multiRefEngine || 'vortex-3.0');
+        setActiveEngine(multiRefEngine || 'gemini-omni-1.2-flash');
       },
     },
     {

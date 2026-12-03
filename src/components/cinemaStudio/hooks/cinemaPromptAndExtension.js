@@ -392,19 +392,24 @@ export function createCinemaPromptAndExtensionActions(ctxRef) {
     setPollMsg(`Extending video by +${durSec}s with Omni Flash...`);
 
     const finalPrompt = (overrideOpts?.prompt !== undefined ? overrideOpts.prompt : (extensionPrompt || promptText || ''))?.trim();
+    const targetAspect = targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9';
     const tempId = `temp-extension-${Date.now()}`;
     const tempItem = {
       id: tempId,
       type: 'video',
       loading: true,
+      engine: 'Omni Flash 1.2',
+      duration: durSec,
       prompt: finalPrompt ? `Extension (+${durSec}s): ${finalPrompt}` : `Extension (+${durSec}s) Continuous Scene`,
-      aspect: targetSource?.aspect || aspectRatio || '16:9',
+      aspect: targetAspect,
       ts: Date.now(),
       projectId: activeProjectId
     };
     setGallery(prev => [tempItem, ...prev]);
     galleryContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
 
+    const abortController = new AbortController();
+    const fetchTimeoutId = setTimeout(() => abortController.abort(), 330000);
     try {
       const spendResult = await spendShorts(userId, requiredCredits, 'omni_video_extension');
       if (!spendResult?.success) {
@@ -426,14 +431,24 @@ export function createCinemaPromptAndExtensionActions(ctxRef) {
         (rawImgs || []).filter(Boolean).map(img => resolveBlobToBase64(resolveUrl(img)))
       )).filter(Boolean);
 
+      const reqHeaders = { 'Content-Type': 'application/json' };
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (accessToken) reqHeaders.Authorization = `Bearer ${accessToken}`;
+      } catch (_) {
+        // Ignore optional session read failures
+      }
+
       const resp = await fetch(getApiUrl('/api/omni-i2v'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: reqHeaders,
+        signal: abortController.signal,
         body: JSON.stringify({
           video: resolvedVideo,
-          sourceVideo: resolvedVideo,
           task: 'extend',
           duration: durSec,
+          aspectRatio: targetAspect,
           prompt: finalPrompt,
           motionPrompt: finalPrompt,
           ref_images: resolvedOmniImgs,
@@ -499,20 +514,18 @@ export function createCinemaPromptAndExtensionActions(ctxRef) {
       setGallery(prev => prev.filter(item => item.id !== tempId));
       setStatus('error');
       setPollMsg('');
-      const cleanErr = err.message || 'Video extension failed.';
+      const cleanErr = err?.name === 'AbortError'
+        ? 'Video extension timed out after 5 minutes. Your Shorts will be refunded automatically if the job did not finish.'
+        : (err?.message || 'Video extension failed.');
       setErrorMsg(cleanErr);
       const showToast = useAppStore.getState().showToast;
       if (showToast) showToast(cleanErr, "error");
-      try {
-        await refundShorts(userId, requiredCredits, 'omni_video_extension_failed');
-        refreshShorts();
-      } catch (refErr) {
-        console.warn('[CinematicStudio] Refund error:', refErr);
-      }
     } finally {
+      clearTimeout(fetchTimeoutId);
       clearTimeout(extLockTimer);
       setIsSubmitting(false);
       isSubmittingRef.current = false;
+      if (refreshShorts) refreshShorts();
     }
   };
 

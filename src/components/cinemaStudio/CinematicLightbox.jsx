@@ -40,7 +40,7 @@ export function CinematicLightbox(props) {
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.94, opacity: 0, y: 12 }}
         transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-        className="relative max-w-6xl w-full max-h-[96vh] md:max-h-[92vh] flex flex-col md:flex-row bg-gradient-to-b from-[#141722] via-[#0C0E15] to-[#08090E] border border-white/[0.12] rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_32px_90px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.14)]"
+        className="relative max-w-[1380px] w-full max-h-[96vh] md:max-h-[92vh] flex flex-col md:flex-row bg-gradient-to-b from-[#141722] via-[#0C0E15] to-[#08090E] border border-white/[0.12] rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_32px_90px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.14)]"
         onClick={e => e.stopPropagation()}
       >
         {/* Single Crisp 3D Close Button */}

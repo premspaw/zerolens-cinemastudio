@@ -7,7 +7,7 @@ import { cn } from '../../lib/utils';
 import { resolveUrl } from '../../config/apiConfig';
 import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { LazyVideo } from '../cinemaStudio/LazyVideo';
-import { PremiumGeneratingBackdrop } from '../common/PremiumGeneratingScene';
+import { CinemaSetGeneratingCard } from '../cinemaStudio/components/CinemaSetGeneratingCard';
 import { formatRelativeTime } from './studioHelpers';
 
 const StudioGalleryCard = React.memo(function StudioGalleryCard({
@@ -38,9 +38,11 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
     .trim();
 
   const rawAspect = (item.aspectRatio || item.aspect || '16:9').trim();
+  const isWideAspect = rawAspect === '16:9' || rawAspect === '21:9' || rawAspect === '4:3';
 
-  // Natural aspect ratio styling matching Cinema Studio — never force pillarbox!
+  // In bento grid mode (`layout === 'bento'`), the parent cell enforces exact proportional width & height
   const getAspectClass = () => {
+    if (layout === 'bento') return 'h-full';
     if (rawAspect === '9:16') return 'aspect-[9/16]';
     if (rawAspect === '1:1') return 'aspect-square';
     if (rawAspect === '4:3') return 'aspect-[4/3]';
@@ -52,59 +54,23 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
     return (
       <div
         className={cn(
-          "w-full rounded-2xl border border-[#c8f135]/45 bg-[#07080C] relative overflow-hidden shadow-[0_12px_36px_rgba(200,241,53,0.16)] flex flex-col justify-between p-3 sm:p-3.5 text-center group",
+          "w-full rounded-2xl border border-[#D5FF40]/45 bg-[#07090F] relative overflow-hidden shadow-[0_14px_38px_rgba(213,255,64,0.16)] group",
           getAspectClass()
         )}
       >
-        {/* 3D Parallax Cinematic Mountain Chase Backdrop */}
-        <PremiumGeneratingBackdrop variant="studio" />
-
-        {/* Subtle Top & Bottom Readability Scrims */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/75 to-transparent z-[1]"
+        <CinemaSetGeneratingCard
+          type={item.type === 'image' ? 'image' : 'video'}
+          engineLabel={item.engine || 'Cinema Engine'}
+          aspectLabel={rawAspect}
+          durationSec={item.duration || 5}
+          promptText={cleanPromptText}
+          progressMsg={item.statusLabel || ''}
+          isWide={isWideAspect}
+          onCancel={(e) => {
+            e.stopPropagation();
+            onDeleteItem(item.id, e);
+          }}
         />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/90 via-black/65 to-transparent z-[1]"
-        />
-
-        {/* Top Badges */}
-        <div className="w-full flex items-center justify-between gap-2 z-10 shrink-0">
-          <span className="px-2.5 py-1 rounded-full bg-black/65 text-[#D5FF40] border border-[#D5FF40]/40 text-[10px] font-bold uppercase tracking-wide flex items-center gap-1.5 shadow-sm">
-            <span className="size-1.5 rounded-full bg-[#D5FF40] animate-ping" />
-            <span className="truncate max-w-[130px] sm:max-w-[160px]">{item.engine || 'Rendering Video'}</span>
-          </span>
-          <span className="text-[10px] font-sans font-bold tabular-nums text-neutral-100 px-2 py-0.5 rounded-full bg-black/60 border border-white/15 shrink-0">
-            {rawAspect} · {item.duration || 5}s
-          </span>
-        </div>
-
-        {/* Bottom Clean Bold Status & Cancel */}
-        <div className="relative z-10 w-full mt-auto space-y-2 pt-2">
-          <div className="text-left space-y-0.5">
-            <p className="text-xs sm:text-sm font-extrabold text-white tracking-tight truncate drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-              {item.statusLabel || 'Rendering Video Clip'}
-            </p>
-            <p className="text-[11px] font-medium text-neutral-200/90 line-clamp-1">
-              “{cleanPromptText}”
-            </p>
-          </div>
-
-          <div className="w-full flex items-center justify-between pt-1.5 border-t border-white/15">
-            <span className="text-[11px] font-semibold text-[#D5FF40] truncate max-w-[72%] text-left">
-              Processing in background
-            </span>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id, e); }}
-              className="text-[11px] font-bold text-neutral-200 hover:text-white transition-colors cursor-pointer px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 shrink-0"
-              title="Cancel or Dismiss"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
       </div>
     );
   }

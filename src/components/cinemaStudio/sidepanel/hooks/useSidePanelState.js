@@ -370,7 +370,7 @@ export function useSidePanelState(props) {
   // Sub-tab state for the Transition main tab
   const [transitionSubTab, setTransitionSubTab] = useState('sequence'); // 'sequence' | 'omni-keyframe'
   // Multi-Ref Engine State (Vortex 3.0 Pro vs Omni Flash 1.2)
-  const [multiRefEngine, setMultiRefEngine] = useState('vortex-3.0');
+  const [multiRefEngine, setMultiRefEngine] = useState('gemini-omni-1.2-flash');
 
   const handlePickSeedanceImage = (item, slotIdx) => {
     const next = [...seedanceImages];
@@ -1411,6 +1411,8 @@ export function useSidePanelState(props) {
     setFirstFrameImage,
     setOmniFirstFramePreview,
     setOmniFirstFrameImage,
+    setMotionSubjectPreview,
+    setMotionSubjectImage,
   ]);
 
   const handleMultiImageSelect = (e, slotIdx) => {
@@ -2480,9 +2482,9 @@ export function useSidePanelState(props) {
   ], []);
 
   const multiRefEngineOptions = useMemo(() => [
+    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash 1.2', desc: 'Google Omni 1.2 · Up to 15s · 8⚡/s HD' },
     { value: 'vortex-3.0', label: 'Flash Pro', desc: 'Wan 3.0 · Up to 30s · Audio & Thinking' },
-    { value: 'seedance-2.5', label: 'Seedance 2.5', desc: 'Topview · Up to 30s · Multi-Ref & Audio' },
-    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash 1.2', desc: 'Google Omni 1.2 · Up to 15s · 8⚡/s HD' }
+    { value: 'seedance-2.5', label: 'Seedance 2.5', desc: 'Topview · Up to 30s · Multi-Ref & Audio' }
   ], []);
 
   const seedanceDurationOptions = useMemo(() => [
@@ -2624,7 +2626,7 @@ export function useSidePanelState(props) {
       { value: '720p', label: '720p HD', desc: 'Crisp render' },
       { value: '1080p', label: '1080p FHD', desc: 'High-def master' }
     ];
-  }, [panelTab, transitionSubTab, activeEngine, seedanceSubModel, multiRefEngine]);
+  }, [panelTab, transitionSubTab, activeEngine, seedanceSubModel, multiRefEngine, remixEngine]);
 
   const firstPreview = (panelTab === 'omni' ? omniFirstFramePreview : (panelTab === 'seedance' || panelTab === 'seedance-2.5') ? (seedanceFirstFrame || firstFramePreview) : firstFramePreview) || firstFrameImage || omniFirstFrameImage;
   const lastPreview = (panelTab === 'omni' ? (omniLastFramePreview || omniRefPreviews[1]) : (panelTab === 'seedance' || panelTab === 'seedance-2.5') ? (seedanceLastFrame || lastFramePreview) : lastFramePreview) || lastFrameImage || omniLastFrameImage;

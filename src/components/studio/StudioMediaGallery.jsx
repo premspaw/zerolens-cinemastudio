@@ -331,14 +331,22 @@ export function StudioMediaGallery({ studio }) {
               </div>
             </div>
           ) : (
-            <div className="flex gap-1.5 sm:gap-2 items-start w-full">
-              {masonryColumns.map((col, colIdx) => (
-                <div key={colIdx} className="flex-1 flex flex-col gap-1.5 sm:gap-2 min-w-0">
-                  {col.map((item) => (
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 auto-rows-[20px] sm:auto-rows-[26px] lg:auto-rows-[28px] grid-flow-row-dense gap-1.5 sm:gap-2 w-full">
+              {displayGalleryItems.map((item) => {
+                const rawRatio = String(item.aspectRatio || item.aspect || '16:9').trim();
+                const spanClass =
+                  rawRatio === '9:16'
+                    ? 'col-span-1 row-span-8 sm:row-span-9'
+                    : rawRatio === '1:1'
+                    ? 'col-span-1 row-span-4 sm:row-span-5'
+                    : rawRatio === '4:3'
+                    ? 'col-span-2 row-span-6 sm:row-span-8'
+                    : 'col-span-2 row-span-5 sm:row-span-6';
+                return (
+                  <div key={item.id} className={cn("min-w-0 h-full", spanClass)}>
                     <StudioGalleryCard
-                      key={item.id}
                       item={item}
-                      layout="masonry"
+                      layout="bento"
                       isMobile={isMobile}
                       onOpenLightbox={setLightboxItem}
                       onDownload={handleDownload}
@@ -372,9 +380,9 @@ export function StudioMediaGallery({ studio }) {
                         }
                       }}
                     />
-                  ))}
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

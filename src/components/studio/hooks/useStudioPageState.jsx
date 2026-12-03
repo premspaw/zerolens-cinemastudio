@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useAppStore, inferStudioFolder } from '../../../store';
+import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { extractVideoFrame, downloadDirect, getVideoDuration } from '../../../lib/videoUtils';
@@ -483,15 +484,15 @@ export function useStudioPageState() {
     });
   }, [filteredGallery]);
 
-  // Dynamic Tight-Gap Shortest-Column Masonry Balancer (compact mobile-gallery grid feel)
+  // Dynamic Tight-Gap Shortest-Column Masonry Balancer (compact column counts)
   const masonryColumns = useMemo(() => {
     let count;
     if (isMobile) {
       count = windowWidth >= 420 ? 3 : 2;
     } else if (galleryDensity === 'compact') {
-      count = windowWidth >= 1800 ? 6 : (windowWidth >= 1400 ? 5 : (windowWidth >= 1024 ? 4 : 3));
+      count = windowWidth >= 1700 ? 6 : (windowWidth >= 1200 ? 5 : 4);
     } else {
-      count = windowWidth >= 1600 ? 5 : (windowWidth >= 1200 ? 4 : 3);
+      count = windowWidth >= 1500 ? 5 : 4;
     }
 
     const cols = Array.from({ length: count }, () => []);
@@ -1144,20 +1145,25 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     }
 
     const finalPrompt = (overrideOpts?.prompt !== undefined ? overrideOpts.prompt : (extensionPrompt || omniPromptText || promptText || ''))?.trim();
+    const targetAspect = targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9';
     const tempId = `temp-extension-${Date.now()}`;
     const tempItem = {
       id: tempId,
       type: 'video',
       status: 'generating',
       loading: true,
+      engine: 'Omni Flash 1.2',
+      duration: durSec,
       prompt: finalPrompt ? `Extension (+${durSec}s): ${finalPrompt}` : `Extension (+${durSec}s) Continuous Scene`,
-      aspect: targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9',
-      aspectRatio: targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9',
+      aspect: targetAspect,
+      aspectRatio: targetAspect,
       timestamp: Date.now(),
       projectId: activeProjectId
     };
     setGallery(prev => [tempItem, ...prev]);
 
+    const abortController = new AbortController();
+    const fetchTimeoutId = setTimeout(() => abortController.abort(), 330000);
     try {
       const spendResult = await spendShorts(userId, reqCredits, 'omni_video_extension');
       if (!spendResult?.success) {
@@ -1185,14 +1191,24 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
         (rawImgs || []).filter(Boolean).map(img => resolveBlobToBase64(img))
       )).filter(Boolean);
 
+      const reqHeaders = { 'Content-Type': 'application/json' };
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (accessToken) reqHeaders.Authorization = `Bearer ${accessToken}`;
+      } catch (_) {
+        // Ignore optional session read failures; global fetch auth interceptor still applies
+      }
+
       const resp = await fetch(getApiUrl('/api/omni-i2v'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: reqHeaders,
+        signal: abortController.signal,
         body: JSON.stringify({
           video: resolvedVideo,
-          sourceVideo: resolvedVideo,
           task: 'extend',
           duration: durSec,
+          aspectRatio: targetAspect,
           prompt: finalPrompt,
           motionPrompt: finalPrompt,
           ref_images: resolvedOmniImgs,
@@ -1227,8 +1243,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
         url: data.videoUrl,
         prompt: finalPrompt ? `Extended (+${durSec}s): ${finalPrompt}` : `Extended Scene (+${durSec}s)`,
         engine: 'Omni Flash Extension',
-        aspect: targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9',
-        aspectRatio: targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9',
+        aspect: targetAspect,
+        aspectRatio: targetAspect,
         timestamp: Date.now(),
         projectId: activeProjectId
       };
@@ -1238,7 +1254,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       // by the Omni route, so save a gallery asset for reload/cloud sync.
       fetch(getApiUrl('/api/save-asset'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: reqHeaders,
         body: JSON.stringify({
           url: finishedItem.url,
           type: 'video',
@@ -1262,15 +1278,19 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       }
 
       setExtensionSourceVideo(finishedItem);
-      if (refreshShorts) refreshShorts();
       const showToast = useAppStore.getState().showToast;
       if (showToast) showToast(`Video successfully extended by +${durSec}s!`, "success");
     } catch (err) {
       console.error('[StudioPage] Extension error:', err);
       setGallery(prev => prev.filter(item => item.id !== tempId));
-      const cleanErr = err.message || 'Video extension failed.';
+      const cleanErr = err?.name === 'AbortError'
+        ? 'Video extension timed out after 5 minutes. Your Shorts will be refunded automatically if the job did not finish.'
+        : (err?.message || 'Video extension failed.');
       const showToast = useAppStore.getState().showToast;
       if (showToast) showToast(cleanErr, "error");
+    } finally {
+      clearTimeout(fetchTimeoutId);
+      if (refreshShorts) refreshShorts();
     }
   }, [
     extensionSourceVideo,

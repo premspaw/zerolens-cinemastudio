@@ -128,23 +128,36 @@ export function CinematicGallery({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-1.5 sm:gap-2 items-start">
-            {displayGalleryItems.map((item) => (
-              <GalleryItemCard
-                key={item.id}
-                item={item}
-                activeTab={activeTab}
-                pollMsg={pollMsg}
-                isUpscaling={!!upscalingItems[item.id]}
-                onOpenLightbox={onOpenLightbox}
-                onDeleteItem={onDeleteItem}
-                onUpscale={onUpscale}
-                onSetFirstFrame={onSetFirstFrame}
-                onSetLastFrame={onSetLastFrame}
-                onExtendVideo={onExtendVideo}
-                onDownload={onDownload}
-              />
-            ))}
+          <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 auto-rows-[20px] sm:auto-rows-[26px] lg:auto-rows-[28px] grid-flow-row-dense gap-1.5 sm:gap-2">
+            {displayGalleryItems.map((item) => {
+              const rawRatio = String(item.aspect || item.aspectRatio || '16:9').trim();
+              const spanClass =
+                rawRatio === '9:16'
+                  ? 'col-span-1 row-span-8 sm:row-span-9'
+                  : rawRatio === '1:1'
+                  ? 'col-span-1 row-span-4 sm:row-span-5'
+                  : rawRatio === '4:3'
+                  ? 'col-span-2 row-span-6 sm:row-span-8'
+                  : 'col-span-2 row-span-5 sm:row-span-6';
+              return (
+                <div key={item.id} className={cn("min-w-0 h-full", spanClass)}>
+                  <GalleryItemCard
+                    item={item}
+                    fillCell={true}
+                    activeTab={activeTab}
+                    pollMsg={pollMsg}
+                    isUpscaling={!!upscalingItems[item.id]}
+                    onOpenLightbox={onOpenLightbox}
+                    onDeleteItem={onDeleteItem}
+                    onUpscale={onUpscale}
+                    onSetFirstFrame={onSetFirstFrame}
+                    onSetLastFrame={onSetLastFrame}
+                    onExtendVideo={onExtendVideo}
+                    onDownload={onDownload}
+                  />
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
