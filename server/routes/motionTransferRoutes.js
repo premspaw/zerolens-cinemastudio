@@ -51,8 +51,8 @@ const uploadFields = multer({
 const uploadSingleScanVideo = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => {
-      fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true });
-      cb(null, UPLOAD_TMP_DIR);
+      fs.mkdirSync(UPLOAD_STAGE_DIR, { recursive: true });
+      cb(null, UPLOAD_STAGE_DIR);
     },
     filename: (_req, file, cb) => {
       const safeExt = path.extname(file.originalname || '.mp4').replace(/[^a-zA-Z0-9.]/g, '').slice(0, 10) || '.mp4';

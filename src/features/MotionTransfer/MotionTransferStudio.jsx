@@ -23,6 +23,9 @@ import {
   Wand2,
   Film,
   Package,
+  Coins,
+  ArrowRight,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
@@ -103,6 +106,71 @@ function Location3DIcon({ className }) {
   );
 }
 
+function MotionOrb3DIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      className={cn('size-9 shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]', className)}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="mt3d_mot_bg" x1="7" y1="7" x2="41" y2="41" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2A3614" />
+          <stop offset="55%" stopColor="#141B0B" />
+          <stop offset="100%" stopColor="#090D06" />
+        </linearGradient>
+        <linearGradient id="mt3d_mot_arc" x1="13" y1="13" x2="35" y2="35" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#EEFF99" />
+          <stop offset="55%" stopColor="#D5FF40" />
+          <stop offset="100%" stopColor="#84B810" />
+        </linearGradient>
+      </defs>
+      <rect x="7" y="7" width="34" height="34" rx="11" fill="url(#mt3d_mot_bg)" stroke="rgba(213,255,64,0.55)" strokeWidth="1.25" />
+      <path d="M14 8.5H34" stroke="rgba(255,255,255,0.42)" strokeWidth="1" strokeLinecap="round" />
+      <path
+        d="M32.5 18.5A10 10 0 0 0 15 19.5M15.5 29.5A10 10 0 0 0 33 28.5"
+        stroke="url(#mt3d_mot_arc)"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path d="M31.5 13.5L33.5 19.5L27.5 19.5" stroke="#EEFF99" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M16.5 34.5L14.5 28.5L20.5 28.5" stroke="#D5FF40" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="24" cy="24" r="3.4" fill="url(#mt3d_mot_arc)" />
+    </svg>
+  );
+}
+
+function DirectorSpark3DIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      className={cn('size-9 shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]', className)}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="mt3d_spk_bg" x1="8" y1="8" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2F214D" />
+          <stop offset="55%" stopColor="#171128" />
+          <stop offset="100%" stopColor="#0B0814" />
+        </linearGradient>
+        <linearGradient id="mt3d_spk_star" x1="16" y1="14" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F5FF9C" />
+          <stop offset="55%" stopColor="#C8F135" />
+          <stop offset="100%" stopColor="#38BDF8" />
+        </linearGradient>
+      </defs>
+      <rect x="8" y="8" width="32" height="32" rx="9" fill="url(#mt3d_spk_bg)" stroke="rgba(196,181,253,0.45)" strokeWidth="1.2" />
+      <path d="M14 9.5H34" stroke="rgba(255,255,255,0.4)" strokeWidth="1" strokeLinecap="round" />
+      <path
+        d="M24 14L26.6 21.4L34 24L26.6 26.6L24 34L21.4 26.6L14 24L21.4 21.4L24 14Z"
+        fill="url(#mt3d_spk_star)"
+      />
+    </svg>
+  );
+}
+
 function ObjectCube3DIcon({ className }) {
   return (
     <svg
@@ -176,10 +244,38 @@ function PropItemGraphic() {
 }
 
 const ADMIN_ENGINE_OPTIONS = [
-  { id: 'seedance_pro', label: 'Best', badge: 'Default', subtext: 'Highest quality · up to 30s', resolutions: ['480p', '720p', '1080p'] },
-  { id: 'seedance_lite', label: 'Fast', subtext: 'Quick & low cost · up to 15s', resolutions: ['480p', '720p'] },
-  { id: 'magi_2', label: 'Cinema', subtext: 'Smooth motion · up to 30s', resolutions: ['720p', '1080p'] },
-  { id: 'gemini_omni', label: 'Studio', subtext: 'Balanced edit · up to 30s', resolutions: ['720p', '1080p'] },
+  {
+    id: 'seedance_pro',
+    label: 'Seedance 2.5',
+    tag: 'Best',
+    shortDesc: 'Best detail & identity lock',
+    subtext: 'Highest detail & identity lock · up to 30s',
+    resolutions: ['480p', '720p', '1080p'],
+  },
+  {
+    id: 'seedance_lite',
+    label: 'Seedance 2.0 Fast',
+    tag: 'Fast',
+    shortDesc: 'Quick drafts & low cost',
+    subtext: 'Quick drafts & lowest Shorts cost · up to 15s',
+    resolutions: ['480p', '720p'],
+  },
+  {
+    id: 'magi_2',
+    label: 'Magi 2',
+    tag: 'Cinema',
+    shortDesc: 'Smooth cinematic motion',
+    subtext: 'Fluid cinematic camera & body physics · up to 30s',
+    resolutions: ['720p', '1080p'],
+  },
+  {
+    id: 'gemini_omni',
+    label: 'Gemini Omni 1.2',
+    tag: 'Studio',
+    shortDesc: 'Vertex balanced edit',
+    subtext: 'Vertex balanced scene & object edit · up to 30s',
+    resolutions: ['720p', '1080p'],
+  },
 ];
 
 /* ── 5 Connected Steps (Clean Single-Line Labels, Final = Finished) ── */
@@ -269,6 +365,11 @@ export default function MotionTransferStudio() {
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const openProjectVault = useAppStore((s) => s.openProjectVault);
   const hasMotionTransferAccess = canAccessStudioFeature('motion_transfer', userProfile, isAdmin);
+
+  // Studio Mode Tab (Remix-style: 'motion' | 'object') & Gallery Filter
+  const [studioTab, setStudioTab] = useState('motion');
+  const [showObjectExtras, setShowObjectExtras] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState('all');
 
   // Mobile responsive view toggle ('create' | 'stage')
   const [mobileView, setMobileView] = useState('create');
@@ -667,7 +768,9 @@ export default function MotionTransferStudio() {
       }
 
       const inferredMode =
-        characterPhotos.length === 0 && objectPhotos.length > 0
+        studioTab === 'object'
+          ? 'object_swap'
+          : characterPhotos.length === 0 && objectPhotos.length > 0
           ? 'object_swap'
           : locationPhotos.length > 0 || locationBrief.trim()
           ? 'location_swap'
@@ -801,6 +904,16 @@ export default function MotionTransferStudio() {
   const hasSecondPersonSlot =
     showSecondPerson || videoScan?.character_count >= 2 || character2Photos.length > 0;
 
+  const isObjectTab = studioTab === 'object';
+
+  const filteredRecentJobs = useMemo(() => {
+    if (historyFilter === 'all') return recentJobs;
+    if (historyFilter === 'object') {
+      return recentJobs.filter((j) => j.mode === 'object_swap');
+    }
+    return recentJobs.filter((j) => j.mode !== 'object_swap');
+  }, [recentJobs, historyFilter]);
+
   const activeSummaryChips = [
     characterPhotos.length > 0 && 'Person 1',
     character2Photos.length > 0 && 'Person 2',
@@ -809,7 +922,17 @@ export default function MotionTransferStudio() {
   ].filter(Boolean);
 
   return (
-    <div className="h-full w-full flex flex-col md:flex-row bg-[#06070B] text-[#F4F4F6] overflow-hidden relative select-none">
+    <div className="h-full w-full flex flex-col lg:flex-row bg-[#06070B] text-[#F4F4F6] overflow-hidden relative select-none font-sans">
+      {/* Floating Top-Right Credits Pill (Desktop, matches Remix Studio) */}
+      <div
+        className="hidden lg:flex absolute top-3 right-4 z-30 items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#090B10]/85 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.55)] text-xs text-zinc-300 tabular-nums"
+        title="Total Shorts Credits"
+      >
+        <Coins className="size-3.5 text-[#D5FF40] shrink-0" />
+        <span className="font-bold text-white">{shorts ?? 0}</span>
+        <span className="text-[11px] text-zinc-400">Shorts</span>
+      </div>
+
       {/* Hidden File Inputs */}
       <input
         ref={videoInputRef}
@@ -851,56 +974,70 @@ export default function MotionTransferStudio() {
         onChange={(e) => handlePhotoAdd(e.target.files, 'object')}
       />
 
-      {/* Mobile View Switcher (Create vs Pipeline & Video) */}
-      <div className="md:hidden shrink-0 px-3 pt-2.5 pb-2 border-b border-white/[0.08] bg-[#080A10] flex items-center gap-2 z-20">
-        <div className="flex-1 grid grid-cols-2 p-1 rounded-xl bg-[#0D1018] border border-white/[0.08]">
-          <button
-            type="button"
-            onClick={() => setMobileView('create')}
-            className={cn(
-              'py-1.5 rounded-lg text-xs font-bold transition cursor-pointer',
-              mobileView === 'create'
-                ? 'bg-gradient-to-b from-[#283215] to-[#141A0B] text-[#E6FF70] border border-[#C8F135]/45'
-                : 'text-neutral-400'
-            )}
-          >
-            Create
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileView('stage')}
-            className={cn(
-              'py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer',
-              mobileView === 'stage'
-                ? 'bg-gradient-to-b from-[#283215] to-[#141A0B] text-[#E6FF70] border border-[#C8F135]/45'
-                : 'text-neutral-400'
-            )}
-          >
-            <span>Result</span>
-            {isRunning && <span className="size-2 rounded-full bg-[#D5FF40] animate-ping" />}
-          </button>
-        </div>
-        <div className="px-2.5 py-1.5 rounded-xl bg-[#11141E] border border-white/[0.09] font-mono text-xs font-extrabold text-[#D5FF40] tabular-nums">
-          {shorts ?? 0}⚡
-        </div>
-      </div>
-
       {/* ══════════════════════════════════════════════════════════════
-          LEFT PANEL: FIXED SOURCE VIDEO + SCROLLABLE SLOTS + FIXED CTA
+          LEFT PANEL: REMIX-STYLE MOTION / OBJECT TABS + SLOTS + FIXED CTA
          ══════════════════════════════════════════════════════════════ */}
       <aside
         className={cn(
-          'w-full md:w-[375px] lg:w-[400px] flex-1 min-h-0 md:flex-none md:shrink-0 md:h-full flex flex-col border-r border-white/[0.08] bg-[#090A0D] overflow-hidden',
-          mobileView === 'stage' && 'hidden md:flex'
+          'w-full lg:w-[400px] xl:w-[435px] flex-1 min-h-0 lg:flex-none lg:shrink-0 lg:h-full flex flex-col border-r border-white/[0.08] bg-[#0B0D12] overflow-hidden',
+          mobileView === 'stage' && 'hidden lg:flex'
         )}
       >
-        {/* 1. FIXED TOP CARD: SOURCE VIDEO (Cinema Studio Obsidian Glass) */}
-        <div className="shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#090A0D] z-10 space-y-2.5">
+        {/* 1. FIXED TOP HEADER: REMIX-STYLE MODE TABS + MOBILE STAGE BUTTON + SOURCE VIDEO */}
+        <div className="shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#0B0D12] z-10 space-y-2.5">
+          {/* Mode Pill Toggle (Motion | Object Swap) + Compact Mobile Stage Button */}
+          <div className="flex items-center gap-1.5">
+            <div className="grid flex-1 grid-cols-2 gap-1 bg-black/55 p-1 rounded-xl border border-white/[0.1]">
+              <button
+                type="button"
+                onClick={() => setStudioTab('motion')}
+                className={cn(
+                  'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer',
+                  !isObjectTab
+                    ? 'bg-zinc-800/95 text-white border border-[#D5FF40]/35 shadow-[0_4px_14px_rgba(0,0,0,0.45)]'
+                    : 'text-zinc-400 hover:text-white border border-transparent'
+                )}
+              >
+                <MotionOrb3DIcon className="size-5" />
+                <span>Motion</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudioTab('object')}
+                className={cn(
+                  'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer',
+                  isObjectTab
+                    ? 'bg-zinc-800/95 text-white border border-amber-400/40 shadow-[0_4px_14px_rgba(0,0,0,0.45)]'
+                    : 'text-zinc-400 hover:text-white border border-transparent'
+                )}
+              >
+                <ObjectCube3DIcon className="size-5" />
+                <span>Object Swap</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMobileView('stage')}
+              aria-label="Open Motion Control Stage & Gallery"
+              className="lg:hidden shrink-0 inline-flex items-center gap-1.5 h-[38px] px-3 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+            >
+              <Video className="size-3.5 stroke-[2.4]" />
+              <span>Stage</span>
+              {isRunning && <span className="size-2 rounded-full bg-emerald-700 animate-ping" />}
+              {recentJobs.length > 0 && (
+                <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
+                  {recentJobs.length}
+                </span>
+              )}
+            </button>
+          </div>
+
           {!hasMotionTransferAccess && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[#c8f135]/35 bg-[#c8f135]/[0.07] px-3 py-2 text-xs">
               <div className="min-w-0">
                 <p className="font-extrabold text-[#c8f135]">Studio Master Exclusive (₹2,499+)</p>
-                <p className="text-[11px] text-zinc-300 truncate">Unlock Character, Scene &amp; Prop Motion Transfer</p>
+                <p className="text-[11px] text-zinc-300 truncate">Unlock Motion, Object &amp; Scene Control</p>
               </div>
               <button
                 type="button"
@@ -911,12 +1048,18 @@ export default function MotionTransferStudio() {
               </button>
             </div>
           )}
+
+          {/* Card 1: Source Reference Video */}
           <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <SourceVideo3DIcon className="size-7" />
-                <span className="text-xs font-bold text-white">Source Video</span>
-                <span className="px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[10px] font-mono font-semibold text-zinc-400 tabular-nums">
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-white block leading-tight">
+                    {isObjectTab ? 'Scene Video' : 'Reference Video'}
+                  </span>
+                </div>
+                <span className="px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[10px] font-mono font-semibold text-zinc-400 tabular-nums shrink-0">
                   {sourceVideo ? `${sourceVideo.duration}s` : '4–30s'}
                 </span>
               </div>
@@ -951,12 +1094,15 @@ export default function MotionTransferStudio() {
               <button
                 type="button"
                 onClick={() => videoInputRef.current?.click()}
-                className="w-full h-24 sm:h-28 rounded-xl border border-dashed border-white/[0.12] hover:border-[#c8f135]/55 bg-black/55 hover:bg-black/75 flex flex-col items-center justify-center gap-1.5 transition cursor-pointer group"
+                className="w-full h-24 sm:h-26 rounded-xl border border-dashed border-white/[0.12] hover:border-[#c8f135]/55 bg-black/55 hover:bg-black/75 flex flex-col items-center justify-center gap-1 transition cursor-pointer group px-3 text-center"
               >
-                <div className="size-9 rounded-xl bg-white/[0.05] border border-white/[0.1] group-hover:border-[#c8f135]/45 flex items-center justify-center group-hover:scale-105 transition">
+                <div className="size-8 rounded-xl bg-white/[0.05] border border-white/[0.1] group-hover:border-[#c8f135]/45 flex items-center justify-center group-hover:scale-105 transition">
                   <UploadCloud className="size-4 text-[#c8f135]" />
                 </div>
-                <span className="text-xs font-semibold text-zinc-200 group-hover:text-white">Upload Video</span>
+                <span className="text-xs font-semibold text-zinc-200 group-hover:text-white">
+                  {isObjectTab ? 'Add a video to swap objects' : 'Add a reference video to extract motion'}
+                </span>
+                <span className="text-[10px] text-zinc-500">MP4 or MOV · 4–30 seconds</span>
               </button>
             ) : (
               <div className="space-y-1.5">
@@ -982,10 +1128,100 @@ export default function MotionTransferStudio() {
           </div>
         </div>
 
-        {/* Scrollable Middle Controls: Cinema Studio Unified Obsidian Cards */}
+        {/* Scrollable Middle Controls: Mode-Aware Motion & Object Swap Cards */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5 custom-scrollbar">
 
-          {/* 2. SLOT A: PERSON */}
+          {/* ── OBJECT SWAP TAB: DEDICATED FULL-WIDTH OBJECT / PRODUCT CARD ── */}
+          {isObjectTab && (
+            <div className="rounded-2xl bg-neutral-900/75 border border-amber-400/20 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ObjectCube3DIcon className="size-7" />
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-white block leading-tight">Replacement Object</span>
+                    <span className="text-[10px] text-zinc-400">Product, prop, or item ({objectPhotos.length}/4)</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handlePickFromProjectBox('object', 'prop')}
+                    title="Pick Prop / Object from Project Box"
+                    className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] hover:border-[#c8f135]/40 text-[#d9ff52] text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <Package className="size-3 text-[#c8f135]" />
+                    <span>Box</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => objInputRef.current?.click()}
+                    title="Upload Object Photo"
+                    className="px-2 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <Plus className="size-3" />
+                    <span>Add</span>
+                  </button>
+                </div>
+              </div>
+
+              {objectPhotos.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => objInputRef.current?.click()}
+                  className="w-full rounded-xl border border-dashed border-white/[0.12] hover:border-amber-400/55 bg-black/55 hover:bg-black/75 py-4 px-3 flex flex-col items-center justify-center gap-1.5 transition cursor-pointer group text-center"
+                >
+                  <div className="group-hover:scale-105 transition-transform">
+                    <PropItemGraphic />
+                  </div>
+                  <span className="text-xs font-semibold text-zinc-200 group-hover:text-white">
+                    Upload product, bottle, gadget, or prop
+                  </span>
+                  <span className="text-[10px] text-zinc-500">
+                    Preserves hands, grip, reflections &amp; original lighting
+                  </span>
+                </button>
+              ) : (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {objectPhotos.map((p) => (
+                    <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-amber-400/30 bg-black">
+                      <img src={p.previewUrl} alt="Object" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        aria-label="Remove object photo"
+                        onClick={() => setObjectPhotos((prev) => prev.filter((item) => item.id !== p.id))}
+                        className="absolute top-0.5 right-0.5 p-1 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
+                      >
+                        <Trash2 className="size-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                  {objectPhotos.length < 4 && (
+                    <button
+                      type="button"
+                      aria-label="Add another object photo"
+                      onClick={() => objInputRef.current?.click()}
+                      className="aspect-square rounded-lg border border-dashed border-white/[0.15] hover:border-amber-400/60 bg-black/40 flex items-center justify-center text-zinc-400 hover:text-amber-300 cursor-pointer transition"
+                    >
+                      <Plus className="size-4" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Optional Extras Toggle (Mix in Person or Location even in Object Swap) */}
+              <button
+                type="button"
+                onClick={() => setShowObjectExtras((v) => !v)}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07] text-[10.5px] font-semibold text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
+              >
+                <span>Also swap Person or Location (optional)</span>
+                {showObjectExtras ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+              </button>
+            </div>
+          )}
+
+          {/* 2. SLOT A: PERSON (Primary in Motion tab; optional in Object Swap tab) */}
+          {(!isObjectTab || showObjectExtras) && (
           <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -1150,9 +1386,11 @@ export default function MotionTransferStudio() {
               )}
             </div>
           </div>
+          )}
 
-          {/* 3 & 4. SLOTS B & C: LOCATION + OBJECT SIDE BY SIDE (Cinema Studio Obsidian Glass) */}
-          <div className="grid grid-cols-2 gap-2.5">
+          {/* 3 & 4. SLOTS B & C: LOCATION + OBJECT SIDE BY SIDE */}
+          {(!isObjectTab || showObjectExtras) && (
+          <div className={cn('grid gap-2.5', isObjectTab ? 'grid-cols-1' : 'grid-cols-2')}>
             {/* LOCATION */}
             <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 flex flex-col justify-between gap-2 min-w-0">
               <div className="flex items-center justify-between gap-1">
@@ -1219,7 +1457,8 @@ export default function MotionTransferStudio() {
               />
             </div>
 
-            {/* OBJECT */}
+            {/* OBJECT (shown alongside Location in Motion tab; Object Swap tab uses dedicated card above) */}
+            {!isObjectTab && (
             <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 flex flex-col justify-between gap-2 min-w-0">
               <div className="flex items-center justify-between gap-1">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -1276,14 +1515,16 @@ export default function MotionTransferStudio() {
                 </div>
               )}
             </div>
+            )}
           </div>
+          )}
 
-          {/* 5. SCENE PROMPT BOX (Matches Cinema Studio PromptStudio) */}
+          {/* 5. SCENE PROMPT BOX (With 3D Icon & Mode-Aware Tags) */}
           <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="size-3.5 text-[#c8f135]" />
-                <span className="text-xs font-semibold text-neutral-200">Scene Prompt</span>
+              <div className="flex items-center gap-2">
+                <DirectorSpark3DIcon className="size-6" />
+                <span className="text-xs font-bold text-white">Prompt Instructions</span>
               </div>
               <span className="text-[10px] text-zinc-500">Click @ to tag</span>
             </div>
@@ -1358,7 +1599,11 @@ export default function MotionTransferStudio() {
               rows={3}
               value={creativeBrief}
               onChange={(e) => setCreativeBrief(e.target.value)}
-              placeholder="Describe what you want (e.g. Put @Person in @Location holding @Object while keeping @Video motion & lighting)..."
+              placeholder={
+                isObjectTab
+                  ? 'Describe the object swap (e.g. Replace the bottle in @Video with @Object, keep natural hand grip and reflections)...'
+                  : 'Describe what you want (e.g. Transfer @Video motion to @Person in @Location holding @Object)...'
+              }
               className="w-full min-h-[76px] max-h-[280px] overflow-y-auto custom-scrollbar rounded-xl bg-black/60 border border-white/[0.08] focus:border-[#c8f135]/55 px-2.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none resize-none leading-relaxed transition-[height] duration-150"
             />
           </div>
@@ -1394,7 +1639,8 @@ export default function MotionTransferStudio() {
                 >
                   <div className="flex items-center gap-1.5 min-w-0">
                     <Shield className="size-3 text-amber-300 shrink-0" />
-                    <span className="text-[11px] font-bold text-white truncate">{activeEngineSpec.label}</span>
+                    <span className="text-[11px] font-bold text-white shrink-0">{activeEngineSpec.label}</span>
+                    <span className="text-[10px] text-neutral-400 truncate">· {activeEngineSpec.shortDesc}</span>
                   </div>
                   <ChevronUp className={cn('size-3.5 text-neutral-400 shrink-0 transition-transform', engineMenuOpen && 'rotate-180')} />
                 </button>
@@ -1420,15 +1666,22 @@ export default function MotionTransferStudio() {
                             setEngineMenuOpen(false);
                           }}
                           className={cn(
-                            'w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-left border transition cursor-pointer',
+                            'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-left border transition cursor-pointer',
                             engine === opt.id
                               ? 'bg-amber-500/15 border-amber-400/40 text-white'
                               : 'border-transparent hover:bg-white/[0.06] text-neutral-300'
                           )}
                         >
-                          <div>
-                            <div className="text-[11.5px] font-bold">{opt.label}</div>
-                            <div className="text-[9.5px] text-neutral-400">{opt.subtext}</div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11.5px] font-bold truncate">{opt.label}</span>
+                              {opt.tag && (
+                                <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-[9px] font-extrabold uppercase tracking-wide text-[#D5FF40] shrink-0">
+                                  {opt.tag}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[9.5px] text-neutral-400 truncate">{opt.subtext}</div>
                           </div>
                           {engine === opt.id && <Check className="size-3.5 text-amber-300 shrink-0" />}
                         </button>
@@ -1438,8 +1691,8 @@ export default function MotionTransferStudio() {
                 </AnimatePresence>
               </div>
             ) : (
-              <div className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#111520]/80 border border-white/[0.08] text-[11px] font-bold text-neutral-300 truncate">
-                Best Quality
+              <div className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#111520]/80 border border-white/[0.08] text-[11px] font-bold text-white truncate">
+                Seedance 2.5 <span className="font-normal text-neutral-400">· Best detail &amp; identity lock</span>
               </div>
             )}
 
@@ -1511,7 +1764,7 @@ export default function MotionTransferStudio() {
             ) : (
               <>
                 <Sparkles className="size-4 fill-current" />
-                <span>Create Video</span>
+                <span>{isObjectTab ? 'Swap Object in Video' : 'Generate Motion Video'}</span>
                 <span className="px-2 py-0.5 rounded-full bg-black/15 font-mono text-xs font-extrabold tabular-nums">
                   {estimatedShorts}⚡
                 </span>
@@ -1522,14 +1775,144 @@ export default function MotionTransferStudio() {
       </aside>
 
       {/* ══════════════════════════════════════════════════════════════
-          RIGHT STAGE: COMPACT PIPELINE + LIVE FRAME/VIDEO OUTPUT + VAULT
+          RIGHT STAGE: BIG H1 HERO BANNER + PIPELINE + OUTPUT + GALLERY
          ══════════════════════════════════════════════════════════════ */}
       <main
         className={cn(
-          'flex-1 min-w-0 min-h-0 md:h-full overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-3 custom-scrollbar bg-[#07080A]',
-          mobileView === 'create' && 'hidden md:block'
+          'flex-1 min-w-0 min-h-0 lg:h-full overflow-y-auto overscroll-contain p-3 sm:p-4 lg:p-5 space-y-3.5 pb-28 lg:pb-6 custom-scrollbar bg-[#07080C] relative',
+          mobileView === 'create' && 'hidden lg:block'
         )}
       >
+        {/* Mobile Back to Controls Bar (Matches Remix Studio) */}
+        <div className="flex lg:hidden items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileView('create')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer"
+          >
+            <span>← Controls</span>
+          </button>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
+              {recentJobs.length} {recentJobs.length === 1 ? 'video' : 'videos'}
+            </span>
+            <span className="px-2 py-1 rounded-lg bg-[#11141E] border border-white/[0.09] font-mono text-[11px] font-extrabold text-[#D5FF40] tabular-nums">
+              {shorts ?? 0}⚡
+            </span>
+          </div>
+        </div>
+
+        {/* 0. BIG RIGHT-SIDE HERO BANNER WITH H1 (Full Showcase when idle; Compact H1 Banner when rendering/viewing output) */}
+        {!activeJob?.final_export_url && !activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl && !isRunning ? (
+          <section className="relative overflow-hidden rounded-3xl border border-white/[0.09] bg-gradient-to-b from-[#101420] via-[#0B0D14] to-[#08090E] px-5 py-8 sm:px-8 sm:py-10 lg:py-12 text-center shadow-[0_20px_50px_rgba(0,0,0,0.55)]">
+            {/* Ambient Lime Glow + 3D Perspective Floor Grid (Matches ZeroLens Studio Hero Standard) */}
+            <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[220px] rounded-full bg-[#D5FF40]/[0.08] blur-[90px]" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-44 overflow-hidden opacity-45">
+              <div
+                className="w-full h-full"
+                style={{
+                  transform: 'perspective(740px) rotateX(68deg)',
+                  backgroundImage:
+                    'linear-gradient(to right, rgba(213,255,64,0.34) 1px, transparent 1px), linear-gradient(to bottom, rgba(213,255,64,0.24) 1px, transparent 1px)',
+                  backgroundSize: '52px 52px',
+                  maskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
+                  WebkitMaskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
+                }}
+              />
+            </div>
+
+            <div className="relative z-10 max-w-2xl mx-auto flex flex-col items-center">
+              <div className="inline-flex items-center gap-2 pl-2 pr-3.5 py-1 rounded-full bg-[#121622]/95 border border-[#D5FF40]/35 shadow-[0_6px_20px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.1)]">
+                {isObjectTab ? <ObjectCube3DIcon className="size-6" /> : <MotionOrb3DIcon className="size-6" />}
+                <span className="text-[11px] font-extrabold tracking-wide uppercase text-[#D5FF40]">
+                  {isObjectTab ? 'Motion & Object Control' : 'Motion Control Studio'}
+                </span>
+              </div>
+
+              <h1 className="mt-4 text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.08] text-white text-balance">
+                {isObjectTab ? (
+                  <>
+                    Motion &amp; Object Control
+                    <span className="block text-[#D5FF40] mt-1">Swap Any Object. Keep Every Frame Real.</span>
+                  </>
+                ) : (
+                  <>
+                    Motion Control
+                    <span className="block text-[#D5FF40] mt-1">Transfer Any Move. Own Every Frame.</span>
+                  </>
+                )}
+              </h1>
+
+              <p className="mt-3.5 text-xs sm:text-sm lg:text-[15px] font-medium text-[#CBD5E1] max-w-xl leading-relaxed text-pretty">
+                {isObjectTab
+                  ? 'Drop any 4–30s clip and seamlessly replace held products, props, or items with your own brand assets while locking original hands, reflections, lighting, and camera motion.'
+                  : 'Upload any 4–30s reference clip and transfer its exact body choreography, facial timing, and camera trajectory onto your own character, product, or scene — with original audio preserved.'}
+              </p>
+
+              {/* 3 Tactile 3D Beveled Capability Cards */}
+              <div className="mt-6 w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left">
+                {[
+                  {
+                    num: '01',
+                    Icon3D: SourceVideo3DIcon,
+                    title: isObjectTab ? 'Upload Scene Video' : 'Upload Reference Video',
+                    sub: '4–30s clip locks camera path, lighting & original audio',
+                  },
+                  {
+                    num: '02',
+                    Icon3D: isObjectTab ? ObjectCube3DIcon : SubjectPortrait3DIcon,
+                    title: isObjectTab ? 'Attach Replacement Object' : 'Add Person, Scene or Prop',
+                    sub: isObjectTab
+                      ? 'Drop product shots or pick from Project Box'
+                      : 'Swap 1–2 characters, relocate scenes, or swap held objects',
+                  },
+                  {
+                    num: '03',
+                    Icon3D: DirectorSpark3DIcon,
+                    title: 'Direct & Render Video',
+                    sub: 'Tag @Video, @Person & @Object for frame-locked output',
+                  },
+                ].map((step, idx) => {
+                  const StepIcon3D = step.Icon3D;
+                  return (
+                    <div
+                      key={step.num}
+                      className="p-3.5 rounded-2xl bg-gradient-to-b from-[#161B28]/95 to-[#0D1018]/95 border border-white/[0.09] shadow-[0_5px_0_#06080D,0_14px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.09)]"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <StepIcon3D className="size-7" />
+                          <span className="text-[11px] font-mono font-bold text-[#D5FF40] tabular-nums">
+                            {step.num}
+                          </span>
+                        </div>
+                        {idx < 2 && <ArrowRight className="size-3.5 text-white/25 hidden sm:block" />}
+                      </div>
+                      <p className="mt-2 text-xs font-bold text-white">{step.title}</p>
+                      <p className="mt-0.5 text-[11px] text-[#8E95A8] leading-snug">{step.sub}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-0.5 lg:pr-32">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {isObjectTab ? <ObjectCube3DIcon className="size-8" /> : <MotionOrb3DIcon className="size-8" />}
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight truncate">
+                  {isObjectTab ? 'Motion & Object Control' : 'Motion Control'}
+                </h1>
+                <p className="text-[11px] text-zinc-400 truncate">
+                  {isObjectTab
+                    ? 'Frame-locked object replacement with preserved lighting & audio'
+                    : 'Frame-locked character, scene & object motion transfer'}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
         {/* 1. COMPACT 5-CIRCLE CONNECTED ANIMATED PROGRESS */}
         <section className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-neutral-900/70 px-4 py-3 space-y-2.5">
           {/* Top Status Row (Zero "Pipeline" Label — Only Active Step/Status or Attached Asset Chips) */}
@@ -1745,7 +2128,8 @@ export default function MotionTransferStudio() {
           )}
         </section>
 
-        {/* 2. COMPACT CINEMA VIDEO OUTPUT + LIVE SWAPPED FRAME 1 PREVIEW */}
+        {/* 2. COMPACT CINEMA VIDEO OUTPUT + LIVE SWAPPED FRAME 1 PREVIEW (Shown when rendering or completed) */}
+        {(activeJob?.final_export_url || activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl) && (
         <section className="rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 sm:p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-extrabold text-white">Output</h2>
@@ -1878,45 +2262,74 @@ export default function MotionTransferStudio() {
                 className="w-full max-h-[280px] object-contain rounded-lg bg-black"
               />
             </div>
-          ) : (
-            <div className="rounded-xl border border-dashed border-white/[0.1] bg-[#07090F]/80 py-7 px-4 flex flex-col items-center justify-center text-center gap-2">
-              <div className="size-11 rounded-2xl bg-gradient-to-b from-[#1C2234] to-[#0E111B] border border-white/[0.12] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_8px_20px_rgba(0,0,0,0.5)]">
-                <Video className="size-5 text-sky-300" />
-              </div>
-              <p className="text-xs font-bold text-neutral-300">Preview</p>
-              <p className="text-[11px] text-neutral-500 max-w-sm">
-                Upload a video, pick saved sheets from Project Box or add photos, and describe what you want in Prompt.
-              </p>
-            </div>
-          )}
+          ) : null}
         </section>
+        )}
 
-        {/* 3. USER'S SAVED VIDEOS */}
+        {/* 3. USER'S SAVED VIDEOS (With Remix-Style Filter Pills) */}
         {recentJobs.length > 0 && (
-          <section className="rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 space-y-2.5">
-            <h3 className="text-[11px] font-extrabold uppercase tracking-wide text-neutral-300">
-              Your Videos ({recentJobs.length})
-            </h3>
+          <section className="rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
+              <div className="flex items-center gap-2">
+                <SourceVideo3DIcon className="size-6" />
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-zinc-200">
+                  Motion Control Gallery ({filteredRecentJobs.length})
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-1 bg-black/45 p-1 rounded-xl border border-white/10">
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'motion', label: 'Motion' },
+                  { id: 'object', label: 'Object Swap' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setHistoryFilter(f.id)}
+                    className={cn(
+                      'px-2.5 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer',
+                      historyFilter === f.id
+                        ? 'bg-[#D5FF40] text-black shadow-sm'
+                        : 'text-zinc-400 hover:text-white'
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
-              {recentJobs.slice(0, 10).map((j) => (
+              {filteredRecentJobs.slice(0, 10).map((j) => (
                 <div
                   key={j.id}
                   onClick={() => setActiveJob(j)}
                   className={cn(
-                    'rounded-xl border p-1.5 cursor-pointer transition',
+                    'rounded-xl border p-1.5 cursor-pointer transition group',
                     activeJob?.id === j.id
                       ? 'border-[#C8F135]/60 bg-[#C8F135]/10'
-                      : 'border-white/[0.08] bg-[#07090F] hover:border-white/20'
+                      : 'border-white/[0.08] bg-[#07090F] hover:border-white/25'
                   )}
                 >
-                  <div className="aspect-video rounded-lg overflow-hidden bg-black mb-1.5">
+                  <div className="relative aspect-video rounded-lg overflow-hidden bg-black mb-1.5">
                     {j.final_export_url ? (
-                      <video src={j.final_export_url} muted className="w-full h-full object-cover" />
+                      <video src={j.final_export_url} muted playsInline preload="metadata" className="w-full h-full object-cover" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-[10px] text-neutral-500">
                         {j.status}
                       </div>
                     )}
+                    <span
+                      className={cn(
+                        'absolute top-1 left-1 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider',
+                        j.mode === 'object_swap'
+                          ? 'bg-amber-400 text-black'
+                          : 'bg-[#D5FF40] text-black'
+                      )}
+                    >
+                      {j.mode === 'object_swap' ? 'Object' : 'Motion'}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between gap-1 text-[10.5px] px-0.5">
                     <span className="font-bold text-white tabular-nums">{j.duration_sec || 5}s</span>
@@ -2020,6 +2433,18 @@ export default function MotionTransferStudio() {
               )}
             </div>
           </section>
+        )}
+
+        {/* Mobile Floating "Motion Controls" Action Button (Matches Remix Studio) */}
+        {mobileView === 'stage' && (
+          <button
+            type="button"
+            onClick={() => setMobileView('create')}
+            className="lg:hidden fixed bottom-24 right-4 z-40 px-4 py-2.5 rounded-full bg-[#D5FF40] text-black font-black text-xs uppercase tracking-wider shadow-[0_0_25px_rgba(213,255,64,0.45)] border border-[#D5FF40] flex items-center gap-2 active:scale-95 transition-all cursor-pointer"
+          >
+            <SlidersHorizontal className="size-3.5 stroke-[2.5]" />
+            <span>Motion Controls</span>
+          </button>
         )}
       </main>
     </div>

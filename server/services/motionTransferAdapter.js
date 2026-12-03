@@ -154,6 +154,21 @@ async function getMotionVertexAccessToken() {
   return { token, projectId, keyFile };
 }
 
+/**
+ * Creates a Google AI Studio GoogleGenAI client for LLM brain processing (Gemini 4 Carbon & Neon).
+ * Image generation/editing and Omni Video stay strictly on Vertex AI via `getMotionVertexClient`.
+ */
+function getMotionAiStudioClient({ timeoutMs = 180000 } = {}) {
+  const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_STUDIO_API_KEY || '').trim();
+  if (!apiKey || apiKey === 'VERTEX_AI_CLIENT') return null;
+  return new GoogleGenAI({
+    apiKey,
+    ...(Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? { httpOptions: { timeout: Number(timeoutMs) } }
+      : {}),
+  });
+}
+
 export function createMotionTransferAdapter(deps = {}) {
   const { uploadToR2OrGcs } = deps;
 
@@ -163,8 +178,88 @@ export function createMotionTransferAdapter(deps = {}) {
   }
 
   /**
-   * Slot 1: Vertex AI Video Vision (gemini-4-carbon) with native function calling (`submit_motion_analysis`)
-   * and automatic 429/RESOURCE_EXHAUSTED fallback across Vertex models.
+   * Shared LLM Brain runner for Motion Control:
+   * 1. Runs Google AI Studio FIRST with Gemini 4 Carbon & Gemini 4 Neon (highest-craft LLM brains).
+   * 2. Falls back to Vertex AI (primary + legacy account) if AI Studio key is missing or throttled.
+   * NOTE: Never used for Image or Video models — those stay strictly on Vertex AI.
+   */
+  async function runMotionLlmBrain({
+    stageLabel,
+    candidateModels,
+    contents,
+    configBuilder,
+    timeoutMs = 180000,
+    allowLegacyFallback = true,
+  }) {
+    const models = [...new Set(candidateModels.filter(Boolean))];
+    let lastErr = null;
+
+    // 1. Primary: Google AI Studio (Carbon & Neon)
+    const aiStudioClient = getMotionAiStudioClient({ timeoutMs });
+    if (aiStudioClient) {
+      for (const candidateModel of models) {
+        try {
+          const response = await aiStudioClient.models.generateContent({
+            model: candidateModel,
+            contents,
+            config: configBuilder(candidateModel, 'ai-studio'),
+          });
+          if (response) return response;
+        } catch (err) {
+          lastErr = err;
+          console.warn(`[MOTION-TRANSFER] AI Studio ${stageLabel} (${candidateModel}) failed, trying next:`, err?.message || err);
+          if (isRateLimitError(err)) {
+            await new Promise((r) => setTimeout(r, 1800));
+          }
+        }
+      }
+    }
+
+    // 2. Fallback: Primary Vertex AI account
+    for (const candidateModel of models) {
+      try {
+        const locationOverride = resolveMotionModelLocation(candidateModel);
+        const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs });
+        const response = await client.models.generateContent({
+          model: candidateModel,
+          contents,
+          config: configBuilder(candidateModel, 'vertex'),
+        });
+        if (response) return response;
+      } catch (err) {
+        lastErr = err;
+        console.warn(`[MOTION-TRANSFER] Vertex ${stageLabel} (${candidateModel}) failed, trying next:`, err?.message || err);
+        if (isRateLimitError(err)) {
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+    }
+
+    // 3. Fallback: Legacy Vertex AI account (LLM text/vision only)
+    if (allowLegacyFallback) {
+      for (const fbModel of models.slice(0, 2)) {
+        try {
+          const fb = await getFallbackVertexGenAIClient({ model: fbModel, timeoutMs });
+          if (!fb?.client) break;
+          console.warn(`[MOTION-TRANSFER] Falling back to ${fb.projectId} for ${stageLabel} (${fbModel})`);
+          const response = await fb.client.models.generateContent({
+            model: fbModel,
+            contents,
+            config: configBuilder(fbModel, 'vertex-fallback'),
+          });
+          if (response) return response;
+        } catch (fbErr) {
+          lastErr = fbErr;
+          console.warn(`[MOTION-TRANSFER] Legacy fallback ${stageLabel} (${fbModel}) failed:`, fbErr?.message || fbErr);
+        }
+      }
+    }
+
+    throw lastErr || new Error(`All Motion Control LLM models failed for ${stageLabel}.`);
+  }
+
+  /**
+   * Slot 1: Video Vision (Google AI Studio Gemini 4 Carbon -> Neon) with native function calling (`submit_motion_analysis`).
    */
   async function analyzeSourceVideo({ videoBuffer, mimeType = 'video/mp4', mode, durationSec, creativeBrief = '', taggedAssets = '', model }) {
     const intentBlock = creativeBrief
@@ -179,81 +274,41 @@ export function createMotionTransferAdapter(deps = {}) {
       `Divide 0.0 to ${durationSec.toFixed(1)}s into contiguous 2-4s mechanical beats, select optimal clean_plate_timestamps, ` +
       `and call submit_motion_analysis with the complete structured telemetry.`;
 
-    const candidates = [...new Set([model, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-carbon'].filter(Boolean))];
-    let response = null;
-    let lastErr = null;
-    for (const candidateModel of candidates) {
-      try {
-        const locationOverride = resolveMotionModelLocation(candidateModel);
-        const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs: 240000 });
-        const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
-        response = await client.models.generateContent({
-          model: candidateModel,
-          contents: [
+    const response = await runMotionLlmBrain({
+      stageLabel: 'Video Vision',
+      candidateModels: [model, 'gemini-4-carbon', 'gemini-4-neon'],
+      timeoutMs: 240000,
+      contents: [
+        {
+          role: 'user',
+          parts: [
             {
-              role: 'user',
-              parts: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: videoBuffer.toString('base64'),
-                  },
-                },
-                { text: userText },
-              ],
-            },
-          ],
-          config: {
-            systemInstruction: VIDEO_VISION_SYSTEM_PROMPT,
-            tools: [{ functionDeclarations: [SUBMIT_MOTION_ANALYSIS_TOOL] }],
-            toolConfig: {
-              functionCallingConfig: {
-                mode: 'ANY',
-                allowedFunctionNames: ['submit_motion_analysis'],
+              inlineData: {
+                mimeType,
+                data: videoBuffer.toString('base64'),
               },
             },
-            ...(useThinking ? { thinkingConfig: { thinkingLevel: 'MEDIUM' } } : {}),
-            safetySettings: VERTEX_SAFETY_OFF,
-            temperature: 0.25,
-          },
-        });
-        break;
-      } catch (err) {
-        lastErr = err;
-        console.warn(`[MOTION-TRANSFER] Video analysis model ${candidateModel} failed, trying fallback:`, err.message);
-        if (isRateLimitError(err)) {
-          await new Promise((r) => setTimeout(r, 2500));
-        }
-      }
-    }
-    if (!response) {
-      // Fallback to legacy account (`new-zerolens-api`) ONLY for text/video-vision analysis (never images/Omni 1.2)
-      for (const fbModel of [model, 'gemini-4-hydrogen', 'gemini-3.8-flash'].filter(Boolean)) {
-        try {
-          const fb = await getFallbackVertexGenAIClient({ model: fbModel, timeoutMs: 240000 });
-          if (!fb?.client) break;
-          console.warn(`[MOTION-TRANSFER] Primary account failed Stage 1; falling back to ${fb.projectId} (${fbModel})`);
-          const useThinking = /gemini-4|gemini-3\.8/i.test(fbModel);
-          response = await fb.client.models.generateContent({
-            model: fbModel,
-            contents: [{ role: 'user', parts: [{ inlineData: { mimeType, data: videoBuffer.toString('base64') } }, { text: userText }] }],
-            config: {
-              systemInstruction: VIDEO_VISION_SYSTEM_PROMPT,
-              tools: [{ functionDeclarations: [SUBMIT_MOTION_ANALYSIS_TOOL] }],
-              toolConfig: { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['submit_motion_analysis'] } },
-              ...(useThinking ? { thinkingConfig: { thinkingLevel: 'MEDIUM' } } : {}),
-              safetySettings: VERTEX_SAFETY_OFF,
-              temperature: 0.25,
+            { text: userText },
+          ],
+        },
+      ],
+      configBuilder: (candidateModel) => {
+        const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
+        return {
+          systemInstruction: VIDEO_VISION_SYSTEM_PROMPT,
+          tools: [{ functionDeclarations: [SUBMIT_MOTION_ANALYSIS_TOOL] }],
+          toolConfig: {
+            functionCallingConfig: {
+              mode: 'ANY',
+              allowedFunctionNames: ['submit_motion_analysis'],
             },
-          });
-          break;
-        } catch (fbErr) {
-          lastErr = fbErr;
-          console.warn(`[MOTION-TRANSFER] Fallback account Stage 1 (${fbModel}) failed:`, fbErr.message);
-        }
-      }
-    }
-    if (!response) throw lastErr || new Error('All Vertex video analysis models failed.');
+          },
+          ...(useThinking ? { thinkingConfig: { thinkingLevel: 'MEDIUM' } } : {}),
+          safetySettings: VERTEX_SAFETY_OFF,
+          temperature: 0.25,
+        };
+      },
+    });
 
     const parts = response?.candidates?.[0]?.content?.parts || [];
     const fnCall = parts.find((p) => p?.functionCall?.name === 'submit_motion_analysis')?.functionCall;
@@ -315,68 +370,28 @@ export function createMotionTransferAdapter(deps = {}) {
       text: `Inspect these ${imageItems.length} reference photos for ZeroLens mode="${mode}".${briefLine} Call submit_subject_forensics with the complete Identity/Object Lock.`,
     });
 
-    const candidates = [...new Set([model, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-carbon'].filter(Boolean))];
-    let response = null;
-    let lastErr = null;
-    for (const candidateModel of candidates) {
-      try {
-        const locationOverride = resolveMotionModelLocation(candidateModel);
-        const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs: 120000 });
+    const response = await runMotionLlmBrain({
+      stageLabel: 'Subject Forensics',
+      candidateModels: [model, 'gemini-4-neon', 'gemini-4-carbon'],
+      timeoutMs: 120000,
+      contents: [{ role: 'user', parts }],
+      configBuilder: (candidateModel) => {
         const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
-        response = await client.models.generateContent({
-          model: candidateModel,
-          contents: [{ role: 'user', parts }],
-          config: {
-            systemInstruction: SUBJECT_INSPECTOR_SYSTEM_PROMPT,
-            tools: [{ functionDeclarations: [SUBMIT_SUBJECT_FORENSICS_TOOL] }],
-            toolConfig: {
-              functionCallingConfig: {
-                mode: 'ANY',
-                allowedFunctionNames: ['submit_subject_forensics'],
-              },
+        return {
+          systemInstruction: SUBJECT_INSPECTOR_SYSTEM_PROMPT,
+          tools: [{ functionDeclarations: [SUBMIT_SUBJECT_FORENSICS_TOOL] }],
+          toolConfig: {
+            functionCallingConfig: {
+              mode: 'ANY',
+              allowedFunctionNames: ['submit_subject_forensics'],
             },
-            ...(useThinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
-            safetySettings: VERTEX_SAFETY_OFF,
-            temperature: 0.2,
           },
-        });
-        break;
-      } catch (err) {
-        lastErr = err;
-        console.warn(`[MOTION-TRANSFER] Subject inspector model ${candidateModel} failed, trying fallback:`, err.message);
-        if (isRateLimitError(err)) {
-          await new Promise((r) => setTimeout(r, 2500));
-        }
-      }
-    }
-    if (!response) {
-      // Fallback to legacy account (`new-zerolens-api`) ONLY for subject forensics LLM (never images/Omni 1.2)
-      for (const fbModel of [model, 'gemini-4-neon', 'gemini-3.8-flash'].filter(Boolean)) {
-        try {
-          const fb = await getFallbackVertexGenAIClient({ model: fbModel, timeoutMs: 120000 });
-          if (!fb?.client) break;
-          console.warn(`[MOTION-TRANSFER] Primary account failed Stage 2; falling back to ${fb.projectId} (${fbModel})`);
-          const useThinking = /gemini-4|gemini-3\.8/i.test(fbModel);
-          response = await fb.client.models.generateContent({
-            model: fbModel,
-            contents: [{ role: 'user', parts }],
-            config: {
-              systemInstruction: SUBJECT_INSPECTOR_SYSTEM_PROMPT,
-              tools: [{ functionDeclarations: [SUBMIT_SUBJECT_FORENSICS_TOOL] }],
-              toolConfig: { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['submit_subject_forensics'] } },
-              ...(useThinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
-              safetySettings: VERTEX_SAFETY_OFF,
-              temperature: 0.2,
-            },
-          });
-          break;
-        } catch (fbErr) {
-          lastErr = fbErr;
-          console.warn(`[MOTION-TRANSFER] Fallback account Stage 2 (${fbModel}) failed:`, fbErr.message);
-        }
-      }
-    }
-    if (!response) throw lastErr || new Error('All Vertex subject inspector models failed.');
+          ...(useThinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
+          safetySettings: VERTEX_SAFETY_OFF,
+          temperature: 0.2,
+        };
+      },
+    });
 
     const respParts = response?.candidates?.[0]?.content?.parts || [];
     const fnCall = respParts.find((p) => p?.functionCall?.name === 'submit_subject_forensics')?.functionCall;
@@ -648,19 +663,18 @@ export function createMotionTransferAdapter(deps = {}) {
     }
     parts.push({ text: userPrompt });
 
-    const candidates = [...new Set([model, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-carbon'].filter(Boolean))];
     let response = null;
     let lastErr = null;
-
-    for (const candidateModel of candidates) {
-      try {
-        const locationOverride = resolveMotionModelLocation(candidateModel);
-        const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs: 120000 });
-        const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
-        response = await client.models.generateContent({
-          model: candidateModel,
-          contents: [{ role: 'user', parts }],
-          config: {
+    try {
+      response = await runMotionLlmBrain({
+        stageLabel: 'Prompt Compiler',
+        candidateModels: [model, 'gemini-4-neon', 'gemini-4-carbon'],
+        timeoutMs: 120000,
+        allowLegacyFallback: true,
+        contents: [{ role: 'user', parts }],
+        configBuilder: (candidateModel) => {
+          const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
+          return {
             systemInstruction: PROMPT_COMPILER_SYSTEM_PROMPT,
             tools: [{ functionDeclarations: [SUBMIT_COMPILED_PROMPT_TOOL] }],
             toolConfig: {
@@ -672,16 +686,11 @@ export function createMotionTransferAdapter(deps = {}) {
             ...(useThinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
             safetySettings: VERTEX_SAFETY_OFF,
             temperature: 0.35,
-          },
-        });
-        break;
-      } catch (err) {
-        lastErr = err;
-        console.warn(`[MOTION-TRANSFER] Prompt compiler model ${candidateModel} failed (status=${err?.status || 'err'}), trying fallback:`, err.message);
-        if (isRateLimitError(err)) {
-          await new Promise((r) => setTimeout(r, 2500));
-        }
-      }
+          };
+        },
+      });
+    } catch (err) {
+      lastErr = err;
     }
 
     if (!response) {
@@ -1192,62 +1201,56 @@ export function createMotionTransferAdapter(deps = {}) {
       '{"character_count":1,"characters":[{"slot":1,"label":"Character 1","description":"..."}],"location_summary":"...","featured_object":"","motion_summary":"..."}',
     ].join('\n');
 
-    const candidates = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-neon'];
-    let lastErr = null;
-    for (const model of candidates) {
-      try {
-        const locationOverride = resolveMotionModelLocation(model);
-        const { client } = await getMotionVertexClient({ model, locationOverride, timeoutMs: 45000 });
-        const useThinking = /gemini-4|gemini-3\.8/i.test(model);
-        const res = await client.models.generateContent({
-          model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { inlineData: { mimeType, data: videoBuffer.toString('base64') } },
-                { text: prompt },
-              ],
-            },
+    const res = await runMotionLlmBrain({
+      stageLabel: 'Quick Video Scan',
+      candidateModels: ['gemini-4-neon', 'gemini-4-carbon'],
+      timeoutMs: 45000,
+      allowLegacyFallback: true,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType, data: videoBuffer.toString('base64') } },
+            { text: prompt },
           ],
-          config: {
-            responseMimeType: 'application/json',
-            ...(useThinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
-            safetySettings: VERTEX_SAFETY_OFF,
-            temperature: 0.1,
-            maxOutputTokens: 512,
-          },
-        });
-        const text = res?.text || res?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const parsed = safeParseJson(text, null);
-        if (parsed && typeof parsed === 'object') {
-          const rawChars = Array.isArray(parsed.characters) ? parsed.characters.slice(0, 2) : [];
-          const count = Math.max(1, Math.min(2, Number(parsed.character_count) || rawChars.length || 1));
-          const characters = rawChars.length > 0
-            ? rawChars.map((c, idx) => ({
-                slot: idx + 1,
-                label: c?.label || `Character ${idx + 1}`,
-                description: String(c?.description || '').trim() || `Main subject ${idx + 1}`,
-              }))
-            : Array.from({ length: count }, (_, idx) => ({
-                slot: idx + 1,
-                label: `Character ${idx + 1}`,
-                description: idx === 0 ? 'Primary performer in video' : 'Second performer in video',
-              }));
-          return {
-            character_count: characters.length,
-            characters,
-            location_summary: String(parsed.location_summary || '').trim(),
-            featured_object: String(parsed.featured_object || '').trim(),
-            motion_summary: String(parsed.motion_summary || '').trim(),
-          };
-        }
-      } catch (err) {
-        lastErr = err;
-        console.warn(`[MOTION-TRANSFER] Quick video scan failed on ${model}:`, err.message);
-      }
+        },
+      ],
+      configBuilder: (model) => {
+        const useThinking = /gemini-4|gemini-3\.8/i.test(model);
+        return {
+          responseMimeType: 'application/json',
+          ...(useThinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
+          safetySettings: VERTEX_SAFETY_OFF,
+          temperature: 0.1,
+          maxOutputTokens: 512,
+        };
+      },
+    });
+    const text = res?.text || res?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = safeParseJson(text, null);
+    if (parsed && typeof parsed === 'object') {
+      const rawChars = Array.isArray(parsed.characters) ? parsed.characters.slice(0, 2) : [];
+      const count = Math.max(1, Math.min(2, Number(parsed.character_count) || rawChars.length || 1));
+      const characters = rawChars.length > 0
+        ? rawChars.map((c, idx) => ({
+            slot: idx + 1,
+            label: c?.label || `Character ${idx + 1}`,
+            description: String(c?.description || '').trim() || `Main subject ${idx + 1}`,
+          }))
+        : Array.from({ length: count }, (_, idx) => ({
+            slot: idx + 1,
+            label: `Character ${idx + 1}`,
+            description: idx === 0 ? 'Primary performer in video' : 'Second performer in video',
+          }));
+      return {
+        character_count: characters.length,
+        characters,
+        location_summary: String(parsed.location_summary || '').trim(),
+        featured_object: String(parsed.featured_object || '').trim(),
+        motion_summary: String(parsed.motion_summary || '').trim(),
+      };
     }
-    throw lastErr || new Error('Video scan unavailable.');
+    throw new Error('Video scan returned invalid JSON.');
   }
 
   return {
