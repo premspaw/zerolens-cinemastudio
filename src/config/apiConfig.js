@@ -57,6 +57,11 @@ export const getApiUrl = (endpoint = '') => {
         if (host.endsWith('.run.app') || host.endsWith('.railway.app') || host.endsWith('.up.railway.app')) {
             return path;
         }
+        // www.zerolens.in has a Cloudflare 301 redirect to zerolens.in, which turns
+        // browser POST requests into GET (causing 404/400 on POST /api/* endpoints).
+        if (host.toLowerCase() === 'www.zerolens.in') {
+            return `https://zerolens.in${path}`;
+        }
         // Production same-site (e.g. zerolens.in <-> www.zerolens.in):
         // Avoid cross-origin preflight failures when frontend & backend share the same domain
         if (API_BASE_URL) {

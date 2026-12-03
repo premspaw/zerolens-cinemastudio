@@ -14,6 +14,7 @@ import { Storage } from '@google-cloud/storage';
 import { GoogleGenAI } from '@google/genai';
 import { GoogleAuth } from 'google-auth-library';
 import { callVertexGenerateContent, getVertexGenAIClient, getVertexAccessToken, getFallbackVertexGenAIClient } from '../lib/vertexClient.js';
+import { isTopviewMagi2Configured, runTopviewMagi2AndPoll } from './topviewMagi2Fallback.js';
 import {
   VIDEO_VISION_SYSTEM_PROMPT,
   SUBMIT_MOTION_ANALYSIS_TOOL,
@@ -1019,9 +1020,11 @@ export function createMotionTransferAdapter(deps = {}) {
   }
 
   /**
-   * Slot 6 (Magic 2 via Tein AI): Multi-reference motion transfer video renderer.
+   * Slot 6 (Magic 2 via Tein AI, with automatic Topview MAGI-2 fallback):
    * Calls POST https://api.tein.ai/v1/generate (model: "magi-2", mode: "multi_reference")
    * and polls GET https://api.tein.ai/v1/jobs/{id} until succeeded.
+   * If TEIN_API_KEY is missing or Tein fails (capacity/network/provider error),
+   * automatically falls back to Topview sandai/magi-2/omni-reference-to-video.
    */
   async function renderWithMagi2({
     modelSlug = 'magi-2',
@@ -1034,8 +1037,9 @@ export function createMotionTransferAdapter(deps = {}) {
     generateAudio = true,
   }) {
     const apiKey = String(process.env.TEIN_API_KEY || '').trim();
-    if (!apiKey) {
-      throw new Error('TEIN_API_KEY is not configured on the server for Magic 2 Motion Transfer.');
+    const hasTopviewFallback = isTopviewMagi2Configured();
+    if (!apiKey && !hasTopviewFallback) {
+      throw new Error('Neither TEIN_API_KEY nor TOPVIEW_API_PLATFORM_KEY is configured on the server for Magic 2 Motion Transfer.');
     }
 
     const resolvedRes = resolution === '1080p' ? '1080p' : '720p';
@@ -1054,11 +1058,12 @@ export function createMotionTransferAdapter(deps = {}) {
     const videos = httpsUrl(referenceVideoUrl) ? [referenceVideoUrl.trim()] : [];
 
     const hasRefs = images.length > 0 || videos.length > 0;
+    const effectivePrompt = String(prompt || '').trim().slice(0, 15000) ||
+      'Faithfully transfer the full body motion, camera choreography, and timing from the reference video onto the subject in the reference images.';
     const body = {
       model: modelSlug || 'magi-2',
       mode: hasRefs ? 'multi_reference' : 'text_to_video',
-      prompt: String(prompt || '').trim().slice(0, 15000) ||
-        'Faithfully transfer the full body motion, camera choreography, and timing from the reference video onto the subject in the reference images.',
+      prompt: effectivePrompt,
       duration: clampedDur,
       resolution: resolvedRes,
       aspect_ratio: resolvedAspect,
@@ -1072,116 +1077,147 @@ export function createMotionTransferAdapter(deps = {}) {
     const maxCapacityRetries = 3;
     let taskId = '';
     let finalUrl = null;
+    let providerUsed = 'tein';
+    let teinFailureError = null;
 
-    for (let attempt = 1; attempt <= maxCapacityRetries; attempt++) {
-      taskId = '';
-      finalUrl = null;
+    if (apiKey) {
+      try {
+        for (let attempt = 1; attempt <= maxCapacityRetries; attempt++) {
+          taskId = '';
+          finalUrl = null;
 
-      const submitRes = await fetch('https://api.tein.ai/v1/generate', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(120000),
-      });
+          const submitRes = await fetch('https://api.tein.ai/v1/generate', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(120000),
+          });
 
-      const submitText = await submitRes.text();
-      let submitJson = null;
-      try { submitJson = JSON.parse(submitText); } catch (_) {}
+          const submitText = await submitRes.text();
+          let submitJson = null;
+          try { submitJson = JSON.parse(submitText); } catch (_) {}
 
-      if (!submitRes.ok) {
-        const errMsg = submitJson?.error?.message || submitJson?.error || submitJson?.message || `Tein Magic 2 HTTP ${submitRes.status}: ${submitText.slice(0, 220)}`;
-        const errStr = typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg);
-        const isCapacity = submitRes.status === 503 || submitRes.status === 429 || /no capacity|capacity|busy|overloaded/i.test(errStr);
-        if (isCapacity && attempt < maxCapacityRetries) {
-          console.warn(`[MOTION-TRANSFER] Tein Magic 2 capacity notice (attempt ${attempt}/${maxCapacityRetries}), retrying in 6s:`, errStr);
-          await new Promise((r) => setTimeout(r, 6000));
-          continue;
-        }
-        throw new Error(errStr);
-      }
-
-      taskId = submitJson?.id || '';
-      finalUrl =
-        (Array.isArray(submitJson?.data) && submitJson.data[0]?.url) ||
-        submitJson?.url ||
-        submitJson?.video_url ||
-        null;
-
-      // Poll GET https://api.tein.ai/v1/jobs/{id} if queued/running (HTTP 202)
-      let shouldRetryCapacity = false;
-      if (!finalUrl) {
-        if (!taskId) throw new Error('Tein Magic 2 did not return a job ID or video URL.');
-        const deadline = Date.now() + 25 * 60 * 1000;
-        let transientErrors = 0;
-
-        while (Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 6000));
-          let pollRes;
-          try {
-            pollRes = await fetch(`https://api.tein.ai/v1/jobs/${encodeURIComponent(taskId)}`, {
-              method: 'GET',
-              headers: { Authorization: `Bearer ${apiKey}` },
-              signal: AbortSignal.timeout(30000),
-            });
-          } catch (netErr) {
-            transientErrors += 1;
-            if (transientErrors >= 10) throw new Error(`Magic 2 status poll failed: ${netErr.message}`);
-            continue;
-          }
-
-          if (!pollRes.ok) {
-            if (pollRes.status === 429 || pollRes.status >= 500) {
-              transientErrors += 1;
-              if (transientErrors < 10) continue;
+          if (!submitRes.ok) {
+            const errMsg = submitJson?.error?.message || submitJson?.error || submitJson?.message || `Tein Magic 2 HTTP ${submitRes.status}: ${submitText.slice(0, 220)}`;
+            const errStr = typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg);
+            const isCapacity = submitRes.status === 503 || submitRes.status === 429 || /no capacity|capacity|busy|overloaded/i.test(errStr);
+            if (isCapacity && attempt < maxCapacityRetries) {
+              console.warn(`[MOTION-TRANSFER] Tein Magic 2 capacity notice (attempt ${attempt}/${maxCapacityRetries}), retrying in 6s:`, errStr);
+              await new Promise((r) => setTimeout(r, 6000));
+              continue;
             }
-            const txt = await pollRes.text().catch(() => '');
-            throw new Error(`Tein Magic 2 status HTTP ${pollRes.status}: ${txt.slice(0, 180)}`);
+            throw new Error(errStr);
           }
 
-          const pollJson = await pollRes.json().catch(() => null);
-          if (!pollJson) continue;
-          transientErrors = 0;
-
-          const st = String(pollJson.status || '').toLowerCase();
-          const url =
-            (Array.isArray(pollJson.data) && pollJson.data[0]?.url) ||
-            pollJson.url ||
-            pollJson.video_url ||
+          taskId = submitJson?.id || '';
+          finalUrl =
+            (Array.isArray(submitJson?.data) && submitJson.data[0]?.url) ||
+            submitJson?.url ||
+            submitJson?.video_url ||
             null;
 
-          if (url || st === 'succeeded' || st === 'completed' || st === 'done' || st === 'success') {
-            if (!url) throw new Error('Tein Magic 2 completed without returning a video URL.');
-            finalUrl = url;
-            break;
-          }
+          // Poll GET https://api.tein.ai/v1/jobs/{id} if queued/running (HTTP 202)
+          let shouldRetryCapacity = false;
+          if (!finalUrl) {
+            if (!taskId) throw new Error('Tein Magic 2 did not return a job ID or video URL.');
+            const deadline = Date.now() + 25 * 60 * 1000;
+            let transientErrors = 0;
 
-          if (st === 'failed' || st === 'error' || st === 'canceled' || st === 'cancelled' || st === 'nsfw') {
-            const failMsg = pollJson.error?.message || pollJson.error || pollJson.message || `Magic 2 ${st}`;
-            const failStr = typeof failMsg === 'string' ? failMsg : JSON.stringify(failMsg);
-            if (/no capacity|capacity|busy|overloaded/i.test(failStr) && attempt < maxCapacityRetries) {
-              console.warn(`[MOTION-TRANSFER] Tein Magic 2 job ${taskId} hit capacity (attempt ${attempt}/${maxCapacityRetries}), retrying in 6s...`);
-              shouldRetryCapacity = true;
+            while (Date.now() < deadline) {
               await new Promise((r) => setTimeout(r, 6000));
-              break;
-            }
-            throw new Error(failStr);
-          }
-        }
-      }
+              let pollRes;
+              try {
+                pollRes = await fetch(`https://api.tein.ai/v1/jobs/${encodeURIComponent(taskId)}`, {
+                  method: 'GET',
+                  headers: { Authorization: `Bearer ${apiKey}` },
+                  signal: AbortSignal.timeout(30000),
+                });
+              } catch (netErr) {
+                transientErrors += 1;
+                if (transientErrors >= 10) throw new Error(`Magic 2 status poll failed: ${netErr.message}`);
+                continue;
+              }
 
-      if (finalUrl) break;
-      if (!shouldRetryCapacity) break;
+              if (!pollRes.ok) {
+                if (pollRes.status === 429 || pollRes.status >= 500) {
+                  transientErrors += 1;
+                  if (transientErrors < 10) continue;
+                }
+                const txt = await pollRes.text().catch(() => '');
+                throw new Error(`Tein Magic 2 status HTTP ${pollRes.status}: ${txt.slice(0, 180)}`);
+              }
+
+              const pollJson = await pollRes.json().catch(() => null);
+              if (!pollJson) continue;
+              transientErrors = 0;
+
+              const st = String(pollJson.status || '').toLowerCase();
+              const url =
+                (Array.isArray(pollJson.data) && pollJson.data[0]?.url) ||
+                pollJson.url ||
+                pollJson.video_url ||
+                null;
+
+              if (url || st === 'succeeded' || st === 'completed' || st === 'done' || st === 'success') {
+                if (!url) throw new Error('Tein Magic 2 completed without returning a video URL.');
+                finalUrl = url;
+                break;
+              }
+
+              if (st === 'failed' || st === 'error' || st === 'canceled' || st === 'cancelled' || st === 'nsfw') {
+                const failMsg = pollJson.error?.message || pollJson.error || pollJson.message || `Magic 2 ${st}`;
+                const failStr = typeof failMsg === 'string' ? failMsg : JSON.stringify(failMsg);
+                if (/no capacity|capacity|busy|overloaded/i.test(failStr) && attempt < maxCapacityRetries) {
+                  console.warn(`[MOTION-TRANSFER] Tein Magic 2 job ${taskId} hit capacity (attempt ${attempt}/${maxCapacityRetries}), retrying in 6s...`);
+                  shouldRetryCapacity = true;
+                  await new Promise((r) => setTimeout(r, 6000));
+                  break;
+                }
+                throw new Error(failStr);
+              }
+            }
+          }
+
+          if (finalUrl) break;
+          if (!shouldRetryCapacity) break;
+        }
+
+        if (!finalUrl) {
+          throw new Error('Magic 2 Motion Transfer timed out while waiting for Tein AI.');
+        }
+      } catch (err) {
+        teinFailureError = err;
+        console.warn(`[MOTION-TRANSFER] Tein Magic 2 failed (${err?.message || err}).`);
+      }
     }
 
-    if (!finalUrl) throw new Error('Magic 2 Motion Transfer timed out while waiting for Tein AI.');
+    if (!finalUrl) {
+      const isPolicyBlock = Boolean(teinFailureError && /nsfw|safety|prohibited|policy/i.test(String(teinFailureError.message || '')));
+      if (hasTopviewFallback && !isPolicyBlock) {
+        console.log('[MOTION-TRANSFER] Falling back to Topview MAGI-2 (sandai/magi-2/omni-reference-to-video)...');
+        const tvResult = await runTopviewMagi2AndPoll({
+          prompt: effectivePrompt,
+          duration: Math.max(4, Math.min(30, Math.round(Number(durationSec) || 5))),
+          aspect_ratio: resolvedAspect,
+          generate_audio: generateAudio !== false,
+          reference_images: images,
+          reference_videos: videos,
+        });
+        finalUrl = tvResult.videoUrl;
+        taskId = tvResult.taskId;
+        providerUsed = 'topview';
+      } else {
+        throw teinFailureError || new Error('Magic 2 Motion Transfer failed.');
+      }
+    }
 
     const dlResp = await fetch(finalUrl, { signal: AbortSignal.timeout(180000) });
     if (!dlResp.ok) throw new Error(`Failed to download Magic 2 video (HTTP ${dlResp.status})`);
     const videoBuffer = Buffer.from(await dlResp.arrayBuffer());
-    return { videoBuffer, rawRenderUrl: finalUrl, taskId };
+    return { videoBuffer, rawRenderUrl: finalUrl, taskId, provider: providerUsed };
   }
 
   /**

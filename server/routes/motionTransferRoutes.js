@@ -84,6 +84,9 @@ export default function createMotionTransferRouter(deps = {}) {
    * browser receives a clean 401/503 JSON error instead of ERR_CONNECTION_RESET.
    */
   const authenticateMultipart = async (req, res, next) => {
+    // Pause incoming multipart stream while awaiting async auth so busboy/multer
+    // never misses early chunks on fast or proxy-buffered mobile uploads.
+    try { req.pause?.(); } catch (_) {}
     const drainAndRespond = (status, payload) => {
       try {
         if (!req.readableEnded) {
@@ -126,7 +129,10 @@ export default function createMotionTransferRouter(deps = {}) {
    */
   router.post('/scan-video', authenticateMultipart, (req, res, next) => {
     uploadSingleScanVideo(req, res, (err) => {
-      if (err) return res.status(400).json({ ok: false, error: err.message || 'Invalid video upload.' });
+      if (err) {
+        console.warn('[MOTION-TRANSFER] /scan-video upload error:', err.code || err.name || 'MulterError', err.message);
+        return res.status(400).json({ ok: false, error: err.message || 'Invalid video upload.' });
+      }
       next();
     });
   }, async (req, res) => {

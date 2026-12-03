@@ -26,6 +26,7 @@ import {
   Coins,
   ArrowRight,
   SlidersHorizontal,
+  ClipboardPaste,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
@@ -418,6 +419,72 @@ export default function MotionTransferStudio() {
   const engineDropdownRef = useRef(null);
   const resDropdownRef = useRef(null);
   const promptTextareaRef = useRef(null);
+  const promptCardRef = useRef(null);
+  const promptBlurTimerRef = useRef(null);
+  const [isPromptFocused, setIsPromptFocused] = useState(false);
+
+  const scrollPromptIntoMobileView = () => {
+    setTimeout(() => {
+      try {
+        promptCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (_) {
+        // Ignore scrollIntoView errors on unsupported browsers
+      }
+    }, 120);
+  };
+
+  const handlePromptFocus = () => {
+    if (promptBlurTimerRef.current) {
+      clearTimeout(promptBlurTimerRef.current);
+      promptBlurTimerRef.current = null;
+    }
+    setIsPromptFocused(true);
+    scrollPromptIntoMobileView();
+  };
+
+  const handlePromptBlur = () => {
+    if (promptBlurTimerRef.current) clearTimeout(promptBlurTimerRef.current);
+    promptBlurTimerRef.current = setTimeout(() => {
+      setIsPromptFocused(false);
+    }, 160);
+  };
+
+  const handlePastePrompt = async () => {
+    try {
+      if (!navigator?.clipboard?.readText) {
+        promptTextareaRef.current?.focus();
+        showToast?.('Long-press inside the prompt box to paste.', 'info');
+        return;
+      }
+      const clipText = await navigator.clipboard.readText();
+      if (!clipText || !clipText.trim()) {
+        showToast?.('Clipboard is empty.', 'info');
+        return;
+      }
+      setCreativeBrief((prev) => (prev && prev.trim() ? `${prev.trim()} ${clipText.trim()}` : clipText.trim()));
+      showToast?.('Prompt pasted!', 'success');
+    } catch {
+      promptTextareaRef.current?.focus();
+      showToast?.('Tap inside the box and choose Paste.', 'info');
+    }
+  };
+
+  useEffect(() => {
+    if (!isPromptFocused || typeof window === 'undefined' || !window.visualViewport) return;
+    const onViewportResize = () => {
+      try {
+        promptCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (_) {
+        // Ignore scrollIntoView errors on unsupported browsers
+      }
+    };
+    window.visualViewport.addEventListener('resize', onViewportResize);
+    return () => window.visualViewport.removeEventListener('resize', onViewportResize);
+  }, [isPromptFocused]);
+
+  useEffect(() => () => {
+    if (promptBlurTimerRef.current) clearTimeout(promptBlurTimerRef.current);
+  }, []);
 
   useEffect(() => {
     const el = promptTextareaRef.current;
@@ -572,7 +639,8 @@ export default function MotionTransferStudio() {
         hasAudio: true,
       });
 
-      if (!hasMotionTransferAccess) {
+      if (!hasMotionTransferAccess || file.size > 28 * 1024 * 1024) {
+        // Optional pre-scan is skipped for >28 MB mobile clips so we never hit Cloud Run's 32 MB HTTP/1.1 limit
         setIsScanningVideo(false);
         return;
       }
@@ -587,7 +655,8 @@ export default function MotionTransferStudio() {
             return;
           }
           const scanForm = new FormData();
-          scanForm.append('source_video', file);
+          const safeFilename = (file.name && String(file.name).trim()) || 'source_video.mp4';
+          scanForm.append('source_video', file, safeFilename);
           const scanResp = await fetch(getApiUrl('/api/motion-transfer/scan-video'), {
             method: 'POST',
             headers,
@@ -596,6 +665,8 @@ export default function MotionTransferStudio() {
           const scanData = await scanResp.json().catch(() => null);
           if (scanResp.ok && scanData?.ok && scanData.scan) {
             setVideoScan(scanData.scan);
+          } else if (!scanResp.ok) {
+            console.debug('[MotionTransfer] Optional pre-scan skipped:', scanResp.status, scanData?.error || '');
           }
         } catch {
           // non-fatal
@@ -984,7 +1055,12 @@ export default function MotionTransferStudio() {
         )}
       >
         {/* 1. FIXED TOP HEADER: REMIX-STYLE MODE TABS + MOBILE STAGE BUTTON + SOURCE VIDEO */}
-        <div className="shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#0B0D12] z-10 space-y-2.5">
+        <div
+          className={cn(
+            'shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#0B0D12] z-10 space-y-2.5',
+            isPromptFocused && 'hidden lg:block'
+          )}
+        >
           {/* Mode Pill Toggle (Motion | Object Swap) + Compact Mobile Stage Button */}
           <div className="flex items-center gap-1.5">
             <div className="grid flex-1 grid-cols-2 gap-1 bg-black/55 p-1 rounded-xl border border-white/[0.1]">
@@ -1129,7 +1205,7 @@ export default function MotionTransferStudio() {
         </div>
 
         {/* Scrollable Middle Controls: Mode-Aware Motion & Object Swap Cards */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5 custom-scrollbar">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 pb-24 lg:pb-3 space-y-2.5 custom-scrollbar">
 
           {/* ── OBJECT SWAP TAB: DEDICATED FULL-WIDTH OBJECT / PRODUCT CARD ── */}
           {isObjectTab && (
@@ -1520,13 +1596,40 @@ export default function MotionTransferStudio() {
           )}
 
           {/* 5. SCENE PROMPT BOX (With 3D Icon & Mode-Aware Tags) */}
-          <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2">
+          <div
+            ref={promptCardRef}
+            className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2 scroll-mt-3"
+          >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <DirectorSpark3DIcon className="size-6" />
-                <span className="text-xs font-bold text-white">Prompt Instructions</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <DirectorSpark3DIcon className="size-6 shrink-0" />
+                <span className="text-xs font-bold text-white truncate">Prompt Instructions</span>
               </div>
-              <span className="text-[10px] text-zinc-500">Click @ to tag</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handlePastePrompt}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.07] hover:bg-[#c8f135]/15 border border-white/[0.12] hover:border-[#c8f135]/40 text-[10.5px] font-bold text-[#d9ff52] transition cursor-pointer active:scale-95"
+                  title="Paste prompt from clipboard"
+                >
+                  <ClipboardPaste className="size-3" />
+                  <span>Paste</span>
+                </button>
+                {isPromptFocused && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setIsPromptFocused(false);
+                      promptTextareaRef.current?.blur();
+                    }}
+                    className="lg:hidden inline-flex items-center px-2.5 py-1 rounded-lg bg-[#c8f135] text-black text-[10.5px] font-extrabold transition cursor-pointer active:scale-95"
+                  >
+                    Done
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex items-center gap-1 flex-wrap">
@@ -1599,18 +1702,25 @@ export default function MotionTransferStudio() {
               rows={3}
               value={creativeBrief}
               onChange={(e) => setCreativeBrief(e.target.value)}
+              onFocus={handlePromptFocus}
+              onBlur={handlePromptBlur}
               placeholder={
                 isObjectTab
                   ? 'Describe the object swap (e.g. Replace the bottle in @Video with @Object, keep natural hand grip and reflections)...'
                   : 'Describe what you want (e.g. Transfer @Video motion to @Person in @Location holding @Object)...'
               }
-              className="w-full min-h-[76px] max-h-[280px] overflow-y-auto custom-scrollbar rounded-xl bg-black/60 border border-white/[0.08] focus:border-[#c8f135]/55 px-2.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none resize-none leading-relaxed transition-[height] duration-150"
+              className="w-full min-h-[84px] max-h-[280px] overflow-y-auto custom-scrollbar rounded-xl bg-black/60 border border-white/[0.08] focus:border-[#c8f135]/55 px-2.5 py-2 text-[16px] sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none resize-none leading-relaxed transition-[height] duration-150"
             />
           </div>
         </div>
 
         {/* ── PINNED BOTTOM ACTION DOCK (Cinema Studio SidePanelFooter Style) ── */}
-        <div className="shrink-0 p-3 border-t border-white/[0.08] bg-[#090A0D] space-y-2 z-20">
+        <div
+          className={cn(
+            'shrink-0 p-3 border-t border-white/[0.08] bg-[#090A0D] space-y-2 z-20',
+            isPromptFocused && 'hidden lg:block'
+          )}
+        >
           {/* 1. TOP ROW: Active Swap Chips + Shorts Balance (Above Model & Resolution) */}
           <div className="flex items-center justify-between gap-2 text-[10.5px] px-0.5">
             <div className="flex items-center gap-1 flex-wrap min-w-0">

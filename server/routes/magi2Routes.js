@@ -6,6 +6,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { magi2Queue } from '../queues/magi2Queue.js';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
+import { isTopviewMagi2Configured } from '../services/topviewMagi2Fallback.js';
 
 const ALLOWED_ASPECT_RATIOS = new Set(['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']);
 const ALLOWED_MODES = new Set(['text_to_video', 'image_to_video', 'multi_reference']);
@@ -157,9 +158,9 @@ export default function createMagi2Router(deps = {}) {
         process.env.TEIN_API_KEY ||
         '';
 
-      if (!String(teinApiKey).trim()) {
+      if (!String(teinApiKey).trim() && !isTopviewMagi2Configured()) {
         return res.status(503).json({
-          error: 'Magic 2 Tein credentials (TEIN_API_KEY) are not configured on the server yet.',
+          error: 'Magic 2 credentials (TEIN_API_KEY or TOPVIEW_API_PLATFORM_KEY) are not configured on the server yet.',
         });
       }
 

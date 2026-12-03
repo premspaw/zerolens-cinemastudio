@@ -6,6 +6,11 @@
 // No background CPU polling loop required! Persists job metadata in memory + Redis (if configured).
 
 import { resolveRedisUrl, isRedisReachable, createBullRedisConnection, redisSetJson, redisGetJson } from '../lib/redisConfig.js';
+import {
+  isTopviewMagi2Configured,
+  submitTopviewMagi2Prediction,
+  pollTopviewMagi2PredictionOnce,
+} from '../services/topviewMagi2Fallback.js';
 
 const TEIN_GENERATE_ENDPOINT = 'https://api.tein.ai/v1/generate';
 const TEIN_JOB_STATUS_BASE = 'https://api.tein.ai/v1/jobs';
@@ -80,6 +85,8 @@ export class Magi2JobQueue {
         userId: record.userId,
         projectId: record.projectId,
         status: record.status,
+        provider: record.provider || 'tein',
+        topviewFallbackAttempted: Boolean(record.topviewFallbackAttempted),
         requestId: record.requestId || null,
         videoUrl: record.videoUrl || null,
         savedOnServer: Boolean(record.savedOnServer),
@@ -92,6 +99,12 @@ export class Magi2JobQueue {
           resolution: record.payload?.resolution || '720p',
           mode: record.payload?.mode || 'text_to_video',
           prompt: record.payload?.prompt || '',
+          generate_audio: record.payload?.generate_audio !== false,
+          ...(record.payload?.first_frame_image ? { first_frame_image: record.payload.first_frame_image } : {}),
+          ...(record.payload?.last_frame_image ? { last_frame_image: record.payload.last_frame_image } : {}),
+          ...(Array.isArray(record.payload?.images) && record.payload.images.length ? { images: record.payload.images } : {}),
+          ...(Array.isArray(record.payload?.videos) && record.payload.videos.length ? { videos: record.payload.videos } : {}),
+          ...(Array.isArray(record.payload?.audios) && record.payload.audios.length ? { audios: record.payload.audios } : {}),
         },
         creditCost: record.creditCost || 0,
         usageCost: record.usageCost ?? null,
@@ -132,8 +145,9 @@ export class Magi2JobQueue {
     await this._initPromise;
     return {
       queueMode: this.isRedisActive ? 'request-driven-redis' : 'request-driven-memory',
-      configured: Boolean(getTeinApiKey()),
-      provider: 'tein',
+      configured: Boolean(getTeinApiKey()) || isTopviewMagi2Configured(),
+      provider: getTeinApiKey() ? 'tein' : (isTopviewMagi2Configured() ? 'topview' : 'unconfigured'),
+      fallbackProvider: isTopviewMagi2Configured() ? 'topview' : null,
       endpoint: TEIN_GENERATE_ENDPOINT,
       model: TEIN_MAGI2_MODEL,
     };
@@ -156,7 +170,8 @@ export class Magi2JobQueue {
     }
   }
 
-  // Submit directly to Tein AI POST /v1/generate during the HTTP request (~1s -> HTTP 202 with id)
+  // Submit directly to Tein AI POST /v1/generate during the HTTP request (~1s -> HTTP 202 with id).
+  // Automatically falls back to Topview MAGI-2 (sandai/magi-2/*) if Tein is unconfigured or errors.
   async enqueue({
     jobId,
     userId,
@@ -169,62 +184,93 @@ export class Magi2JobQueue {
     this._pruneOldJobs();
 
     const apiKey = getTeinApiKey(teinApiKey);
-    if (!apiKey) {
-      throw new Error('Tein API key (TEIN_API_KEY) is not configured on the server.');
+    const hasTopviewFallback = isTopviewMagi2Configured();
+    if (!apiKey && !hasTopviewFallback) {
+      throw new Error('Neither TEIN_API_KEY nor TOPVIEW_API_PLATFORM_KEY is configured on the server.');
     }
 
-    const teinBody = {
-      model: TEIN_MAGI2_MODEL,
-      ...payload,
-    };
+    let provider = 'tein';
+    let topviewFallbackAttempted = false;
+    let requestId = null;
+    let immediateUrl = null;
+    let usageCost = null;
+    let teinSubmitErr = null;
 
-    const res = await fetch(TEIN_GENERATE_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(teinBody),
-    });
+    if (apiKey) {
+      try {
+        const teinBody = {
+          model: TEIN_MAGI2_MODEL,
+          ...payload,
+        };
 
-    const rawText = await res.text();
-    let json = null;
-    try { json = JSON.parse(rawText); } catch (_) {}
+        const res = await fetch(TEIN_GENERATE_ENDPOINT, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(teinBody),
+          signal: AbortSignal.timeout(90000),
+        });
 
-    if (!res.ok) {
-      const rawErr =
-        json?.error?.message ||
-        json?.error ||
-        json?.message ||
-        json?.detail ||
-        `Tein Magic 2 error (HTTP ${res.status}): ${rawText.slice(0, 220)}`;
-      throw new Error(typeof rawErr === 'string' ? rawErr : JSON.stringify(rawErr));
+        const rawText = await res.text();
+        let json = null;
+        try { json = JSON.parse(rawText); } catch (_) {}
+
+        if (!res.ok) {
+          const rawErr =
+            json?.error?.message ||
+            json?.error ||
+            json?.message ||
+            json?.detail ||
+            `Tein Magic 2 error (HTTP ${res.status}): ${rawText.slice(0, 220)}`;
+          throw new Error(typeof rawErr === 'string' ? rawErr : JSON.stringify(rawErr));
+        }
+
+        requestId = json?.id || null;
+        immediateUrl =
+          (Array.isArray(json?.data) && json.data[0]?.url) ||
+          json?.url ||
+          json?.video_url ||
+          json?.output?.url ||
+          null;
+        usageCost = json?.usage?.cost ?? null;
+
+        if (!requestId && !immediateUrl) {
+          throw new Error('Tein Magic 2 did not return a job ID or video URL.');
+        }
+      } catch (err) {
+        teinSubmitErr = err;
+        console.warn(`[MAGIC2] Tein AI primary submit failed for ${jobId}: ${err?.message || err}`);
+      }
+    }
+
+    if ((!apiKey || teinSubmitErr) && hasTopviewFallback) {
+      console.log(`[MAGIC2] Routing ${jobId} to Topview MAGI-2 fallback...`);
+      const tvRes = await submitTopviewMagi2Prediction(payload, { idempotencyKey: jobId });
+      provider = 'topview';
+      topviewFallbackAttempted = true;
+      requestId = tvRes.taskId || null;
+      immediateUrl = tvRes.videoUrl || null;
+      usageCost = tvRes.chargedUsd ?? null;
+    } else if (teinSubmitErr) {
+      throw teinSubmitErr;
     }
 
     const now = Date.now();
-    const requestId = json?.id || null;
-    const immediateUrl =
-      (Array.isArray(json?.data) && json.data[0]?.url) ||
-      json?.url ||
-      json?.video_url ||
-      json?.output?.url ||
-      null;
-
-    if (!requestId && !immediateUrl) {
-      throw new Error('Tein Magic 2 did not return a job ID or video URL.');
-    }
-
     const record = {
       jobId,
       userId,
       projectId,
       payload,
       creditCost,
+      provider,
+      topviewFallbackAttempted,
       status: immediateUrl ? 'completed' : 'in_progress',
       requestId,
       videoUrl: immediateUrl || null,
       savedOnServer: false,
-      usageCost: json?.usage?.cost ?? null,
+      usageCost,
       error: null,
       canceled: false,
       refunded: false,
@@ -243,6 +289,7 @@ export class Magi2JobQueue {
     return {
       jobId,
       requestId,
+      provider,
       status: record.status,
       videoUrl: record.videoUrl,
       queuePosition: 0,
@@ -250,12 +297,12 @@ export class Magi2JobQueue {
     };
   }
 
-  // Stateless poll: queries Tein AI GET /v1/jobs/{requestId} on demand when frontend polls /status/:jobId
+  // Stateless poll: queries active provider (Tein AI or Topview fallback) on demand when frontend polls /status/:jobId
   async getJob(jobId, teinApiKeyOverride = '') {
     const record = await this._loadRecord(jobId);
     if (!record) return null;
 
-    // Terminal states return immediately without calling Tein
+    // Terminal states return immediately without calling provider
     if (['completed', 'failed', 'canceled'].includes(record.status)) {
       return {
         ...record,
@@ -264,6 +311,54 @@ export class Magi2JobQueue {
       };
     }
 
+    // ── Branch A: Topview MAGI-2 Fallback Poll ──────────────────────────────
+    if (record.provider === 'topview' && record.requestId && !this.finalizing.has(jobId)) {
+      try {
+        const poll = await pollTopviewMagi2PredictionOnce(record.requestId);
+        if (!poll.transient) {
+          if (poll.chargedUsd !== null && poll.chargedUsd !== undefined) {
+            record.usageCost = poll.chargedUsd;
+          }
+          if (poll.status === 'completed') {
+            if (poll.videoUrl) {
+              this.finalizing.add(jobId);
+              try {
+                await this._finalizeSuccess(record, poll.videoUrl);
+              } finally {
+                this.finalizing.delete(jobId);
+              }
+            } else {
+              record.status = 'failed';
+              record.error = 'Topview Magic 2 completed without returning a video URL.';
+              record.updatedAt = Date.now();
+              await this._refundIfNeeded(record, 'magi2_topview_empty_url');
+              await this._syncRecordToRedis(record);
+            }
+          } else if (poll.status === 'failed' || poll.status === 'payment_required') {
+            record.status = 'failed';
+            record.error = poll.status === 'payment_required'
+              ? `Topview Magic 2 balance insufficient (shortfall: ${poll.shortfallUsd || 'unknown'} USD).`
+              : (poll.error || 'Topview Magic 2 generation failed.');
+            record.updatedAt = Date.now();
+            await this._refundIfNeeded(record, `magi2_topview_${poll.status}`);
+            await this._syncRecordToRedis(record);
+          } else {
+            record.status = poll.status === 'created' ? 'queued' : 'in_progress';
+            record.updatedAt = Date.now();
+          }
+        }
+      } catch (err) {
+        console.warn(`[MAGIC2] Transient Topview status poll warning for ${jobId}:`, err?.message || err);
+      }
+
+      return {
+        ...record,
+        queuePosition: 0,
+        queueMode: this.isRedisActive ? 'request-driven-redis' : 'request-driven-memory',
+      };
+    }
+
+    // ── Branch B: Tein AI Primary Poll (with auto-fallback to Topview on failure) ──
     const apiKey = getTeinApiKey(teinApiKeyOverride);
     if (record.requestId && apiKey && !this.finalizing.has(jobId)) {
       try {
@@ -310,11 +405,52 @@ export class Magi2JobQueue {
                   : st === 'canceled' || st === 'cancelled'
                   ? 'Generation was canceled.'
                   : 'Magic 2 generation failed.');
-              record.status = st === 'canceled' || st === 'cancelled' ? 'canceled' : 'failed';
-              record.error = typeof rawFail === 'string' ? rawFail : JSON.stringify(rawFail);
-              record.updatedAt = Date.now();
-              await this._refundIfNeeded(record, `magi2_${st}`);
-              await this._syncRecordToRedis(record);
+              const failText = typeof rawFail === 'string' ? rawFail : JSON.stringify(rawFail);
+
+              // Auto-fallback to Topview MAGI-2 on Tein provider/capacity failures (never override NSFW or user cancel)
+              const canFallbackToTopview =
+                (st === 'failed' || st === 'error') &&
+                !/nsfw|safety|prohibited|policy/i.test(failText) &&
+                !record.topviewFallbackAttempted &&
+                isTopviewMagi2Configured();
+
+              if (canFallbackToTopview) {
+                record.topviewFallbackAttempted = true;
+                try {
+                  console.warn(`[MAGIC2] Tein job ${record.requestId} failed (${failText}); falling back to Topview MAGI-2...`);
+                  const tvRes = await submitTopviewMagi2Prediction(record.payload, {
+                    idempotencyKey: `${record.jobId}-tv`,
+                  });
+                  record.provider = 'topview';
+                  record.requestId = tvRes.taskId || record.requestId;
+                  record.error = null;
+                  record.updatedAt = Date.now();
+                  if (tvRes.videoUrl) {
+                    this.finalizing.add(jobId);
+                    try {
+                      await this._finalizeSuccess(record, tvRes.videoUrl);
+                    } finally {
+                      this.finalizing.delete(jobId);
+                    }
+                  } else {
+                    record.status = 'in_progress';
+                    await this._syncRecordToRedis(record);
+                  }
+                } catch (tvErr) {
+                  console.warn(`[MAGIC2] Topview fallback also failed for ${jobId}:`, tvErr?.message || tvErr);
+                  record.status = 'failed';
+                  record.error = failText;
+                  record.updatedAt = Date.now();
+                  await this._refundIfNeeded(record, `magi2_${st}`);
+                  await this._syncRecordToRedis(record);
+                }
+              } else {
+                record.status = st === 'canceled' || st === 'cancelled' ? 'canceled' : 'failed';
+                record.error = failText;
+                record.updatedAt = Date.now();
+                await this._refundIfNeeded(record, `magi2_${st}`);
+                await this._syncRecordToRedis(record);
+              }
             } else {
               record.status = st === 'queued' ? 'queued' : 'in_progress';
               record.updatedAt = Date.now();

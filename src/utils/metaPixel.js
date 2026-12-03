@@ -6,6 +6,8 @@
  * deduplicates browser + server events cleanly.
  */
 
+import { getApiUrl } from '../config/apiConfig';
+
 export const META_PIXEL_ID = '937740248650918';
 
 function readCookie(name) {
@@ -76,7 +78,7 @@ export function trackMetaEvent(
         customData,
         userData,
       };
-      fetch('/api/meta/capi', {
+      fetch(getApiUrl('/api/meta/capi'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
