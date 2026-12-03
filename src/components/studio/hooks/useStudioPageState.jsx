@@ -483,15 +483,15 @@ export function useStudioPageState() {
     });
   }, [filteredGallery]);
 
-  // Dynamic Tight-Gap Shortest-Column Masonry Balancer (prevents vertical row gaps between 16:9 and 9:16)
+  // Dynamic Tight-Gap Shortest-Column Masonry Balancer (compact mobile-gallery grid feel)
   const masonryColumns = useMemo(() => {
     let count;
     if (isMobile) {
-      count = windowWidth < 480 ? 1 : 2;
+      count = windowWidth >= 420 ? 3 : 2;
     } else if (galleryDensity === 'compact') {
-      count = windowWidth >= 1600 ? 4 : (windowWidth >= 1024 ? 3 : 2);
+      count = windowWidth >= 1800 ? 6 : (windowWidth >= 1400 ? 5 : (windowWidth >= 1024 ? 4 : 3));
     } else {
-      count = windowWidth >= 1400 ? 3 : 2;
+      count = windowWidth >= 1600 ? 5 : (windowWidth >= 1200 ? 4 : 3);
     }
 
     const cols = Array.from({ length: count }, () => []);

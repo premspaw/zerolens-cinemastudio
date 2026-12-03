@@ -480,8 +480,8 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     // 1. If audio IS uploaded: ignore chat-bar timing completely and lock strictly to the uploaded audio's real duration!
     // 2. If audio is NOT uploaded: honor the chat-bar timing selector (or explicit user timestamp end if longer).
     const durationNum = hasUploadedAudio && uploadedAudioDuration > 0
-      ? Math.max(4, Math.min(60, +uploadedAudioDuration.toFixed(2)))
-      : Math.max(5, Math.min(60, maxTimestampEnd > parsedTimingNum ? maxTimestampEnd : parsedTimingNum));
+      ? Math.max(4, Math.min(75, +uploadedAudioDuration.toFixed(2)))
+      : Math.max(5, Math.min(75, maxTimestampEnd > parsedTimingNum ? maxTimestampEnd : parsedTimingNum));
     const audioWords = (Array.isArray(req.body?.audioWords) ? req.body.audioWords : [])
       .map((w) => ({
         word: String(w?.word || w?.text || '').trim(),
@@ -929,7 +929,9 @@ ${sfxRequested ? `3. Design rich, frame-synced **ElevenLabs Sound Effects** cues
       inlineMedia: validRefFrames,
       jsonSchema: WONDER_STORYBOARD_JSON_SCHEMA,
       jsonMode: true,
-      reasoningEffort: durationNum <= 15 ? 'low' : 'medium',
+      reasoningEffort: ['low', 'medium', 'high'].includes(String(req.body?.reasoningEffort || '').toLowerCase())
+        ? String(req.body.reasoningEffort).toLowerCase()
+        : 'low',
       maxOutputTokens: storyboardMaxTokens,
       temperature: 0.65,
       preferGemini: Boolean(preferGemini || ['gemini', 'hydrogen', 'neon', 'carbon', 'argon'].includes(String(engine || '').toLowerCase()) || referenceImage),
@@ -1592,10 +1594,15 @@ ${beats.length >= 5 || durationNum >= 25 ? `5. **MULTI-SCENE ARCHITECTURE FOR ${
       )
     );
     const isLongMultiBeat = beats.length >= 5 || durationNum >= 25;
-    const codegenMaxTokens = beats.length >= 4 || durationNum >= 18 ? 65536 : 32768;
-    // Give ALL multi-beat reels `medium` reasoning so the coder plans distinct per-beat visual compositions
-    // and skill-native craft (65536 maxOutputTokens leaves >60k tokens for complete TSX).
-    const codegenThinkingEffort = isExplicitSingleSceneCode ? 'low' : 'medium';
+    const codegenMaxTokens =
+      durationNum > 45 ? 49152 : beats.length >= 4 || durationNum >= 18 ? 32768 : 24576;
+    // Honor explicit user Thinking Depth setting (`low` | `medium` | `high`), defaulting to `low` to keep Shorts cost low.
+    const requestedThinkingEffort = ['low', 'medium', 'high'].includes(
+      String(req.body?.reasoningEffort || '').toLowerCase()
+    )
+      ? String(req.body.reasoningEffort).toLowerCase()
+      : 'low';
+    const codegenThinkingEffort = isExplicitSingleSceneCode ? 'low' : requestedThinkingEffort;
     req.editsJob?.setProgress?.('code', `Coding 60fps ${resolvedFormat} animation (${beats.length} scene${beats.length === 1 ? '' : 's'})...`);
     let primaryErr = null;
     try {
@@ -1979,8 +1986,8 @@ ${candidateCode.slice(0, 24000)}`,
 
 PREVIOUS ATTEMPT REJECTED BY THE CLAY QUALITY GATE: "${richErr}"
 MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)\` with a DISTINCT multi-part clay hero drawn for every heroKey in BEATS (${[...new Set(normalizedSb.beats.map((b) => b.heroKey))].join(', ')}), a living hold (blinking eyes, breathing squash), the world from \`activeBeat.world\`, and \`activeBeat.props\` as clay props. Return ONLY the complete fixed TSX.`,
-            reasoningEffort: 'high',
-            maxOutputTokens: 32768,
+            reasoningEffort: 'low',
+            maxOutputTokens: 24576,
             temperature: 0.45,
             preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'neon' || engine === 'hydrogen' || engine === 'argon'),
             enableGoogleSearch: false,
@@ -2032,7 +2039,7 @@ MANDATORY FIX FOR "${resolvedFormat}" (${normalizedSb.beats.length} BEATS):
 1. Honor 100% of the "${resolvedFormat}" template's authentic palette, materials, and uploaded skill craft rules (NEVER mix unrelated styles).
 2. Implement an explicit multi-scene dispatcher (\`switch (activeIdx)\` with dedicated \`Beat0Scene .. Beat${Math.max(1, normalizedSb.beats.length - 1)}Scene\` or >= 5 distinct "${resolvedFormat}"-native scene archetype components) so EVERY beat renders a genuinely different visual composition, camera angle, background stage, and animated illustration — NEVER one single persistent card or static frame!
 3. Build rich 4–5 layer depth across every beat with deterministic \`currentTime\` motion. Return ONLY the complete fixed TSX.`,
-            reasoningEffort: 'high',
+            reasoningEffort: 'low',
             maxOutputTokens: codegenMaxTokens,
             temperature: 0.45,
             preferGemini: true,

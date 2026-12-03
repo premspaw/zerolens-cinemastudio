@@ -626,7 +626,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       try {
         console.info(`[PIPELINE-C] Planning with model=${model}, location=${vertexLocation}, auth=${authMode}, attachedImages=${resolvedRefParts.length}, agentMode=${Boolean(agentMode)}, contentSource=${classified.contentSource}, styleSource=${classified.styleSource}, audioRole=${classified.audio.role}`);
         const isThinking = /hydrogen|neon|carbon|argon|thinking/i.test(model);
-        const thinkingLevel = /carbon|argon/i.test(model) ? 'MEDIUM' : 'LOW';
+        const thinkingLevel = 'LOW';
         const baseCall = (useStrictSchema, useJsonMime = true) => client.models.generateContent({
           model,
           contents: [{ role: 'user', parts: partsToSend }],
@@ -1291,21 +1291,26 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     ? calculateVertexShortsCost({
         model: phase1Model,
         inputTokens: knowledgeUsage.inputTokens,
+        cachedTokens: knowledgeUsage.cachedTokens || 0,
         outputTokens: knowledgeUsage.outputTokens,
-        marginMultiplier: 1.0,
+        marginMultiplier: 1.2,
         minShorts: 0,
       })
     : null;
   const phase2Cost = calculateVertexShortsCost({
     model: modelUsed,
     inputTokens: planningUsage.inputTokens,
+    cachedTokens: planningUsage.cachedTokens || 0,
     outputTokens: planningUsage.outputTokens,
-    marginMultiplier: 1.0,
+    marginMultiplier: 1.2,
     minShorts: 0,
   });
   const tokenUsage = knowledgeUsage ? mergeTokenUsages([knowledgeUsage, planningUsage]) : planningUsage;
   const combinedWholesaleUsd = +((phase1Cost?.wholesaleUsd || 0) + phase2Cost.wholesaleUsd).toFixed(6);
+  const combinedWithMarginUsd = +((phase1Cost?.totalWithMarginUsd || 0) + phase2Cost.totalWithMarginUsd).toFixed(6);
   const combinedInr = +((phase1Cost?.totalInr || 0) + phase2Cost.totalInr).toFixed(2);
+  const rawPlanShorts = tokenUsage.totalTokens > 0 ? Math.max(1, Math.ceil(combinedInr)) : 0;
+  const cappedPlanShorts = Math.min(20, rawPlanShorts);
   const costBreakdown = {
     model: agentMode ? `${phase1Model} + ${modelUsed}` : modelUsed,
     inputTokens: tokenUsage.inputTokens,
@@ -1315,10 +1320,10 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     asrUsd: 0,
     infraUsd: 0,
     wholesaleUsd: combinedWholesaleUsd,
-    marginPct: 0,
-    totalWithMarginUsd: combinedWholesaleUsd,
+    marginPct: 20,
+    totalWithMarginUsd: combinedWithMarginUsd,
     totalInr: combinedInr,
-    shortsDeducted: tokenUsage.totalTokens > 0 ? Math.max(1, Math.ceil(combinedInr)) : 0,
+    shortsDeducted: cappedPlanShorts,
     agentBreakdown: agentMode
       ? [
           ...(phase1Cost ? [{ agent: 'ZeroLens_AI_Showrunner', model: phase1Model, ...phase1Cost }] : []),

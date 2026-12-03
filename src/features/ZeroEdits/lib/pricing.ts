@@ -121,9 +121,9 @@ export function estimateReelCost(message: {
 }
 
 // Shorts pricing (1 Short is about Rs 1, same convention as shortsConfig.js)
-/** Margin over wholesale AI cost (+70% margin = +50% base + 20% extra for Z Animator & Z Editor). */
-export const SHORTS_MARGIN = 1.7;
-export const MIN_REEL_SHORTS = 3;
+/** Margin over wholesale AI cost (+20% margin for LLM works). */
+export const SHORTS_MARGIN = 1.2;
+export const MIN_REEL_SHORTS = 2;
 
 /**
  * Official Google AI Studio USD / 1M tokens by dual-brain adapter id:
@@ -169,7 +169,7 @@ export function calcAutoEditUpfrontShorts(engine: string, videoSeconds: number):
 /** Expected tokens for a reel of `seconds` (about 1 scene per 3.0 s on top of a fixed prompt). */
 export function estimateReelTokens(seconds: number) {
   const scenes = Math.max(2, Math.ceil(seconds / 3.0));
-  return { input: 5500 + 250 * scenes, output: 2800 + 450 * scenes };
+  return { input: 4500 + 200 * scenes, output: 2000 + 350 * scenes };
 }
 
 /** Shorts to charge up-front for generating a reel with this engine / length / voice / style reference. */

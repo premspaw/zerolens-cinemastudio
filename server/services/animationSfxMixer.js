@@ -128,33 +128,46 @@ export async function renderAnimationThreeLayerSoundtrack({
   const actionGainDb = voiceEnabled ? -18 : -12;
   const accentGainDb = voiceEnabled ? -14 : -8;
 
-  // 1. Build scene boundaries + environment BED layer (merging adjacent scenes with the same env slug)
+  // 1. Build scene boundaries + optional environment BED layer (ONLY when a literal physical location exists)
   const rawScenes = list.map((b, i) => {
     const s0 = typeof b?.start === 'number' ? b.start : i * (safeDuration / list.length);
     const s1 = typeof b?.end === 'number' ? b.end : (i + 1) * (safeDuration / list.length);
     const env = inferEnvironmentBed({
       envSlug: b?.envSlug || '',
-      text: `${b?.world || ''} ${b?.visualDesc || ''} ${b?.script || ''} ${topic}`,
+      text: `${b?.world || ''} ${b?.visualDesc || ''} ${topic}`,
       format,
     });
-    const customBed = typeof b?.bedPrompt === 'string' && b.bedPrompt.trim().length > 18
-      ? `${b.bedPrompt.trim().replace(/,\s*$/, '')}, ${SFX_SAFETY_SUFFIX}`
-      : env.prompt;
-    return { idx: i, id: `s${i + 1}`, start: +s0.toFixed(3), end: +Math.min(safeDuration, Math.max(s0 + 0.5, s1)).toFixed(3), envSlug: env.slug, bedPrompt: customBed, beat: b };
+    const customBed =
+      typeof b?.bedPrompt === 'string' &&
+      b.bedPrompt.trim().length > 18 &&
+      !/^none|silent|no ambience/i.test(b.bedPrompt.trim())
+        ? `${b.bedPrompt.trim().replace(/,\s*$/, '')}, ${SFX_SAFETY_SUFFIX}`
+        : env?.prompt || '';
+    const resolvedSlug = env?.slug || (customBed ? 'custom-env' : '');
+    return {
+      idx: i,
+      id: `s${i + 1}`,
+      start: +s0.toFixed(3),
+      end: +Math.min(safeDuration, Math.max(s0 + 0.5, s1)).toFixed(3),
+      envSlug: resolvedSlug,
+      bedPrompt: customBed,
+      beat: b,
+    };
   });
 
   rawScenes.forEach((sc, i) => {
-    events.push({ id: sc.id, type: 'scene', tIn: sc.start, tOut: sc.end, env: sc.envSlug });
+    events.push({ id: sc.id, type: 'scene', tIn: sc.start, tOut: sc.end, env: sc.envSlug || 'studio' });
     if (i > 0) {
       events.push({ id: `cut${i}`, type: 'cut', t: sc.start });
     }
   });
 
-  // Merge consecutive identical environments into continuous beds with pre-lap crossfades at environment changes
+  // Merge consecutive identical environments into continuous beds ONLY when a scene actually has one
   const bedSpans = [];
   for (const sc of rawScenes) {
+    if (!sc.envSlug || !sc.bedPrompt) continue;
     const prev = bedSpans[bedSpans.length - 1];
-    if (prev && prev.envSlug === sc.envSlug) {
+    if (prev && prev.envSlug === sc.envSlug && Math.abs(prev.end - sc.start) < 0.2) {
       prev.end = sc.end;
     } else {
       bedSpans.push({ sceneId: sc.id, envSlug: sc.envSlug, prompt: sc.bedPrompt, start: sc.start, end: sc.end });
@@ -271,8 +284,8 @@ export async function renderAnimationThreeLayerSoundtrack({
       }
     }
 
-    // Scene-change transition ACCENT peaking on the cut frame (max 4 accents total, unique sourceTags)
-    if (i > 0 && accentCount < maxAccents && sc.start - lastSpotEnd >= 0.35) {
+    // Scene-change transition ACCENT peaking on the cut frame — ONLY when the beat didn't already supply explicit AI cues
+    if (i > 0 && explicitSpots.length === 0 && accentCount < maxAccents && sc.start - lastSpotEnd >= 0.35) {
       const transPick = pickFreshPaletteVariant(palette, 'transition_whoosh', usedTags, i);
       accentCount += 1;
       lastSpotEnd = sc.start + 0.45;

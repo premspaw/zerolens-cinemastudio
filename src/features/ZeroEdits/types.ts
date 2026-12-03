@@ -35,7 +35,7 @@ export type FormatType =
   | "deviceMockup3d"
   | "universalExplainer";
 
-export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s";
+export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s" | "75s";
 
 export type EngineType =
   | "spark"
@@ -67,64 +67,64 @@ export interface EngineOption {
 export const ENGINE_OPTIONS: EngineOption[] = [
   {
     id: "gemini",
-    label: "Hydrogen → Neon",
-    subLabel: "Default Pair",
-    modelTag: "Hydrogen + Neon",
+    label: "Smart Auto",
+    subLabel: "Balanced",
+    modelTag: "Hydrogen",
     status: "connected",
     badgeColor: "#38BDF8",
-    desc: "Brain 1: Hydrogen (auto Carbon on vision) → Brain 2: Neon 60fps TSX coder",
+    desc: "Best all-rounder for daily reels & smooth 60fps animations. Best value.",
     userLabel: "Smart Auto",
-    userBadge: "Default",
-    userDesc: "Balanced story direction & crisp 60fps animation",
+    userBadge: "Balanced",
+    userDesc: "Best all-rounder for daily reels & smooth 60fps animations. Best value.",
     isDefault: true,
   },
   {
     id: "carbon_neon",
-    label: "Carbon → Neon",
-    subLabel: "Rich Story + Neon",
-    modelTag: "Carbon + Neon",
+    label: "Creative Plus",
+    subLabel: "Slightly Costlier",
+    modelTag: "Carbon",
     status: "connected",
     badgeColor: "#22D3EE",
-    desc: "Brain 1: Carbon deep visual director → Brain 2: Neon fast 60fps TSX coder",
+    desc: "Better for deeper stories & creative scene ideas. Slightly more expensive.",
     userLabel: "Creative Plus",
-    userBadge: "Rich Story",
-    userDesc: "Deeper visual scenes & creative direction",
+    userBadge: "Slightly Costlier",
+    userDesc: "Better for deeper stories & creative scene ideas. Slightly more expensive.",
   },
   {
     id: "hydrogen_carbon",
-    label: "Hydrogen → Carbon",
-    subLabel: "Rich SVG Code",
-    modelTag: "Hydrogen + Carbon",
+    label: "Studio Craft",
+    subLabel: "Higher Cost",
+    modelTag: "Carbon Craft",
     status: "connected",
     badgeColor: "#D5FF40",
-    desc: "Brain 1: Hydrogen beat planner → Brain 2: Carbon high-detail artistic SVG coder",
+    desc: "Better for rich illustrations & layered visual detail. A little expensive.",
     userLabel: "Studio Craft",
-    userBadge: "High Detail",
-    userDesc: "Richer artistic illustrations & layered visuals",
+    userBadge: "Higher Cost",
+    userDesc: "Better for rich illustrations & layered visual detail. A little expensive.",
   },
   {
     id: "carbon",
-    label: "Carbon → Carbon",
-    subLabel: "Max Quality",
+    label: "Ultra Smart",
+    subLabel: "Premium Cost",
     modelTag: "Full Carbon",
     status: "connected",
     badgeColor: "#F59E0B",
-    desc: "Brain 1: Carbon director → Brain 2: Carbon maximum-craft SVG/3D coder",
-    userLabel: "Ultra Craft",
-    userBadge: "Max Quality",
-    userDesc: "Maximum visual artistry across story & animation",
+    desc: "Maximum visual artistry for complex stories & 3D craft. Most expensive.",
+    userLabel: "Ultra Smart",
+    userBadge: "Premium Cost",
+    userDesc: "Maximum visual artistry for complex stories & 3D craft. Most expensive.",
   },
   {
     id: "neon",
-    label: "Neon → Neon",
-    subLabel: "Turbo Speed",
+    label: "Quick Draft",
+    subLabel: "Fast · Higher Cost",
     modelTag: "Full Neon",
     status: "connected",
     badgeColor: "#A855F7",
-    desc: "Fastest Gemini 4 Neon across both storyboard and 60fps TSX code",
-    userLabel: "Turbo",
-    userBadge: "Fastest",
-    userDesc: "Fastest generation for quick drafts",
+    desc: "Fastest generation for rapid drafts & quick edits. Slightly expensive.",
+    userLabel: "Quick Draft",
+    userBadge: "Fast · Higher Cost",
+    userDesc: "Fastest generation for rapid drafts & quick edits. Slightly expensive.",
   },
 ];
 
@@ -217,7 +217,7 @@ export type VoiceLang =
 
 export type VideoAspectRatio = "9:16" | "16:9";
 
-export const MAX_AUDIO_STORY_DURATION_SEC = 60;
+export const MAX_AUDIO_STORY_DURATION_SEC = 75;
 
 export interface VoiceTrack {
   id: number | string;
@@ -824,7 +824,10 @@ export const TIMING_OPTIONS: {
   { id: "10s", label: "10s", words: "28 words", count: 4, desc: "Punchy, 4 beats" },
   { id: "15s", label: "15s", words: "42 words", count: 4, desc: "Detailed, 4 beats" },
   { id: "20s", label: "20s", words: "56 words", count: 5, desc: "Storytelling, 5 beats" },
-  { id: "30s", label: "30s", words: "84 words", count: 6, desc: "Max 30s cut, 6 beats" },
+  { id: "30s", label: "30s", words: "84 words", count: 6, desc: "Standard 30s, 6 beats" },
+  { id: "45s", label: "45s", words: "120 words", count: 9, desc: "Extended 45s, 9 beats" },
+  { id: "60s", label: "1m (60s)", words: "160 words", count: 12, desc: "Full 1 min reel, 12 beats" },
+  { id: "75s", label: "1m 15s (75s)", words: "200 words", count: 15, desc: "Max 1m 15s reel, 15 beats" },
 ];
 
 export interface VoiceLanguageItem {
@@ -1032,7 +1035,9 @@ export function generateBeats(topic: string, timing: TimingType): Beat[] {
       ? 8
       : durationNum <= 45
       ? 10
-      : 12;
+      : durationNum <= 60
+      ? 12
+      : 15;
 
   const beatTemplates = [
     { label: "Hook", tone: "tension" },

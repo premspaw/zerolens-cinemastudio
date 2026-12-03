@@ -59,6 +59,8 @@ export interface StudioInputConsoleProps {
   setAutoEditTemplate: (t: any) => void;
   cuttingPace?: "fast" | "normal" | "slow";
   setCuttingPace?: React.Dispatch<React.SetStateAction<"fast" | "normal" | "slow">>;
+  thinkingEffort?: "low" | "medium" | "high";
+  setThinkingEffort?: React.Dispatch<React.SetStateAction<"low" | "medium" | "high">>;
   engine?: EngineType;
   setEngine?: (e: EngineType) => void;
   format: FormatType;
@@ -130,6 +132,8 @@ export default function StudioInputConsole({
   setAutoEditTemplate,
   cuttingPace = "fast",
   setCuttingPace,
+  thinkingEffort = "low",
+  setThinkingEffort,
   engine = "gemini",
   setEngine,
   format,
@@ -390,11 +394,19 @@ export default function StudioInputConsole({
               <button
                 type="button"
                 onClick={onOpenTemplateHouse}
-                title="Browse Template House"
-                className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/[0.09] bg-[#131620] px-2.5 text-[11.5px] font-semibold text-white/80 hover:border-[#D5FF40]/45 hover:text-white transition cursor-pointer"
+                title="Browse Template House (choose visual template)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[#D5FF40]/35 bg-[#131620] px-2.5 text-[11.5px] font-semibold text-white/90 hover:border-[#D5FF40]/70 hover:text-white transition cursor-pointer shrink-0"
               >
-                <LayoutGrid size={12} className="text-[#D5FF40]" />
-                <span>Templates</span>
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+                  style={{ background: activeFormatObj?.swatch || "#D5FF40" }}
+                />
+                <LayoutGrid size={12} className="text-[#D5FF40] shrink-0" />
+                <span>
+                  {format && format !== "auto"
+                    ? activeFormatObj?.shortLabel || activeFormatObj?.label || "Templates"
+                    : "Templates"}
+                </span>
               </button>
             )}
           </div>
@@ -404,9 +416,9 @@ export default function StudioInputConsole({
         {!isAutoEdit && audioVoiceoverOverLimit && (
           <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-1.5 text-[11.5px] text-rose-200">
             <span className="font-semibold">
-              {audioVoiceoverDuration && audioVoiceoverDuration > 60.5
-                ? `Uploaded audio is ${Math.round(audioVoiceoverDuration)}s — max limit is 60s.`
-                : "Uploaded file exceeds 40 MB / 60s limit."}
+              {audioVoiceoverDuration && audioVoiceoverDuration > 75.5
+                ? `Uploaded audio is ${Math.round(audioVoiceoverDuration)}s — max limit is 75s (1m 15s).`
+                : "Uploaded file exceeds 40 MB / 75s limit."}
             </span>
             <button
               type="button"
@@ -743,6 +755,8 @@ export default function StudioInputConsole({
         setAutoEditTemplate={setAutoEditTemplate}
         cuttingPace={cuttingPace}
         setCuttingPace={setCuttingPace}
+        thinkingEffort={thinkingEffort}
+        setThinkingEffort={setThinkingEffort}
         engine={engine}
         setEngine={setEngine}
         timing={timing}

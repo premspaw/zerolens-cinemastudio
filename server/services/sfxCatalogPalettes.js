@@ -149,7 +149,7 @@ export const SFX_PALETTES = Object.freeze({
     transition_whoosh: [
       { sourceTag: 'velvet-curtain', prompt: 'a heavy velvet curtain yanked briskly along a brass rail, soft cloth air rush', anchor: 'peak', durationSec: 0.8, hpfHz: 110 },
       { sourceTag: 'spoke-blur', prompt: 'a bicycle wheel spinning past closely, light ticking spokes blurring smoothly', anchor: 'peak', durationSec: 0.75, hpfHz: 120 },
-      { sourceTag: 'metal-sheet-water', prompt: 'a splash of water poured briskly across a thin tin sheet, crisp bright liquid sweep', anchor: 'peak', durationSec: 0.85, hpfHz: 130 },
+      { sourceTag: 'linen-page-sweep', prompt: 'a thick handmade linen card swept briskly past the microphone, warm dry paper air', anchor: 'peak', durationSec: 0.75, hpfHz: 130 },
     ],
     text_pop: [
       { sourceTag: 'woodblock-tap', prompt: 'a single small wooden marimba block tapped softly with a felt mallet, dry', anchor: 'onset', durationSec: 0.5, hpfHz: 120 },
@@ -234,7 +234,7 @@ export const SFX_PALETTES = Object.freeze({
     transition_whoosh: [
       { sourceTag: 'band-flick-pass', prompt: 'a thick rubber band stretched and released swiftly past the microphone, elastic flutter', anchor: 'peak', durationSec: 0.55, hpfHz: 110 },
       { sourceTag: 'balloon-pinch-sweep', prompt: 'a balloon releasing air in a brief playful rising hiss then pinched cleanly shut', anchor: 'peak', durationSec: 0.75, hpfHz: 120 },
-      { sourceTag: 'water-pour-sweep', prompt: 'clear water poured briskly across a curved glass bowl, bubbly bright sweep', anchor: 'peak', durationSec: 0.75, hpfHz: 120 },
+      { sourceTag: 'spring-boing-soft', prompt: 'a small damped rubber spring flicked lightly past the microphone, playful crisp sweep', anchor: 'peak', durationSec: 0.65, hpfHz: 120 },
     ],
     text_pop: [
       { sourceTag: 'bubble-pop-liquid', prompt: 'a playful glossy water bubble popping upward in pitch, bright, no reverb tail', anchor: 'onset', durationSec: 0.5, hpfHz: 130 },
@@ -287,39 +287,40 @@ export const ENVIRONMENT_BEDS = Object.freeze({
   'sunset-calm': 'continuous warm evening air ambience, gentle golden hour breeze, soft dusk outdoor stillness, steady texture, no distinct one-off sounds, wide outdoor perspective, seamless',
 });
 
+const ABSTRACT_STUDIO_FORMAT_RE =
+  /papercard|vox|stickman|kinetic|applekeynote|chalkboard|newsroom|devicemockup|logo3d|universal|explainer|chart|graph|code|terminal|ui|saas/i;
+
 export function inferEnvironmentBed({ envSlug = '', text = '', format = '' } = {}) {
   const explicit = String(envSlug || '').trim().toLowerCase();
+  if (explicit === 'none' || explicit === 'silent' || explicit === 'studio') return null;
   if (explicit && ENVIRONMENT_BEDS[explicit]) {
     return { slug: explicit, prompt: `${ENVIRONMENT_BEDS[explicit]}, ${SFX_SAFETY_SUFFIX}` };
   }
-  const low = `${text} ${format}`.toLowerCase();
-  let slug = 'home-living';
-  if (/underwater|submarine|coral|diving|deep sea|fish|whale/.test(low)) slug = 'underwater';
-  else if (/beach|ocean|sea|shore|wave|island|coast|surf/.test(low)) slug = 'beach-shore';
-  else if (/river|stream|creek|waterfall|lake|pond|boat|paddle/.test(low)) slug = 'river-stream';
-  else if (/storm|thunder|lightning|monsoon|hurricane|tempest/.test(low)) slug = 'storm';
-  else if (/rain|drizzle|umbrella|puddle|wet street/.test(low)) slug = 'rain-light';
-  else if (/snow|winter|glacier|ice|arctic|blizzard|frost/.test(low)) slug = 'snow-field';
-  else if (/desert|sand|dune|sahara|canyon|oasis/.test(low)) slug = 'desert';
-  else if (/cave|cavern|dungeon|underground|tunnel|mine/.test(low)) slug = 'cave-dripping';
-  else if (/temple|monastery|cathedral|shrine|palace|hall|ruins/.test(low)) slug = 'temple-hall';
-  else if (/spaceship|cockpit|starship|station|sci-fi|futuristic|cyber/.test(low)) slug = 'space-ship';
-  else if (/space|galaxy|cosmos|nebula|planet|orbit|astronaut|moon/.test(low)) slug = 'space-void';
-  else if (/magic|fantasy|wizard|fairy|enchanted|portal|dragon|crystal/.test(low)) slug = 'fantasy-glow';
-  else if (/battle|war|arena|combat|sword|samurai|ninja/.test(low)) slug = 'battlefield-distant';
-  else if (/forest|jungle|woods|tree|nature|park|garden/.test(low)) slug = /night|dark|moon|owl/.test(low) ? 'forest-night' : 'forest-day';
-  else if (/mountain|peak|cliff|summit|ridge|sky|fly|soar|cloud/.test(low)) slug = /sunrise|dawn|morning/.test(low) ? 'sunrise-ridge' : 'mountain-wind';
-  else if (/sunset|dusk|evening|twilight|golden hour/.test(low)) slug = 'sunset-calm';
-  else if (/village|farm|countryside|meadow|pasture/.test(low)) slug = 'village-morning';
-  else if (/market|bazaar|crowd|festival|shop|store/.test(low)) slug = 'market';
-  else if (/cafe|coffee|bakery|restaurant|diner/.test(low)) slug = 'cafe';
-  else if (/kitchen|cook|chef|food|recipe|pan|stove|burger|kfc/.test(low)) slug = 'kitchen';
-  else if (/library|book|study|read|notebook|archive/.test(low)) slug = 'library';
-  else if (/classroom|school|college|university|campus|lecture|student|exam/.test(low)) slug = 'classroom';
-  else if (/office|desk|laptop|startup|saas|dashboard|code|app|ui|software|workspace/.test(low)) slug = 'office';
-  else if (/city|street|traffic|car|highway|road|urban|metro|neon/.test(low)) slug = /night|neon|midnight/.test(low) ? 'night-city' : 'city-street';
-  else if (/clay|toon|paper/.test(low)) slug = 'home-living';
+  // Never force a random ambient bed onto clean studio/card/explainer/UI motion graphics
+  if (ABSTRACT_STUDIO_FORMAT_RE.test(String(format || ''))) {
+    return null;
+  }
+  const low = String(text || '').toLowerCase();
+  let slug = '';
+  if (/\b(underwater|submarine|coral reef|scuba diving|deep sea)\b/.test(low)) slug = 'underwater';
+  else if (/\b(beach|ocean|seashore|coastline|sandy shore|ocean waves|sea waves|surfboard)\b/.test(low)) slug = 'beach-shore';
+  else if (/\b(river|waterfall|flowing stream|creek|lake shore)\b/.test(low)) slug = 'river-stream';
+  else if (/\b(thunderstorm|lightning storm|monsoon storm|hurricane|tempest)\b/.test(low)) slug = 'storm';
+  else if (/\b(rain|rainfall|drizzle|pouring rain|wet street)\b/.test(low)) slug = 'rain-light';
+  else if (/\b(snowstorm|blizzard|glacier|arctic wind)\b/.test(low)) slug = 'snow-field';
+  else if (/\b(desert|sahara|sand dune|canyon wind)\b/.test(low)) slug = 'desert';
+  else if (/\b(cave|cavern|dungeon|underground tunnel)\b/.test(low)) slug = 'cave-dripping';
+  else if (/\b(temple|monastery|cathedral|shrine)\b/.test(low)) slug = 'temple-hall';
+  else if (/\b(spaceship|starship|cockpit)\b/.test(low)) slug = 'space-ship';
+  else if (/\b(forest|jungle|woods|rainforest)\b/.test(low)) slug = /\b(night|dark|midnight|owl)\b/.test(low) ? 'forest-night' : 'forest-day';
+  else if (/\b(mountain peak|cliffside|mountain wind|summit ridge)\b/.test(low)) slug = /\b(sunrise|dawn|morning)\b/.test(low) ? 'sunrise-ridge' : 'mountain-wind';
+  else if (/\b(village morning|farmyard|countryside meadow)\b/.test(low)) slug = 'village-morning';
+  else if (/\b(busy market|bazaar|street festival)\b/.test(low)) slug = 'market';
+  else if (/\b(coffee shop|cafe|bakery|restaurant|diner)\b/.test(low)) slug = 'cafe';
+  else if (/\b(kitchen|cooking|chef|frying pan|stove)\b/.test(low)) slug = 'kitchen';
+  else if (/\b(city street|city traffic|highway traffic|busy road)\b/.test(low)) slug = /\b(night|midnight)\b/.test(low) ? 'night-city' : 'city-street';
 
+  if (!slug || !ENVIRONMENT_BEDS[slug]) return null;
   return { slug, prompt: `${ENVIRONMENT_BEDS[slug]}, ${SFX_SAFETY_SUFFIX}` };
 }
 

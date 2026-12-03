@@ -297,24 +297,24 @@ function inferTalkingHeadPrompt(beat, idx, palette, usedTags) {
   };
 }
 
-function inferAnimationEnvironmentPrompt(topic = '', beats = []) {
-  const combined = `${topic} ${beats.map((b) => `${b?.world || ''} ${b?.visualDesc || ''} ${b?.sound || ''}`).join(' ')}`.toLowerCase();
-  if (/ocean|sea|beach|wave|shore|water|island/.test(combined)) {
+function inferAnimationEnvironmentPrompt(topic = '', beats = [], format = '') {
+  if (/papercard|vox|stickman|kinetic|applekeynote|chalkboard|newsroom|devicemockup|logo3d|universal|explainer/i.test(String(format || ''))) {
+    return '';
+  }
+  const combined = `${topic} ${beats.map((b) => `${b?.world || ''} ${b?.visualDesc || ''}`).join(' ')}`.toLowerCase();
+  if (/\b(ocean|beach|seashore|coastline|sandy shore|ocean waves|sea waves)\b/.test(combined)) {
     return 'Gentle realistic ocean waves washing onto sandy shore with soft sea breeze ambiance';
   }
-  if (/rain|storm|thunder|monsoon/.test(combined)) {
+  if (/\b(rain|rainfall|thunderstorm|monsoon storm)\b/.test(combined)) {
     return 'Steady realistic outdoor rainfall ambiance with light wind';
   }
-  if (/forest|jungle|woods|bird|nature|park|garden|tree/.test(combined)) {
+  if (/\b(forest|jungle|woods|rainforest)\b/.test(combined)) {
     return 'Peaceful outdoor forest ambiance with rustling leaves and distant birds';
   }
-  if (/city|street|traffic|car|metro|urban|road/.test(combined)) {
+  if (/\b(city street|city traffic|highway traffic)\b/.test(combined)) {
     return 'Soft distant city street air and faint passing traffic ambiance';
   }
-  if (/space|galaxy|cosmos|nebula|planet|sci-fi|rocket/.test(combined)) {
-    return 'Deep subtle low atmospheric sci-fi room drone air, very quiet, no music';
-  }
-  if (/fire|campfire|torch|volcano|ember/.test(combined)) {
+  if (/\b(campfire|fireplace|bonfire)\b/.test(combined)) {
     return 'Warm gentle crackling campfire embers close perspective ambiance';
   }
   return '';
@@ -472,7 +472,7 @@ export function buildElevenLabsCuePlan({
 
   // ANIMATION MODE: Duration-scaled multi-section + transition SFX (never 8 cues on short 5s-10s reels)
   const maxTotalCues = getMaxSfxShotsForDuration(safeDuration, false);
-  const envPrompt = inferAnimationEnvironmentPrompt(topic, list);
+  const envPrompt = inferAnimationEnvironmentPrompt(topic, list, format);
   if (envPrompt && safeDuration >= 3 && maxTotalCues >= 2) {
     planned.push({
       prompt: envPrompt,

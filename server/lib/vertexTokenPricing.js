@@ -3,8 +3,8 @@
 // with a +50% margin on top of Vertex AI wholesale cost.
 
 export const USD_TO_INR = 96;
-export const VERTEX_MARGIN_MULTIPLIER = 1.5; // +50% base margin
-export const Z_STUDIO_MARGIN_MULTIPLIER = 1.7; // +70% margin (+50% base + 20% extra for Z Animator & Z Editor)
+export const VERTEX_MARGIN_MULTIPLIER = 1.2; // +20% margin for LLM works
+export const Z_STUDIO_MARGIN_MULTIPLIER = 1.2; // +20% margin for Z Animator & Z Editor
 
 export function getModelRatesUsdPerMillion(model = '') {
   const m = String(model || '').toLowerCase();

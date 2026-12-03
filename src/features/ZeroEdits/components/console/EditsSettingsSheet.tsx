@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Activity,
+  Brain,
   Check,
   ChevronDown,
   Clock,
-  Cpu,
   Globe,
   LayoutGrid,
   RectangleVertical,
@@ -41,6 +41,8 @@ export interface EditsSettingsSheetProps {
   setAutoEditTemplate: (t: any) => void;
   cuttingPace?: "fast" | "normal" | "slow";
   setCuttingPace?: React.Dispatch<React.SetStateAction<"fast" | "normal" | "slow">>;
+  thinkingEffort?: "low" | "medium" | "high";
+  setThinkingEffort?: React.Dispatch<React.SetStateAction<"low" | "medium" | "high">>;
   engine?: EngineType;
   setEngine?: (e: EngineType) => void;
   timing: TimingType;
@@ -82,6 +84,8 @@ export default function EditsSettingsSheet({
   setAutoEditTemplate,
   cuttingPace = "fast",
   setCuttingPace,
+  thinkingEffort = "low",
+  setThinkingEffort,
   engine = "gemini",
   setEngine,
   timing,
@@ -360,11 +364,9 @@ export default function EditsSettingsSheet({
                 }`}
               >
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <Cpu size={13} className="shrink-0 text-[#D5FF40]" />
+                  <Brain size={13} className="shrink-0 text-[#D5FF40]" />
                   <span className="truncate text-[12.5px] font-medium tracking-[-0.01em]">
-                    {isAdmin
-                      ? currentEngine?.label
-                      : (currentEngine as any)?.userLabel || currentEngine?.label}
+                    {(currentEngine as any)?.userLabel || currentEngine?.label}
                   </span>
                 </span>
                 <ChevronDown
@@ -376,34 +378,57 @@ export default function EditsSettingsSheet({
               </button>
 
               {openDropdown === "engine" && setEngine && (
-                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 w-56 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
+                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 w-72 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-1">
                   {availableEngines.map((eng: any) => {
                     const active = currentEngine?.id === eng.id;
+                    const costBadge = eng.userBadge || eng.subLabel;
+                    const isCostly = /expensive|cost|premium/i.test(`${costBadge} ${eng.userDesc || eng.desc}`);
                     return (
                       <button
                         key={eng.id}
                         type="button"
+                        title={isAdmin && eng.modelTag ? `Internal engine: ${eng.modelTag}` : undefined}
                         onClick={() => {
                           setEngine(eng.id);
                           setOpenDropdown(null);
                         }}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition cursor-pointer ${
+                        className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition cursor-pointer ${
                           active
                             ? "bg-[#D5FF40]/[0.14] text-white"
-                            : "text-white/75 hover:bg-white/[0.06] hover:text-white"
+                            : "text-white/80 hover:bg-white/[0.06] hover:text-white"
                         }`}
                       >
-                        <span className="min-w-0">
-                          <span className="block truncate text-[12.5px] font-semibold leading-tight">
-                            {isAdmin ? eng.label : eng.userLabel || eng.label}
-                          </span>
-                          {(eng.desc || eng.modelTag) && (
-                            <span className="block truncate text-[11px] text-slate-400">
-                              {isAdmin ? eng.modelTag || eng.desc : eng.desc}
+                        <span className="flex min-w-0 items-start gap-2">
+                          <Brain
+                            size={14}
+                            className="mt-0.5 shrink-0"
+                            style={{ color: eng.badgeColor || "#D5FF40" }}
+                          />
+                          <span className="min-w-0">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[12.5px] font-semibold leading-tight text-white">
+                                {eng.userLabel || eng.label}
+                              </span>
+                              {costBadge && (
+                                <span
+                                  className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-bold leading-none ${
+                                    isCostly
+                                      ? "bg-amber-400/15 text-amber-300 border border-amber-400/30"
+                                      : "bg-emerald-400/15 text-emerald-300 border border-emerald-400/30"
+                                  }`}
+                                >
+                                  {costBadge}
+                                </span>
+                              )}
                             </span>
-                          )}
+                            {(eng.userDesc || eng.desc) && (
+                              <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">
+                                {eng.userDesc || eng.desc}
+                              </span>
+                            )}
+                          </span>
                         </span>
-                        {active && <Check size={13} className="shrink-0 text-[#D5FF40]" />}
+                        {active && <Check size={13} className="mt-0.5 shrink-0 text-[#D5FF40]" />}
                       </button>
                     );
                   })}
@@ -507,6 +532,57 @@ export default function EditsSettingsSheet({
               )}
             </div>
           </div>
+
+          {/* Thinking Depth (Z Animator only): Low (Lowest Cost) / Medium / High */}
+          {!isAutoEdit && setThinkingEffort && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                  Thinking Depth
+                </span>
+                <span className="text-[10.5px] font-medium text-slate-400">
+                  {thinkingEffort === "low"
+                    ? "Lowest Shorts cost"
+                    : thinkingEffort === "medium"
+                      ? "Balanced detail & cost"
+                      : "Deepest reasoning · Higher cost"}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/[0.08] bg-[#0B0E17]/90 p-1">
+                {(
+                  [
+                    { id: "low", label: "Low", sub: "Save ~60%" },
+                    { id: "medium", label: "Medium", sub: "Balanced" },
+                    { id: "high", label: "High", sub: "Max Detail" },
+                  ] as const
+                ).map((opt) => {
+                  const active = thinkingEffort === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setThinkingEffort(opt.id)}
+                      className={`flex flex-col items-center justify-center rounded-lg px-2 py-1.5 text-center transition cursor-pointer disabled:opacity-45 ${
+                        active
+                          ? "bg-[#D5FF40] text-[#08090C] shadow-xs"
+                          : "text-white/75 hover:bg-white/[0.06] hover:text-white"
+                      }`}
+                    >
+                      <span className="text-[12px] font-bold leading-tight">{opt.label}</span>
+                      <span
+                        className={`text-[9.5px] leading-tight mt-0.5 ${
+                          active ? "text-[#08090C]/75 font-semibold" : "text-slate-400"
+                        }`}
+                      >
+                        {opt.sub}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* ROW 2: Ratio | Sound Effects (SFX) | Web Search */}
           <div className={`grid gap-2 ${!isAutoEdit && setIsInternetEnabled ? "grid-cols-3" : "grid-cols-2"}`}>

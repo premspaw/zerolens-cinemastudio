@@ -229,6 +229,7 @@ export function useZeroEditsStudio() {
     import("../types").AutoEditTemplateId
   >("storyExplainer");
   const [cuttingPace, setCuttingPace] = useState<"fast" | "normal" | "slow">("fast");
+  const [thinkingEffort, setThinkingEffort] = useState<"low" | "medium" | "high">("low");
   const [timing, setTiming] = useState<TimingType>("15s");
   const [voice, setVoice] = useState<VoiceType>("EN-IN");
   const [voiceEnabled, setVoiceEnabled] = useState(false);
@@ -3379,6 +3380,7 @@ export function useZeroEditsStudio() {
               customStyleMode: Boolean(isNoTemplateSelected && aiIsCustomStyle),
               customStyle: aiCustomStyle || undefined,
               engine,
+              reasoningEffort: thinkingEffort,
               timing: effectiveTiming,
               voice,
               voiceEnabled: Boolean(voiceEnabled || audioFile),
@@ -3664,6 +3666,7 @@ export function useZeroEditsStudio() {
                   customStyleMode: Boolean(isNoTemplateSelected && aiIsCustomStyle),
                   customStyle: aiCustomStyle || json.data.storyboard?.customStyle || undefined,
                   engine,
+                  reasoningEffort: thinkingEffort,
                   theme: json.data.theme,
                   topic: effectiveTopic,
                   userScript: uploadedTranscript || undefined,
@@ -3699,7 +3702,7 @@ export function useZeroEditsStudio() {
               // Reconcile upfront Shorts estimate (`reelShorts`) against exact tokens billed across Stage 1 + Stage 2
               let settledShorts = reelShorts;
               if (mergedUsage && (mergedUsage.promptTokens > 0 || mergedUsage.completionTokens > 0)) {
-                const actualShorts = calcActualReelShortsFromTokens({
+                const rawActualShorts = calcActualReelShortsFromTokens({
                   stage1Usage: json.data.tokenUsage || null,
                   stage1Model: String(json.data.modelUsed || engine || ""),
                   stage2Usage: codeJson.data.tokenUsage || null,
@@ -3711,6 +3714,9 @@ export function useZeroEditsStudio() {
                   voiceTracks: activeVoiceTracks,
                   styleReferenceKind,
                 });
+                // Fair settlement ceiling: never surprise-bill >1.6x upfront estimate due to internal AI retry loops
+                const maxFairShorts = Math.max(reelShorts + 8, Math.ceil(reelShorts * 1.6));
+                const actualShorts = Math.min(rawActualShorts, maxFairShorts);
                 const delta = Math.round((actualShorts - reelShorts) * 10) / 10;
                 if (delta > 0) {
                   const extraRes = await (spend as any)(
@@ -4625,6 +4631,8 @@ export function useZeroEditsStudio() {
     setAutoEditTemplate,
     cuttingPace,
     setCuttingPace,
+    thinkingEffort,
+    setThinkingEffort,
     timing,
     setTiming,
     voice,

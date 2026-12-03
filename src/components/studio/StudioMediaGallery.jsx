@@ -70,123 +70,128 @@ export function StudioMediaGallery({ studio }) {
         {/* Gallery Top Navigation / Header */}
         <div className="px-3 sm:px-5 py-2 sm:py-2.5 border-b border-white/[0.07] bg-neutral-900/90 md:backdrop-blur-xl flex flex-col gap-2 z-30 shrink-0 relative">
           <div className="flex items-center justify-between gap-2.5 relative z-40">
-            {/* Left: Studio Gallery Title, Total Count & Refresh */}
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Left: Clean Studio Gallery Title, Count & Refresh */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileTab('controls')}
                 className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#c8f135] text-black active:scale-95 transition cursor-pointer shrink-0"
               >
-                <span>← Cinema</span>
+                <span>← Studio</span>
               </button>
-              <div className="size-7 sm:size-8 rounded-xl bg-[#c8f135]/10 border border-[#c8f135]/30 flex items-center justify-center text-[#c8f135]">
-                <Film className="size-3.5 sm:size-4" />
+              <div className="hidden sm:flex size-7 rounded-lg bg-[#c8f135]/10 border border-[#c8f135]/30 items-center justify-center text-[#c8f135] shrink-0">
+                <Film className="size-3.5" />
               </div>
-              <div>
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <h2 className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-neutral-100">Universal Gallery</h2>
-                  <span className="text-[8px] sm:text-[9px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[#c8f135]">
-                    {gallery.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => fetchAssets()}
-                    disabled={isGalleryLoading}
-                    aria-label="Refresh Gallery"
-                    className="p-1 hover:bg-white/10 rounded-md text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-                    title="Refresh Gallery from Cloud"
-                  >
-                    <RefreshCw className={cn("size-3", isGalleryLoading && "animate-spin text-[#c8f135]")} />
-                  </button>
-                </div>
-                <p className="text-[9px] text-neutral-400 font-mono hidden sm:block">Studio, UGC, Marketing & Project Box Media</p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-neutral-100 truncate">Gallery</h2>
+                <span className="text-[8.5px] sm:text-[9px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[#c8f135] shrink-0">
+                  {gallery.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => fetchAssets()}
+                  disabled={isGalleryLoading}
+                  aria-label="Refresh Gallery"
+                  className="p-1 hover:bg-white/10 rounded-md text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+                  title="Refresh Gallery"
+                >
+                  <RefreshCw className={cn("size-3", isGalleryLoading && "animate-spin text-[#c8f135]")} />
+                </button>
               </div>
             </div>
 
-            {/* Right: Folder / Project Dropdown, Project Box, Credits & Clear */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 relative z-50">
-              {/* Folder / Project Selector Dropdown */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowProjectDropdown(prev => !prev)}
-                  className="flex items-center gap-1.5 bg-neutral-800/70 hover:bg-neutral-800 border border-white/[0.08] rounded-xl px-2.5 sm:px-3 py-1 sm:py-1.5 active:scale-95 transition-colors text-neutral-100 text-[8.5px] sm:text-[9.5px] font-bold uppercase tracking-wider cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-                  title="Filter Gallery by Folder"
-                >
-                  <FolderOpen size={11} className="text-[#c8f135]" />
-                  <span className="max-w-[110px] sm:max-w-[160px] truncate">
-                    {activeProjectId === 'all' ? 'All Folders' : (projects.find(p => p.id === activeProjectId)?.name || 'Default Project')}
-                  </span>
-                  <ChevronDown size={10} className={cn("text-neutral-400 transition-transform duration-200", showProjectDropdown && "rotate-180")} />
-                </button>
+            {/* Right: Folders (without Default Project clutter), Project Box, Shorts & Clear */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative z-50">
+              {/* Folder / Project Selector Dropdown (only shown when custom folders exist or user wants to create one) */}
+              {(() => {
+                const customFolders = (projects || []).filter(
+                  (p) => p && p.id !== 'default' && !/^default\s*project$/i.test(String(p.name || '').trim())
+                );
+                const activeFolder = customFolders.find((p) => p.id === activeProjectId);
+                return (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowProjectDropdown(prev => !prev)}
+                      className="flex items-center gap-1 bg-neutral-800/70 hover:bg-neutral-800 border border-white/[0.08] rounded-xl px-2 sm:px-2.5 py-1 sm:py-1.5 active:scale-95 transition-colors text-neutral-100 text-[8.5px] sm:text-[9.5px] font-bold uppercase tracking-wider cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+                      title="Filter Gallery by Folder"
+                    >
+                      <FolderOpen size={11} className="text-[#c8f135] shrink-0" />
+                      <span className="max-w-[74px] sm:max-w-[130px] truncate">
+                        {activeFolder ? activeFolder.name : 'All'}
+                      </span>
+                      <ChevronDown size={10} className={cn("text-neutral-400 transition-transform duration-200 shrink-0", showProjectDropdown && "rotate-180")} />
+                    </button>
 
-                {showProjectDropdown && (
-                  <>
-                    <div className="fixed inset-0 z-[99]" onClick={() => setShowProjectDropdown(false)} />
-                    <div className="absolute right-0 mt-1.5 w-56 bg-neutral-900 border border-white/[0.08] rounded-xl shadow-2xl py-1 z-[100] overflow-hidden backdrop-blur-2xl">
-                      <div className="max-h-48 overflow-y-auto custom-scrollbar">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveProjectId('all');
-                            setShowProjectDropdown(false);
-                          }}
-                          className={cn(
-                            "w-full text-left px-3 py-2 text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center justify-between cursor-pointer",
-                            activeProjectId === 'all'
-                              ? "text-[#c8f135] bg-[#c8f135]/5 font-black"
-                              : "text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.04]"
-                          )}
-                        >
-                          <span>All Folders</span>
-                          {activeProjectId === 'all' && <Check className="size-3 text-[#c8f135]" />}
-                        </button>
-                        {projects.map(p => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => {
-                              setActiveProjectId(p.id);
-                              setShowProjectDropdown(false);
-                            }}
-                            className={cn(
-                              "w-full text-left px-3 py-2 text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center justify-between cursor-pointer",
-                              p.id === activeProjectId
-                                ? "text-[#c8f135] bg-[#c8f135]/5 font-black"
-                                : "text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.04]"
-                            )}
-                          >
-                            <span className="truncate">{p.name}</span>
-                            {p.id === activeProjectId && <Check className="size-3 text-[#c8f135]" />}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="border-t border-white/[0.06] mt-1 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowProjectDropdown(false);
-                            setNewProjectName('');
-                            setShowNewProjectModal(true);
-                          }}
-                          className="w-full text-left px-3 py-2 text-[8.5px] font-bold uppercase tracking-wider text-[#c8f135] hover:bg-[#c8f135]/10 transition-colors flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Plus size={11} />
-                          <span>New Folder</span>
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
+                    {showProjectDropdown && (
+                      <>
+                        <div className="fixed inset-0 z-[99]" onClick={() => setShowProjectDropdown(false)} />
+                        <div className="absolute right-0 mt-1.5 w-48 bg-neutral-900 border border-white/[0.08] rounded-xl shadow-2xl py-1 z-[100] overflow-hidden backdrop-blur-2xl">
+                          <div className="max-h-48 overflow-y-auto custom-scrollbar">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveProjectId('all');
+                                setShowProjectDropdown(false);
+                              }}
+                              className={cn(
+                                "w-full text-left px-3 py-2 text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center justify-between cursor-pointer",
+                                !activeFolder
+                                  ? "text-[#c8f135] bg-[#c8f135]/5 font-black"
+                                  : "text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.04]"
+                              )}
+                            >
+                              <span>All Media</span>
+                              {!activeFolder && <Check className="size-3 text-[#c8f135]" />}
+                            </button>
+                            {customFolders.map(p => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => {
+                                  setActiveProjectId(p.id);
+                                  setShowProjectDropdown(false);
+                                }}
+                                className={cn(
+                                  "w-full text-left px-3 py-2 text-[8.5px] font-bold uppercase tracking-wider transition-colors flex items-center justify-between cursor-pointer",
+                                  p.id === activeProjectId
+                                    ? "text-[#c8f135] bg-[#c8f135]/5 font-black"
+                                    : "text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.04]"
+                                )}
+                              >
+                                <span className="truncate">{p.name}</span>
+                                {p.id === activeProjectId && <Check className="size-3 text-[#c8f135]" />}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="border-t border-white/[0.06] mt-1 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowProjectDropdown(false);
+                                setNewProjectName('');
+                                setShowNewProjectModal(true);
+                              }}
+                              className="w-full text-left px-3 py-2 text-[8.5px] font-bold uppercase tracking-wider text-[#c8f135] hover:bg-[#c8f135]/10 transition-colors flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Plus size={11} />
+                              <span>New Folder</span>
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
 
               <button
                 type="button"
                 onClick={() => useAppStore.getState().openProjectVault('character')}
-                className="flex items-center gap-1.5 bg-neutral-800/70 hover:bg-neutral-800 border border-white/[0.08] text-neutral-200 rounded-xl px-2.5 sm:px-3 py-1 sm:py-1.5 active:scale-95 transition-colors text-[8.5px] sm:text-[9.5px] font-bold uppercase tracking-wider cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-                title="Open Universal Project Box (Characters, Props, Locations, Wardrobe)"
+                className="hidden sm:flex items-center gap-1.5 bg-neutral-800/70 hover:bg-neutral-800 border border-white/[0.08] text-neutral-200 rounded-xl px-2.5 py-1.5 active:scale-95 transition-colors text-[9.5px] font-bold uppercase tracking-wider cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+                title="Open Project Box (Characters, Props, Locations, Wardrobe)"
               >
-                <FolderOpen className="size-3 sm:size-3.5 text-neutral-300" />
+                <FolderOpen className="size-3.5 text-neutral-300" />
                 <span>Project Box</span>
               </button>
 
@@ -335,7 +340,7 @@ export function StudioMediaGallery({ studio }) {
                       item={item}
                       layout="masonry"
                       isMobile={isMobile}
-                      onOpenLightbox={isMobile ? undefined : setLightboxItem}
+                      onOpenLightbox={setLightboxItem}
                       onDownload={handleDownload}
                       onDeleteItem={handleDeleteItem}
                       onUseAsOmniRef={handleUseAsOmniRef}
