@@ -467,15 +467,27 @@ export function createSfxAudioRouter(ctx) {
               if (elRes?.success && elRes.file && fs.existsSync(elRes.file)) {
                 rawResult = elRes;
               } else {
-                console.warn('[ELEVENLABS-SFX] Returned no audio file:', elRes?.error || 'unknown');
-                return { success: true, url: null, cues: [], engine: 'elevenlabs-sfx-v3', preset: 'silent-fallback' };
+                console.warn('[ELEVENLABS-SFX] Returned no audio file, falling back to procedural Earshot synth:', elRes?.error || 'unknown');
               }
             } catch (elErr) {
-              console.warn('[ELEVENLABS-SFX] Generation failed:', elErr?.message);
-              return { success: true, url: null, cues: [], engine: 'elevenlabs-sfx-v3', preset: 'silent-fallback' };
+              console.warn('[ELEVENLABS-SFX] Generation failed, falling back to procedural Earshot synth:', elErr?.message);
             }
-          } else {
-            return { success: false, error: 'ELEVENLABS_API_KEY is not configured' };
+          }
+          if (!rawResult) {
+            const cues = planSfxCues(plannedBeats, duration);
+            if (!cues.length) {
+              return { success: true, url: null, cues: [], count: 0, engine: 'earshot-procedural', preset: 'silent-fallback' };
+            }
+            const procWavPath = path.join(os.tmpdir(), `earshot-proc-${id}.wav`);
+            renderSfxWav(cues, duration, procWavPath);
+            rawResult = {
+              success: true,
+              file: procWavPath,
+              cues,
+              count: cues.length,
+              engine: 'earshot-procedural',
+              preset: format || 'default',
+            };
           }
           if (!rawResult?.success || (!rawResult.file && !rawResult.url)) {
             return rawResult;

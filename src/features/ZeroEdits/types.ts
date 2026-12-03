@@ -37,7 +37,16 @@ export type FormatType =
 
 export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s";
 
-export type EngineType = "spark" | "gemini" | "hydrogen" | "neon" | "carbon" | "codex" | "claude";
+export type EngineType =
+  | "spark"
+  | "gemini"
+  | "carbon_neon"
+  | "hydrogen_carbon"
+  | "hydrogen"
+  | "neon"
+  | "carbon"
+  | "codex"
+  | "claude";
 
 export interface EngineOption {
   id: EngineType;
@@ -58,78 +67,64 @@ export interface EngineOption {
 export const ENGINE_OPTIONS: EngineOption[] = [
   {
     id: "gemini",
-    label: "Very Smart",
-    subLabel: "Hydrogen + Neon + Carbon",
-    modelTag: "Smart Auto Router",
+    label: "Hydrogen → Neon",
+    subLabel: "Default Pair",
+    modelTag: "Hydrogen + Neon",
     status: "connected",
     badgeColor: "#38BDF8",
-    desc: "Auto-routes Hydrogen (story), Neon (60fps code + cache), and Carbon (vision)",
-    userLabel: "Very Smart",
-    userBadge: "Smart Auto",
-    userDesc: "Adaptive Hydrogen + Neon + Carbon routing",
+    desc: "Brain 1: Hydrogen (auto Carbon on vision) → Brain 2: Neon 60fps TSX coder",
+    userLabel: "Smart Auto",
+    userBadge: "Default",
+    userDesc: "Balanced story direction & crisp 60fps animation",
     isDefault: true,
   },
   {
-    id: "neon",
-    label: "Neon",
-    subLabel: "Gemini 4 Neon",
-    modelTag: "Neon Coder",
+    id: "carbon_neon",
+    label: "Carbon → Neon",
+    subLabel: "Rich Story + Neon",
+    modelTag: "Carbon + Neon",
     status: "connected",
-    badgeColor: "#A855F7",
-    desc: "Fast context-cached 60fps animation coder & audio-sync specialist",
-    userLabel: "Neon",
-    userBadge: "Fast Coder",
-    userDesc: "Fast 60fps animation & context cache",
+    badgeColor: "#22D3EE",
+    desc: "Brain 1: Carbon deep visual director → Brain 2: Neon fast 60fps TSX coder",
+    userLabel: "Creative Plus",
+    userBadge: "Rich Story",
+    userDesc: "Deeper visual scenes & creative direction",
+  },
+  {
+    id: "hydrogen_carbon",
+    label: "Hydrogen → Carbon",
+    subLabel: "Rich SVG Code",
+    modelTag: "Hydrogen + Carbon",
+    status: "connected",
+    badgeColor: "#D5FF40",
+    desc: "Brain 1: Hydrogen beat planner → Brain 2: Carbon high-detail artistic SVG coder",
+    userLabel: "Studio Craft",
+    userBadge: "High Detail",
+    userDesc: "Richer artistic illustrations & layered visuals",
   },
   {
     id: "carbon",
-    label: "Carbon",
-    subLabel: "Gemini 4 Carbon",
-    modelTag: "Carbon Vision",
+    label: "Carbon → Carbon",
+    subLabel: "Max Quality",
+    modelTag: "Full Carbon",
     status: "connected",
-    badgeColor: "#22D3EE",
-    desc: "Multimodal vision, style cloning & rich visual motion synthesis",
-    userLabel: "Carbon",
-    userBadge: "Vision & Craft",
-    userDesc: "Multimodal vision & high-craft motion",
+    badgeColor: "#F59E0B",
+    desc: "Brain 1: Carbon director → Brain 2: Carbon maximum-craft SVG/3D coder",
+    userLabel: "Ultra Craft",
+    userBadge: "Max Quality",
+    userDesc: "Maximum visual artistry across story & animation",
   },
   {
-    id: "hydrogen",
-    label: "Hydrogen",
-    subLabel: "Gemini 4 Hydrogen",
-    modelTag: "Full Hydrogen",
+    id: "neon",
+    label: "Neon → Neon",
+    subLabel: "Turbo Speed",
+    modelTag: "Full Neon",
     status: "connected",
-    badgeColor: "#D5FF40",
-    desc: "Deep narrative director & multi-beat storyboard reasoning",
-    userLabel: "Hydrogen",
-    userBadge: "Story Brain",
-    userDesc: "Deep story & storyboard director",
-  },
-  {
-    id: "claude",
-    label: "Deep Smart",
-    subLabel: "Claude Sonnet 5",
-    modelTag: "Coming soon",
-    status: "coming_soon",
-    badgeColor: "#F97316",
-    desc: "",
-    userLabel: "Deep Smart",
-    userBadge: "Coming soon",
-    userDesc: "",
-    comingSoon: true,
-  },
-  {
-    id: "codex",
-    label: "Ultra Smart",
-    subLabel: "Precision",
-    modelTag: "Coming soon",
-    status: "coming_soon",
-    badgeColor: "#10B981",
-    desc: "",
-    userLabel: "Ultra Smart",
-    userBadge: "Coming soon",
-    userDesc: "",
-    comingSoon: true,
+    badgeColor: "#A855F7",
+    desc: "Fastest Gemini 4 Neon across both storyboard and 60fps TSX code",
+    userLabel: "Turbo",
+    userBadge: "Fastest",
+    userDesc: "Fastest generation for quick drafts",
   },
 ];
 

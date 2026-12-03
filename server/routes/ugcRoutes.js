@@ -24,12 +24,15 @@ import { isValidUuid } from '../utils/validateUuid.js';
 import { validateExportInput } from '../utils/exportTemp.js';
 import { planPipelineCStory } from '../pipeline-c/argonPlanner.js';
 import {
+    classifyPipelineCInput,
+    estimateLanguageSpeakingDuration,
     normalizePipelineCTemplateId,
     splitAudioTranscriptIntoClips,
 } from '../pipeline-c/pipelineCContract.js';
 import { VERTEX_AGENT_ENGINE_RESOURCE, parseAgentEngineLocation } from '../pipeline-c/showrunnerAgent.js';
 import { storageSegment } from '../utils/storageInput.js';
-import { transcribeAudioBuffer } from './edits/shared/media.js';
+import { transcribeAudioBuffer, pcmToWavBuffer } from './edits/shared/media.js';
+import { resolveVoiceProfile } from './edits/shared/voiceProfiles.js';
 import { buildAssFromStateOrOverrides } from '../pipeline-b/media/overlayCompositor.js';
 import { recordCortexRun } from '../cortex/cortexBrain.js';
 
@@ -97,14 +100,17 @@ export default function createRouter(deps) {
     const VERTEX_LOCATION = deps.VERTEX_LOCATION || VERTEX_LOCATIONEarly;
 
     const resolveStudioApiKey = (apiKey) => {
+        if ((process.env.GEMINI_API_KEY || '').trim()) {
+            return process.env.GEMINI_API_KEY.trim();
+        }
         if (apiKey && apiKey !== 'VERTEX_AI_CLIENT' && (apiKey.startsWith('AIza') || apiKey.startsWith('AQ.'))) {
             return apiKey;
         }
         return (
+            process.env.GOOGLE_AI_STUDIO_API_KEY ||
             process.env.ADMIN_GOOGLE_API_KEY ||
             process.env.GOOGLE_API_KEY ||
             process.env.VITE_GOOGLE_API_KEY ||
-            process.env.GEMINI_API_KEY ||
             null
         );
     };
@@ -118,39 +124,65 @@ export default function createRouter(deps) {
         return result.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text || '';
     };
 
-    const UGC_VERTEX_MODEL_LADDER = [
-        { model: 'gemini-4-hydrogen', location: 'us' },
-        { model: 'gemini-4-neon', location: 'eu' },
-        { model: 'gemini-3.8-flash', location: 'global' },
+    const UGC_GEMINI4_LADDER = [
+        'gemini-4-carbon',
+        'gemini-4-hydrogen',
+        'gemini-4-neon',
     ];
 
     const resolveUgcVertexLocation = (modelName = '') => {
         const m = String(modelName || '').toLowerCase();
         if (m.includes('neon')) return 'eu';
         if (/hydrogen|argon|carbon/.test(m)) return 'us';
-        if (m.includes('2.5') || m.includes('1.5')) return 'us-central1';
         return 'global';
     };
 
     const runGeminiVertexFirst = async ({ req, userId, payload, label = 'UGC-AI' }) => {
         const apiKey = await resolveGoogleApiKey(req, userId, true);
+        const studioKey = resolveStudioApiKey(apiKey);
         let lastErr = null;
 
         const requestedModel = String(payload?.model || '').trim();
-        const isDefaultLegacy = !requestedModel || requestedModel === 'gemini-2.5-flash' || requestedModel === 'gemini-3.8-flash';
-        const attempts = isDefaultLegacy
-            ? [...UGC_VERTEX_MODEL_LADDER, { model: 'gemini-2.5-flash', location: 'us-central1' }]
-            : [
-                { model: requestedModel, location: resolveUgcVertexLocation(requestedModel) },
-                ...UGC_VERTEX_MODEL_LADDER.filter((entry) => entry.model !== requestedModel),
-            ];
+        const hasMediaParts = JSON.stringify(payload?.contents || []).includes('inlineData');
+        const hasJsonSchema = Boolean(payload?.config?.responseSchema);
+        const isLegacyRequested = !requestedModel || /^gemini-[23]/i.test(requestedModel);
+        const defaultOrder = hasMediaParts
+            ? ['gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon']
+            : hasJsonSchema
+                ? ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon']
+                : ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'];
+        const candidateModels = isLegacyRequested
+            ? defaultOrder
+            : [...new Set([requestedModel, ...UGC_GEMINI4_LADDER])];
 
-        for (const { model: candidateModel, location: targetLocation } of attempts) {
+        // 1. PRIMARY: Prepay Google AI Studio (`GEMINI_API_KEY`) — strictly Gemini 4 (Carbon / Hydrogen / Neon)
+        if (studioKey) {
+            const studioClient = new GoogleGenAI({ apiKey: studioKey });
+            for (const candidateModel of candidateModels) {
+                try {
+                    const baseConfig = payload?.config ? { ...payload.config } : {};
+                    if (!baseConfig.thinkingConfig) {
+                        baseConfig.thinkingConfig = { thinkingLevel: /carbon/i.test(candidateModel) ? 'medium' : 'low' };
+                    }
+                    return await studioClient.models.generateContent({
+                        ...payload,
+                        model: candidateModel,
+                        ...(Object.keys(baseConfig).length > 0 ? { config: baseConfig } : {}),
+                    });
+                } catch (err) {
+                    lastErr = err;
+                    console.warn(`[${label}] AI Studio (${candidateModel}) failed: ${err.message}. Trying next Gemini 4 backup...`);
+                }
+            }
+        }
+
+        // 2. FALLBACK: Vertex AI (Gemini 4 only)
+        for (const candidateModel of candidateModels) {
+            const targetLocation = resolveUgcVertexLocation(candidateModel);
             try {
                 const primaryClient = getGeminiClient(apiKey, targetLocation);
-                const isGemini4 = /hydrogen|neon|argon|carbon/i.test(candidateModel);
                 const baseConfig = payload?.config ? { ...payload.config } : {};
-                if (isGemini4 && !baseConfig.thinkingConfig) {
+                if (!baseConfig.thinkingConfig) {
                     baseConfig.thinkingConfig = { thinkingLevel: 'low' };
                 }
                 return await primaryClient.models.generateContent({
@@ -164,13 +196,7 @@ export default function createRouter(deps) {
             }
         }
 
-        const studioKey = resolveStudioApiKey(apiKey);
-        if (!studioKey) throw lastErr;
-        const studioClient = new GoogleGenAI({ apiKey: studioKey });
-        return await studioClient.models.generateContent({
-            ...payload,
-            model: 'gemini-2.5-flash',
-        });
+        throw lastErr || new Error(`[${label}] All Gemini 4 models failed.`);
     };
 
     // --- UGC / VIDEO ENDPOINTS ---
@@ -364,7 +390,7 @@ export default function createRouter(deps) {
 
             // --- Option B: Google AI Studio / Gemini API (Fallback) ---
             if (!success) {
-                const studioKey = (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
+                const studioKey = null; // Vertex AI only for Veo video (never spend Prepay AI Studio GEMINI_API_KEY on video)
                 if (studioKey || vertexToken) {
                     try {
                         let aiStudioModelName = 'veo-3.1-generate-preview';
@@ -663,7 +689,7 @@ ${transcript}`;
                 userId: req.utilityUser.id,
                 label: 'UGC-VOICE-TRANSCRIBE',
                 payload: {
-                    model: 'gemini-2.5-flash',
+                    model: 'gemini-4-hydrogen',
                     contents: [{ role: 'user', parts: [audioPart, { text: 'Transcribe this audio exactly as spoken. Output only the transcript text, no labels or formatting.' }] }],
                 },
             });
@@ -675,7 +701,7 @@ ${transcript}`;
                 userId: req.utilityUser.id,
                 label: 'UGC-VOICE-STYLE',
                 payload: {
-                    model: 'gemini-2.5-flash',
+                    model: 'gemini-4-hydrogen',
                     contents: [{
                         role: 'user',
                         parts: [
@@ -720,7 +746,7 @@ Output ONLY the style description — no preamble, no headings.`,
                 userId: req.body.userId,
                 label: 'UGC-HOOK',
                 payload: {
-                    model: 'gemini-2.5-flash',
+                    model: 'gemini-4-hydrogen',
                     config: { responseMimeType: "application/json" },
                     contents: [{
                         role: 'user',
@@ -798,7 +824,7 @@ Return ONLY valid JSON.`
                 userId: req.body.userId,
                 label: 'UGC-CAPTIONS',
                 payload: {
-                    model: 'gemini-2.5-flash',
+                    model: 'gemini-4-hydrogen',
                     config: { responseMimeType: "application/json" },
                     contents: [{
                         role: 'user',
@@ -1247,8 +1273,8 @@ Return ONLY valid JSON.`
 
             let keyframeUrl = null;
             try {
-                // Primary: Vertex AI (global) with gemini-nano-banana-2.1 -> gemini-2.5-flash-image
-                for (const vImgModel of ['gemini-nano-banana-2.1', 'gemini-2.5-flash-image']) {
+                // Strictly Vertex AI ONLY (global) with gemini-nano-banana-2.1 -> gemini-3.1-flash-lite-image
+                for (const vImgModel of ['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image']) {
                     try {
                         const keyframeResult = await withRetry(() => client.models.generateContent({
                             model: vImgModel,
@@ -1273,30 +1299,7 @@ Return ONLY valid JSON.`
                 }
                 if (!keyframeUrl) throw new Error('Vertex AI keyframe models returned no image');
             } catch (vKeyErr) {
-                console.warn('[UGC-PREVIEW] Vertex keyframe generation failed, trying AI Studio fallback:', vKeyErr.message);
-                const studioKey = resolveStudioApiKey();
-                if (studioKey) {
-                    try {
-                        const studioAi = new GoogleGenAI({ apiKey: studioKey });
-                        const fallbackRes = await studioAi.models.generateContent({
-                            model: 'gemini-3.1-flash-image',
-                            config: { responseModalities: ['IMAGE', 'TEXT'] },
-                            contents: [{
-                                role: 'user',
-                                parts: [
-                                    { text: keyframePrompt },
-                                    ...imageParts
-                                ]
-                            }]
-                        });
-                        const imgPart = fallbackRes.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-                        if (imgPart?.inlineData?.data) {
-                            keyframeUrl = `data:image/png;base64,${imgPart.inlineData.data}`;
-                        }
-                    } catch (sErr) {
-                        console.warn('[UGC-PREVIEW] AI Studio keyframe fallback failed:', sErr.message);
-                    }
-                }
+                console.warn('[UGC-PREVIEW] Vertex keyframe generation failed (Vertex-only policy for Nano Banana):', vKeyErr.message);
             }
 
             if (!keyframeUrl) throw new Error('Keyframe generation failed — Gemini returned no image.');
@@ -1467,7 +1470,7 @@ Return ONLY valid JSON.`
 
             // --- Option B: Google AI Studio / Gemini API (Fallback) ---
             if (!success) {
-                const studioKey = (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
+                const studioKey = null; // Vertex AI only for Veo video (never spend Prepay AI Studio GEMINI_API_KEY on video)
                 if (studioKey || token) {
                     try {
                         const veoModel = 'veo-3.1-generate-preview';
@@ -1635,14 +1638,17 @@ Return ONLY valid JSON.`
             if (!source || typeof source !== 'object' || Array.isArray(source)) return res.status(400).json({ error: 'Provide a Pipeline C project checkpoint.' });
             const storyId = storageSegment(String(source.activeStoryId || source.storyId || ''), 'story ID');
             const allowedFields = [
-                'topic', 'templateId', 'templateName', 'status', 'pipelineStage', 'plan', 'storyArc', 'script', 'beats',
-                'characters', 'locationBible', 'durations', 'totalDuration', 'voice', 'voiceEnabled', 'soundEffectsEnabled',
-                'continuityLocked', 'sceneEdits', 'manualDraft', 'pendingProduction', 'history', 'reusableCharacters', 'voiceReferenceUrl', 'voiceReferenceFileName', 'clientUpdatedAt'
+                'topic', 'templateId', 'templateName', 'videoEngine', 'studioMode', 'agentMode', 'agentBrief', 'agentTrace',
+                'plannerModel', 'planTokenUsage', 'planCostBreakdown', 'status', 'pipelineStage', 'plan', 'storyArc', 'script', 'beats',
+                'characters', 'locationBible', 'durations', 'totalDuration', 'resolution', 'aspectRatio', 'voice', 'voiceEnabled', 'voiceMode',
+                'soundEffectsEnabled', 'continuityLocked', 'sceneEdits', 'manualDraft', 'pendingProduction', 'history',
+                'messages', 'beatVersions', 'videoVersions', 'activeVideoVersion', 'queuedEdits', 'versionBranchParent', 'audioRoleOverride',
+                'reusableCharacters', 'voiceReferenceUrl', 'voiceReferenceFileName', 'clientUpdatedAt'
             ];
             const project = Object.fromEntries(allowedFields.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
             const assets = (Array.isArray(source.assets) ? source.assets : []).slice(0, 500).flatMap((asset) => {
                 if (!asset || typeof asset !== 'object' || typeof asset.url !== 'string' || !/^https:\/\//i.test(asset.url)) return [];
-                const fields = ['id', 'storyId', 'kind', 'title', 'url', 'prompt', 'badge', 'duration', 'nativeAudio', 'finalCut', 'beatId', 'beatIds', 'locationId', 'characterId', 'assetRole', 'clipIndex', 'createdAt', 'referenceType', 'referenceTarget', 'sourceAssetId'];
+                const fields = ['id', 'storyId', 'kind', 'title', 'url', 'prompt', 'badge', 'duration', 'nativeAudio', 'finalCut', 'beatId', 'beatIds', 'locationId', 'characterId', 'assetRole', 'clipIndex', 'createdAt', 'referenceType', 'referenceTarget', 'sourceAssetId', 'versionNumber', 'beatVersionId', 'creditsCharged'];
                 return [Object.fromEntries(fields.filter((key) => asset[key] !== undefined).map((key) => [key, asset[key]]))];
             });
             const checkpoint = {
@@ -1876,6 +1882,45 @@ Return ONLY valid JSON.`
         });
     });
 
+    router.post('/pipeline-c/classify', localUgcAiAuth, (req, res) => {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const rawInput = String(body.input || '').trim();
+        const wordCount = rawInput ? rawInput.split(/\s+/).filter(Boolean).length : 0;
+        const looksLikeScript = Boolean(
+            body.inputType === 'verbatim_script' ||
+            (wordCount >= 18 && /[.!?]["')\]]?\s+[A-Z]|[\n\r]/.test(rawInput))
+        );
+        const looksLikeStoryboard = Boolean(
+            body.inputType === 'storyboard_import' ||
+            /(?:^|\n)\s*(?:scene|shot|panel|beat)\s*\d+\s*[:\-]/i.test(rawInput)
+        );
+        const inferredInputType = body.inputType
+            || (looksLikeStoryboard ? 'storyboard_import' : looksLikeScript ? 'verbatim_script' : 'topic_brief');
+        const classified = classifyPipelineCInput({
+            input: rawInput,
+            inputType: inferredInputType,
+            templateId: body.templateId,
+            contentSource: body.contentSource,
+            styleSource: body.styleSource,
+            styleText: body.styleText,
+            audio: body.audio,
+            voiceMode: body.voiceMode,
+            references: Array.isArray(body.references) ? body.references : [],
+            userOverrides: body.userOverrides,
+        });
+        const estimatedScriptDurationSec = rawInput
+            ? Math.min(60, Math.max(5, Math.ceil(estimateLanguageSpeakingDuration(rawInput, body.language || 'en'))))
+            : 0;
+        const ambiguous = !rawInput && (!body.audio || body.audio.role === 'none') && !(Array.isArray(body.references) && body.references.length > 0);
+        return res.json({
+            ok: true,
+            classified,
+            inferredInputType,
+            estimatedScriptDurationSec,
+            confidence: ambiguous ? 'low' : (classified.valid ? 'high' : 'low'),
+        });
+    });
+
     router.post('/pipeline-c/plan-story/start', localUgcAiAuth, async (req, res) => {
         const parsed = parsePipelineCPlanInput(req.body || {});
         if (parsed.error) return res.status(parsed.errorStatus).json({ error: parsed.error });
@@ -2069,16 +2114,35 @@ Return ONLY valid JSON.`
     });
 
 
-    // TTS Voice Mode: synthesize entire script once, upload to R2, and split into deterministic <=15s slices
+    // TTS Voice Mode (Google Omni Flash ONLY): synthesize entire script once with locked Google prebuilt voice, WPM tempo & seed, wrap valid RIFF WAV header, upload to R2, and split into deterministic <=15s slices
     router.post('/pipeline-c/synthesize-script-audio', localUgcAiAuth, async (req, res) => {
         try {
             const user = req.utilityUser || req.user;
+            const engineRaw = String(req.body?.engine || 'omni-flash-1.2').trim().toLowerCase();
+            if (engineRaw === 'magi-2' || engineRaw === 'magi2') {
+                return res.status(400).json({ error: 'Google TTS is only supported for Google Omni Flash. Upload a voiceover audio file or switch engine to Omni Flash.' });
+            }
             const scriptText = String(req.body?.script || '').trim();
-            const voiceRaw = String(req.body?.voice || 'kore').trim().toLowerCase();
+            const voiceIdRaw = String(req.body?.voiceId || req.body?.voice || 'GEMINI-KORE').trim();
+            const requestedWpm = Math.max(95, Math.min(190, Math.round(Number(req.body?.tempoWpm) || 144)));
+            const requestedSeed = Number.isFinite(Number(req.body?.seed)) && Number(req.body.seed) > 0
+                ? Math.abs(Math.trunc(Number(req.body.seed)))
+                : null;
             if (!scriptText) return res.status(400).json({ error: 'Script text is required for TTS synthesis.' });
 
-            const allowedVoices = ['zephyr', 'puck', 'charon', 'kore', 'fenrir', 'leda', 'orus', 'aoede', 'callirrhoe', 'autonoe', 'enceladus', 'iapetus', 'umbriel', 'algieba', 'despina', 'erinome', 'algenib', 'rasalgethi', 'laomedeia', 'achernar', 'alnilam', 'schedar', 'gacrux', 'pulcherrima', 'achird', 'zubenelgenubi', 'vindemiatrix', 'sadachbia', 'sadaltager', 'sulafat'];
-            const voiceName = allowedVoices.includes(voiceRaw) ? voiceRaw : 'kore';
+            const profile = resolveVoiceProfile(voiceIdRaw);
+            const allowedVoices = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat'];
+            const matchedVoice = allowedVoices.find((v) => v.toLowerCase() === String(profile?.geminiVoice || voiceIdRaw).toLowerCase()) || 'Kore';
+
+            const ttsDirectorPrompt = [
+                `# AUDIO PROFILE: ZeroLens Canonical Google Narrator (${matchedVoice})`,
+                '### DIRECTOR\'S NOTES & TEMPO LOCK',
+                profile?.directorNotes || `Speak with the consistent vocal identity of Gemini prebuilt voice ${matchedVoice}.`,
+                `Strict Voice & Tempo Continuity Lock: Maintain an exact, steady ${requestedWpm} WPM speaking tempo, identical vocal timbre, pitch register, warmth, and accent from the first word to the final word without speeding up, slowing down, or drifting.`,
+                'Read ONLY the transcript below verbatim without adding or omitting any words:',
+                '### TRANSCRIPT',
+                scriptText,
+            ].join('\n');
 
             const ttsResult = await runGeminiVertexFirst({
                 req,
@@ -2086,44 +2150,76 @@ Return ONLY valid JSON.`
                 label: 'PIPELINE-C-TTS',
                 payload: {
                     model: 'gemini-3.1-flash-tts-preview',
-                    contents: [{ role: 'user', parts: [{ text: scriptText }] }],
+                    contents: [{ role: 'user', parts: [{ text: ttsDirectorPrompt }] }],
                     config: {
+                        temperature: 0.15,
+                        ...(requestedSeed ? { seed: requestedSeed } : {}),
                         responseModalities: ['AUDIO'],
                         speechConfig: {
-                            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+                            voiceConfig: { prebuiltVoiceConfig: { voiceName: matchedVoice } },
                         },
                     },
                 },
             });
-            const audioB64 = ttsResult?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData?.data;
-            if (!audioB64) throw new Error('TTS synthesis returned no audio.');
+            const inlinePart = ttsResult?.candidates?.[0]?.content?.parts?.find((p) => p?.inlineData?.data)?.inlineData;
+            if (!inlinePart?.data) throw new Error('TTS synthesis returned no audio.');
 
-            const audioBuffer = Buffer.from(audioB64, 'base64');
-            let audioUrl = `data:audio/wav;base64,${audioB64}`;
+            const rawAudioBuf = Buffer.from(inlinePart.data, 'base64');
+            const inlineMime = String(inlinePart.mimeType || '').toLowerCase();
+            const hasWaveOrId3Header = rawAudioBuf.slice(0, 4).toString('ascii') === 'RIFF' || rawAudioBuf.slice(0, 3).toString('ascii') === 'ID3';
+            const wavBuffer = (hasWaveOrId3Header || inlineMime.includes('mp3') || (inlineMime.includes('wav') && hasWaveOrId3Header))
+                ? rawAudioBuf
+                : pcmToWavBuffer(rawAudioBuf, 24000, 1, 16);
+
+            let audioUrl = `data:audio/wav;base64,${wavBuffer.toString('base64')}`;
             if (storageService?.isR2Configured?.()) {
                 const ownerSeg = storageSegment(user?.id || 'anon', 'anon');
-                const key = `users/${ownerSeg}/pipeline-c/tts/script-${Date.now()}-${randomUUID().slice(0, 8)}.wav`;
-                audioUrl = await storageService.uploadToR2(audioBuffer, key, 'audio/wav');
+                const key = `users/${ownerSeg}/pipeline-c/tts/script-${matchedVoice.toLowerCase()}-${Date.now()}-${randomUUID().slice(0, 8)}.wav`;
+                audioUrl = await storageService.uploadToR2(wavBuffer, key, 'audio/wav');
             }
 
-            // Estimate WAV duration directly from PCM/WAV byte size (24kHz 16-bit mono = 48,000 bytes/sec) without requiring Deepgram
+            // Compute exact WAV PCM duration (24kHz 16-bit mono = 48,000 bytes/sec after 44-byte RIFF header)
             const wordsList = scriptText.split(/\s+/).filter(Boolean);
-            const wavDurationEst = audioBuffer.length > 96 ? (audioBuffer.length - 44) / 48000 : (wordsList.length / 2.4);
-            const totalDurationSec = Math.min(60, Math.max(3, Math.ceil(wavDurationEst + 0.5)));
-            const syntheticWords = wordsList.map((word, idx) => {
-                const start = +((idx / Math.max(1, wordsList.length)) * wavDurationEst).toFixed(2);
-                const end = +(((idx + 1) / Math.max(1, wordsList.length)) * wavDurationEst).toFixed(2);
-                return { word, start, end };
-            });
-            const split = splitAudioTranscriptIntoClips(syntheticWords, totalDurationSec);
+            const pcmBytes = Math.max(0, wavBuffer.length - 44);
+            const wavDurationEst = pcmBytes > 96 ? +(pcmBytes / 48000).toFixed(2) : +(wordsList.length / (requestedWpm / 60)).toFixed(2);
+            const totalDurationSec = Math.min(60, Math.max(3, Math.ceil(wavDurationEst + 0.4)));
+
+            let timedWords = null;
+            try {
+                const dg = await transcribeAudioBuffer({
+                    deps,
+                    audioBuffer: wavBuffer,
+                    mimeType: 'audio/wav',
+                    durationSec: totalDurationSec,
+                    nova3Only: true,
+                });
+                if (Array.isArray(dg?.words) && dg.words.length > 0) {
+                    timedWords = dg.words;
+                }
+            } catch {
+                // Fall back to proportional PCM word timing when Deepgram is not configured
+            }
+
+            if (!timedWords) {
+                timedWords = wordsList.map((word, idx) => {
+                    const start = +((idx / Math.max(1, wordsList.length)) * wavDurationEst).toFixed(2);
+                    const end = +(((idx + 1) / Math.max(1, wordsList.length)) * wavDurationEst).toFixed(2);
+                    return { word, start, end };
+                });
+            }
+            const split = splitAudioTranscriptIntoClips(timedWords, totalDurationSec);
 
             return res.json({
                 audioUrl,
                 durationSec: split.totalDurationSec,
+                exactAudioDurationSec: wavDurationEst,
                 transcript: scriptText,
+                words: timedWords,
                 clips: split.clips,
                 audioSegments: split.audioSegments,
-                voiceName,
+                voiceName: matchedVoice,
+                tempoWpm: requestedWpm,
+                seed: requestedSeed,
             });
         } catch (error) {
             console.error('[PIPELINE-C] TTS synthesis failed:', error?.message || error);
@@ -2363,7 +2459,7 @@ Return ONLY valid JSON.`
                 } else if (cleanRequested.includes('4-neon')) {
                     mappedModel = 'gemini-4-neon';
                 } else if (cleanRequested.includes('3.8')) {
-                    mappedModel = 'gemini-3.8-flash';
+                    mappedModel = 'gemini-4-hydrogen';
                 } else if (cleanRequested.includes('3.1-pro') || cleanRequested.includes('3.1')) {
                     mappedModel = 'gemini-4-hydrogen';
                 } else if (cleanRequested.includes('3.5-flash') || cleanRequested.includes('3.5') || cleanRequested.includes('2.5-flash')) {
@@ -2392,33 +2488,21 @@ Return ONLY valid JSON.`
                     return part;
                 });
 
-                // Vertex AI model+location attempts: strictly 1) Hydrogen (us), 2) Neon (eu), 3) 3.8 Flash (global)
-                const resolveUgcLoc = (m) =>
-                    m.includes('2.5') ? 'us-central1' : m.includes('neon') ? 'eu' : /hydrogen|argon|carbon/i.test(m) ? 'us' : 'global';
-                const vertexAttempts = [
-                    { model: 'gemini-4-hydrogen', location: 'us' },
-                    { model: 'gemini-4-neon', location: 'eu' },
-                    { model: 'gemini-3.8-flash', location: 'global' },
-                    ...(mappedModel && !['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'].includes(mappedModel)
-                        ? [{ model: mappedModel, location: resolveUgcLoc(mappedModel) }]
-                        : []),
-                    { model: 'gemini-2.5-flash', location: 'us-central1' },
-                ];
-
-                // Deduplicate model+location pairs while preserving order
-                const seenVertexAttempts = new Set();
-                const uniqueVertexAttempts = vertexAttempts.filter((a) => {
-                    const key = `${a.model}@${a.location}`;
-                    if (!a.model || seenVertexAttempts.has(key)) return false;
-                    seenVertexAttempts.add(key);
-                    return true;
-                });
-
-                // Studio API fallback models (only models published on Google AI Studio)
+                // Strictly Gemini 4 only: Carbon for multimodal vision, Neon for structured JSON, Hydrogen for scripts
+                const hasVisualInlineData = formattedParts.some((p) => Boolean(p?.inlineData));
+                const hasSchemaReq = Boolean(generationConfig?.responseSchema);
+                const gemini4Order = hasVisualInlineData
+                    ? ['gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon']
+                    : hasSchemaReq
+                        ? ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon']
+                        : ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'];
                 const studioCandidateModels = Array.from(new Set([
-                    'gemini-2.5-flash',
-                    'gemini-2.0-flash',
+                    ...(mappedModel && /^gemini-4-(?:carbon|hydrogen|neon)$/i.test(mappedModel) ? [mappedModel] : []),
+                    ...gemini4Order,
                 ]));
+
+                const resolveUgcLoc = (m) => (m.includes('neon') ? 'eu' : 'us');
+                const uniqueVertexAttempts = studioCandidateModels.map((m) => ({ model: m, location: resolveUgcLoc(m) }));
 
                 const apiKey = await resolveGoogleApiKey(req, userId, true);
                 const studioApiKey = resolveStudioApiKey(apiKey);
@@ -2434,13 +2518,45 @@ Return ONLY valid JSON.`
                     if (resObj.response && typeof resObj.response.text === 'string') return resObj.response.text;
                     const partsArr = resObj.candidates?.[0]?.content?.parts;
                     if (Array.isArray(partsArr)) {
-                        return partsArr.map((p) => p?.text || '').join('');
+                        return partsArr.filter((p) => !p?.thought).map((p) => p?.text || '').join('');
                     }
                     return '';
                 };
 
-                // 1. Primary: Vertex AI via getGeminiClient (routes global & us-central1 cleanly)
-                for (const { model: candidateModel, location: targetLocation } of uniqueVertexAttempts) {
+                // 1. PRIMARY: Prepay Google AI Studio SDK (Gemini 4 Carbon / Hydrogen / Neon only)
+                if (studioApiKey) {
+                    try {
+                        const studioGenAI = new GoogleGenAI({ apiKey: studioApiKey });
+                        for (const candidateModel of studioCandidateModels) {
+                            try {
+                                console.log(`[UGC AI API] Attempting AI Studio Gemini 4: model=${candidateModel}`);
+                                const mergedConfig = {
+                                    ...(generationConfig ? generationConfig : {}),
+                                    ...(!generationConfig?.thinkingConfig ? { thinkingConfig: { thinkingLevel: /carbon/i.test(candidateModel) ? 'medium' : 'low' } } : {}),
+                                };
+                                const result = await studioGenAI.models.generateContent({
+                                    model: candidateModel,
+                                    contents: [{ role: 'user', parts: formattedParts }],
+                                    ...(Object.keys(mergedConfig).length > 0 ? { config: mergedConfig } : {}),
+                                });
+                                const txt = extractTextFromSdk(result);
+                                if (txt && txt.trim()) {
+                                    responseText = txt;
+                                    console.log(`[UGC AI API] ✅ AI Studio succeeded with model=${candidateModel}`);
+                                    break;
+                                }
+                            } catch (err) {
+                                lastError = err;
+                                console.warn(`[UGC AI API] AI Studio failed (${candidateModel}):`, err.message);
+                            }
+                        }
+                    } catch (e) {
+                        console.warn('[UGC AI API] AI Studio client init failed:', e.message);
+                    }
+                }
+
+                // 2. Fallback: Vertex AI (Gemini 4 only)
+                if (!responseText) for (const { model: candidateModel, location: targetLocation } of uniqueVertexAttempts) {
                     let targetClient = null;
                     try {
                         targetClient = getGeminiClient(apiKey, targetLocation);
@@ -2643,68 +2759,78 @@ Return ONLY valid JSON.`
                 config.responseSchema = responseSchema;
             }
 
-            const vertexLadder = [
-                { model: 'gemini-4-hydrogen', location: 'us' },
-                { model: 'gemini-4-neon', location: 'eu' },
-                { model: 'gemini-3.8-flash', location: 'global' },
-                { model: 'gemini-2.5-flash', location: 'us-central1' },
-            ];
+            const hasMediaParts = Array.isArray(parts) && parts.some((p) => Boolean(p?.inlineData));
+            const gemini4Models = Array.from(new Set([
+                ...(model && /^gemini-4-(?:carbon|hydrogen|neon)$/i.test(model) ? [model] : []),
+                ...(hasMediaParts
+                    ? ['gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon']
+                    : responseSchema
+                        ? ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon']
+                        : ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon']),
+            ]));
 
             let text = '';
             let lastError = null;
 
-            for (const { model: candidateModel, location: targetLocation } of vertexLadder) {
+            // 1. PRIMARY: Prepay Google AI Studio (`GEMINI_API_KEY`) — strictly Gemini 4
+            if (studioApiKey) {
                 try {
-                    const targetClient = getGeminiClient(apiKey, targetLocation);
-                    if (!targetClient) continue;
-                    const isGemini4 = /hydrogen|neon|argon|carbon/i.test(candidateModel);
-                    const reqConfig = {
-                        ...config,
-                        ...(isGemini4 && !config.thinkingConfig ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
-                    };
-                    const result = await targetClient.models.generateContent({
-                        model: candidateModel,
-                        contents: parts && Array.isArray(parts)
-                            ? [{ role: 'user', parts }]
-                            : [{ role: 'user', parts: [{ text: prompt }] }],
-                        ...(Object.keys(reqConfig).length > 0 ? { config: reqConfig } : {}),
-                    });
-                    text = extractGeminiText(result);
-                    if (text && text.trim()) {
-                        console.log(`[UGC-TEXT] ✅ Succeeded with Vertex model=${candidateModel} (${targetLocation})`);
-                        break;
-                    }
-                } catch (err) {
-                    lastError = err;
-                    console.warn(`[UGC-TEXT] Vertex failed (${candidateModel} @ ${targetLocation}):`, err.message);
-                }
-            }
-
-            const studioModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-            if (!text && studioApiKey) {
-                try {
-                    const fallbackGenAI = new GoogleGenAI({ apiKey: studioApiKey });
-                    for (const candidateModel of studioModels) {
+                    const studioGenAI = new GoogleGenAI({ apiKey: studioApiKey });
+                    for (const candidateModel of gemini4Models) {
                         try {
-                            const result = await fallbackGenAI.models.generateContent({
+                            const reqConfig = {
+                                ...config,
+                                ...(!config.thinkingConfig ? { thinkingConfig: { thinkingLevel: /carbon/i.test(candidateModel) ? 'medium' : 'low' } } : {}),
+                            };
+                            const result = await studioGenAI.models.generateContent({
                                 model: candidateModel,
                                 contents: parts && Array.isArray(parts)
                                     ? [{ role: 'user', parts }]
                                     : [{ role: 'user', parts: [{ text: prompt }] }],
-                                config,
+                                ...(Object.keys(reqConfig).length > 0 ? { config: reqConfig } : {}),
                             });
                             text = extractGeminiText(result);
                             if (text && text.trim()) {
-                                console.log(`[UGC-TEXT] ✅ Studio fallback succeeded with model=${candidateModel}`);
+                                console.log(`[UGC-TEXT] ✅ AI Studio succeeded with model=${candidateModel}`);
                                 break;
                             }
                         } catch (err) {
                             lastError = err;
-                            console.warn(`[UGC-TEXT] Studio fallback failed (${candidateModel}):`, err.message);
+                            console.warn(`[UGC-TEXT] AI Studio failed (${candidateModel}):`, err.message);
                         }
                     }
                 } catch (e) {
-                    console.warn('[UGC-TEXT] Fallback GoogleGenAI client init failed:', e.message);
+                    console.warn('[UGC-TEXT] AI Studio client init failed:', e.message);
+                }
+            }
+
+            // 2. FALLBACK: Vertex AI (Gemini 4 only)
+            if (!text) {
+                for (const candidateModel of gemini4Models) {
+                    const targetLocation = resolveUgcVertexLocation(candidateModel);
+                    try {
+                        const targetClient = getGeminiClient(apiKey, targetLocation);
+                        if (!targetClient) continue;
+                        const reqConfig = {
+                            ...config,
+                            ...(!config.thinkingConfig ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
+                        };
+                        const result = await targetClient.models.generateContent({
+                            model: candidateModel,
+                            contents: parts && Array.isArray(parts)
+                                ? [{ role: 'user', parts }]
+                                : [{ role: 'user', parts: [{ text: prompt }] }],
+                            ...(Object.keys(reqConfig).length > 0 ? { config: reqConfig } : {}),
+                        });
+                        text = extractGeminiText(result);
+                        if (text && text.trim()) {
+                            console.log(`[UGC-TEXT] ✅ Succeeded with Vertex model=${candidateModel} (${targetLocation})`);
+                            break;
+                        }
+                    } catch (err) {
+                        lastError = err;
+                        console.warn(`[UGC-TEXT] Vertex failed (${candidateModel} @ ${targetLocation}):`, err.message);
+                    }
                 }
             }
 

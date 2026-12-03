@@ -93,22 +93,15 @@ export async function generateSceneImageNanoBanana({
     ? `Maintain exact visual character consistency, facial features, hairstyle, outfit, color palette, and illustration style with the attached reference image. Generate a ${composition}: ${prompt}. Masterpiece illustration, cinematic lighting, rich environment depth, strictly NO text, NO captions, NO watermarks, NO speech bubbles.`
     : `Generate a ${composition}: ${prompt}. Masterpiece illustration, consistent character proportions, cinematic lighting, rich atmospheric depth, strictly NO text, NO captions, NO watermarks, NO speech bubbles.`;
 
-  // Verified live Vertex AI publisher models (ordered fastest -> highest fidelity; dead -preview 404 IDs removed)
+  // Vertex AI ONLY: Nano Banana 2.1 primary -> Nano Banana 2 Lite fallback (never spend AI Studio Prepay key on images)
   const defaultNbModels = [
+    'gemini-nano-banana-2.1',
     'gemini-3.1-flash-lite-image',
-    'gemini-2.5-flash-image',
     'gemini-3.1-flash-image',
   ];
   const nbModels = imageModel
     ? [imageModel, ...defaultNbModels.filter((m) => m !== imageModel)]
     : defaultNbModels;
-
-  const googleKey =
-    (typeof deps.resolveGoogleApiKey === 'function' ? deps.resolveGoogleApiKey() : '') ||
-    process.env.ADMIN_GOOGLE_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    '';
 
   const buildGeminiImagePayload = (includeRef) => {
     const parts = [];
@@ -155,11 +148,11 @@ export async function generateSceneImageNanoBanana({
   let modelUsed = 'nano-banana-2';
   let imageUsageMetadata = null;
 
-  // 1. Try Vertex AI Nano Banana models first (self-resolves token even if caller omitted deps.getVertexToken)
+  // 1. Vertex AI ONLY for Nano Banana 2.1 / Nano Banana 2 Lite (AI Studio key is reserved for Gemini 4 LLMs)
   try {
     const token = await resolveVertexTokenForImage(deps);
     if (token) {
-      const projectId = deps.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+      const projectId = deps.VERTEX_PROJECT_ID || process.env.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'zerolensai';
 
       for (const modelId of nbModels) {
         for (const useRef of referenceImageDataUri ? [true, false] : [false]) {
@@ -203,37 +196,8 @@ export async function generateSceneImageNanoBanana({
     console.warn('[NanoBanana2 Vertex token] error:', e?.message);
   }
 
-  // 2. Try Google AI Studio API Key with Nano Banana 2 models
-  if (!generatedBase64 && googleKey) {
-    for (const modelId of nbModels) {
-      for (const useRef of referenceImageDataUri ? [true, false] : [false]) {
-        try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${googleKey}`;
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(buildGeminiImagePayload(useRef)),
-            signal: AbortSignal.timeout(90000),
-          });
-          if (!res.ok) continue;
-          const data = await res.json();
-          const extracted = extractBase64FromGeminiResponse(data);
-          if (extracted?.base64) {
-            generatedBase64 = extracted.base64;
-            const isLite = modelId.includes('lite');
-            modelUsed = `${modelId} (${isLite ? 'nano-banana-2-lite' : 'nano-banana-2'})`;
-            break;
-          }
-        } catch (err) {
-          console.warn(`[NanoBanana2 API ${modelId}] attempt failed:`, err?.message);
-        }
-      }
-      if (generatedBase64) break;
-    }
-  }
-
   if (!generatedBase64) {
-    throw new Error(`Failed to generate scene image for ${assetId} with Gemini Nano Banana 2 image models.`);
+    throw new Error(`Failed to generate scene image for ${assetId} with Vertex AI Nano Banana image models.`);
   }
 
   const imageBuffer = Buffer.from(generatedBase64, 'base64');

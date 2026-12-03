@@ -738,9 +738,12 @@ export default function createRouter(deps) {
             const requestedSeed = Number.isFinite(Number(req.body.seed)) && Number(req.body.seed) > 0
                 ? Math.abs(Math.trunc(Number(req.body.seed)))
                 : null;
+            const requestedTempoWpm = Number.isFinite(Number(req.body.tempoWpm)) && Number(req.body.tempoWpm) > 0
+                ? Math.max(95, Math.min(190, Math.round(Number(req.body.tempoWpm))))
+                : null;
             const resolvedVoiceProfile = requestedVoiceKey ? resolveVoiceProfile(requestedVoiceKey) : null;
             const voiceContinuityDirective = (generateAudio && (resolvedVoiceProfile || requestedSeed))
-                ? ` [Google Voice & Seed Continuity Lock: prebuilt voice="${resolvedVoiceProfile?.geminiVoice || 'Kore'}"${requestedSeed ? `, seed=${requestedSeed}` : ''}. ${resolvedVoiceProfile?.directorNotes || ''} Maintain 100% identical speaker voice, vocal timbre, pitch, accent, and cadence across all clips.]`
+                ? ` [Google Voice, Tempo & Seed Continuity Lock: prebuilt voice="${resolvedVoiceProfile?.geminiVoice || 'Kore'}"${requestedTempoWpm ? `, tempo=${requestedTempoWpm} WPM` : ''}${requestedSeed ? `, seed=${requestedSeed}` : ''}. ${resolvedVoiceProfile?.directorNotes || ''} Maintain 100% identical speaker voice, vocal timbre, pitch register, speaking tempo/WPM, accent, and cadence across all clips and videos without drifting.]`
                 : '';
             if (typeof audio === 'string' && audio.trim()) {
                 console.log(`[OMNI-I2V] Skipping raw audio input part (unsupported by Vertex Interactions API); using Google Voice & Seed lock (voice=${resolvedVoiceProfile?.geminiVoice || requestedVoiceKey || 'default'}, seed=${requestedSeed || 'auto'}).`);
@@ -1209,152 +1212,7 @@ export default function createRouter(deps) {
                 )
             );
 
-            // Option B: Multi-Key Google AI Studio Fallback when Vertex AI fails (skip only on explicit policy violations)
-            if (!success && !isVertexPolicyViolation) {
-                const candidateKeys = [
-                    (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : null,
-                    process.env.ADMIN_GOOGLE_API_KEY,
-                    process.env.GOOGLE_API_KEY,
-                    process.env.VITE_GOOGLE_API_KEY,
-                    process.env.GEMINI_API_KEY
-                ].filter(k => k && typeof k === 'string' && (k.startsWith('AIza') || k.startsWith('AQ.')));
-
-                // Deduplicate keys
-                const uniqueKeys = [...new Set(candidateKeys)];
-
-                // Candidate models in preference order (Omni 1.2 first, legacy preview fallback)
-                const candidateModels = [...new Set([
-                    modelName,
-                    'gemini-omni-1.2-flash',
-                    'gemini-omni-flash-preview'
-                ])].filter(Boolean);
-
-                for (const studioKey of uniqueKeys) {
-                    if (success) break;
-                    for (const testModel of candidateModels) {
-                        if (success) break;
-                        try {
-                            const endpoint = `https://generativelanguage.googleapis.com/v1beta/interactions?key=${studioKey}`;
-                            const headers = { 'Content-Type': 'application/json' };
-
-                            const studioReqBody = {
-                                model: testModel,
-                                input: sdkInput,
-                                response_format: {
-                                    ...responseFormat,
-                                    delivery: "uri"
-                                },
-                                generation_config: generationConfig
-                            };
-
-                            console.log(`[OMNI-I2V] [AI Studio Fallback] Trying key [configured key] (model: ${testModel}) on ${endpoint}`);
-                            const restResponse = await fetch(endpoint, {
-                                method: 'POST',
-                                headers,
-                                body: JSON.stringify(studioReqBody)
-                            });
-
-                            const interactionResult = await restResponse.json();
-                            if (interactionResult.error) {
-                                const errMessage = interactionResult.error.message || JSON.stringify(interactionResult.error);
-                                console.warn(`[OMNI-I2V] [AI Studio Fallback] Key ${studioKey.substring(0, 10)} model ${testModel} failed: ${errMessage}`);
-                                // If model is not found, continue to next candidate model
-                                if (errMessage.includes('not found') || errMessage.includes('Did you mean')) {
-                                    lastOmniError = errMessage;
-                                    continue;
-                                }
-                                // If key is depleted, skip this key completely
-                                if (errMessage.includes('prepayment credits are depleted')) {
-                                    console.warn(`[OMNI-I2V] [AI Studio Fallback] Key has depleted credits, skipping AI Studio.`);
-                                    break;
-                                }
-                                lastOmniError = errMessage;
-                                if (errMessage.includes('content_blocked') || errMessage.includes('Responsible AI') || errMessage.includes('prohibited') || errMessage.includes('prominent individuals') || errMessage.includes('safety violations') || errMessage.includes('harmful content')) {
-                                    lastOmniError = errMessage;
-                                    break;
-                                }
-                                continue;
-                            }
-
-                            const steps = interactionResult.steps || [];
-                            let videoData = null;
-                            let videoUri = null;
-
-                            for (const step of steps) {
-                                if (step.type === 'model_output' && step.content) {
-                                    for (const content of step.content) {
-                                        if (content.type === 'video') {
-                                            if (content.data) {
-                                                videoData = content.data;
-                                            } else if (content.uri) {
-                                                videoUri = content.uri;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (!videoData && !videoUri) {
-                                console.warn(`[OMNI-I2V] [AI Studio Fallback] No video output returned with key ${studioKey.substring(0, 10)} model ${testModel}`);
-                                continue;
-                            }
-
-                            if (videoData) {
-                                videoBuffer = Buffer.from(videoData, 'base64');
-                                success = true;
-                                break;
-                            } else if (videoUri) {
-                                const match = videoUri.match(/\/files\/([^:/]+)/);
-                                const fileId = match ? match[1] : null;
-                                if (!fileId) continue;
-
-                                broadcastProgress(taskId, 2, 3, 'Processing video file (Omni Render)...');
-                                
-                                let fileActive = false;
-                                let pollAttempts = 0;
-                                const maxPollAttempts = 60;
-                                while (!fileActive && pollAttempts < maxPollAttempts) {
-                                    await new Promise(resolve => setTimeout(resolve, 5000));
-                                    pollAttempts++;
-                                    
-                                    const filePollUrl = `https://generativelanguage.googleapis.com/v1beta/files/${fileId}?key=${studioKey}`;
-                                    const pollResp = await fetch(filePollUrl);
-                                    if (!pollResp.ok) {
-                                        const pollErrText = await pollResp.text().catch(() => '');
-                                        console.warn(`[OMNI-I2V] File polling status error (${pollResp.status}): ${pollErrText.substring(0, 200)}`);
-                                        continue;
-                                    }
-                                    const fileInfo = await pollResp.json();
-                                    const stateName = fileInfo.state?.name || fileInfo.state;
-                                    console.log(`[OMNI-I2V] [API Key] [${taskId}] File ${fileId} state: ${stateName} (${pollAttempts * 5}s elapsed)`);
-                                    
-                                    if (stateName === 'ACTIVE') {
-                                        fileActive = true;
-                                    } else if (stateName === 'FAILED') {
-                                        break;
-                                    }
-                                    
-                                    if (pollAttempts % 2 === 0) {
-                                        broadcastProgress(taskId, 2, 3, `Rendering video... (${pollAttempts * 5}s)`);
-                                    }
-                                }
-
-                                if (!fileActive) continue;
-
-                                console.log(`[OMNI-I2V] Downloading URI: ${videoUri}`);
-                                const downloadUrl = videoUri.includes('?') ? `${videoUri}&key=${studioKey}` : `${videoUri}?key=${studioKey}`;
-                                const videoResp = await fetch(downloadUrl);
-                                if (!videoResp.ok) continue;
-                                videoBuffer = Buffer.from(await videoResp.arrayBuffer());
-                                success = true;
-                                break;
-                            }
-                        } catch (apiKeyErr) {
-                            console.warn(`[OMNI-I2V] [API Key ${studioKey.substring(0, 10)}] Failed: ${apiKeyErr.message}`);
-                        }
-                    }
-                }
-            }
+            // Strictly Vertex AI ONLY for Omni 1.2 Flash video generation (never spend Prepay AI Studio GEMINI_API_KEY on video).
 
             if (!success || !videoBuffer) {
                 const finalErrMsg = lastOmniError 

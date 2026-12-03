@@ -7,34 +7,35 @@ export const USD_TO_INR = 96;
 export const SHORTS_PER_REEL = 3;
 export const SHORTS_PER_SCENE_RECREATE = 1.2; // zeroedits_scene_regen (+20% extra margin)
 
-// Gemini 4 Argon, global endpoint, through 2026-11-30 (from Google). From 2026-12-01: $4.00 / $20.00.
-const ARGON_NEW_PRICE = Date.now() >= Date.parse("2026-12-01T00:00:00Z");
-const ARGON_INPUT_USD = ARGON_NEW_PRICE ? 4.0 : 2.0;
-const ARGON_OUTPUT_USD = ARGON_NEW_PRICE ? 20.0 : 10.0;
-
-/** USD per 1M tokens, matched against the model name. Mirrors server/config/pricing.json & vertexTokenPricing.js. */
+/** Official Google AI Studio USD per 1M tokens (verified Dec 2026: https://aistudio.google.com/docs/pricing). */
 const MODEL_RATES: Array<{ match: RegExp; input: number; cachedInput: number; output: number }> = [
-  { match: /argon/i, input: ARGON_INPUT_USD, cachedInput: ARGON_INPUT_USD * 0.05, output: ARGON_OUTPUT_USD },
-  { match: /hydrogen/i, input: 2.0, cachedInput: 0.2, output: 10.0 },
-  { match: /carbon/i, input: 1.5, cachedInput: 0.15, output: 7.5 },
-  { match: /neon/i, input: 1.25, cachedInput: 0.125, output: 6.0 },
+  { match: /carbon|argon/i, input: 4.0, cachedInput: 0.4, output: 20.0 },
+  { match: /neon/i, input: 3.0, cachedInput: 0.3, output: 15.0 },
+  { match: /hydrogen/i, input: 1.5, cachedInput: 0.15, output: 7.5 },
+  { match: /decision-1/i, input: 0.1, cachedInput: 0.01, output: 0.1 },
+  { match: /3\.8-flash-tts/i, input: 0.5, cachedInput: 0.05, output: 9.0 },
+  { match: /3\.8-flash|flash-latest/i, input: 0.75, cachedInput: 0.075, output: 3.75 },
+  { match: /3\.1-pro|pro-latest|3-pro-image/i, input: 2.0, cachedInput: 0.2, output: 12.0 },
+  { match: /3\.5-flash-lite|flash-lite-latest/i, input: 0.3, cachedInput: 0.03, output: 2.5 },
+  { match: /3\.1-flash-lite/i, input: 0.25, cachedInput: 0.025, output: 1.5 },
+  { match: /3-flash-preview/i, input: 0.5, cachedInput: 0.05, output: 3.0 },
   { match: /claude|sonnet/i, input: 3.0, cachedInput: 0.3, output: 15.0 },
   { match: /gpt-5\.4(?!-mini)/i, input: 2.5, cachedInput: 0.25, output: 10.0 },
   { match: /spark|muse|template/i, input: 0, cachedInput: 0, output: 0 },
-  { match: /flash|mini/i, input: 0.15, cachedInput: 0.0375, output: 0.6 },
 ];
-const DEFAULT_RATE = { input: 1.25, cachedInput: 0.125, output: 6.0 };
+const DEFAULT_RATE = { input: 2.45, cachedInput: 0.245, output: 12.25 };
 
 export function getRateForModel(modelOrEngine = "") {
-  return MODEL_RATES.find((r) => r.match.test(modelOrEngine)) || DEFAULT_RATE;
+  const clean = String(modelOrEngine || "").trim();
+  return MODEL_RATES.find((r) => r.match.test(clean)) || DEFAULT_RATE;
 }
 
 /**
- * Gemini TTS estimate (unverified): ~25 audio tokens per second of speech at $10 / 1M audio tokens,
- * plus text input at $0.50 / 1M. Edge TTS is free.
+ * Official Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`): Text input $0.50 / 1M, Audio output $9.00 / 1M (~25 audio tokens/s).
+ * Edge TTS is free.
  */
 const TTS_AUDIO_TOKENS_PER_SEC = 25;
-const TTS_AUDIO_USD_PER_MTOK = 10;
+const TTS_AUDIO_USD_PER_MTOK = 9.0;
 const TTS_TEXT_USD_PER_MTOK = 0.5;
 
 export interface ReelCostBreakdown {
@@ -124,16 +125,46 @@ export function estimateReelCost(message: {
 export const SHORTS_MARGIN = 1.7;
 export const MIN_REEL_SHORTS = 3;
 
-/** USD / 1M tokens by engine id (spark = free Meta engine; gemini = Very Smart hybrid Hydrogen + Neon + Carbon). */
+/**
+ * Official Google AI Studio USD / 1M tokens by dual-brain adapter id:
+ * - Hydrogen: $1.50 in / $7.50 out
+ * - Neon:     $3.00 in / $15.00 out
+ * - Carbon:   $4.00 in / $20.00 out
+ * Stage 1 (~35% of tokens) + Stage 2 (~65% of tokens, heavy TSX code) blended upfront rate:
+ */
 const ENGINE_RATES: Record<string, { input: number; output: number }> = {
   spark: { input: 0, output: 0 },
-  gemini: { input: 1.5, output: 7.5 }, // Very Smart: Hydrogen director + Neon/Carbon synthesis
-  hydrogen: { input: 2.0, output: 10.0 },
-  carbon: { input: 1.5, output: 7.5 },
-  neon: { input: 1.25, output: 6.0 },
-  codex: { input: 2.5, output: 10.0 }, // GPT-5.4
-  claude: { input: 3.0, output: 15.0 }, // Claude Sonnet 5
+  gemini: { input: 2.48, output: 12.38 }, // Hydrogen ($1.50/$7.50) -> Neon ($3.00/$15.00)
+  carbon_neon: { input: 3.35, output: 16.75 }, // Carbon ($4.00/$20.00) -> Neon ($3.00/$15.00)
+  hydrogen_carbon: { input: 3.13, output: 15.63 }, // Hydrogen ($1.50/$7.50) -> Carbon ($4.00/$20.00)
+  carbon: { input: 4.0, output: 20.0 }, // Carbon ($4.00/$20.00) -> Carbon ($4.00/$20.00)
+  neon: { input: 3.0, output: 15.0 }, // Neon ($3.00/$15.00) -> Neon ($3.00/$15.00)
+  hydrogen: { input: 2.48, output: 12.38 }, // Legacy alias -> Hydrogen + Neon
+  codex: { input: 2.5, output: 10.0 },
+  claude: { input: 3.0, output: 15.0 },
 };
+
+/** Expected tokens for a Z-Editor (Pipeline B talking-head auto-edit) run of `seconds`. */
+export function estimateAutoEditTokens(seconds: number) {
+  const safeSec = Math.max(5, Math.min(180, Number(seconds) || 30));
+  const heroOverlays = Math.max(2, Math.min(6, Math.ceil(safeSec / 12)));
+  return {
+    input: 6500 + heroOverlays * 2200,
+    output: 2600 + heroOverlays * 1400,
+  };
+}
+
+/** Up-front Shorts estimate for Z-Editor (Pipeline B) scaled by selected Gemini 4 adapter & video length; settled against real tokens on completion. */
+export function calcAutoEditUpfrontShorts(engine: string, videoSeconds: number): number {
+  const safeSeconds = Math.max(5, Math.min(180, Number(videoSeconds) || 30));
+  const rate = ENGINE_RATES[engine] || ENGINE_RATES.gemini;
+  const t = estimateAutoEditTokens(safeSeconds);
+  let usd = (t.input * rate.input + t.output * rate.output) / 1_000_000;
+  // Deepgram Nova-3 ASR ($0.0043/min) + FFmpeg/GPU compositing + R2 infra ($0.005 + $0.0002/s)
+  usd += safeSeconds * (0.0043 / 60) + 0.005 + safeSeconds * 0.0002;
+  const durationMinShorts = Math.max(MIN_REEL_SHORTS, Math.ceil(safeSeconds / 20) * 2);
+  return Math.max(durationMinShorts, Math.ceil(usd * USD_TO_INR * SHORTS_MARGIN));
+}
 
 /** Expected tokens for a reel of `seconds` (about 1 scene per 3.0 s on top of a fixed prompt). */
 export function estimateReelTokens(seconds: number) {
@@ -204,7 +235,13 @@ export function calcActualReelShortsFromTokens({
     modelHint: string
   ) => {
     if (!u) return 0;
-    const r = getRateForModel(`${modelHint} ${engine}`);
+    // Match exact per-stage model (e.g. gemini-4-hydrogen vs gemini-4-neon vs gemini-4-carbon) FIRST
+    // before falling back to adapter key so dual-brain pairs bill each stage at its own exact token rate!
+    const r = modelHint && MODEL_RATES.some((m) => m.match.test(modelHint))
+      ? getRateForModel(modelHint)
+      : ENGINE_RATES[engine]
+        ? { input: ENGINE_RATES[engine].input, cachedInput: ENGINE_RATES[engine].input * 0.1, output: ENGINE_RATES[engine].output }
+        : getRateForModel(engine);
     const prompt = Math.max(0, Number(u.promptTokens) || 0);
     const cached = Math.max(0, Math.min(prompt, Number(u.cachedTokens) || 0));
     const uncached = Math.max(0, prompt - cached);

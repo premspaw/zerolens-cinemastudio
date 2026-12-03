@@ -1,18 +1,32 @@
-import React from "react";
-import { ArrowRight, Check, Loader2, Plus, Sparkles, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ChevronUp,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  LayoutGrid,
+  Loader2,
+  Mic,
+  Pause,
+  Play,
+  Plus,
+  Settings2,
+  Sparkles,
+  X,
+} from "lucide-react";
 import Pip from "./Pip";
 import {
+  AUTO_EDIT_TEMPLATE_OPTIONS,
+  FORMAT_OPTIONS,
+  TIMING_OPTIONS,
   type AutoEditTemplateId,
   type EngineType,
   type FormatType,
   type TimingType,
-  type VoiceType,
   type VideoAspectRatio,
+  type VoiceType,
 } from "../types";
-import { ConsolePopovers } from "./console/ConsolePopovers";
-import { ConsoleModeSwitch } from "./console/ConsoleModeSwitch";
-import { ConsoleStorytellerBanner } from "./console/ConsoleStorytellerBanner";
-import { ConsoleToolbarPills } from "./console/ConsoleToolbarPills";
+import EditsSettingsSheet from "./console/EditsSettingsSheet";
 
 export interface StudioInputConsoleProps {
   inputPlaceholder?: string;
@@ -21,6 +35,7 @@ export interface StudioInputConsoleProps {
   hideTimingPill?: boolean;
   hideFormatPill?: boolean;
   hideEnginePill?: boolean;
+  hideVoicePill?: boolean;
   hideSfxPill?: boolean;
   hideScriptPill?: boolean;
   stackedToolbar?: boolean;
@@ -102,19 +117,12 @@ export default function StudioInputConsole({
   inputPlaceholder,
   alignRight = false,
   hideModeSwitch = false,
-  hideTimingPill = false,
-  hideFormatPill = false,
-  hideEnginePill = false,
-  hideSfxPill = false,
   hideScriptPill = false,
-  hideStorytellerBanner = false,
   hidePip = false,
   compactContainer = false,
   inputAccessory,
   leadingPills,
-  referencePillLabel,
-  composerAccessory,
-  activePopover,
+  referencePillLabel = "Style Ref",
   setActivePopover,
   studioMode,
   setStudioMode,
@@ -133,7 +141,7 @@ export default function StudioInputConsole({
   setVoice,
   voiceEnabled,
   setVoiceEnabled,
-  soundEffectsEnabled,
+  soundEffectsEnabled = true,
   setSoundEffectsEnabled,
   aspectRatio,
   setAspectRatio,
@@ -148,7 +156,6 @@ export default function StudioInputConsole({
   audioPreviewAudioRef,
   audioFileInputRef,
   referenceImageName,
-  referenceImageUrl,
   handleClearReferenceImage,
   handleReferenceImageFile,
   referenceImageInputRef,
@@ -171,434 +178,588 @@ export default function StudioInputConsole({
   isInternetEnabled,
   setIsInternetEnabled,
   onOpenTemplateHouse,
-  onOpenCapsuleLab,
 }: StudioInputConsoleProps) {
-  const consoleContainerRef = React.useRef<HTMLDivElement>(null);
-  const fallbackTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const settingsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const attachWrapRef = useRef<HTMLDivElement | null>(null);
+  const consoleContainerRef = useRef<HTMLDivElement | null>(null);
+  const fallbackTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const resolvedTextareaRef =
     (textareaRef as React.RefObject<HTMLTextAreaElement | null>) || fallbackTextareaRef;
+
+  useEffect(() => {
+    if (!attachOpen) return undefined;
+    const onOutside = (e: PointerEvent) => {
+      if (attachWrapRef.current && !attachWrapRef.current.contains(e.target as Node)) {
+        setAttachOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAttachOpen(false);
+    };
+    document.addEventListener("pointerdown", onOutside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onOutside);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [attachOpen]);
 
   const ensureVisibleAboveKeyboard = React.useCallback((el: HTMLElement | null) => {
     if (!el || typeof window === "undefined" || window.innerWidth >= 1024) return;
     const nudge = () => {
       try {
         el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
-      } catch {}
+      } catch {
+        // ignore scroll error
+      }
     };
     window.requestAnimationFrame(nudge);
     window.setTimeout(nudge, 220);
   }, []);
 
   const isBusy = Boolean(isGenerating || isGeneratingCode);
+  const isAutoEdit = studioMode === "autoEdit";
   const isSendDisabled =
     isBusy ||
     (audioVoiceoverName
-      ? studioMode === "create" && audioVoiceoverOverLimit
-      : studioMode === "autoEdit"
-      ? (!editVideoFileRef?.current && !editVideoName && !input.trim()) || editVideoDuration > 180.5
-      : !input.trim() && !editScript.trim() && !referenceImageName && !leadingPills && !inputAccessory);
+      ? !isAutoEdit && audioVoiceoverOverLimit
+      : isAutoEdit
+        ? (!editVideoFileRef?.current && !editVideoName && !input.trim()) ||
+          editVideoDuration > 180.5
+        : !input.trim() &&
+          !editScript.trim() &&
+          !referenceImageName &&
+          !leadingPills &&
+          !inputAccessory);
 
   const buttonLabel = isBusy
-    ? studioMode === "autoEdit"
-      ? "Editing..."
-      : "Generating..."
-    : studioMode === "autoEdit"
-    ? "Auto-Edit"
-    : "Generate";
+    ? isAutoEdit
+      ? "Editing…"
+      : "Working…"
+    : isAutoEdit
+      ? "Auto-Edit"
+      : "Generate";
+
+  const activeFormatObj =
+    FORMAT_OPTIONS.find((f) => f.id === format) || FORMAT_OPTIONS[0];
+  const activeAutoEditTpl =
+    AUTO_EDIT_TEMPLATE_OPTIONS.find((t) => t.id === autoEditTemplate) ||
+    AUTO_EDIT_TEMPLATE_OPTIONS[0];
+  const activeTimingObj =
+    TIMING_OPTIONS.find((t) => t.id === timing) || TIMING_OPTIONS[0];
+
+  const settingsSummaryLabel = isAutoEdit
+    ? `${activeAutoEditTpl?.shortLabel || activeAutoEditTpl?.label || "Auto"} · ${
+        cuttingPace.charAt(0).toUpperCase() + cuttingPace.slice(1)
+      } · ${aspectRatio}`
+    : `${activeFormatObj?.shortLabel || activeFormatObj?.label || "Auto"} · ${
+        audioVoiceoverName ? "Audio" : activeTimingObj?.label || timing
+      } · ${aspectRatio}`;
+
+  const hasChips = Boolean(
+    (!isAutoEdit && audioVoiceoverName) ||
+      (!isAutoEdit && referenceImageName) ||
+      (isAutoEdit && editVideoName) ||
+      editScript.trim()
+  );
 
   return (
     <div
       className={
         compactContainer
-          ? "shrink-0 mt-auto relative z-20 px-0 pt-0.5 pb-0 bg-transparent"
-          : "shrink-0 mt-auto relative z-20 px-2.5 sm:px-4 lg:px-6 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:pb-3 pt-1.5 lg:pt-2 bg-[#080A0F]/95 backdrop-blur-md border-t border-white/[0.06] overflow-visible"
+          ? "relative z-20 mt-auto shrink-0 bg-transparent px-0 pt-0.5 pb-0"
+          : "relative z-20 mt-auto shrink-0 border-t border-white/[0.08] bg-[#0B0C0E]/95 backdrop-blur-xl px-2.5 sm:px-5 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))]"
       }
     >
+      {/* Hidden native file inputs & audio preview element */}
+      <audio
+        ref={audioPreviewAudioRef as React.RefObject<HTMLAudioElement>}
+        src={audioVoiceoverUrl || undefined}
+        className="hidden"
+      />
+      <input
+        ref={audioFileInputRef as React.RefObject<HTMLInputElement>}
+        type="file"
+        accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.webm,.flac,.mp4,.mov,.m4v,.mkv"
+        className="hidden"
+        onChange={(e) => {
+          handleAudioVoiceoverFile(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={referenceImageInputRef as React.RefObject<HTMLInputElement>}
+        type="file"
+        accept="image/*,video/*,.png,.jpg,.jpeg,.webp,.mp4,.mov,.webm,.m4v"
+        className="hidden"
+        onChange={(e) => {
+          handleReferenceImageFile(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={editFileInputRef as React.RefObject<HTMLInputElement>}
+        type="file"
+        accept="video/*"
+        className="hidden"
+        onChange={(e) => {
+          handleEditVideoFile(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+
       <div
-        className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} ${
-          compactContainer ? "w-full max-w-[880px]" : "w-full max-w-[860px]"
-        }`}
+        ref={consoleContainerRef}
+        className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} w-full max-w-[780px] space-y-2`}
       >
-        <div ref={consoleContainerRef} className="relative">
-          {/* Popovers (Format, Engine, Timing, Voice) */}
-          <ConsolePopovers
-            anchorContainerRef={consoleContainerRef}
-            activePopover={activePopover}
-            setActivePopover={setActivePopover}
-            studioMode={studioMode}
-            autoEditTemplate={autoEditTemplate}
-            setAutoEditTemplate={setAutoEditTemplate}
-            engine={engine}
-            setEngine={setEngine}
-            format={format}
-            setFormat={setFormat}
-            timing={timing}
-            setTiming={setTiming}
-            voice={voice}
-            setVoice={setVoice}
-            voiceEnabled={voiceEnabled}
-            setVoiceEnabled={setVoiceEnabled}
-            onOpenTemplateHouse={onOpenTemplateHouse}
-          />
+        {/* Top Row: Compact Settings Pill + Mode Toggle + Templates */}
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button
+              ref={settingsBtnRef}
+              type="button"
+              onClick={() => {
+                setActivePopover(null);
+                setAttachOpen(false);
+                setSettingsOpen((prev) => !prev);
+              }}
+              aria-expanded={settingsOpen}
+              className={`inline-flex h-8 max-w-[60vw] sm:max-w-none items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-medium transition cursor-pointer ${
+                settingsOpen
+                  ? "border-[#D5FF40]/60 bg-[#D5FF40]/[0.12] text-white"
+                  : "border-white/[0.1] bg-[#131620] text-white/80 hover:border-[#D5FF40]/45 hover:text-white"
+              }`}
+            >
+              <Settings2 size={13} className="shrink-0 text-[#D5FF40]" />
+              <span className="truncate">{settingsSummaryLabel}</span>
+              <ChevronUp
+                size={12}
+                className={`shrink-0 text-white/50 transition-transform ${
+                  settingsOpen ? "rotate-180 text-[#D5FF40]" : ""
+                }`}
+              />
+            </button>
+            {leadingPills}
+          </div>
 
-          {/* Mode Switch + Z Editor Pace Selector above chat bar */}
-          {!hideModeSwitch && (
-            <ConsoleModeSwitch
-              studioMode={studioMode}
-              setStudioMode={setStudioMode}
-              onClearPopover={() => setActivePopover(null)}
-              cuttingPace={cuttingPace}
-              setCuttingPace={setCuttingPace}
-              onOpenTemplateHouse={onOpenTemplateHouse}
-              onOpenCapsuleLab={onOpenCapsuleLab}
-              selectedTemplateLabel={currentFormat?.shortLabel || currentFormat?.label}
-            />
-          )}
-
-          {/* 3D Beveled Obsidian Chat Box (matches Landing Quick Bar craft) */}
-          <div className="relative rounded-2xl border border-white/[0.15] border-b-white/[0.06] focus-within:border-[#D5FF40]/50 bg-gradient-to-b from-[#1B202C] via-[#12151E] to-[#0A0C12] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),inset_0_-2px_0_rgba(0,0,0,0.65),0_20px_54px_rgba(0,0,0,0.85),0_0_24px_rgba(213,255,64,0.08)] transition-colors overflow-hidden">
-            {/* Top specular glass rim */}
-            <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
-
-            {/* Optional Attached Voiceover Preview Strip */}
-            {studioMode === "create" && !hideStorytellerBanner && audioVoiceoverName && (
-              <div className="mb-1.5 px-1 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
-                <ConsoleStorytellerBanner
-                  inline
-                  studioMode={studioMode}
-                  format={format}
-                  audioVoiceoverName={audioVoiceoverName}
-                  audioVoiceoverUrl={audioVoiceoverUrl}
-                  audioVoiceoverDuration={audioVoiceoverDuration}
-                  audioVoiceoverPlaying={audioVoiceoverPlaying}
-                  toggleAudioVoiceoverPreview={toggleAudioVoiceoverPreview}
-                  handleClearAudioVoiceover={handleClearAudioVoiceover}
-                  audioFileInputRef={audioFileInputRef}
-                  audioPreviewAudioRef={audioPreviewAudioRef}
-                  referenceImageName={referenceImageName}
-                  referenceImageUrl={referenceImageUrl}
-                  handleClearReferenceImage={handleClearReferenceImage}
-                  referenceImageInputRef={referenceImageInputRef}
-                />
-              </div>
-            )}
-
-            {/* Collapsible Optional Script Drawer */}
-            {showEditScript && (
-              <div className="mb-2">
-                <div className="rounded-xl border border-dashed border-[#2A2E3D] bg-[#141722] p-2.5">
-                  <div className="flex items-center justify-between px-1 pb-1.5">
-                    <div className="mono text-[10px] uppercase tracking-widest text-[#C0C2B8] font-semibold">
-                      Pipeline B Script — AI matches speech to this
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveHeaderTab("script")}
-                        className="mono text-[10px] font-bold text-[#D5FF40] hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <Sparkles size={11} /> Browse Script Cards
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowEditScript(false)}
-                        title="Collapse script box"
-                        aria-label="Collapse script box"
-                        className="flex h-5 w-5 items-center justify-center rounded-md border border-white/10 bg-[#0E1017] text-[#C0C2B8] hover:border-[#D5FF40]/40 hover:text-white transition cursor-pointer"
-                      >
-                        <X size={11} />
-                      </button>
-                    </div>
-                  </div>
-                  <textarea
-                    value={editScript}
-                    onChange={(e) => setEditScript(e.target.value)}
-                    onFocus={(e) => {
-                      setActivePopover(null);
-                      ensureVisibleAboveKeyboard(consoleContainerRef.current || e.currentTarget);
-                    }}
-                    placeholder="Paste the script you spoke (optional). Pipeline B cuts pauses & filler words, keeping matching speech."
-                    rows={3}
-                    className="w-full resize-y bg-transparent outline-none border-none text-[15px] sm:text-[13px] leading-[1.45] text-white placeholder:text-[#C0C2B8]/60 min-h-[56px] max-h-[130px]"
-                  />
-                  {editScript.trim() && (
-                    <div className="flex justify-end pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setEditScript("")}
-                        className="mono text-[10px] text-[#C0C2B8] hover:text-[#D5FF40] font-semibold transition cursor-pointer"
-                      >
-                        Clear script
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Hard Upload Limit Warning Banners */}
-            {studioMode === "create" && audioVoiceoverOverLimit && (
-              <div className="mb-1.5 rounded-xl px-3 py-1.5 bg-rose-500/15 border border-rose-500/35 flex items-center justify-between gap-2 text-[11px] text-rose-200">
-                <span className="font-semibold">
-                  {audioVoiceoverDuration && audioVoiceoverDuration > 60.5
-                    ? `Uploaded audio is ${Math.round(audioVoiceoverDuration)}s — max limit is 60s.`
-                    : "Uploaded file exceeds 40 MB / 60s limit."}
-                </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!hideModeSwitch && (
+              <div
+                role="tablist"
+                aria-label="Edits studio mode"
+                className="inline-flex h-8 items-center rounded-xl border border-white/[0.09] bg-[#11131B] p-0.5"
+              >
                 <button
                   type="button"
-                  onClick={handleClearAudioVoiceover}
-                  className="shrink-0 px-2 py-0.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 mono text-[10px] font-bold transition cursor-pointer"
+                  role="tab"
+                  aria-selected={!isAutoEdit}
+                  onClick={() => {
+                    setStudioMode("create");
+                    setActivePopover(null);
+                  }}
+                  className={`h-full rounded-lg px-2.5 text-[11.5px] font-bold transition cursor-pointer whitespace-nowrap ${
+                    !isAutoEdit
+                      ? "bg-[#D5FF40] text-[#08090C]"
+                      : "text-slate-400 hover:text-white"
+                  }`}
                 >
-                  Remove
+                  Z Animator
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isAutoEdit}
+                  onClick={() => {
+                    setStudioMode("autoEdit");
+                    setActivePopover(null);
+                  }}
+                  className={`h-full rounded-lg px-2.5 text-[11.5px] font-bold transition cursor-pointer whitespace-nowrap ${
+                    isAutoEdit
+                      ? "bg-[#D5FF40] text-[#08090C]"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Z Editor
                 </button>
               </div>
             )}
 
-            {studioMode === "autoEdit" && editVideoDuration > 180.5 && (
-              <div className="mb-1.5 rounded-xl px-3 py-1.5 bg-rose-500/15 border border-rose-500/35 flex items-center justify-between gap-2 text-[11px] text-rose-200">
-                <span className="font-semibold">
-                  Uploaded video is {Math.round(editVideoDuration)}s — max raw input is 3 minutes (180s).
+            {!isAutoEdit && onOpenTemplateHouse && (
+              <button
+                type="button"
+                onClick={onOpenTemplateHouse}
+                title="Browse Template House"
+                className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/[0.09] bg-[#131620] px-2.5 text-[11.5px] font-semibold text-white/80 hover:border-[#D5FF40]/45 hover:text-white transition cursor-pointer"
+              >
+                <LayoutGrid size={12} className="text-[#D5FF40]" />
+                <span>Templates</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Upload Limit Warnings */}
+        {!isAutoEdit && audioVoiceoverOverLimit && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-1.5 text-[11.5px] text-rose-200">
+            <span className="font-semibold">
+              {audioVoiceoverDuration && audioVoiceoverDuration > 60.5
+                ? `Uploaded audio is ${Math.round(audioVoiceoverDuration)}s — max limit is 60s.`
+                : "Uploaded file exceeds 40 MB / 60s limit."}
+            </span>
+            <button
+              type="button"
+              onClick={handleClearAudioVoiceover}
+              className="shrink-0 rounded-full bg-rose-500/25 px-2.5 py-0.5 text-[11px] font-bold text-rose-100 hover:bg-rose-500/40 cursor-pointer"
+            >
+              Remove
+            </button>
+          </div>
+        )}
+
+        {isAutoEdit && editVideoDuration > 180.5 && (
+          <div className="rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-1.5 text-[11.5px] font-semibold text-rose-200">
+            Uploaded video is {Math.round(editVideoDuration)}s — max raw input is 3 minutes (180s).
+          </div>
+        )}
+
+        {/* Collapsible Script Drawer */}
+        {showEditScript && (
+          <div className="rounded-xl border border-white/[0.1] bg-[#121520] p-2.5">
+            <div className="flex items-center justify-between px-1 pb-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {isAutoEdit
+                  ? "Running Script — AI aligns cuts to speech"
+                  : "Exact Voiceover Script (Optional)"}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveHeaderTab("script")}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#D5FF40] hover:underline cursor-pointer"
+                >
+                  <Sparkles size={11} />
+                  <span>Script Cards</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEditScript(false)}
+                  aria-label="Close script box"
+                  className="grid h-6 w-6 place-items-center rounded-md border border-white/10 bg-[#0B0D14] text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            </div>
+            <textarea
+              value={editScript}
+              onChange={(e) => setEditScript(e.target.value)}
+              onFocus={(e) => {
+                setSettingsOpen(false);
+                ensureVisibleAboveKeyboard(consoleContainerRef.current || e.currentTarget);
+              }}
+              placeholder={
+                isAutoEdit
+                  ? "Paste the script you spoke (optional). Z Editor removes pauses & filler words cleanly."
+                  : "Paste your exact voiceover script for direct, faster generation…"
+              }
+              rows={3}
+              className="w-full resize-y bg-transparent text-[13.5px] leading-[1.45] text-white placeholder:text-slate-500 outline-none min-h-[56px] max-h-[130px]"
+            />
+            {editScript.trim() && (
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditScript("")}
+                  className="text-[11px] font-semibold text-slate-400 hover:text-[#D5FF40] cursor-pointer"
+                >
+                  Clear script
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Attached File Chips */}
+        {hasChips && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!isAutoEdit && audioVoiceoverName && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/10 px-2.5 py-1 text-[12px] text-sky-100">
+                <button
+                  type="button"
+                  onClick={toggleAudioVoiceoverPreview}
+                  aria-label={audioVoiceoverPlaying ? "Pause audio" : "Play audio"}
+                  className="grid h-5 w-5 place-items-center rounded-md bg-sky-400/20 text-sky-200 hover:bg-sky-400/30 cursor-pointer"
+                >
+                  {audioVoiceoverPlaying ? <Pause size={10} /> : <Play size={10} />}
+                </button>
+                <span className="max-w-[160px] truncate font-medium">
+                  {audioVoiceoverName}
                 </span>
+                {audioVoiceoverDuration > 0 && (
+                  <span className="font-mono text-[11px] text-sky-300/80">
+                    {Math.round(audioVoiceoverDuration)}s
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleClearAudioVoiceover}
+                  aria-label="Remove audio"
+                  className="ml-0.5 text-sky-200/70 hover:text-white cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
               </div>
             )}
 
-            {/* MAIN 2-COLUMN COMPOSER: Left (Prompt Input on Top + Scrollable Pills Underneath) | Right (Big 3D Generate Button) */}
-            <div className="flex items-stretch gap-2">
-              {/* LEFT COLUMN */}
-              <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
-                {/* Top Row: Clean Prompt Input (+ inline Plus upload trigger in ZeroEdits) */}
-                <div className="flex min-h-[44px] sm:min-h-[46px] items-center gap-2 rounded-xl border border-white/[0.09] bg-black/40 px-2.5 py-1.5 transition focus-within:border-[#D5FF40]/45">
-                  {!hideModeSwitch && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActivePopover(null);
-                        if (studioMode === "autoEdit") {
-                          editFileInputRef?.current?.click();
-                        } else {
-                          audioFileInputRef?.current?.click();
-                        }
-                      }}
-                      title={
-                        studioMode === "autoEdit"
-                          ? editVideoName
-                            ? `Uploaded video: ${editVideoName} (Click to replace)`
-                            : "Upload raw talking video"
-                          : audioVoiceoverName
-                          ? `Uploaded audio: ${audioVoiceoverName} (Click to replace)`
-                          : "Upload audio voiceover (max 60s)"
-                      }
-                      aria-label={
-                        studioMode === "autoEdit" ? "Upload talking video" : "Upload audio"
-                      }
-                      className={`shrink-0 inline-flex items-center justify-center gap-1 rounded-lg border transition active:scale-95 cursor-pointer ${
-                        studioMode === "autoEdit" && editVideoName
-                          ? "h-7 px-2 border-emerald-400/55 bg-emerald-500/20 text-emerald-200 font-mono text-[10px] font-bold"
-                          : studioMode === "create" && audioVoiceoverName
-                          ? "h-7 px-2 border-sky-400/55 bg-sky-500/20 text-sky-200 font-mono text-[10px] font-bold"
-                          : "size-7 border-white/[0.14] bg-[#171C28] text-[#D5FF40] hover:border-[#D5FF40]/60 hover:bg-[#1E2535]"
-                      }`}
-                    >
-                      {studioMode === "autoEdit" && editVideoName ? (
-                        <>
-                          <Check size={12} className="text-emerald-300 shrink-0" />
-                          <span>
-                            {editVideoDuration ? `${Math.round(editVideoDuration)}s` : "Video"}
-                          </span>
-                        </>
-                      ) : studioMode === "create" && audioVoiceoverName ? (
-                        <>
-                          <Check size={12} className="text-sky-300 shrink-0" />
-                          <span>
-                            {audioVoiceoverDuration ? `${Math.round(audioVoiceoverDuration)}s` : "Audio"}
-                          </span>
-                        </>
-                      ) : (
-                        <Plus size={15} strokeWidth={2.5} />
-                      )}
-                    </button>
-                  )}
-
-                  {!hidePip && (
-                    <div
-                      className="shrink-0"
-                      title={
-                        isBusy
-                          ? "Zee is crafting your custom script & video..."
-                          : input.trim().length > 0
-                          ? "Zee is listening to your instruction..."
-                          : "Hey, I’m Zee! Tell me your idea!"
-                      }
-                    >
-                      <Pip
-                        mood={
-                          isBusy
-                            ? "writing"
-                            : input.trim().length > 0
-                            ? "listening"
-                            : "idle"
-                        }
-                        size={24}
-                        interactive={true}
-                      />
-                    </div>
-                  )}
-
-                  {inputAccessory}
-
-                  <textarea
-                    ref={resolvedTextareaRef as React.RefObject<HTMLTextAreaElement>}
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onFocus={(e) => {
-                      setActivePopover(null);
-                      ensureVisibleAboveKeyboard(consoleContainerRef.current || e.currentTarget);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSend();
-                      }
-                      if (e.key === "Escape") {
-                        setActivePopover(null);
-                      }
-                    }}
-                    onInput={(e) => {
-                      const target = e.currentTarget;
-                      target.style.height = "auto";
-                      target.style.height = `${Math.min(target.scrollHeight, 92)}px`;
-                    }}
-                    placeholder={
-                      inputPlaceholder ||
-                      (audioVoiceoverName
-                        ? "Add optional style or story prompt..."
-                        : studioMode === "autoEdit"
-                        ? "Add custom edit instructions (optional)..."
-                        : format === "auto"
-                        ? "Describe your video idea or paste dialogue..."
-                        : `Describe your ${currentFormat?.shortLabel || currentFormat?.label || "video"} idea...`)
-                    }
-                    rows={1}
-                    enterKeyHint="send"
-                    className="w-full min-w-0 flex-1 resize-none bg-transparent outline-none border-none text-[15px] sm:text-[13.5px] leading-[1.4] text-white placeholder:text-white/40 min-h-[26px] max-h-[92px] py-0.5 font-sans select-text"
-                  />
-
-                  {input.trim().length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInput("");
-                        if (resolvedTextareaRef.current) {
-                          resolvedTextareaRef.current.style.height = "auto";
-                        }
-                        if (typeof window !== "undefined" && window.innerWidth >= 768) {
-                          resolvedTextareaRef.current?.focus();
-                        }
-                      }}
-                      title="Clear input"
-                      className="shrink-0 p-1 rounded-full text-white/55 hover:text-white hover:bg-white/10 transition active:scale-95 cursor-pointer"
-                    >
-                      <X size={13} />
-                    </button>
-                  )}
-                </div>
-
-                {/* Bottom Row: Horizontally Scrollable Pills Strip Underneath */}
-                <div className="relative min-w-0">
-                  <div
-                    onWheel={(e) => {
-                      if (
-                        Math.abs(e.deltaY) > Math.abs(e.deltaX) &&
-                        e.currentTarget.scrollWidth > e.currentTarget.clientWidth
-                      ) {
-                        e.currentTarget.scrollLeft += e.deltaY;
-                      }
-                    }}
-                    className="min-w-0 w-full overflow-x-auto no-scrollbar scroll-smooth touch-pan-x pr-3"
-                  >
-                    <ConsoleToolbarPills
-                      hideTimingPill={hideTimingPill}
-                      hideFormatPill={hideFormatPill}
-                      hideEnginePill={hideEnginePill}
-                      hideSfxPill={hideSfxPill}
-                      hideScriptPill={hideScriptPill}
-                      solidPills={true}
-                      noToolbarScroll={true}
-                      leadingPills={leadingPills}
-                      referencePillLabel={referencePillLabel}
-                      composerAccessory={composerAccessory}
-                      studioMode={studioMode}
-                      activePopover={activePopover}
-                      setActivePopover={setActivePopover}
-                      engine={engine}
-                      format={format}
-                      autoEditTemplate={autoEditTemplate}
-                      currentFormat={currentFormat}
-                      aspectRatio={aspectRatio}
-                      setAspectRatio={setAspectRatio}
-                      audioVoiceoverName={audioVoiceoverName}
-                      audioVoiceoverDuration={audioVoiceoverDuration}
-                      timing={timing}
-                      voice={voice}
-                      voiceEnabled={voiceEnabled}
-                      soundEffectsEnabled={soundEffectsEnabled}
-                      setSoundEffectsEnabled={setSoundEffectsEnabled}
-                      isInternetEnabled={isInternetEnabled}
-                      setIsInternetEnabled={setIsInternetEnabled}
-                      audioFileInputRef={audioFileInputRef}
-                      handleAudioVoiceoverFile={handleAudioVoiceoverFile}
-                      handleClearAudioVoiceover={handleClearAudioVoiceover}
-                      showInlineAudioClear={hideStorytellerBanner}
-                      referenceImageName={referenceImageName}
-                      referenceImageInputRef={referenceImageInputRef}
-                      handleReferenceImageFile={handleReferenceImageFile}
-                      handleClearReferenceImage={handleClearReferenceImage}
-                      editFileInputRef={editFileInputRef}
-                      editVideoName={editVideoName}
-                      editVideoDuration={editVideoDuration}
-                      handleEditVideoFile={handleEditVideoFile}
-                      showEditScript={showEditScript}
-                      setShowEditScript={setShowEditScript}
-                      editScript={editScript}
-                      onOpenTemplateHouse={onOpenTemplateHouse}
-                    />
-                  </div>
-                  {/* Subtle right-edge fade hinting horizontal scroll when pills overflow */}
-                  <div className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-[#0E1119] to-transparent" />
-                </div>
+            {!isAutoEdit && referenceImageName && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-400/35 bg-fuchsia-500/10 px-2.5 py-1 text-[12px] text-fuchsia-100">
+                <ImageIcon size={12} className="shrink-0 text-fuchsia-300" />
+                <span className="max-w-[160px] truncate font-medium">
+                  {referenceImageName}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearReferenceImage}
+                  aria-label="Remove style reference"
+                  className="ml-0.5 text-fuchsia-200/70 hover:text-white cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
               </div>
+            )}
 
-              {/* RIGHT COLUMN: Full-Inner-Height Rectangular 3D Beveled Generate Button */}
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={isSendDisabled}
-                aria-label={buttonLabel}
-                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
-                className="group relative inline-flex self-stretch min-w-[106px] sm:min-w-[152px] shrink-0 items-center justify-center gap-1.5 sm:gap-2 overflow-hidden rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#EBFF80] via-[#D5FF40] to-[#98C90E] px-3.5 sm:px-5 text-[12.5px] sm:text-[14.5px] font-extrabold tracking-[-0.015em] text-[#07090B] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.78),0_4px_0_#5D7D05,0_12px_30px_rgba(213,255,64,0.38)] transition-all duration-150 hover:brightness-105 hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.85),0_4px_0_#5D7D05,0_16px_38px_rgba(213,255,64,0.52)] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_2px_0_#5D7D05,0_6px_16px_rgba(213,255,64,0.28)] disabled:opacity-40 disabled:shadow-none disabled:hover:brightness-100 disabled:active:translate-y-0 cursor-pointer disabled:cursor-not-allowed"
-              >
-                {/* Subtle metallic sheen sweep */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/45 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[340%]"
-                />
-                {isBusy ? (
-                  <Loader2 className="relative z-10 size-4 shrink-0 animate-spin text-[#07090B]" strokeWidth={2.5} />
-                ) : (
-                  <Sparkles className="relative z-10 size-4 shrink-0 text-[#07090B]" strokeWidth={2.4} />
+            {isAutoEdit && editVideoName && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1 text-[12px] text-emerald-100">
+                <Film size={12} className="shrink-0 text-emerald-300" />
+                <span className="max-w-[180px] truncate font-medium">{editVideoName}</span>
+                {editVideoDuration > 0 && (
+                  <span className="font-mono text-[11px] text-emerald-300/80">
+                    {Math.round(editVideoDuration)}s
+                  </span>
                 )}
-                <span className="relative z-10 whitespace-nowrap">{buttonLabel}</span>
-                {!isBusy && (
-                  <ArrowRight
-                    className="relative z-10 hidden sm:block size-4 shrink-0 transition-transform duration-150 group-hover:translate-x-1"
-                    strokeWidth={2.5}
-                  />
-                )}
-              </button>
-            </div>
+              </div>
+            )}
+
+            {editScript.trim() && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5FF40]/35 bg-[#D5FF40]/10 px-2.5 py-1 text-[12px] text-[#EFFFAA]">
+                <FileText size={12} className="shrink-0 text-[#D5FF40]" />
+                <button
+                  type="button"
+                  onClick={() => setShowEditScript((prev) => !prev)}
+                  className="font-medium hover:underline cursor-pointer"
+                >
+                  Script attached
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditScript("")}
+                  aria-label="Clear script"
+                  className="ml-0.5 text-[#D5FF40]/70 hover:text-white cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )}
           </div>
+        )}
+
+        {/* Elevated Lime-Bordered Prompt Dock (matching AI Video Studio Composer) */}
+        <div className="relative flex items-end gap-2 rounded-2xl border border-[#D5FF40]/35 bg-gradient-to-b from-[#1A1E2B] via-[#131620] to-[#0E1017] p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_48px_rgba(0,0,0,0.75),0_0_24px_rgba(213,255,64,0.07)] focus-within:border-[#D5FF40]/65 transition-colors">
+          {/* + Attach Drop-up Trigger */}
+          <div ref={attachWrapRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(false);
+                setAttachOpen((prev) => !prev);
+              }}
+              aria-expanded={attachOpen}
+              aria-label="Attach media or script"
+              className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-semibold transition cursor-pointer ${
+                attachOpen
+                  ? "border-[#D5FF40]/60 bg-[#D5FF40]/15 text-[#D5FF40]"
+                  : "border-white/[0.12] bg-[#161926] text-white/85 hover:border-[#D5FF40]/45 hover:text-white"
+              }`}
+            >
+              <Plus size={14} className="stroke-[2.5] text-[#D5FF40]" />
+              <span className="hidden sm:inline">Attach</span>
+            </button>
+
+            {attachOpen && (
+              <div
+                role="menu"
+                className="absolute bottom-full left-0 mb-2.5 z-[95] w-60 rounded-2xl border border-[#2E3448] bg-[#141824] p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.92)] space-y-0.5"
+              >
+                <div className="px-2.5 py-1 font-mono text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                  {isAutoEdit ? "Attach for Z Editor" : "Attach Media or Script"}
+                </div>
+
+                {isAutoEdit ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      editFileInputRef.current?.click();
+                    }}
+                    className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] font-medium text-white/85 hover:bg-white/[0.06] hover:text-white cursor-pointer"
+                  >
+                    <Film size={15} className="shrink-0 text-[#D5FF40]" />
+                    <span>{editVideoName ? "Replace talking video" : "Raw talking video"}</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachOpen(false);
+                        audioFileInputRef.current?.click();
+                      }}
+                      className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] font-medium text-white/85 hover:bg-white/[0.06] hover:text-white cursor-pointer"
+                    >
+                      <Mic size={15} className="shrink-0 text-[#D5FF40]" />
+                      <span>Voiceover / Audio</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachOpen(false);
+                        referenceImageInputRef.current?.click();
+                      }}
+                      className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] font-medium text-white/85 hover:bg-white/[0.06] hover:text-white cursor-pointer"
+                    >
+                      <ImageIcon size={15} className="shrink-0 text-[#D5FF40]" />
+                      <span>{referencePillLabel} (img / video)</span>
+                    </button>
+                  </>
+                )}
+
+                {!hideScriptPill && (
+                  <>
+                    <div className="my-1 h-px bg-white/[0.08]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachOpen(false);
+                        setShowEditScript((prev) => !prev);
+                      }}
+                      className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] font-medium text-white/85 hover:bg-white/[0.06] hover:text-white cursor-pointer"
+                    >
+                      <FileText size={15} className="shrink-0 text-[#D5FF40]" />
+                      <span>{showEditScript ? "Hide script box" : "Paste / Edit script"}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {!hidePip && (
+            <div className="hidden sm:flex shrink-0 self-center pb-1">
+              <Pip
+                mood={isBusy ? "writing" : input.trim().length > 0 ? "listening" : "idle"}
+                size={22}
+                interactive={true}
+              />
+            </div>
+          )}
+
+          {inputAccessory}
+
+          {/* Taller Prompt Textarea */}
+          <textarea
+            ref={resolvedTextareaRef as React.RefObject<HTMLTextAreaElement>}
+            rows={2}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onFocus={(e) => {
+              setSettingsOpen(false);
+              setAttachOpen(false);
+              ensureVisibleAboveKeyboard(consoleContainerRef.current || e.currentTarget);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                if (!isSendDisabled) handleSend();
+              }
+              if (e.key === "Escape") {
+                setSettingsOpen(false);
+                setAttachOpen(false);
+              }
+            }}
+            onInput={(e) => {
+              const target = e.currentTarget;
+              target.style.height = "auto";
+              target.style.height = `${Math.min(Math.max(target.scrollHeight, 54), 132)}px`;
+            }}
+            placeholder={
+              inputPlaceholder ||
+              (audioVoiceoverName
+                ? "Add optional style or story prompt…"
+                : isAutoEdit
+                  ? "Add custom edit instructions (or attach raw talking video)…"
+                  : format === "auto"
+                    ? "Describe your video idea or paste dialogue…"
+                    : `Describe your ${currentFormat?.shortLabel || currentFormat?.label || "video"} idea…`)
+            }
+            enterKeyHint="send"
+            className="no-scrollbar max-h-[132px] min-h-[54px] sm:min-h-[58px] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.5 text-[16px] sm:text-[14px] leading-[1.45] text-white placeholder-[#C0C2B8]/60 select-text touch-manipulation focus:outline-none"
+          />
+
+          {/* Tactile 3D Generate / Auto-Edit CTA Button (taller & narrower) */}
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={isSendDisabled}
+            aria-label={buttonLabel}
+            className="flex h-12 sm:h-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-[#F0FF9E]/75 bg-gradient-to-b from-[#EBFF80] via-[#D5FF40] to-[#98C90E] px-3 sm:px-3.5 text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_3px_0_#5D7D05,0_10px_24px_rgba(213,255,64,0.34)] transition-all hover:brightness-105 active:translate-y-[2px] active:shadow-[0_1px_0_#5D7D05] cursor-pointer touch-manipulation disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            {isBusy ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <span className="text-[12px] font-black leading-none tracking-tight whitespace-nowrap">
+                {buttonLabel}
+              </span>
+            )}
+          </button>
         </div>
       </div>
+
+      {/* Unified Settings Drop-Up Sheet */}
+      <EditsSettingsSheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        anchorRef={settingsBtnRef}
+        busy={isBusy}
+        studioMode={studioMode}
+        format={format}
+        setFormat={setFormat}
+        autoEditTemplate={autoEditTemplate}
+        setAutoEditTemplate={setAutoEditTemplate}
+        cuttingPace={cuttingPace}
+        setCuttingPace={setCuttingPace}
+        engine={engine}
+        setEngine={setEngine}
+        timing={timing}
+        setTiming={setTiming}
+        aspectRatio={aspectRatio}
+        setAspectRatio={setAspectRatio}
+        voice={voice}
+        setVoice={setVoice}
+        voiceEnabled={voiceEnabled}
+        setVoiceEnabled={setVoiceEnabled}
+        soundEffectsEnabled={soundEffectsEnabled}
+        setSoundEffectsEnabled={setSoundEffectsEnabled}
+        isInternetEnabled={isInternetEnabled}
+        setIsInternetEnabled={setIsInternetEnabled}
+        hasUploadedAudio={Boolean(audioVoiceoverName)}
+        onOpenTemplateHouse={onOpenTemplateHouse}
+      />
     </div>
   );
 }

@@ -1013,18 +1013,11 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
               </div>
             )}
 
-            {/* Center Chat View — premium editable-canvas backdrop: faint grid + warm lime glow behind the chat bar */}
+            {/* Center Chat View — clean solid dark background */}
             <main
               className={`${
                 mobileEditTab === "preview" ? "hidden lg:flex" : "flex"
-              } flex-[1_1_0%] flex-col min-w-0 min-h-0 h-full relative overflow-hidden`}
-              style={{
-                backgroundImage:
-                  "radial-gradient(ellipse 60% 260px at 50% 100%, rgba(200,241,53,0.06) 0%, transparent 72%), radial-gradient(circle, rgba(255,255,255,0.03) 1px, transparent 1px)",
-                backgroundSize: "100% 260px, 24px 24px",
-                backgroundPosition: "50% 100%, 0 0",
-                backgroundRepeat: "no-repeat, repeat",
-              }}
+              } flex-[1_1_0%] flex-col min-w-0 min-h-0 h-full relative overflow-hidden bg-[#0B0C0E]`}
             >
               {/* Compact Floating Sturdy 3D Mobile Preview Button (zero vertical header waste) */}
               <button

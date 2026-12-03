@@ -23,7 +23,13 @@ import {
   buildWordDrivenCutEdl,
   tightenEdlInternalPausesAndFillers,
 } from './media/wordTranscriber.js';
-import { mergeTokenUsages, calculateVertexShortsCost, Z_STUDIO_MARGIN_MULTIPLIER } from '../lib/vertexTokenPricing.js';
+import {
+  mergeTokenUsages,
+  calculateVertexShortsCost,
+  calculateMultiStageVertexShortsCost,
+  Z_STUDIO_MARGIN_MULTIPLIER,
+} from '../lib/vertexTokenPricing.js';
+import { selectSmartGeminiModels } from '../routes/edits/shared/llm.js';
 import { buildVisualSegmentsFromManifest } from './brain/visualSegmentPlanner.js';
 
 export async function executePipelineBRun({
@@ -117,8 +123,11 @@ export async function executePipelineBRun({
     logEvent('RETAKE_CANDIDATES_DETECTED', { count: retakeCandidates.length });
   }
 
-  // Stage 2: Video Analysis & EDL Planning (VIDEO_DIRECTOR_MODEL = gemini-4-neon -> PRIMARY_MODEL = gemini-4-hydrogen)
-  const resolvedDirectorModel = modelOverride || (String(engine || '').toLowerCase() === 'hydrogen' ? (process.env.PRIMARY_MODEL || 'gemini-4-hydrogen') : (process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon'));
+  // Stage 2: Video Analysis & EDL Planning (Dual-Brain Gemini 4 Adapter: Hydrogen / Carbon / Neon)
+  const resolvedDirectorModel =
+    modelOverride ||
+    selectSmartGeminiModels({ role: 'wonder', engine: engine || 'gemini', hasMultimodalMedia: true })[0] ||
+    'gemini-4-hydrogen';
   onProgress('ARGON_ANALYZING', 40);
   logEvent('ARGON_DISPATCHED', { model: resolvedDirectorModel, engine: engine || 'default', rawDuration: probe.duration, cloudVideoUrl, asrWords: rawWords.length, retakeCandidates: retakeCandidates.length });
   const manifest = await analyzeVideoWithArgon({
@@ -365,13 +374,20 @@ export async function executePipelineBRun({
     } catch {}
   }
 
-  // Stage 8: Final Packaging, Token Accounting & +70% Margin Shorts Calculation (+50% base + 20% extra for Z Editor)
+  // Stage 8: Final Packaging, Per-Stage Official Google Token Accounting & +70% Margin Shorts Calculation
   const hydrogenTokenEntries = logEntries.filter((l) => l.event === 'HYDROGEN_TOKEN_USAGE').map((l) => l.meta);
   const tokenUsage = mergeTokenUsages([manifest?.tokenUsage, ...hydrogenTokenEntries]);
-  const costBreakdown = calculateVertexShortsCost({
-    model: manifest?.modelUsed || 'gemini-4-argon',
-    inputTokens: tokenUsage.inputTokens,
-    outputTokens: tokenUsage.outputTokens,
+  const stageCostInputs = [
+    ...(manifest?.tokenUsage
+      ? [{ model: manifest?.modelUsed || resolvedDirectorModel, ...manifest.tokenUsage }]
+      : []),
+    ...hydrogenTokenEntries.map((entry) => ({
+      model: entry?.model || selectSmartGeminiModels({ role: 'coder', engine: engine || 'gemini' })[0] || CODER_MODEL,
+      ...entry,
+    })),
+  ];
+  const costBreakdown = calculateMultiStageVertexShortsCost({
+    stages: stageCostInputs,
     asrSeconds: Number(probe?.duration) || 0,
     asrProvider: asr?.source === 'whisper' ? 'whisper' : 'deepgram',
     infraSeconds: Number(probe?.duration) || 0,
@@ -379,8 +395,10 @@ export async function executePipelineBRun({
     minShorts: 2,
   });
 
+  editPlan.modelUsed = costBreakdown.model;
   editPlan.tokenUsage = {
     promptTokens: tokenUsage.inputTokens,
+    cachedTokens: tokenUsage.cachedTokens || 0,
     completionTokens: tokenUsage.outputTokens,
     totalTokens: tokenUsage.totalTokens,
     estimated: tokenUsage.estimated,

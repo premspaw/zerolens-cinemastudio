@@ -38,8 +38,16 @@ I. CORE CREATIVE PHILOSOPHY — VISUAL STORYTELLING, NOT SLIDESHOWS
      • In every beat, list the active character IDs in \`castIds[]\` so identity stays consistent across cuts while poses, actions, framing, and props evolve on EVERY beat.
    - **TEMPLATE PALETTE RESPECT**:
      • Keep the selected template's authentic stage/palette intact (e.g., \`stickman\` uses warm parchment \`#E4DFD3\`, \`paperCard\` uses \`#F5F1E8\`, \`vox\` uses \`#F4EFE4\`, \`kurzgesagt\` uses \`#0B1026\`). Only use dark atmospheric \`fable_cutout_story\` presets (\`"morning_pastoral"\`, \`"night_tragedy"\`, \`"stormy_maritime"\`, \`"feudal_noir"\`, \`"dusk_betrayal"\`, \`"dawn_redemption"\`) when \`format\` is \`"fable_cutout_story"\` or a dark storybook style!
-   - **CAMERA FRAMING VARIETY (\`cameraFraming\`)**:
-     • Cycle shot framing intentionally across consecutive beats: **\`"Wide"\`** (establishing world + scale) → **\`"Medium Action"\`** (character gesture, prop exchange, confrontation) → **\`"Mood Cut"\`** (dramatic close-up, reaction, symbolic detail). Never repeat the exact same static framing across 3 beats in a row.
+   - **CAMERA FRAMING & SHOT ARCHETYPE VARIETY (\`cameraFraming\` + \`layout\`) — ZERO REPEATED FRAMES**:
+     • Cycle shot framing intentionally across consecutive beats: **\`"Wide"\`** (establishing world + scale) → **\`"Medium Action"\`** (character gesture, prop exchange, confrontation) → **\`"Mood Cut"\`** (dramatic close-up, reaction, symbolic detail). Never repeat the exact same static framing across consecutive beats.
+     • Assign EVERY beat a distinct visual composition archetype in \`layout\` chosen from:
+       - \`"establishing-world"\` (full-bleed environment & hero reveal)
+       - \`"close-up-focal"\` (tight 1.4x macro detail, expressive face, or glowing focal object on contrasted backdrop)
+       - \`"split-contrast"\` (50/50 or diagonal split-screen comparing before/after, two characters, or myth vs reality)
+       - \`"animated-mechanism"\` (live animated diagram, chart, route map, process flow, or physical mechanism in action)
+       - \`"tilted-cascade"\` (isometric / angled multi-plane progression, timeline, or tracking movement across a new set)
+       - \`"climax-transformation"\` (full-stage visual transformation, lighting shift, or iconic payoff lockup)
+     • **STRICT ANTI-MONOTONY RULE**: Consecutive beats MUST NEVER share the same \`layout\` OR keep the exact same card/stage composition! Every single beat across a 4-beat or 16-beat reel must visually cut to a fresh composition, angle, and set piece!
    - **SINGLE SCENE CONTINUOUS MODE**: ONLY output 1 continuous scene beat (\`headline: ""\`, \`script: ""\`) when the user EXPLICITLY requests a \`"single scene"\`, \`"seamless loop"\`, \`"ambient loop"\`, or \`"background only"\`.
    - **EVERY BEAT MUST PROVIDE COMPLETE, INFORMATIVE, HIGH-DENSITY DETAILS**:
      • \`headline\`: Punchy, capitalized, 3 to 5 words for kinetic on-screen typography (e.g., "WHEN EVERYTHING IS STILL", "HONEY NEVER SPOILS", "WATER COVERS THE AVENUES").

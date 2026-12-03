@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Film, Sparkles, FolderOpen, ChevronDown, Plus, Check, RefreshCw, Zap,
   Layers, Clapperboard, Video, Image as ImageIcon, Trash2
@@ -7,7 +8,16 @@ import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
 import { StudioGalleryCard } from './StudioGalleryCard';
 
+const STUDIO_GENERATOR_HERO_PHRASES = [
+  'Seedance 2.5 cinema.',
+  'Magi-2 films.',
+  'Omni Flash local languages.',
+  'voice-consistent scenes.',
+  'instant video edits.',
+];
+
 export function StudioMediaGallery({ studio }) {
+  const [heroPhraseIdx, setHeroPhraseIdx] = useState(0);
   const {
     isMobile, mobileTab, setMobileTab,
     setIsSidebarOpen,
@@ -41,6 +51,16 @@ export function StudioMediaGallery({ studio }) {
     getAspectClass,
     handleUpscale
   } = studio;
+
+  const isEmpty = gallery.length === 0 && !isBusy;
+
+  useEffect(() => {
+    if (!isEmpty) return undefined;
+    const timer = window.setInterval(() => {
+      setHeroPhraseIdx((prev) => (prev + 1) % STUDIO_GENERATOR_HERO_PHRASES.length);
+    }, 2800);
+    return () => window.clearInterval(timer);
+  }, [isEmpty]);
 
   return (
       <div className={cn(
@@ -245,26 +265,65 @@ export function StudioMediaGallery({ studio }) {
         </div>
 
         {/* Gallery Grid Area — Dynamic Tight-Gap Masonry Flow */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-1 sm:p-2 bg-neutral-950" style={{ minHeight: 0 }}>
-          {gallery.length === 0 && !isBusy ? (
-            <div className="h-full min-h-[220px] sm:min-h-[280px] flex flex-col items-center justify-center text-center p-4 sm:p-6 border border-dashed border-white/[0.08] rounded-2xl sm:rounded-3xl bg-neutral-900/40">
-              <div className="size-10 sm:size-12 rounded-2xl bg-[#c8f135]/10 border border-[#c8f135]/25 flex items-center justify-center mb-3 text-[#c8f135]">
-                <Clapperboard className="size-5 sm:size-6" />
-              </div>
-              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-neutral-100 mb-1 text-balance">Studio Gallery Is Empty</h3>
-              <p className="text-[10.5px] sm:text-xs text-neutral-400 max-w-sm leading-relaxed mb-4 font-medium text-pretty">
-                Enter a prompt and configure your settings in Studio Controls to generate videos.
-              </p>
-              {isMobile && (
-                <button
-                  type="button"
-                  onClick={() => setMobileTab('controls')}
-                  className="px-4 py-2 rounded-xl bg-[#c8f135] text-black font-black text-xs uppercase tracking-wider shadow-lg shadow-[#c8f135]/20 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors"
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-1 sm:p-2 bg-[#0B0C0E]" style={{ minHeight: 0 }}>
+          {isEmpty ? (
+            <div className="h-full min-h-[300px] sm:min-h-[420px] flex flex-col items-center justify-center text-center px-4 sm:px-6 py-10 bg-[#0B0C0E]">
+              <div className="flex w-full max-w-2xl flex-col items-center">
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                  className="mb-4 sm:mb-5 inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.04] px-3.5 py-1"
                 >
-                  <Sparkles className="size-3.5 fill-current text-black" />
-                  <span>Open Studio Controls</span>
-                </button>
-              )}
+                  <span className="size-1.5 rounded-full bg-[#D5FF40]" />
+                  <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-300">
+                    ZeroLens Cinema Studio
+                  </span>
+                </motion.div>
+
+                <motion.h1
+                  initial={{ opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                  className="text-[2rem] leading-[1.08] sm:text-5xl md:text-[3.35rem] font-black tracking-[-0.035em] text-balance"
+                >
+                  <span className="block bg-gradient-to-b from-white via-white to-neutral-400 bg-clip-text text-transparent">
+                    Direct every frame.
+                  </span>
+                  <span className="mt-1 sm:mt-1.5 flex min-h-[1.25em] flex-wrap items-center justify-center gap-x-2 sm:gap-x-3">
+                    <span className="text-neutral-300">Generate</span>
+                    <span className="relative inline-flex overflow-hidden align-bottom pb-0.5">
+                      <AnimatePresence mode="wait">
+                        <motion.span
+                          key={STUDIO_GENERATOR_HERO_PHRASES[heroPhraseIdx]}
+                          initial={{ opacity: 0, y: 22 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -22 }}
+                          transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                          className="inline-block text-[#D5FF40]"
+                        >
+                          {STUDIO_GENERATOR_HERO_PHRASES[heroPhraseIdx]}
+                        </motion.span>
+                      </AnimatePresence>
+                    </span>
+                  </span>
+                </motion.h1>
+
+                <p className="mt-4 text-xs sm:text-sm text-neutral-400 max-w-md leading-relaxed font-medium text-pretty">
+                  Enter a prompt and configure your shot settings in Studio Controls to generate cinema-grade video and stills.
+                </p>
+
+                {isMobile && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileTab('controls')}
+                    className="mt-6 px-4 py-2 rounded-xl bg-[#D5FF40] text-black font-black text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors"
+                  >
+                    <Sparkles className="size-3.5 fill-current text-black" />
+                    <span>Open Studio Controls</span>
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="flex gap-1.5 sm:gap-2 items-start w-full">

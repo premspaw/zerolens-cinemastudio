@@ -25,7 +25,7 @@ import {
 } from "../types";
 import { SHOWCASE_REELS, REMOVED_SHOWCASE_IDS } from "../constants";
 import { fetchGenerationWithPolling, addTokenUsage } from "../lib/studio-generators";
-import { calcReelShorts, calcActualReelShortsFromTokens } from "../lib/pricing";
+import { calcReelShorts, calcAutoEditUpfrontShorts, calcActualReelShortsFromTokens } from "../lib/pricing";
 import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
 import { useAppStore } from "../../../store";
 import { ensureSignedInOrRedirect } from "../../../utils/authRedirect";
@@ -789,10 +789,19 @@ export function useZeroEditsStudio() {
       .then((json) => {
         if (cancelled || activeUserIdRef.current !== effectiveUserId) return;
         if (!json?.success) return;
+        const deletedIds = (() => {
+          try {
+            const raw = localStorage.getItem(`zeroedits_deleted_reels_v1_${effectiveUserId}`);
+            return new Set<string>(raw ? JSON.parse(raw) : []);
+          } catch {
+            return new Set<string>();
+          }
+        })();
         const cloud: any[] = Array.isArray(json.data) ? json.data : [];
         const cleaned = cloud
           .filter(filterValidHydratedReel)
           .filter((cm: any) => !isRemovedShowcaseReel(cm))
+          .filter((cm: any) => !deletedIds.has(String(cm?.id || "")))
           .filter((cm: any) => !cm?.ownerUserId || cm.ownerUserId === effectiveUserId)
           .map((cm: any) => ({ ...cm, ownerUserId: effectiveUserId }));
         cloudReelsJsonRef.current = JSON.stringify(
@@ -944,10 +953,18 @@ export function useZeroEditsStudio() {
       const payload = JSON.stringify(slimReelsForStorage(reels));
       if (payload === cloudReelsJsonRef.current) return;
 
+      const deletedIdsList: string[] = (() => {
+        try {
+          const raw = localStorage.getItem(`zeroedits_deleted_reels_v1_${effectiveUserId}`);
+          return raw ? JSON.parse(raw) : [];
+        } catch {
+          return [];
+        }
+      })();
       fetch("/api/zeroedits/reels", {
         method: "PUT",
         headers: { "Content-Type": "application/json", "x-user-id": effectiveUserId },
-        body: JSON.stringify({ userId: effectiveUserId, reels }),
+        body: JSON.stringify({ userId: effectiveUserId, reels, deletedIds: deletedIdsList }),
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((json) => {
@@ -1349,10 +1366,30 @@ export function useZeroEditsStudio() {
   };
 
   const handleDeleteHistoryItem = (messageId: string) => {
+    // 1. Persist tombstone locally so cloud hydration or a racing PUT can NEVER resurrect this deleted reel
+    if (effectiveUserId) {
+      try {
+        const key = `zeroedits_deleted_reels_v1_${effectiveUserId}`;
+        const existing = new Set<string>(JSON.parse(localStorage.getItem(key) || "[]"));
+        existing.add(String(messageId));
+        localStorage.setItem(key, JSON.stringify(Array.from(existing).slice(-200)));
+      } catch {}
+    }
+    // 2. Cancel any pending auto-save PUT so it cannot overwrite the DELETE on disk/R2
+    if (cloudSaveTimerRef.current) {
+      clearTimeout(cloudSaveTimerRef.current);
+      cloudSaveTimerRef.current = null;
+    }
     setMessages((prev) => {
       const filtered = prev.filter((m) => m.id !== messageId);
-      if (filtered.length === 0) return SHOWCASE_REELS;
-      return filtered;
+      const nextList = filtered.length === 0 ? SHOWCASE_REELS : filtered;
+      // Keep cloudReelsJsonRef in sync so the auto-save effect doesn't immediately re-PUT stale data
+      const remainingReels = nextList
+        .filter(isRealReel)
+        .filter((m: any) => !m?.ownerUserId || m.ownerUserId === effectiveUserId)
+        .map((m: any) => ({ ...m, ownerUserId: effectiveUserId }));
+      cloudReelsJsonRef.current = JSON.stringify(slimReelsForStorage(remainingReels));
+      return nextList;
     });
     if (selectedMessageId === messageId) {
       setSelectedMessageId(null);
@@ -3803,8 +3840,14 @@ export function useZeroEditsStudio() {
         return;
       }
 
-      const autoEditShortsCost = SHORTS_COST.zeroedits_story_render;
-      if (!canAfford("zeroedits_story_render")) {
+      const selectedAutoEditEngine =
+        ENGINE_OPTIONS.find((e) => e.id === engine) || ENGINE_OPTIONS[0];
+      const autoEditEngineBadge = `${selectedAutoEditEngine.label} (${selectedAutoEditEngine.subLabel})`;
+      const autoEditShortsCost = calcAutoEditUpfrontShorts(
+        engine,
+        editVideoDuration || 30
+      );
+      if (!(canAfford as (action: string, customCost?: number | null) => boolean)("zeroedits_story_render", autoEditShortsCost)) {
         notifyCredits({
           type: "error",
           amount: autoEditShortsCost,
@@ -3823,8 +3866,14 @@ export function useZeroEditsStudio() {
         return;
       }
 
+      const userMsgId = Date.now().toString();
+      const botMsgId = (Date.now() + 1).toString();
+      const autoEditChargeKey = `zedit-${botMsgId}`;
+
       autoEditInFlight.current = true;
-      const autoEditSpend = await Promise.resolve().then(() => spend("zeroedits_story_render")).catch(() => null);
+      const autoEditSpend = await Promise.resolve()
+        .then(() => (spend as any)("zeroedits_story_render", autoEditShortsCost, autoEditChargeKey))
+        .catch(() => null);
       if (!autoEditSpend?.success) {
         autoEditInFlight.current = false;
         notifyCredits({
@@ -3847,7 +3896,7 @@ export function useZeroEditsStudio() {
       notifyCredits({
         type: "spent",
         amount: autoEditShortsCost,
-        reason: "Auto-Edit studio render",
+        reason: `Auto-Edit (${selectedAutoEditEngine.userLabel || selectedAutoEditEngine.label})`,
       });
 
       setIsGenerating(true);
@@ -3858,21 +3907,19 @@ export function useZeroEditsStudio() {
       const sourceName = videoFile?.name || phoneSource!.fileName;
       const userNote = input.trim();
       const userScriptContent = editScript.trim();
-      const userMsgId = Date.now().toString();
-      const botMsgId = (Date.now() + 1).toString();
 
       const stagedUser: ChatMessageItem = {
         id: userMsgId,
         ownerUserId: effectiveUserId || undefined,
         role: "user",
-        text: `🎬 Auto-Edit: ${sourceName} (${Math.round(
+        engine,
+        text: `🎬 Auto-Edit (${autoEditEngineBadge}): ${sourceName} (${Math.round(
           editVideoDuration || 0
         )}s)${userScriptContent ? " • Script provided" : ""}${
           userNote ? ` • Note: ${userNote}` : ""
         }`,
       };
 
-      const autoEditChargeKey = `zedit-${botMsgId}`;
       const clientRunId = `run-b-${new Date()
         .toISOString()
         .replace(/[:.]/g, "-")}-${Math.random().toString(36).substring(2, 7)}`;
@@ -3880,7 +3927,8 @@ export function useZeroEditsStudio() {
         id: botMsgId,
         ownerUserId: effectiveUserId || undefined,
         role: "assistant",
-        text: "Hey, I’m Zee! Analyzing your talking-head video & script to craft your best clean cut...",
+        engine,
+        text: `Hey, I’m Zee! Analyzing your talking-head video & script with **${autoEditEngineBadge}** to craft your best clean cut...`,
         topic: userNote || userScriptContent || sourceName,
         generationStatus: "rendering",
         pipeline: "pipeline-b",
@@ -3972,7 +4020,7 @@ export function useZeroEditsStudio() {
         const data = await response.json().catch(() => null);
 
         if (!response.ok || !data?.success) {
-          await Promise.resolve().then(() => refund("zeroedits_story_render")).catch(() => {});
+          await Promise.resolve().then(() => (refund as any)("zeroedits_story_render", autoEditShortsCost)).catch(() => {});
           const errMsg =
             data?.error ||
             (response.status === 413
@@ -4186,6 +4234,42 @@ export function useZeroEditsStudio() {
           statusData?.costBreakdown?.shortsDeducted ??
           editPlan?.costBreakdown?.shortsDeducted ??
           undefined;
+        const resolvedModelUsed =
+          editPlan?.modelUsed ||
+          st?.manifest?.modelUsed ||
+          selectedAutoEditEngine.modelTag;
+
+        // Reconcile upfront Z-Editor Shorts estimate against exact post-run per-stage Gemini 4 token usage
+        let settledAutoEditShorts = autoEditShortsCost;
+        if (!pausedForReview && typeof resolvedShortsCharged === "number" && resolvedShortsCharged > 0) {
+          const delta = Math.round((resolvedShortsCharged - autoEditShortsCost) * 10) / 10;
+          if (delta > 0) {
+            const extraRes = await (spend as any)(
+              "zeroedits_token_settle",
+              delta,
+              `${autoEditChargeKey}-tokens`
+            ).catch(() => null);
+            if (extraRes?.success) {
+              settledAutoEditShorts = resolvedShortsCharged;
+              notifyCredits({
+                type: "spent",
+                amount: delta,
+                reason: `Token settlement (${resolvedModelUsed})`,
+              });
+            }
+          } else if (delta < 0) {
+            const refundAmt = Math.abs(delta);
+            await (refund as any)("zeroedits_token_settle", refundAmt).catch(() => null);
+            settledAutoEditShorts = resolvedShortsCharged;
+            notifyCredits({
+              type: "refunded",
+              amount: refundAmt,
+              reason: `Saved via ${resolvedModelUsed} token efficiency`,
+            });
+          } else {
+            settledAutoEditShorts = resolvedShortsCharged;
+          }
+        }
 
         const storeState = (useAppStore as any).getState?.() || {};
         const isAdminUser = Boolean(
@@ -4243,8 +4327,8 @@ export function useZeroEditsStudio() {
             beats,
             editPlan,
             ...(resolvedTokenUsage ? { tokenUsage: resolvedTokenUsage } : {}),
-            ...(resolvedShortsCharged !== undefined ? { shortsCharged: resolvedShortsCharged } : {}),
-            modelUsed: "gemini-4-argon",
+            shortsCharged: settledAutoEditShorts,
+            modelUsed: resolvedModelUsed,
             text:
               fallbackNotes.length > 0
                 ? `✂️ Zee analyzed your cuts, with fallback notice:\n• ${fallbackNotes.join("\n• ")}\n\nReview candidate cuts in the storyboard above and click "Apply Cuts & Generate Reel".`
@@ -4264,8 +4348,8 @@ export function useZeroEditsStudio() {
             beats,
             editPlan,
             ...(resolvedTokenUsage ? { tokenUsage: resolvedTokenUsage } : {}),
-            ...(resolvedShortsCharged !== undefined ? { shortsCharged: resolvedShortsCharged } : {}),
-            modelUsed: "gemini-4-argon",
+            shortsCharged: settledAutoEditShorts,
+            modelUsed: resolvedModelUsed,
             text: completionText,
           });
         }
@@ -4275,7 +4359,7 @@ export function useZeroEditsStudio() {
       } catch (err: any) {
         if (pollTimer) clearInterval(pollTimer);
         markRefundedChargeKey(autoEditChargeKey);
-        await Promise.resolve().then(() => refund("zeroedits_story_render")).catch(() => {});
+        await Promise.resolve().then(() => (refund as any)("zeroedits_story_render", autoEditShortsCost)).catch(() => {});
         updateMessage(botMsgId, {
           generationStatus: "error",
           generationError: err.message,

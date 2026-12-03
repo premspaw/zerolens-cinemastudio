@@ -610,7 +610,7 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       if (cur) groups.push(cur);
 
       // Make windows strictly contiguous from 0s to totalDur on real phrase midpoints + attach exact words[]
-      return groups.map((g, idx) => {
+      const contiguous = groups.map((g, idx) => {
         const prev = idx > 0 ? groups[idx - 1] : null;
         const next = idx < groups.length - 1 ? groups[idx + 1] : null;
         const start = idx === 0 ? 0 : +(((prev.end + g.start) / 2)).toFixed(2);
@@ -626,6 +626,32 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
           words: sliceWordsForWindow(start, end, text),
         };
       });
+
+      // Final anti-freeze pass: subdivide ANY window > 4.6s (e.g. sparse ASR, dramatic pauses, or music tails)
+      // into crisp ~3.1s visual sub-beats so 44s audio NEVER stays stuck on 1 frame for 20-30s!
+      const finalWindows = [];
+      for (const win of contiguous) {
+        const winDur = win.end - win.start;
+        if (winDur <= 4.6 || finalWindows.length >= maxScenes - 1) {
+          finalWindows.push(win);
+          continue;
+        }
+        const subParts = Math.min(Math.max(2, Math.ceil(winDur / 3.1)), Math.max(2, maxScenes - finalWindows.length));
+        const toks = String(win.text || '').split(/\s+/).filter(Boolean);
+        for (let k = 0; k < subParts; k++) {
+          const subStart = +(win.start + (k / subParts) * winDur).toFixed(2);
+          const subEnd = +(win.start + ((k + 1) / subParts) * winDur).toFixed(2);
+          const perTok = Math.max(1, Math.ceil(toks.length / subParts));
+          const subText = toks.slice(k * perTok, (k + 1) * perTok).join(' ').trim();
+          finalWindows.push({
+            start: subStart,
+            end: subEnd,
+            text: subText,
+            words: sliceWordsForWindow(subStart, subEnd, subText),
+          });
+        }
+      }
+      return finalWindows;
     };
 
     req.editsJob?.setProgress?.('storyboard', `Planning ${durationNum}s ${format === 'auto' ? '' : `${format} `}storyboard...`);
@@ -1332,9 +1358,20 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
       });
     }
 
+    const fullCodeSkillQuery = [
+      topic,
+      storyboard?.title,
+      req.body?.userScript,
+      ...beats.slice(0, 8).map((b) => `${b?.headline || ''} ${b?.script || ''}`),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 2000);
     const zBrainCode = buildZAnimatorPromptContext({
-      prompt: topic || storyboard?.title || '',
+      prompt: fullCodeSkillQuery || 'Motion Reel',
       format: resolvedFormat,
+      hasReferenceImage: Boolean(referenceImage || validCodeRefFrames.length),
+      hasAudio: Boolean(isAudioSyncedCode || req.body?.voiceEnabled),
     });
 
     // Pre-warm the scale-to-zero GPU render worker while the LLM writes the animation TSX (~20–35s head start)
@@ -1382,11 +1419,11 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
     );
     const activeCustomStyle = req.body?.customStyle || storyboard?.customStyle || null;
     const needsThreeJsContract =
-      resolvedFormat === 'motion3d' ||
+      ['motion3d', 'appleKeynote', 'logo3d', 'gourmetDish', 'mascot3d', 'deviceMockup3d'].includes(resolvedFormat) ||
       String(activeCustomStyle?.renderEngine || '').toLowerCase() === 'threejs' ||
       (isCustomStyleCode && /\b(three\.?js|webgl|3d\s+(?:scene|world|model|product|camera|orbit|room|city|planet|character|motion|render|diorama|isometric))\b/i.test(`${topic || ''} ${activeCustomStyle?.artDirection || ''}`));
 
-    const userCodePrompt = `Compile this Wonder Storyboard into a complete, self-contained, studio-grade 60fps React/TSX component (\`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })\`). Choose React HTML/CSS, SVG, Canvas, or Three.js as best serves the visual. Three.js is available as the browser global \`window.THREE\`; use it when it meaningfully improves the scene, without importing it. Return TSX only.
+    const userCodePrompt = `Compile this Wonder Storyboard into a complete, self-contained, studio-grade 60fps React/TSX component (\`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })\`). Choose React HTML/CSS, SVG, Canvas, or Three.js as best serves the selected template and skill. Three.js is available both via \`import * as THREE from 'three'\` and browser global \`window.THREE\`. Return TSX only.
 
 TOPIC / USER PROMPT: "${topic || storyboard?.title || 'Motion Reel'}"
 TOTAL DURATION: ${durationNum} seconds
@@ -1407,7 +1444,7 @@ ${needsThreeJsContract ? `\n${resolvedFormat === 'motion3d' ? buildMotion3dPromp
 ================================================================================
 MANDATORY THREE.JS WEBGL 3D ENGINE CONTRACT:
 ================================================================================
-- You MUST render the primary 3D world using **Three.js** via \`window.THREE\` (already pre-loaded before mount; do NOT use \`import * as THREE from 'three'\` — read \`const THREE = (window as any).THREE;\` safely inside \`useEffect\`).
+- You MUST render the primary 3D world using **Three.js** (\`import * as THREE from 'three'\` or \`const THREE = (window as any).THREE;\` — both map directly to the pre-loaded Three.js runtime).
 - Initialize ONE persistent \`THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true })\` inside a \`useRef\` on mount, sized to \`390x693\` with \`setPixelRatio(Math.min(2, window.devicePixelRatio || 1))\` (full-bleed \`width: '100%', height: '100%'\`), and dispose it cleanly on unmount.
 - NEVER use \`requestAnimationFrame\`, \`setInterval\`, or \`Date.now()\` inside the component! Drive ALL 3D object transforms, camera position/lookAt, light intensity, particle positions, and beat transitions deterministically inside \`useEffect(() => { ... renderer.render(scene, camera); }, [currentTime]);\`.
 - Build real sculpted 3D meshes (\`CylinderGeometry\`, \`SphereGeometry\`, \`TorusGeometry\`, \`BoxGeometry\`, \`LatheGeometry\`, \`ExtrudeGeometry\`, \`InstancedMesh\`/\`Points\`) with PBR \`MeshStandardMaterial\` / \`MeshPhysicalMaterial\` (metalness, roughness, emissive accents) + 3-point studio + colored rim lighting matching the prompt and each beat's \`palettePreset\`.
@@ -1486,8 +1523,8 @@ ${
      • **Environment, Sky, Water/Terrain & Colors**: Build 4 to 6 full-bleed depth layers with gradients, atmospheric perspective, lighting, and color matched to the prompt.
      • **Continuous 60fps Motion**: Drive every limb, wave, rotation, drift, and parallax smoothly from \`currentTime\` across the entire ${durationNum} seconds!`
     : `3. **MULTI-BEAT STORY REEL ARCHITECTURE (${beats.length} BEATS ACROSS ${durationNum}s) — RENDER ALL BEATS**:
-   - Embed the complete \`BEATS\` array with shot \`palettePreset\`, \`castIds\`, \`cameraFraming\`, \`words\`, \`motionBeats\`, \`camera\`, and \`transition\`:
-     \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, ...(Array.isArray(b.words) && b.words.length ? { words: b.words } : {}), palettePreset: b.palettePreset || 'morning_pastoral', ...(b.paletteTokens ? { paletteTokens: b.paletteTokens } : {}), castIds: b.castIds || [], cameraFraming: b.cameraFraming || 'Wide', heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], camera: b.camera || 'static-lock', transition: b.transition || 'cross-dissolve', motionBeats: b.motionBeats || [] })), null, 2)};\`
+   - Embed the complete \`BEATS\` array with shot \`layout\`, \`visualDesc\`, \`palettePreset\`, \`castIds\`, \`cameraFraming\`, \`words\`, \`motionBeats\`, \`camera\`, and \`transition\`:
+     \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, layout: b.layout || 'establishing-world', visualDesc: b.visualDesc || '', ...(Array.isArray(b.words) && b.words.length ? { words: b.words } : {}), palettePreset: b.palettePreset || 'morning_pastoral', ...(b.paletteTokens ? { paletteTokens: b.paletteTokens } : {}), castIds: b.castIds || [], cameraFraming: b.cameraFraming || 'Wide', heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], camera: b.camera || 'static-lock', transition: b.transition || 'cross-dissolve', motionBeats: b.motionBeats || [] })), null, 2)};\`
    - **EXPLICIT HYDROGEN PLAYBACK RULE**:
      Schedule every beat at \`shotStart + beat.startSec\`. Start each action from the previous beat’s end state. Keep future reveals hidden until their cue. This prevents all the details from appearing in the first second.
      • For each motion beat in \`activeBeat.motionBeats\`: compute \`const mbTime = (activeBeat.start || 0) + mb.startSec; const isRevealed = currentTime >= mbTime;\`.
@@ -1501,11 +1538,9 @@ ${
      \`const beatDur = Math.max(0.5, (activeBeat.end || ${durationNum}) - (activeBeat.start || 0));\`
      \`const localT = Math.max(0, currentTime - (activeBeat.start || 0));\`
      \`const progress = Math.min(1, Math.max(0, localT / beatDur));\`
-   - **VISUAL SCENE PROGRESSION ACROSS ALL ${beats.length} BEATS — MANDATORY SCENE DISPATCH**:
-     For EVERY beat (${beats.length} beats total), the center stage MUST NOT BE A SINGLE STATIC CHARACTER OR GRAPHIC!
-     You MUST implement an explicit scene switcher for the center stage:
-     e.g. \`{activeIdx === 0 ? (<Beat0Scene localT={localT} progress={progress} />) : activeIdx === 1 ? (<Beat1Scene localT={localT} progress={progress} />) : ...}\` or \`switch (activeIdx)\` / \`switch (activeBeat.heroKey)\`.
-     Where EACH scene renders a completely distinct, bespoke visual composition, character pose, props, and actions matching that beat's visualDesc and elements. Build using the strongest mix of Three.js, SVG, Canvas, and HTML/CSS!
+   - **VISUAL SCENE PROGRESSION & SHOT ARCHETYPE CYCLING ACROSS ALL ${beats.length} BEATS — ZERO SINGLE-CARD / SINGLE-FRAME REPETITION**:
+     For EVERY beat (${beats.length} beats total), NEVER keep one persistent centered card, one unchanging room/horizon, or one fixed character on the left while only swapping a small prop or text on the right!
+     You MUST implement an explicit multi-scene dispatcher (\`switch (activeIdx)\` with dedicated \`<Beat0Scene /> .. <Beat${Math.max(1, beats.length - 1)}Scene />\` components, OR >= 5 genuinely distinct template-native **Scene Archetype Components** matching \`activeBeat.layout\`: \`establishing-world\`, \`close-up-focal\`, \`split-contrast\`, \`animated-mechanism\`, \`tilted-cascade\`, \`climax-transformation\`) so consecutive beats look like completely fresh cinema cuts / motion-design plates with distinct stage layouts, camera framing, background geometry, character poses, and live animated diagrams/props!
    - **CINEMATIC CAMERA & CLEAN MASKING TRANSITIONS (HONOR \`beat.camera\` & \`beat.transition\`)**:
      - Apply \`beat.camera\` smoothly to the scene container using \`t = clamp((currentTime - beat.start) / Math.max(0.1, beat.end - beat.start), 0, 1)\` and \`easeOutCubic(t)\`:
        * \`auto-zoom-in\`: \`scale(1 -> 1.12)\`
@@ -1537,8 +1572,8 @@ ${
          : `• **NO FORCED CAPTION / SUBTITLE BOX**: Do NOT inject a generic narration subtitle box, full-script caption card, or large text overlay covering the animation! Follow **ONLY** the selected "${resolvedFormat}" skill's own typography & placement rules:\n       - Pure visual / 3D templates (\`toon3d\`, \`procedural\`, \`motion3d\`, \`mascot3d\`, \`logo3d\`, \`deviceMockup3d\`, \`gourmetDish\`): keep the visual stage unobstructed (zero subtitle box; only skill-native title/spec/price tags where appropriate).\n       - \`stickman\`: ONLY the skill's crisp 2-line top punchline in the upper safe zone (\`y: 120..260\`) and short below-ground labels (\`y > 1400\`) / prop counters — NEVER a narration subtitle box over the stickman!\n       - \`clay3d\`: ONLY short 1–3 word keyword \`<PillCaption>\` or \`<ClayCounter>\` from the skill — never a paragraph box.\n       - Editorial / SaaS / diagram templates (\`paperCard\`, \`appleKeynote\`, \`minimal\`, \`vox\`, \`chalkboard\`, \`newsroom\`, \`glass\`, \`blackNeon\`): let the cards, UI mockups, charts, and diagrams carry the text natively — no redundant bottom subtitle box.\n     • **STRICT TEXT-INSIDE-BOX GUARDRAIL**: Whenever the skill DOES render a headline, label, or card text, keep it strictly inside horizontal safe margins (\`x: 90..990\` on \`1080x1920\`), wrap lines cleanly (\`<tspan>\` max 22–26 chars/line or CSS \`overflowWrap: 'break-word', whiteSpace: 'normal'\`), and NEVER let any text overflow outside its box, bleed off-screen, or cover a character's face/body!`}
    - STRICTLY ZERO technical/template/FPS/timer badges on screen! Only real story content!`
 }
-4. NEVER use \`Math.random()\`, \`Date.now()\`, \`performance.now()\`, \`setInterval\`, \`setTimeout\`, \`requestAnimationFrame\`, or CSS \`@keyframes\`. All motion must be pure deterministic math of \`currentTime\`.
-${beats.length >= 5 || durationNum >= 25 ? `5. **COMPACT MODULAR ARCHITECTURE (CRITICAL FOR LONG AUDIO / MULTI-BEAT REELS)**: Build reusable helper components (\`BackdropLayer\`, \`CastFigure\`, \`StoryProp\`, \`CaptionBar\`) driven by each beat's config & \`switch (activeIdx)\` instead of copy-pasting thousands of duplicate SVG paths across ${beats.length} scenes. Keep the entire TSX clean, complete, visually rich, and well under output token limits so EVERY beat from 0s to ${durationNum}s compiles cleanly without truncation!
+4. NEVER use \`Math.random()\`, \`Date.now()\`, \`performance.now()\`, \`setInterval\`, \`setTimeout\`, \`requestAnimationFrame\`, CSS \`@keyframes\`, or CSS \`transition:\` properties on \`currentTime\`-driven styles. All motion must be pure deterministic math of \`currentTime\`.
+${beats.length >= 5 || durationNum >= 25 ? `5. **MULTI-SCENE ARCHITECTURE FOR ${beats.length}-BEAT REEL (ZERO SINGLE-CARD MONOTONY)**: Do NOT reuse one single \`Card\` / \`BackdropLayer\` container across all ${beats.length} beats! Instead, build either dedicated \`Beat0Scene .. Beat${beats.length - 1}Scene\` components OR 5–6 completely distinct "${resolvedFormat}"-native **Scene Archetype Renderers** (\`EstablishingWorldScene\`, \`CloseUpFocalScene\`, \`SplitContrastScene\`, \`AnimatedMechanismScene\`, \`TiltedCascadeScene\`, \`ClimaxPayoffScene\`) switched per beat via \`switch (activeIdx)\` / \`activeBeat.layout\`, with bespoke per-beat SVG illustrations, animated props/diagrams, and camera moves — keeping code clean and complete within output token limits!
 6. Return ONLY valid, complete, syntax-checked TSX code starting with \`import React from 'react';\`.` : `5. Return ONLY valid, complete, syntax-checked TSX code starting with \`import React from 'react';\`.`}`;
 
     let candidateCode = '';
@@ -1547,18 +1582,20 @@ ${beats.length >= 5 || durationNum >= 25 ? `5. **COMPACT MODULAR ARCHITECTURE (C
     let lastFinishReason = null;
     let totalTokenUsage = null;
 
-    // Attempt 1: Smart Gemini 4 Adapter (Neon / Carbon / Hydrogen / Very Smart) with Vertex context caching.
+    // Attempt 1: Smart Gemini Adapter (Neon / Carbon / Hydrogen / Gemini 3.1 Pro) with Vertex context caching.
     // Respect explicit UI engine override when provided (e.g. carbon, neon, hydrogen, codex, claude).
     const explicitEngineOverride = Boolean(
       provider ||
       req.body?.engineOverride ||
-      ['hydrogen', 'neon', 'carbon', 'codex', 'claude'].includes(String(resolvedEngine || '').toLowerCase())
+      ['hydrogen', 'neon', 'carbon', 'carbon_neon', 'hydrogen_carbon', 'codex', 'claude'].includes(
+        String(resolvedEngine || '').toLowerCase()
+      )
     );
     const isLongMultiBeat = beats.length >= 5 || durationNum >= 25;
-    const codegenMaxTokens = beats.length >= 4 || durationNum >= 20 ? 65536 : 32768;
-    // Use `low` thinking on short single-scene OR long multi-beat audio reels so thinking tokens
-    // never starve/truncate multi-beat TSX generation or cause multi-minute stalls.
-    const codegenThinkingEffort = (isExplicitSingleSceneCode || durationNum <= 10 || isLongMultiBeat) ? 'low' : 'medium';
+    const codegenMaxTokens = beats.length >= 4 || durationNum >= 18 ? 65536 : 32768;
+    // Give ALL multi-beat reels `medium` reasoning so the coder plans distinct per-beat visual compositions
+    // and skill-native craft (65536 maxOutputTokens leaves >60k tokens for complete TSX).
+    const codegenThinkingEffort = isExplicitSingleSceneCode ? 'low' : 'medium';
     req.editsJob?.setProgress?.('code', `Coding 60fps ${resolvedFormat} animation (${beats.length} scene${beats.length === 1 ? '' : 's'})...`);
     let primaryErr = null;
     try {
@@ -1990,16 +2027,13 @@ MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)
             systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
             userPrompt: `${userCodePrompt}
 
-PREVIOUS ATTEMPT FAILED THE VISUAL-DENSITY GATE: "${densityErr}"
-MANDATORY FIX: Build a full 5-layer depth stack with 6–8 visual elements per beat:
-1. Sky + celestial halo matching each beat's \`palettePreset\`,
-2. Ghosted far backdrop (0.25–0.45 opacity hills/spires/horizons),
-3. Detailed midground set pieces (trees, walls, architecture, terrain),
-4. Varied cast members locked via \`cast[]\` with crisp light hairline outlines (#DCDAD2–#EAE8E0) + micro-detailed story props,
-5. Foreground edge framing + centered single-word captions (when captions apply).
-Ensure every beat dispatches a distinct visual composition. Return ONLY the complete fixed TSX.`,
+PREVIOUS ATTEMPT FAILED THE VISUAL-DENSITY & SCENE-VARIETY GATE: "${densityErr}"
+MANDATORY FIX FOR "${resolvedFormat}" (${normalizedSb.beats.length} BEATS):
+1. Honor 100% of the "${resolvedFormat}" template's authentic palette, materials, and uploaded skill craft rules (NEVER mix unrelated styles).
+2. Implement an explicit multi-scene dispatcher (\`switch (activeIdx)\` with dedicated \`Beat0Scene .. Beat${Math.max(1, normalizedSb.beats.length - 1)}Scene\` or >= 5 distinct "${resolvedFormat}"-native scene archetype components) so EVERY beat renders a genuinely different visual composition, camera angle, background stage, and animated illustration — NEVER one single persistent card or static frame!
+3. Build rich 4–5 layer depth across every beat with deterministic \`currentTime\` motion. Return ONLY the complete fixed TSX.`,
             reasoningEffort: 'high',
-            maxOutputTokens: 32768,
+            maxOutputTokens: codegenMaxTokens,
             temperature: 0.45,
             preferGemini: true,
             enableGoogleSearch: false,

@@ -545,18 +545,12 @@ export function createImageGenerationService(deps) {
                         },
                     };
 
-                    const systemKey =
-                        process.env.ADMIN_GOOGLE_API_KEY ||
-                        process.env.GOOGLE_API_KEY ||
-                        process.env.VITE_GOOGLE_API_KEY ||
-                        process.env.GEMINI_API_KEY;
-
                     if (token) {
                         const vertexGlobalModels = [
                             ...new Set(
                                 activeModel === 'gemini-3.1-flash-lite-image'
-                                    ? ['gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']
-                                    : [activeModel, 'gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
+                                    ? ['gemini-3.1-flash-lite-image', 'gemini-nano-banana-2.1']
+                                    : [activeModel, 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image']
                             ),
                         ];
                         for (const vModel of vertexGlobalModels) {
@@ -680,74 +674,7 @@ export function createImageGenerationService(deps) {
                         }
                     }
 
-                    const studioKey = apiKey && apiKey !== 'VERTEX_AI_CLIENT' ? apiKey : systemKey;
-                    if (!success && studioKey && !reqSignal?.aborted) {
-                        console.log('[handleGoogle] [AI Studio FALLBACK] Vertex AI did not produce an image. Falling back to Google AI Studio...');
-                        const studioCandidateModels = [
-                            ...new Set([activeModel, 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']),
-                        ];
-                        for (const studioModel of studioCandidateModels) {
-                            if (reqSignal?.aborted) break;
-                            try {
-                                const studioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${studioModel}:generateContent?key=${studioKey}`;
-                                console.log(`[handleGoogle] Calling configured AI Studio endpoint (${studioModel})`);
-                                const studioPayload = sanitizeAIStudioPayload(restPayload, studioModel);
-                                const sResp = await fetch(studioUrl, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    signal: createUpstreamSignal(reqSignal, 35000),
-                                    body: JSON.stringify(studioPayload),
-                                });
-                                if (!sResp.ok) {
-                                    const errTxt = await sResp.text().catch(() => '');
-                                    lastStudioError = `${sResp.status} ${errTxt}`.slice(0, 300);
-                                } else {
-                                    const restData = await sResp.json();
-                                    const candidate = restData.candidates?.[0];
-                                    const inlineData = candidate?.content?.parts?.find((p) => p.inlineData)?.inlineData;
-                                    if (inlineData && inlineData.data) {
-                                        b64 = inlineData.data;
-                                        success = true;
-                                        console.log(`[handleGoogle] [REST AI Studio FALLBACK (${studioModel})] Image generated successfully (${b64.length} base64 chars)`);
-                                        break;
-                                    }
-                                }
-                            } catch (sRestErr) {
-                                lastStudioError = sRestErr.message;
-                                console.warn(`[handleGoogle] [REST Fallback AI Studio (${studioModel})] Failed:`, sRestErr.message);
-                            }
-                        }
-
-                        if (!success && !reqSignal?.aborted) {
-                            try {
-                                const imagenUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${studioKey}`;
-                                console.log('[handleGoogle] Calling configured Imagen endpoint');
-                                const imgResp = await fetch(imagenUrl, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    signal: createUpstreamSignal(reqSignal, 35000),
-                                    body: JSON.stringify({
-                                        instances: [{ prompt: promptWithHint }],
-                                        parameters: { sampleCount: 1, aspectRatio: mappedRatio },
-                                    }),
-                                });
-                                if (imgResp.ok) {
-                                    const imgData = await imgResp.json();
-                                    const predB64 = imgData.predictions?.[0]?.bytesBase64Encoded;
-                                    if (predB64) {
-                                        b64 = predB64;
-                                        success = true;
-                                        console.log(`[handleGoogle] [REST Fallback Imagen 3] Image generated successfully (${b64.length} base64 chars)`);
-                                    }
-                                } else {
-                                    const errTxt = await imgResp.text().catch(() => '');
-                                    lastStudioError = `${imgResp.status} ${errTxt}`.slice(0, 300);
-                                }
-                            } catch (imgErr) {
-                                console.warn('[handleGoogle] [REST Fallback Imagen 3] Failed:', imgErr.message);
-                            }
-                        }
-                    }
+                    // Strictly Vertex AI ONLY for Nano Banana 2.1 / Nano Banana Lite / image generation.
                 } catch (restErr) {
                     console.error(`[handleGoogle] [REST Fallback] Failed: ${restErr.message}`);
                 }

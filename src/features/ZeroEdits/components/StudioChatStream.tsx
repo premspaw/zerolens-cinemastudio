@@ -1,4 +1,5 @@
 import React from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Lock,
   Play,
@@ -17,6 +18,22 @@ import type { StudioProject } from "../lib/studio-projects";
 import type { ChatMessageItem, Beat } from "../types";
 
 const EMPTY_BEATS: any[] = [];
+
+const CREATE_HERO_PHRASES = [
+  "60fps motion reels.",
+  "audio-synced stories.",
+  "clay 3D explainers.",
+  "Vox editorial charts.",
+  "stickman breakdowns.",
+];
+
+const AUTO_EDIT_HERO_PHRASES = [
+  "stumble-free cuts.",
+  "animated overlays.",
+  "viral talking heads.",
+  "word-synced reels.",
+  "clean studio shorts.",
+];
 
 function getReadableStoryboardTitle(message: ChatMessageItem): string {
   const raw = String(
@@ -119,6 +136,23 @@ export default function StudioChatStream({
     return current ? [current] : [];
   }, [assistantMessages, activeMessage, isGenerating]);
 
+  const [heroPhraseIdx, setHeroPhraseIdx] = React.useState(0);
+  const heroPhrases =
+    studioMode === "autoEdit" ? AUTO_EDIT_HERO_PHRASES : CREATE_HERO_PHRASES;
+  const hasAssistantReel = messages.some((m) => m.role === "assistant");
+
+  React.useEffect(() => {
+    setHeroPhraseIdx(0);
+  }, [studioMode]);
+
+  React.useEffect(() => {
+    if (hasAssistantReel) return undefined;
+    const timer = window.setInterval(() => {
+      setHeroPhraseIdx((prev) => (prev + 1) % heroPhrases.length);
+    }, 2800);
+    return () => window.clearInterval(timer);
+  }, [hasAssistantReel, heroPhrases.length]);
+
   return (
     <div
       ref={chatContainerRef as React.RefObject<HTMLDivElement>}
@@ -130,7 +164,7 @@ export default function StudioChatStream({
           );
         } catch {}
       }}
-      className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 lg:px-4 pt-3 lg:pt-5 space-y-3 lg:space-y-4 pb-3 lg:pb-6"
+      className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 lg:px-4 pt-3 lg:pt-5 flex flex-col space-y-3 lg:space-y-4 pb-3 lg:pb-6"
     >
       {/* Active Locked Project / Series Identity Banner (desktop only for clean mobile chat) */}
       {activeProject && (
@@ -179,41 +213,67 @@ export default function StudioChatStream({
         </div>
       )}
 
-      {/* Zee Welcome Banner (only shown before any storyboard/reel exists so it never duplicates the Storyboard status box) */}
-      <div
-        className={`w-full max-w-[780px] mx-auto rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#171B26] to-[#0E1119] p-3.5 sm:p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_30px_rgba(0,0,0,0.55)] ${
-          messages.some((m) => m.role === "assistant") ? "hidden" : ""
-        }`}
-      >
-        <Pip
-          mood={
-            isGenerating || isGeneratingCode
-              ? inferPipMoodFromContext(generatingStep, "thinking")
-              : studioMode === "autoEdit" && editVideoName
-              ? "listening"
-              : input.trim().length > 0
-              ? "listening"
-              : "happy"
-          }
-          size={48}
-          spin={false}
-          orientation="horizontal"
-          interactive={true}
-          userInstruction={input.trim() || activeMessage?.topic || activeMessage?.text}
-          isAutoEdit={studioMode === "autoEdit"}
-          question={
-            isGenerating || isGeneratingCode
-              ? cleanZeeDialogue(generatingStep, "thinking", studioMode === "autoEdit")
-              : studioMode === "autoEdit"
-              ? editVideoName
-                ? `"${editVideoName}" loaded. Tap Auto-Edit to trim & build your video!`
-                : "Upload your video — I’ll trim retakes, cut dead air & animate it for you."
-              : input.trim().length > 0
-              ? `Ready to make your video: "${input.trim().slice(0, 48)}${input.trim().length > 48 ? "…" : ""}".`
-              : "Tell me your idea or paste a script. Let’s make something good!"
-          }
-        />
-      </div>
+      {/* AI Video-Style Clean Hero H1 Empty State */}
+      {!hasAssistantReel && (
+        <div className="relative flex flex-1 min-h-[280px] sm:min-h-[380px] flex-col items-center justify-center px-3 sm:px-6 py-8 sm:py-12 text-center">
+          <div className="flex w-full max-w-2xl flex-col items-center">
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="mb-4 sm:mb-5 inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.04] px-3.5 py-1"
+            >
+              <span className="size-1.5 rounded-full bg-[#D5FF40]" />
+              <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-300">
+                {studioMode === "autoEdit" ? "ZeroLens Z-Editor" : "ZeroLens Z-Animator"}
+              </span>
+            </motion.div>
+
+            <motion.h1
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+              className="text-[2rem] leading-[1.08] sm:text-5xl md:text-[3.35rem] font-black tracking-[-0.035em] text-balance"
+            >
+              <span className="block bg-gradient-to-b from-white via-white to-neutral-400 bg-clip-text text-transparent">
+                {studioMode === "autoEdit" ? "Drop your raw video." : "Describe any idea."}
+              </span>
+              <span className="mt-1 sm:mt-1.5 flex min-h-[1.25em] flex-wrap items-center justify-center gap-x-2 sm:gap-x-3">
+                <span className="text-neutral-300">
+                  {studioMode === "autoEdit" ? "Edit" : "Animate"}
+                </span>
+                <span className="relative inline-flex overflow-hidden align-bottom pb-0.5">
+                  <AnimatePresence mode="wait">
+                    <motion.span
+                      key={heroPhrases[heroPhraseIdx]}
+                      initial={{ opacity: 0, y: 22 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -22 }}
+                      transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                      className="inline-block text-[#D5FF40]"
+                    >
+                      {heroPhrases[heroPhraseIdx]}
+                    </motion.span>
+                  </AnimatePresence>
+                </span>
+              </span>
+            </motion.h1>
+
+            <motion.p
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.42, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              className="mt-3 sm:mt-4 max-w-md sm:max-w-lg px-2 text-[13px] sm:text-[15px] font-medium leading-relaxed text-neutral-400 text-pretty"
+            >
+              {studioMode === "autoEdit"
+                ? editVideoName
+                  ? `"${editVideoName}" loaded — tap Auto-Edit below to cut retakes, add motion overlays & sync captions.`
+                  : "Upload a talking-head video below to trim retakes, cut dead air, and animate motion overlays automatically."
+                : "Type a topic, paste a script, or upload voiceover audio below to direct and animate beat-by-beat reels."}
+            </motion.p>
+          </div>
+        </div>
+      )}
 
       {visibleMessages.map((message, messageIndex) => {
         const isSelectedReel = activeMessage?.id === message.id;

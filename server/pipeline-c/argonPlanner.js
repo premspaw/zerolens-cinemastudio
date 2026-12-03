@@ -19,7 +19,9 @@ import {
   splitAudioTranscriptIntoClips,
   validatePipelineCPlan,
 } from './pipelineCContract.js';
-import { transcribeAudioBuffer } from '../routes/edits/shared/media.js';
+import { transcribeAudioBuffer, probeMediaDurationSec } from '../routes/edits/shared/media.js';
+import { resolveVoiceProfile } from '../routes/edits/shared/voiceProfiles.js';
+import os from 'node:os';
 import { fetchAllowedProxyResource } from '../utils/safeProxy.js';
 import { getCortexGuidance, recordCortexPreferencePair, recordCortexRun } from '../cortex/cortexBrain.js';
 import { extractGeminiUsage, mergeTokenUsages, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
@@ -358,6 +360,26 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         audioMime = fetched.contentType || 'audio/mpeg';
       }
       if (audioBuffer && audioBuffer.length > 0) {
+        // Probe real audio duration via ffprobe if durationSec was not supplied by client
+        if (!classified.audio.durationSec) {
+          const probeTmp = path.join(os.tmpdir(), `pc-audio-probe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`);
+          try {
+            await fs.promises.writeFile(probeTmp, audioBuffer);
+            const probedDur = await probeMediaDurationSec(probeTmp);
+            if (Number.isFinite(probedDur) && probedDur >= 1) {
+              classified.audio.durationSec = Math.min(60, Math.max(3, Math.ceil(probedDur)));
+              effectiveDuration = classified.audio.durationSec;
+              schedule = buildBalancedClipSchedule(effectiveDuration, {
+                userTimestampCues: userTimestampCues.cues,
+                beatDurations: [],
+              });
+            }
+          } catch {
+            // Keep existing effectiveDuration if probe fails
+          } finally {
+            await fs.promises.unlink(probeTmp).catch(() => {});
+          }
+        }
         const transcribed = await transcribeAudioBuffer({
           deps,
           audioBuffer,
@@ -513,6 +535,18 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     : baseSystemInstruction;
   const isExternalVoice = classified.audio.role === 'voice';
   const isExternalMusic = classified.audio.role === 'music';
+  const resolvedPlannerVoice = resolveVoiceProfile(voice || 'GEMINI-KORE');
+  const canonicalVoiceKey = `${String(voice || 'GEMINI-KORE').trim().toUpperCase()}:${resolvedPlannerVoice.geminiVoice || 'Kore'}`;
+  let voiceHash = 2166136261;
+  for (let vi = 0; vi < canonicalVoiceKey.length; vi += 1) {
+    voiceHash ^= canonicalVoiceKey.charCodeAt(vi);
+    voiceHash = Math.imul(voiceHash, 16777619);
+  }
+  const canonicalVoiceSeed = (Math.abs(voiceHash) % 2000000000) + 100000;
+  const lockedVoiceWpm = Number(userOverrides?.tempoWpm) || languagePace?.wpm || 144;
+  const effectiveUserInput = isExternalVoice && classified.audio.transcript && (Boolean(userOverrides?.audioOnlyUpload) || !input.trim() || /^voiceover\s+b-?roll$/i.test(input.trim()))
+    ? `Uploaded Voiceover Transcript (authoritative story & timing source): "${classified.audio.transcript}"${input.trim() && !/^voiceover\s+b-?roll$/i.test(input.trim()) ? `\nAdditional visual context: ${input.trim()}` : ''}`
+    : input;
   const request = JSON.stringify({
     mode: 'PLAN',
     ...(agentMode ? { agentMode: true, agentBrief } : {}),
@@ -524,10 +558,11 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     audio: {
       role: classified.audio.role,
       ...(classified.audio.durationSec ? { durationSec: classified.audio.durationSec } : {}),
+      ...(classified.audio.transcript ? { transcript: classified.audio.transcript } : {}),
       ...(audioSegments.length ? { segments: audioSegments.map(({ clipIndex, startSec, endSec, durationSec, transcript }) => ({ clipIndex, startSec, endSec, durationSec, transcript })) } : {}),
     },
     template: normalizedTemplateId ? { ...template, settings: templateSettings || template.settings || {} } : { id: null, name: 'No Template (Custom)', style: '', settings: {} },
-    ...(adBrief ? { adBrief } : { userOverrides, userInput: input }),
+    ...(adBrief ? { adBrief } : { userOverrides, userInput: effectiveUserInput }),
     inputType,
     language,
     languagePace,
@@ -547,12 +582,16 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     attachedVisualInspectionCount: resolvedRefParts.length,
     voice: {
       enabled: !isExternalVoice && voiceEnabled !== false,
-      selection: voice || 'default narrator',
+      selection: voice || 'GEMINI-KORE',
+      prebuiltVoice: resolvedPlannerVoice.geminiVoice || 'Kore',
+      lockedWpm: lockedVoiceWpm,
+      seed: canonicalVoiceSeed,
+      directorNotes: resolvedPlannerVoice.directorNotes || '',
       requirement: isExternalVoice
-        ? 'Supplied audio IS the spoken track. Leave spokenLines empty [] on every beat and build visuals matching the supplied audio.segments transcripts and startSec/endSec.'
+        ? 'Supplied audio IS the spoken track. Leave spokenLines empty [] on every beat and build every visual scene, character action, and beat timing strictly from the supplied audio transcript and audio.segments startSec/endSec.'
         : voiceEnabled === false
           ? 'No speech.'
-          : 'Write exact timed spoken lines and detailed per-line performance direction. Keep vocal identity, pitch, pace, and cadence continuous across every clip boundary.',
+          : `Write exact timed spoken lines and detailed per-line performance direction locked to Google Gemini prebuilt voice "${resolvedPlannerVoice.geminiVoice || 'Kore'}" at a steady ${lockedVoiceWpm} WPM tempo (seed=${canonicalVoiceSeed}). Keep vocal identity, pitch, tempo, and cadence 100% identical across every clip boundary.`,
     },
     sound: {
       effectsEnabled: soundEffectsEnabled !== false,
@@ -577,6 +616,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     ? [...CREATIVE_DIRECTOR_CANDIDATE_MODELS]
     : [...new Set([
         process.env.PIPELINE_C_PLANNER_MODEL || process.env.CODER_MODEL || 'gemini-4-neon',
+        process.env.CARBON_MODEL || 'gemini-4-carbon',
         process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen',
       ].filter(Boolean))];
   const invokePlannerModel = async (partsToSend, promptTextFallback) => {
@@ -584,9 +624,9 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     let localModelUsed = candidateModels[0];
     for (const model of candidateModels) {
       try {
-        console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}, attachedImages=${resolvedRefParts.length}, agentMode=${Boolean(agentMode)}, contentSource=${classified.contentSource}, styleSource=${classified.styleSource}, audioRole=${classified.audio.role}`);
-        const isThinking = /hydrogen|neon|argon|thinking/i.test(model);
-        const thinkingLevel = /argon/i.test(model) ? 'MEDIUM' : 'LOW';
+        console.info(`[PIPELINE-C] Planning with model=${model}, location=${vertexLocation}, auth=${authMode}, attachedImages=${resolvedRefParts.length}, agentMode=${Boolean(agentMode)}, contentSource=${classified.contentSource}, styleSource=${classified.styleSource}, audioRole=${classified.audio.role}`);
+        const isThinking = /hydrogen|neon|carbon|argon|thinking/i.test(model);
+        const thinkingLevel = /carbon|argon/i.test(model) ? 'MEDIUM' : 'LOW';
         const baseCall = (useStrictSchema, useJsonMime = true) => client.models.generateContent({
           model,
           contents: [{ role: 'user', parts: partsToSend }],
@@ -1199,6 +1239,19 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   plan.validationReport = finalValidation;
   if (audioSegments.length) {
     plan.audioSegments = audioSegments;
+  }
+  if (!isExternalVoice && voiceEnabled !== false && plan.audioBible && typeof plan.audioBible === 'object') {
+    plan.audioBible = {
+      ...plan.audioBible,
+      voice: {
+        ...(plan.audioBible.voice || {}),
+        prebuiltVoice: resolvedPlannerVoice.geminiVoice || 'Kore',
+        voiceId: voice || 'GEMINI-KORE',
+        wpm: lockedVoiceWpm,
+        seed: canonicalVoiceSeed,
+        directorNotes: resolvedPlannerVoice.directorNotes || '',
+      },
+    };
   }
 
   // Compile each clip's prompt deterministically in code from verbatim styleBible + audioBible + clip beats + Omni 1.2 linter

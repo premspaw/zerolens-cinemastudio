@@ -50,7 +50,50 @@ export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
   const swGuardScript = `<script>(function(){try{Object.defineProperty(Navigator.prototype,'serviceWorker',{get:function(){return undefined;},configurable:true});}catch(_){}})();</script>`;
   const trimmedCode = (options.code || '').trim();
   if (/^\s*<!doctype\s+html/i.test(trimmedCode) || /<script\s+id=["']storyboard["']/i.test(trimmedCode)) {
-    const fullBleedFix = `<style>#wrap{width:100vw!important;height:100vh!important;overflow:hidden!important;}#stage{flex-shrink:0!important;width:100%!important;height:100%!important;transform:none!important;}#stage canvas,canvas#c{width:100%!important;height:100%!important;object-fit:cover!important;}#caps,.cap{display:none!important;}</style>`;
+    const fullBleedFix = `<style>#wrap{width:100vw!important;height:100vh!important;overflow:hidden!important;}#stage{flex-shrink:0!important;width:100%!important;height:100%!important;transform:none!important;}#stage canvas,canvas#c{width:100%!important;height:100%!important;object-fit:cover!important;}#caps,.cap{display:none!important;}html.spark-paused *,html.spark-paused *::before,html.spark-paused *::after{animation-play-state:paused!important;transition:none!important;}</style>`;
+    const rafPauseGateScript = `<script>(function(){
+      var nativeRAF=window.requestAnimationFrame.bind(window);
+      var nativeCAF=window.cancelAnimationFrame.bind(window);
+      window.__SPARK_NATIVE_RAF__=nativeRAF;
+      window.__SPARK_PAUSED__=false;
+      var pendingQueue=[];
+      var nextFakeId=1;
+      var activeMap=new Map();
+      window.requestAnimationFrame=function(cb){
+        var id=nextFakeId++;
+        var entry={cb:cb,nativeId:0,cancelled:false};
+        activeMap.set(id,entry);
+        if(window.__SPARK_PAUSED__){pendingQueue.push(id);return id;}
+        entry.nativeId=nativeRAF(function(ts){
+          activeMap.delete(id);
+          if(!entry.cancelled&&typeof entry.cb==='function'){entry.cb(ts);}
+        });
+        return id;
+      };
+      window.cancelAnimationFrame=function(id){
+        var entry=activeMap.get(id);
+        if(entry){entry.cancelled=true;if(entry.nativeId)nativeCAF(entry.nativeId);activeMap.delete(id);}
+      };
+      window.__SPARK_SET_PAUSED__=function(paused){
+        var next=Boolean(paused);
+        window.__SPARK_PAUSED__=next;
+        try{document.documentElement.classList.toggle('spark-paused',next);}catch(_){}
+        try{document.querySelectorAll('video,audio').forEach(function(m){if(next&&!m.paused)m.pause();});}catch(_){}
+        try{document.querySelectorAll('svg').forEach(function(s){if(next&&s.pauseAnimations)s.pauseAnimations();else if(!next&&s.unpauseAnimations)s.unpauseAnimations();});}catch(_){}
+        if(!next&&pendingQueue.length){
+          var toFlush=pendingQueue.splice(0,pendingQueue.length);
+          toFlush.forEach(function(id){
+            var entry=activeMap.get(id);
+            if(entry&&!entry.cancelled){
+              entry.nativeId=nativeRAF(function(ts){
+                activeMap.delete(id);
+                if(!entry.cancelled&&typeof entry.cb==='function'){entry.cb(ts);}
+              });
+            }
+          });
+        }
+      };
+    })();</script>`;
     const bridgeScript = `${fullBleedFix}${swGuardScript}<script>(function(){
       var pid=${scriptValue(options.previewId)};
       var dur=Math.max(1,Number(${scriptValue(options.duration)})||6);
@@ -59,6 +102,7 @@ export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
       var playing=!extSync;
       var curT=0;
       var lastTs=0;
+      var hostRAF=window.__SPARK_NATIVE_RAF__||window.requestAnimationFrame.bind(window);
       function callRender(t){
         var fn=window.renderAt||window.renderFrame;
         if(typeof fn==='function'){try{fn(t);}catch(_){}}
@@ -67,6 +111,7 @@ export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
         if(ev.source!==window.parent||!ev.data||ev.data.previewId!==pid)return;
         if(ev.data.type==='SET_PLAYING'){
           playing=!extSync&&Boolean(ev.data.isPlaying);
+          if(window.__SPARK_SET_PAUSED__)window.__SPARK_SET_PAUSED__(!playing);
           lastTs=performance.now();
           callRender(curT);
         }else if(ev.data.type==='SEEK'){
@@ -74,10 +119,11 @@ export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
           if(Number.isFinite(nt)){curT=Math.max(0,Math.min(dur,nt));callRender(curT);}
         }else if(ev.data.type==='STEP_FRAME'){
           var tf=Number(ev.data.frame);
-          if(Number.isFinite(tf)){playing=false;curT=Math.max(0,Math.min(dur,tf/fps));callRender(curT);window.parent.postMessage({type:'FRAME_RENDERED',previewId:pid,frame:tf,currentTime:curT},'*');}
+          if(Number.isFinite(tf)){playing=false;if(window.__SPARK_SET_PAUSED__)window.__SPARK_SET_PAUSED__(true);curT=Math.max(0,Math.min(dur,tf/fps));callRender(curT);window.parent.postMessage({type:'FRAME_RENDERED',previewId:pid,frame:tf,currentTime:curT},'*');}
         }else if(ev.data.type==='CAPTURE_FRAME'){
           var rt=Number(ev.data.time),cf=Number(ev.data.frame);
           playing=false;
+          if(window.__SPARK_SET_PAUSED__)window.__SPARK_SET_PAUSED__(true);
           curT=Number.isFinite(rt)?Math.max(0,Math.min(dur,rt)):(Number.isFinite(cf)?Math.max(0,Math.min(dur,cf/fps)):curT);
           callRender(curT);
           var cv=document.getElementById('c');
@@ -93,15 +139,18 @@ export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
           function pulse(now){
             if(playing){curT=(curT+Math.max(0,(now-lastTs)/1000))%dur;if(window.parent){window.parent.postMessage({type:'SPARK_TIME_UPDATE',previewId:pid,currentTime:curT,isPlaying:playing},'*');}}
             lastTs=now;
-            requestAnimationFrame(pulse);
+            hostRAF(pulse);
           }
-          requestAnimationFrame(pulse);
+          hostRAF(pulse);
         }
       });
     })();</script>`;
-    return trimmedCode.includes('</body>')
-      ? trimmedCode.replace('</body>', `${bridgeScript}</body>`)
-      : `${trimmedCode}\n${bridgeScript}`;
+    const withHeadGate = trimmedCode.includes('<head>')
+      ? trimmedCode.replace('<head>', `<head>${rafPauseGateScript}`)
+      : `${rafPauseGateScript}${trimmedCode}`;
+    return withHeadGate.includes('</body>')
+      ? withHeadGate.replace('</body>', `${bridgeScript}</body>`)
+      : `${withHeadGate}\n${bridgeScript}`;
   }
   const cleanedCode = cleanAnimationSource(options.code || '');
   const usesThree = /\bTHREE\b|from\s+['"]three['"]|require\(\s*['"]three['"]\s*\)/.test(cleanedCode);
@@ -117,6 +166,10 @@ ${swGuardScript}
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Montserrat:ital,wght@0,700;0,800;0,900;1,900&family=Poppins:wght@800;900&display=swap" rel="stylesheet">
 <style>
 * { box-sizing: border-box; }
+html.spark-paused *, html.spark-paused *::before, html.spark-paused *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
 html, body {
   
   width: 100%;
@@ -1096,11 +1149,28 @@ window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/thr
     }
   }
 
+  function applyIframePauseState(playingNow) {
+    const paused = !playingNow;
+    try { document.documentElement.classList.toggle('spark-paused', paused); } catch (_) {}
+    try {
+      document.querySelectorAll('video, audio').forEach(function(m) {
+        if (paused && !m.paused) m.pause();
+      });
+    } catch (_) {}
+    try {
+      document.querySelectorAll('svg').forEach(function(s) {
+        if (paused && typeof s.pauseAnimations === 'function') s.pauseAnimations();
+        else if (!paused && typeof s.unpauseAnimations === 'function') s.unpauseAnimations();
+      });
+    } catch (_) {}
+  }
+
   window.addEventListener('message', function(event) {
     if (event.source !== window.parent || !event.data || event.data.previewId !== PREVIEW_ID || previewFailed) return;
     if (event.data.type === 'SET_PLAYING') {
       updateScale();
       isPlaying = EXTERNAL_SYNC ? false : Boolean(event.data.isPlaying);
+      applyIframePauseState(isPlaying);
       lastTime = performance.now();
       renderFrame();
       if (!EXTERNAL_SYNC) sendTime();

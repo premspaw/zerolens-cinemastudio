@@ -271,7 +271,7 @@ async function callVertexMultimodal({ getVertexToken, projectId }, systemInstruc
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
-      const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
+      const host = (location === 'global' || location === 'us' || location === 'eu') ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
       const endpoint = `https://${host}/${apiVersion}/projects/${encodeURIComponent(resolvedProject)}/locations/${location}/publishers/google/models/${model}:generateContent`;
       const resp = await fetch(endpoint, {
         method: 'POST',

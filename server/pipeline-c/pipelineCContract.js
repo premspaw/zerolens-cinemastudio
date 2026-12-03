@@ -1009,9 +1009,12 @@ export function formatStyleBibleVerbatim(styleBible = null) {
 export function formatAudioBibleVerbatim(audioBible = null, clip = null) {
   if (!audioBible || typeof audioBible !== 'object') return '';
   const v = audioBible.voice && typeof audioBible.voice === 'object' ? audioBible.voice : {};
+  const prebuiltTag = v.prebuiltVoice ? `prebuiltVoice="${v.prebuiltVoice}", ` : '';
+  const seedTag = v.seed ? `, seed=${v.seed}` : '';
+  const notesTag = v.directorNotes ? ` | Delivery Lock: ${String(v.directorNotes).trim()}` : '';
   const lines = [
     '[AUDIO BIBLE — IDENTICAL ACROSS ALL CLIPS]',
-    `Voice: age=${v.age || 'consistent'}, accent=${v.accent || 'consistent'}, pitch=${v.pitch || 'consistent'}, wpm=${v.wpm || 140}, warmth=${v.warmth || 'natural'}`,
+    `Voice: ${prebuiltTag}age=${v.age || 'consistent'}, accent=${v.accent || 'consistent'}, pitch=${v.pitch || 'consistent'}, wpm=${v.wpm || 144}, warmth=${v.warmth || 'natural'}${seedTag}${notesTag}`,
     `Room Tone: ${String(audioBible.roomTone || '').trim()}`,
     `Ambience Bed: ${String(audioBible.ambienceBed || '').trim()}`,
     `Music Policy: ${String(audioBible.musicPolicy || '').trim()}`,

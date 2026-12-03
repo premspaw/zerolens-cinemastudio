@@ -191,13 +191,32 @@ export function sparkVisualDensityError(code = '', storyboard = null, format = '
     return `Insufficient visual depth layering (${layerGroups} <g> groups, ${gradientDefs} gradients). Construct distinct background, far backdrop, midground, cast/prop, and foreground layers.`;
   }
   if (beats.length > 1) {
-    const hasBeatDispatch =
-      /switch\s*\(\s*(?:activeIdx|activeBeat|beatIndex|sceneIndex|currentBeat|normPhase|phase|[\w.]*[Hh]ero[Kk]ey)/i.test(src) ||
-      /(?:activeIdx|activeBeat|beatIndex|sceneIndex|normPhase|phase)\s*(?:===|>=|<=)/.test(src) ||
-      /(?:scenes?|renderers?|HEROES|BEAT_SCENES)\s*\[/.test(src) ||
-      /currentTime\s*>=/.test(src);
-    if (!hasBeatDispatch) {
-      return `Multi-beat storyboard (${beats.length} beats) lacks per-beat scene dispatch. Render distinct visual compositions across beats.`;
+    // Strip the standard BEATS.findIndex(b => currentTime >= b.start ...) lookup line before checking scene dispatch
+    // so a single-frame component that only reads `BEATS[activeIdx].headline` NEVER sneaks past this gate!
+    const srcWithoutBeatLookup = src.replace(/findIndex\s*\([^)]*currentTime[^)]*\)/g, '');
+    const caseMatches = srcWithoutBeatLookup.match(/\bcase\s+(?:\d+|['"][^'"]+['"])\s*:/g) || [];
+    const eqMatches =
+      srcWithoutBeatLookup.match(
+        /\b(?:activeIdx|beatIndex|sceneIndex|shotIndex|actIndex|currentBeatIndex|[\w.]*(?:layout|archetype|heroKey|sceneType))\s*===\s*(?:\d+|['"][^'"]+['"])/g
+      ) || [];
+    const rangeMatches =
+      srcWithoutBeatLookup.match(/\b(?:activeIdx|beatIndex|sceneIndex|shotIndex)\s*(?:<|<=|>|>=)\s*\d+/g) || [];
+    const namedSceneDefs = new Set(
+      (srcWithoutBeatLookup.match(/\b(?:function|const)\s+(?:Beat\d+\w*|Scene\d+\w*|Shot\d+\w*|\w+Archetype\w*|\w+Scene)\b/g) || [])
+    );
+    const hasSceneArrayMap =
+      /\b(?:SCENES|BEAT_SCENES|SCENE_RENDERERS|SHOT_RENDERERS|ARCHETYPES)\s*=\s*\[/.test(srcWithoutBeatLookup) &&
+      /\b(?:SCENES|BEAT_SCENES|SCENE_RENDERERS|SHOT_RENDERERS|ARCHETYPES)\s*\[/.test(srcWithoutBeatLookup);
+
+    const distinctBranchScore = Math.max(
+      caseMatches.length,
+      eqMatches.length + rangeMatches.length,
+      namedSceneDefs.size,
+      hasSceneArrayMap ? 5 : 0
+    );
+    const minRequiredBranches = beats.length <= 4 ? Math.max(2, beats.length - 1) : Math.min(5, Math.max(3, Math.ceil(beats.length * 0.4)));
+    if (distinctBranchScore < minRequiredBranches) {
+      return `Single-frame / single-card repetition detected across ${beats.length} beats (found only ${distinctBranchScore} distinct scene branches, need >= ${minRequiredBranches}). Do NOT render one persistent card or static frame across all beats — implement distinct per-beat scene compositions/archetypes via switch(activeIdx) or switch(activeBeat.layout)!`;
     }
   }
   if (format === 'fable_cutout_story') {

@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useId } from "react";
-import { Play, Pause, RotateCcw, Maximize2, Minimize2, Download, Loader2, AlertCircle, RefreshCw, Move, Pencil, Trash2, Check } from "lucide-react";
+import { Play, Pause, RotateCcw, Maximize2, Minimize2, Download, Loader2, AlertCircle, RefreshCw, Move, Pencil, Trash2, Check, Subtitles } from "lucide-react";
 import { createSparkPreviewDocument } from "@zeroedits/components/spark-preview-document";
 import Pip, { inferPipMoodFromContext, cleanZeeDialogue } from "@zeroedits/components/Pip";
+import CaptionLayerOverlay, { type RawWord } from "@zeroedits/components/CaptionLayerOverlay";
+import { CAPTION_STYLES, type CaptionStyleId, ensureGoogleFontsLoaded } from "@zeroedits/lib/captions/styles";
 
 interface SparkLiveRunnerProps {
   code: string;
@@ -70,7 +72,56 @@ export default function SparkLiveRunner({
   callbacksRef.current = { onReady, onError, onTimeUpdate, onRegisterSeek };
   const instanceId = useId();
   const [isLoaded, setIsLoaded] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(
+    typeof playbackIsPlaying === "boolean" ? playbackIsPlaying : true
+  );
+  const isPlayingRef = useRef<boolean>(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const lastManualToggleAtRef = useRef<number>(0);
+
+  // CC Subtitle Studio state (live word-synced captions for Z-Animator preview)
+  const [ccPanelOpen, setCcPanelOpen] = useState(false);
+  const [ccEnabled, setCcEnabled] = useState(false);
+  const [ccStyleId, setCcStyleId] = useState<CaptionStyleId>("hormozi");
+  const [ccSizeScale, setCcSizeScale] = useState(1.0);
+  const [ccYPercent, setCcYPercent] = useState(82);
+
+  useEffect(() => {
+    if (ccEnabled || ccPanelOpen) {
+      ensureGoogleFontsLoaded();
+    }
+  }, [ccEnabled, ccPanelOpen]);
+
+  const captionWords: RawWord[] = useMemo(() => {
+    if (Array.isArray(storyboard?.audioWords) && storyboard.audioWords.length > 0) {
+      return storyboard.audioWords;
+    }
+    const sbBeats = Array.isArray(storyboard?.beats) ? storyboard.beats : [];
+    const out: RawWord[] = [];
+    for (const b of sbBeats) {
+      if (Array.isArray(b?.words) && b.words.length > 0) {
+        for (const w of b.words) {
+          const txt = String(w?.word || w?.text || "").trim();
+          if (txt) out.push({ word: txt, start: Number(w.start) || 0, end: Number(w.end) || (Number(w.start) || 0) + 0.25 });
+        }
+        continue;
+      }
+      const scriptText = String(b?.script || b?.text || b?.headline || "").trim();
+      if (!scriptText) continue;
+      const toks = scriptText.split(/\s+/).filter(Boolean);
+      const s0 = Number(b?.start) || 0;
+      const s1 = Math.max(s0 + 0.5, Number(b?.end) || s0 + 3);
+      const step = (s1 - s0) / Math.max(1, toks.length);
+      toks.forEach((tok, idx) => {
+        out.push({
+          word: tok,
+          start: +(s0 + idx * step).toFixed(3),
+          end: +(s0 + (idx + 1) * step).toFixed(3),
+        });
+      });
+    }
+    return out;
+  }, [storyboard]);
   const [currentTime, setCurrentTime] = useState(0);
   const [landscapeCropInset, setLandscapeCropInset] = useState(0);
   const [renderError, setRenderError] = useState<string | null>(null);
@@ -117,7 +168,7 @@ export default function SparkLiveRunner({
       if (!isLoadedRef.current || !iframeRef.current?.contentWindow) return;
       if (document.hidden) {
         iframeRef.current.contentWindow.postMessage({ type: "SET_PLAYING", previewId, isPlaying: false }, "*");
-      } else if (playbackIsPlaying !== false) {
+      } else if (isPlayingRef.current) {
         iframeRef.current.contentWindow.postMessage({ type: "SET_PLAYING", previewId, isPlaying: true }, "*");
       }
     };
@@ -179,7 +230,7 @@ export default function SparkLiveRunner({
 
   useEffect(() => {
     setIsLoaded(false);
-    setIsPlaying(true);
+    setIsPlaying(typeof playbackIsPlaying === "boolean" ? playbackIsPlaying : true);
     const initialSeek = typeof playbackTime === "number" && playbackTime > 0 ? playbackTime : 0;
     setCurrentTime(initialSeek);
     setRenderError(null);
@@ -261,12 +312,21 @@ export default function SparkLiveRunner({
         window.clearTimeout(timeout);
         fail(typeof event.data.message === "string" ? event.data.message : "The animation failed to render.");
       } else if (event.data.type === "SPARK_TIME_UPDATE" && !failed) {
+        const recentlyToggled = Date.now() - lastManualToggleAtRef.current < 600;
+        const desiredPlaying = isPlayingRef.current;
+        if (recentlyToggled && !desiredPlaying && event.data.isPlaying === true) {
+          // Stale frame queued before iframe processed SET_PLAYING(false); re-assert pause and drop frame
+          iframeRef.current?.contentWindow?.postMessage({ type: "SET_PLAYING", previewId, isPlaying: false }, "*");
+          return;
+        }
         if (Number.isFinite(event.data.currentTime)) setCurrentTime(event.data.currentTime);
-        if (typeof event.data.isPlaying === "boolean") setIsPlaying(event.data.isPlaying);
+        if (!recentlyToggled && typeof event.data.isPlaying === "boolean") {
+          setIsPlaying(event.data.isPlaying);
+        }
         if (Number.isFinite(event.data.currentTime)) {
           callbacksRef.current.onTimeUpdate?.(
             event.data.currentTime,
-            event.data.isPlaying !== false
+            recentlyToggled ? desiredPlaying : event.data.isPlaying !== false
           );
         }
       } else if (event.data.type === "SPARK_LAYER_SELECTED") {
@@ -353,11 +413,18 @@ export default function SparkLiveRunner({
     iframeRef.current?.contentWindow?.postMessage({ type, previewId, ...data }, "*");
   };
   const handleTogglePlay = () => {
-    const nextState = !isPlaying;
+    const nextState = !isPlayingRef.current;
+    lastManualToggleAtRef.current = Date.now();
+    isPlayingRef.current = nextState;
     setIsPlaying(nextState);
     sendCommand("SET_PLAYING", { isPlaying: nextState });
+    callbacksRef.current.onTimeUpdate?.(currentTime, nextState);
     onPlayStateChange?.(nextState);
-    onTogglePlay?.();
+    // Only invoke blind toggle callback when parent `playbackIsPlaying` actually differs from `nextState`
+    // so an out-of-sync parent can NEVER flip false -> true and immediately un-pause the animation!
+    if (typeof playbackIsPlaying !== "boolean" || playbackIsPlaying !== nextState) {
+      onTogglePlay?.();
+    }
   };
   const handleSeek = (time: number) => {
     const target = Math.max(0, Math.min(totalVideoDuration, time));
@@ -504,6 +571,18 @@ export default function SparkLiveRunner({
             aria-hidden="true"
           />
         )}
+        {!transparent && ccEnabled && captionWords.length > 0 && !visibleError && !isGenerating && (
+          <div className="absolute inset-0 z-[15] pointer-events-none">
+            <CaptionLayerOverlay
+              words={captionWords}
+              currentTime={currentTime}
+              styleId={ccStyleId}
+              sizeScale={ccSizeScale}
+              captionYPercent={ccYPercent}
+              hideCaptions={false}
+            />
+          </div>
+        )}
         {visibleError && !isGenerating ? (
           transparent ? (
             <div className="absolute top-2 inset-x-2 z-30 pointer-events-none flex items-center justify-center">
@@ -627,6 +706,26 @@ export default function SparkLiveRunner({
               {code && !isGenerating && !visibleError && (
                 <button
                   type="button"
+                  onClick={() => {
+                    if (!ccPanelOpen && !ccEnabled) setCcEnabled(true);
+                    setCcPanelOpen((prev) => !prev);
+                  }}
+                  aria-pressed={ccEnabled || ccPanelOpen}
+                  title="CC Subtitle Studio: Style, size & position captions"
+                  className={`h-7 px-2.5 rounded-full flex items-center gap-1 text-[10px] font-semibold border transition active:scale-95 cursor-pointer ${
+                    ccEnabled || ccPanelOpen
+                      ? "bg-[#D5FF40]/18 text-[#D5FF40] border-[#D5FF40]/50"
+                      : "bg-[#14161D] hover:bg-[#1C1F2B] text-[#C0C2B8] hover:text-white border-[#2A2E3D]"
+                  }`}
+                >
+                  <Subtitles size={11} />
+                  <span>CC</span>
+                </button>
+              )}
+
+              {code && !isGenerating && !visibleError && (
+                <button
+                  type="button"
                   onClick={toggleLayerEditMode}
                   aria-pressed={isLayerEditMode}
                   aria-label={isLayerEditMode ? "Done editing layers" : "Edit preview layers"}
@@ -659,6 +758,85 @@ export default function SparkLiveRunner({
               )}
             </div>
           </div>
+
+          {ccPanelOpen && (
+            <div className="mt-1 rounded-xl border border-[#2A2E3D] bg-[#0B0C0E] p-2.5 flex flex-col gap-2.5 text-white">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Subtitles size={12} className="text-[#D5FF40]" />
+                  <span className="text-[11px] font-bold tracking-tight">CC Subtitle Studio</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCcEnabled((v) => !v)}
+                  className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold border transition cursor-pointer ${
+                    ccEnabled
+                      ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
+                      : "bg-[#14161D] text-neutral-400 border-[#2A2E3D]"
+                  }`}
+                >
+                  {ccEnabled ? "ON" : "OFF"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1">
+                {(Object.keys(CAPTION_STYLES) as CaptionStyleId[]).map((id) => {
+                  const st = CAPTION_STYLES[id];
+                  const active = ccStyleId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        setCcStyleId(id);
+                        setCcEnabled(true);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[9.5px] font-semibold border truncate transition cursor-pointer ${
+                        active
+                          ? "bg-[#D5FF40]/20 text-[#D5FF40] border-[#D5FF40]/60"
+                          : "bg-[#14161D] text-neutral-300 border-[#2A2E3D] hover:border-white/25"
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                <label className="flex flex-col gap-1 text-[9.5px] text-neutral-400">
+                  <span className="flex justify-between">
+                    <span>Size</span>
+                    <span className="mono text-white">{Math.round(ccSizeScale * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.7}
+                    max={1.5}
+                    step={0.05}
+                    value={ccSizeScale}
+                    onChange={(e) => setCcSizeScale(Number(e.target.value))}
+                    className="w-full h-1 accent-[#D5FF40] cursor-pointer"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[9.5px] text-neutral-400">
+                  <span className="flex justify-between">
+                    <span>Position Y</span>
+                    <span className="mono text-white">{ccYPercent}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={20}
+                    max={90}
+                    step={1}
+                    value={ccYPercent}
+                    onChange={(e) => setCcYPercent(Number(e.target.value))}
+                    className="w-full h-1 accent-[#D5FF40] cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
 
           {/* Docked Layer Editor Panel — opens BELOW the 9:16 video so the full frame stays 100% visible */}
           {isLayerEditMode && isLoaded && !visibleError && (

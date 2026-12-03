@@ -4,10 +4,13 @@ import { reportCortexSignal } from '../../../utils/cortexClient';
 import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 import { VOICE_OPTIONS } from '../../ZeroEdits/types';
 import {
+  STUDIO_MODE_KEY,
   AUTO_MODE_KEY,
   AGENT_MODE_KEY,
   TEMPLATES,
   normalizeTemplateId,
+  normalizeVideoEngine,
+  isMagi2Engine,
   getTemplateById,
   isCustomTemplate,
   isLiveActionTemplate,
@@ -17,6 +20,8 @@ import {
   rewordPromptForSafetyClient,
   computeStoryVoiceSeed,
   resolveGooglePrebuiltVoice,
+  resolveVoiceTempoWpm,
+  runMagi2PipelineClip,
   beatDurationsFor,
   estimateScriptDurationSec,
   agentBeatDurationsFor,
@@ -30,7 +35,7 @@ import {
 export function createStylesProductionActions(ctxRef) {
   const runProduction = async (rawTopic, options = {}) => {
     const {
-      workspace, selectedTemplate, autoMode, agentMode, duration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, voiceMode, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+      workspace, selectedTemplate, autoMode, agentMode, videoEngine, duration, setDuration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, voiceMode, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, z3dVoiceoverDuration, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
     } = ctxRef.current;
     const isAgentMode = options.agentMode !== undefined ? Boolean(options.agentMode) : Boolean(agentMode);
     const existingManualDraft = readWorkspace().manualDraft;
@@ -110,11 +115,19 @@ export function createStylesProductionActions(ctxRef) {
     const isCustomMode = isCustomTemplate(activeTemplate);
     const liveAction = isLiveActionTemplate(activeTemplate);
     const currentWorkspace = readWorkspace();
-    const storyId = options.storyId || (currentWorkspace.activeStoryId && !currentWorkspace.topic && currentWorkspace.status === 'idle' ? currentWorkspace.activeStoryId : `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    const isContinuingSameChat = Boolean(
+      options.storyId ||
+      (currentWorkspace.activeStoryId && (!currentWorkspace.topic || currentWorkspace.status === 'idle'))
+    );
+    const storyId = options.storyId || (isContinuingSameChat && currentWorkspace.activeStoryId ? currentWorkspace.activeStoryId : `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
     setBoardTab('Workflow');
     setSelected(null);
     const activeAspectRatio = options.aspectRatio || videoAspectRatio || '9:16';
-    const activeResolution = options.resolution || videoResolution || '720p';
+    const activeVideoEngine = normalizeVideoEngine(options.videoEngine || videoEngine || currentWorkspace.videoEngine);
+    const useMagi2 = isMagi2Engine(activeVideoEngine);
+    const activeResolution = useMagi2
+      ? (String(options.resolution || videoResolution || '720p').toLowerCase() === '1080p' ? '1080p' : '720p')
+      : (options.resolution || videoResolution || '720p');
     const recoveryOptions = {
       topic,
       plannerInput,
@@ -122,10 +135,12 @@ export function createStylesProductionActions(ctxRef) {
       totalDuration: total,
       durations,
       templateId: activeTemplate,
+      videoEngine: activeVideoEngine,
       aspectRatio: activeAspectRatio,
       resolution: activeResolution,
       voice: options.voice || z3dVoice,
-      voiceEnabled: options.voiceEnabled !== false || Boolean(options.voiceoverFile || options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl),
+      voiceMode: options.voiceMode || voiceMode,
+      voiceEnabled: !useMagi2 && (options.voiceEnabled !== false) || Boolean(options.voiceoverFile || options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl),
       voiceReferenceUrl: options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl || null,
       soundEffectsEnabled: options.soundEffectsEnabled !== false,
       inputType: options.inputType,
@@ -146,7 +161,7 @@ export function createStylesProductionActions(ctxRef) {
       updateWorkspace({ assets: [{ id: `${Date.now()}-${Math.random()}`, createdAt: new Date().toISOString(), storyId, ...asset }, ...(current.assets || [])] });
     };
     const setStage = (status, stageMessage) => {
-      const patch = { status, pipelineStage: ['planning', 'character', 'keyframes', 'motion', 'voice'].includes(status) ? status : undefined, stageMessage, topic, activeStoryId: storyId, templateId: activeTemplate, templateName: getTemplateById(activeTemplate).name, agentMode: isAgentMode, error: '' };
+      const patch = { status, pipelineStage: ['planning', 'character', 'keyframes', 'motion', 'voice'].includes(status) ? status : undefined, stageMessage, topic, activeStoryId: storyId, templateId: activeTemplate, templateName: getTemplateById(activeTemplate).name, videoEngine: activeVideoEngine, resolution: activeResolution, aspectRatio: activeAspectRatio, agentMode: isAgentMode, error: '' };
       if (status === 'planning') {
         const current = readWorkspace();
         patch.plan = null;
@@ -161,6 +176,14 @@ export function createStylesProductionActions(ctxRef) {
         patch.characters = [];
         patch.locationBible = '';
         patch.sceneEdits = {};
+        patch.failedBeatId = null;
+        if (storyId !== current.activeStoryId) {
+          patch.messages = Array.isArray(options.initialMessages) ? options.initialMessages : [];
+          patch.beatVersions = {};
+          patch.videoVersions = [];
+          patch.activeVideoVersion = null;
+          patch.queuedEdits = [];
+        }
         patch.history = [{ role: 'user', text: topic }];
         const queuedCharacters = (current.reusableCharacters || []).map((saved) => ({
           id: `reuse-${saved.characterId}-${storyId}`,
@@ -185,8 +208,11 @@ export function createStylesProductionActions(ctxRef) {
       const selectedVoiceId = options.voice || z3dVoice || 'GEMINI-KORE';
       const voiceOption = VOICE_OPTIONS.find((item) => item.id === selectedVoiceId);
       const googlePrebuiltVoice = resolveGooglePrebuiltVoice(selectedVoiceId);
+      const voiceTempoWpm = resolveVoiceTempoWpm(selectedVoiceId);
       const storyVoiceSeed = computeStoryVoiceSeed(storyId, selectedVoiceId);
-      const voiceDirection = voiceOption ? `Google Gemini prebuilt voice "${googlePrebuiltVoice}" (${voiceOption.persona}, ${voiceOption.label} accent, seed: ${storyVoiceSeed})` : `Google Gemini prebuilt voice "${googlePrebuiltVoice}" (seed: ${storyVoiceSeed})`;
+      const voiceDirection = voiceOption
+        ? `Google Gemini prebuilt voice "${googlePrebuiltVoice}" (${voiceOption.persona}, ${voiceOption.label} accent, steady ${voiceTempoWpm} WPM tempo, seed: ${storyVoiceSeed})`
+        : `Google Gemini prebuilt voice "${googlePrebuiltVoice}" (steady ${voiceTempoWpm} WPM tempo, seed: ${storyVoiceSeed})`;
       if (options.resume) {
         const savedStage = readWorkspace().pipelineStage || 'character';
         updateWorkspace({ status: savedStage, pipelineStage: savedStage, stageMessage: 'Restoring the saved plan and completed assets...', error: '' });
@@ -266,10 +292,24 @@ export function createStylesProductionActions(ctxRef) {
         }
       }
 
-      // TTS Voice Mode: synthesize full script once, transcribe & split into <=15s deterministic slices
-      const effectiveVoiceMode = options.voiceMode || voiceMode || (activeTemplate === 'collageBroll' && (options.contentSource === 'script' || options.inputType === 'verbatim_script') ? 'tts' : 'native');
-      let ttsAudioPayload = options.audio || (earlyVoiceReference ? { role: 'voice', url: earlyVoiceReference } : null);
-      const shouldSynthesizeTtsOnce = !options.plan
+      const knownAudioDurationSec = Number(options.audioDurationSec) || Number(z3dVoiceoverDuration) || 0;
+      if (earlyVoiceReference && knownAudioDurationSec >= 2 && !options.plan) {
+        total = Math.max(3, Math.min(60, Math.ceil(knownAudioDurationSec)));
+        durations = isAgentMode ? agentBeatDurationsFor(total) : beatDurationsFor(total);
+        setDuration?.(`${total} sec`);
+      }
+
+      // Google TTS ONLY works when Google Omni Flash is selected (never when Magi 2 is selected).
+      const effectiveVoiceMode = useMagi2
+        ? 'native'
+        : (options.voiceMode || voiceMode || (activeTemplate === 'collageBroll' && (options.contentSource === 'script' || options.inputType === 'verbatim_script') ? 'tts' : 'native'));
+      let ttsAudioPayload = options.audio || (earlyVoiceReference ? { role: 'voice', url: earlyVoiceReference, ...(knownAudioDurationSec > 0 ? { durationSec: knownAudioDurationSec } : {}) } : null);
+      // On Magi 2, speech is only active when user uploaded an external voiceover audio file.
+      const plannerVoiceEnabled = useMagi2
+        ? Boolean(ttsAudioPayload?.role === 'voice' && ttsAudioPayload?.url)
+        : (options.voiceEnabled !== false);
+      const shouldSynthesizeTtsBeforePlan = !useMagi2
+        && !options.plan
         && effectiveVoiceMode === 'tts'
         && options.voiceEnabled !== false
         && !options.voiceoverFile
@@ -277,14 +317,21 @@ export function createStylesProductionActions(ctxRef) {
         && !readWorkspace().voiceReferenceUrl
         && !ttsAudioPayload?.url
         && (options.contentSource === 'script' || options.inputType === 'verbatim_script');
-      if (shouldSynthesizeTtsOnce) {
-        updateWorkspace({ status: 'planning', stageMessage: 'Synthesizing master TTS voice track for deterministic clip timing...' });
+      if (shouldSynthesizeTtsBeforePlan) {
+        updateWorkspace({ status: 'planning', stageMessage: `Synthesizing locked Google TTS (${googlePrebuiltVoice} · ${voiceTempoWpm} WPM) for deterministic clip timing...` });
         try {
           const ttsResp = await fetch(getApiUrl('/api/ugc/pipeline-c/synthesize-script-audio'), {
             method: 'POST',
             headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
             signal: productionController.signal,
-            body: JSON.stringify({ script: plannerInput, voice: googlePrebuiltVoice }),
+            body: JSON.stringify({
+              script: plannerInput,
+              voiceId: selectedVoiceId,
+              voice: googlePrebuiltVoice,
+              tempoWpm: voiceTempoWpm,
+              seed: storyVoiceSeed,
+              engine: activeVideoEngine,
+            }),
           });
           const ttsData = await ttsResp.json().catch(() => ({}));
           if (ttsResp.ok && ttsData.audioUrl && Array.isArray(ttsData.audioSegments) && ttsData.audioSegments.length > 0) {
@@ -297,6 +344,7 @@ export function createStylesProductionActions(ctxRef) {
             };
             total = Math.max(3, Math.min(60, Math.round(Number(ttsData.durationSec) || total)));
             durations = ttsData.audioSegments.map((s) => Math.max(1, Math.round(Number(s.durationSec) || 5)));
+            setDuration?.(`${total} sec`);
             updateWorkspace({ voiceReferenceUrl: ttsData.audioUrl, voiceReferenceFileName: `TTS-${googlePrebuiltVoice}.wav` });
           }
         } catch (ttsErr) {
@@ -309,7 +357,7 @@ export function createStylesProductionActions(ctxRef) {
         ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-neon' }
         : await planStory(plannerInput, total, durations, activeTemplate, {
           templateSettings: template.settings,
-          userOverrides: { ...(options.userOverrides || {}), voiceMode: effectiveVoiceMode },
+          userOverrides: { ...(options.userOverrides || {}), voiceMode: effectiveVoiceMode, tempoWpm: voiceTempoWpm, videoEngine: activeVideoEngine },
           inputType: options.inputType,
           contentSource: ttsAudioPayload?.role === 'voice' ? 'audio' : options.contentSource,
           styleSource: options.styleSource,
@@ -320,7 +368,7 @@ export function createStylesProductionActions(ctxRef) {
           aspectRatio: activeAspectRatio,
           references: planningReferences,
           voice: options.voice || z3dVoice,
-          voiceEnabled: options.voiceEnabled !== false,
+          voiceEnabled: plannerVoiceEnabled,
           soundEffectsEnabled: options.soundEffectsEnabled !== false,
           agentMode: isAgentMode,
           signal: productionController.signal,
@@ -339,35 +387,33 @@ export function createStylesProductionActions(ctxRef) {
       const { plan, modelUsed, tokenUsage: planTokenUsage, costBreakdown: planCostBreakdown } = planned;
       const resolvedTokenUsage = planTokenUsage || readWorkspace().planTokenUsage || null;
       const resolvedCostBreakdown = planCostBreakdown || readWorkspace().planCostBreakdown || null;
-      if (options.planOnly) {
-        const isVerbatimScript = options.inputType === 'verbatim_script';
-        const isStoryboardImport = options.inputType === 'storyboard_import' || options.contentSource === 'storyboard';
-        const sourceScript = isVerbatimScript ? plannerInput : plan.voiceover || '';
-        const draftInputType = isVerbatimScript ? 'verbatim_script' : isStoryboardImport ? 'storyboard_import' : 'topic_or_brief';
-        const manualDraft = { topic, script: sourceScript, sourceScript, inputType: draftInputType, storyArc: plan.storyArc || '', plan, modelUsed, storyId, templateId: activeTemplate, totalDuration: total, durations, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, stage: 'script_ready' };
-        const draftReadyMessage = isStoryboardImport
-          ? 'Storyboard analyzed. Upload photos for detected characters, locations, or products, or click Create Complete Video.'
-          : isVerbatimScript
-            ? 'Script analyzed. Review dialogue and attach cast, location, or product photos before creating the video.'
-            : 'Storyboard ready. Attach character, location, or product photos to match your vibe, then create the video.';
-        updateWorkspace({ status: 'draft', stageMessage: draftReadyMessage, topic, activeStoryId: storyId, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, plan, durations, totalDuration: total, script: manualDraft.script, storyArc: manualDraft.storyArc, manualDraft, pendingProduction: null, history: [...(readWorkspace().history || []), { role: 'assistant', text: `${template.name} storyboard ready (${(plan.beats || plan.scenes || []).length} scenes, ${total}s). Upload photos for any character, location, or product slot to lock identity.` }] });
-        setManualScriptOpen(false);
-        setBoardTab('Workflow');
-        void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch((saveFailure) => console.warn('[Story workspace] Could not save the reviewed draft:', saveFailure.message));
-        return;
-      }
-      const dramaSceneNumbers = plan.scenes.map((scene) => Number(scene.sceneNumber));
+      const rawPlanScenes = Array.isArray(plan.scenes) && plan.scenes.length
+        ? plan.scenes
+        : Array.isArray(plan.beats)
+          ? plan.beats
+          : [];
+      const dramaSceneNumbers = rawPlanScenes.map((scene) => Number(scene.sceneNumber));
       const orderedDramaGroups = [...new Set(dramaSceneNumbers)];
       const validDramaGrouping = activeTemplate === 'microDrama' && dramaSceneNumbers.every(Number.isFinite) && orderedDramaGroups.length >= 2 && orderedDramaGroups.length <= 4 && orderedDramaGroups.every((sceneNumber, index) => sceneNumber === index + 1);
-      const fallbackDramaGroupCount = Math.min(4, Math.max(2, Math.floor(plan.scenes.length / 2)));
-      const beats = plan.scenes.map((scene, index) => {
+      const fallbackDramaGroupCount = Math.min(4, Math.max(2, Math.floor(rawPlanScenes.length / 2)));
+      const beats = rawPlanScenes.map((scene, index) => {
         const localSpan = Number(scene.endSec) - Number(scene.startSec);
         const globalSpan = Number(scene.globalEndSec) - Number(scene.globalStartSec);
         const beatDuration = localSpan > 0 ? localSpan : globalSpan > 0 ? globalSpan : (Number(durations[index]) || 3);
         const collageMeta = activeTemplate === 'collageBroll' ? resolveCollageColorFieldForBeat(scene, index) : null;
-        return { id: index + 1, storySceneId: scene.storySceneId, locationIds: scene.locationIds || [], characterIds: scene.characterIds || [], spokenLines: scene.spokenLines || [], sceneNumber: activeTemplate === 'microDrama' ? (validDramaGrouping ? Number(scene.sceneNumber) : Math.floor(index * fallbackDramaGroupCount / plan.scenes.length) + 1) : (Number(scene.sceneNumber) || index + 1), text: scene.visual, narration: scene.narration || '', dialogue: scene.dialogue || '', audio: scene.audio || '', cameraMove: scene.cameraMove || (activeTemplate === 'collageBroll' ? 'Locked-off 90-degree overhead tabletop poster frame; zero camera movement, zero zoom' : 'slow cinematic push-in'), label: scene.label || `BEAT ${index + 1}`, duration: beatDuration, sourceDuration: beatDuration, ...(collageMeta ? { backgroundHex: collageMeta.hex, colorFieldName: collageMeta.colorName, accentColors: collageMeta.accents, metaphor: scene.metaphor || scene.visual || '', cutoutElements: Array.isArray(scene.cutoutElements) ? scene.cutoutElements : [], assemblyOrder: scene.assemblyOrder || '' } : {}) };
+        return { id: index + 1, storySceneId: scene.storySceneId, locationIds: scene.locationIds || [], characterIds: scene.characterIds || [], spokenLines: scene.spokenLines || [], sceneNumber: activeTemplate === 'microDrama' ? (validDramaGrouping ? Number(scene.sceneNumber) : Math.floor(index * fallbackDramaGroupCount / Math.max(1, rawPlanScenes.length)) + 1) : (Number(scene.sceneNumber) || index + 1), text: scene.visual || scene.text || '', visual: scene.visual || scene.text || '', narration: scene.narration || '', dialogue: scene.dialogue || '', audio: scene.audio || '', cameraMove: scene.cameraMove || scene.camera || (activeTemplate === 'collageBroll' ? 'Locked-off 90-degree overhead tabletop poster frame; zero camera movement, zero zoom' : 'slow cinematic push-in'), label: scene.label || `BEAT ${index + 1}`, duration: beatDuration, sourceDuration: beatDuration, ...(collageMeta ? { backgroundHex: collageMeta.hex, colorFieldName: collageMeta.colorName, accentColors: collageMeta.accents, metaphor: scene.metaphor || scene.visual || '', cutoutElements: Array.isArray(scene.cutoutElements) ? scene.cutoutElements : [], assemblyOrder: scene.assemblyOrder || '' } : {}) };
       });
-      durations = beats.map((beat) => beat.duration);
+      if (beats.length > 0) {
+        durations = beats.map((beat) => beat.duration);
+        const plannedBeatSum = Math.round(durations.reduce((sum, d) => sum + Number(d || 0), 0));
+        if (plannedBeatSum >= 3 && Math.abs(plannedBeatSum - total) >= 1) {
+          total = Math.min(60, plannedBeatSum);
+          setDuration?.(`${total} sec`);
+        }
+      }
+      const effectiveTopic = ((options.userOverrides?.audioOnlyUpload || options.inputType === 'storyboard_import') && plan.title && !/^untitled/i.test(String(plan.title).trim()))
+        ? String(plan.title).trim()
+        : topic;
       const reusableByName = new Map((workspaceAtPlanning.reusableCharacters || []).map((saved) => [String(saved.character?.name || '').trim().toLocaleLowerCase(), saved]).filter(([name]) => name));
       const usedReusableCharacterIds = new Set();
       const characters = Array.isArray(plan.characters) && plan.characters.length ? plan.characters.map((character, index) => {
@@ -377,10 +423,86 @@ export function createStylesProductionActions(ctxRef) {
         const stableId = stableReusable?.characterId || character.characterId || character.id || `character-${index + 1}`;
         const savedIdentity = stableReusable?.character || {};
         return { ...character, appearance: savedIdentity.appearance || character.appearance, wardrobe: savedIdentity.wardrobe || character.wardrobe, voiceId: savedIdentity.voiceId || character.voiceId, voiceDirection: savedIdentity.voiceDirection || character.voiceDirection, id: stableId, ...(stableReusable ? { characterId: stableId } : {}), description: savedIdentity.description || [character.appearance, character.wardrobe, character.voiceDirection].filter(Boolean).join(' · ') || character.description || 'Consistent character design from the selected template.' };
-      }) : [{ id: 'character-1', name: 'Lead character', description: `${activeTemplate === 'microDrama' ? 'Expressive dramatic protagonist' : activeTemplate === 'productAd' ? 'Natural lead character in a product advertisement' : 'Expressive 3D explainer character'} for ${topic}` }];
-      const locationBible = plan.locationBible || (Array.isArray(plan.locations) && plan.locations.length ? plan.locations.map((location) => `${location.name || location.locationId}: ${location.description}`).join('\n') : `One coherent ${liveAction ? 'cinematic live-action story world' : 'miniature 3D explainer world'} for ${topic}, with stable layout, palette, and lighting.`);
-      updateWorkspace({ plan, agentMode: isAgentMode, agentBrief: plan.agentBrief || null, agentTrace: Array.isArray(plan.agentTrace) ? plan.agentTrace : [], durations, totalDuration: total, pendingProduction: { ...(readWorkspace().pendingProduction || recoveryOptions), plan, modelUsed, agentMode: isAgentMode }, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, beats, script: plan.voiceover || '', storyArc: plan.storyArc || '', characters, locationBible, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, manualDraft: null, history: [{ role: 'user', text: topic }, { role: 'assistant', text: `${isAgentMode ? 'ZeroLens AI Showrunner · ' : ''}${template.name} beat map ready: ${beats.length} beats over ${total} seconds. ${lockContinuity ? 'Cast and world continuity are locked.' : 'Cast and world continuity are unlocked.'}` }] });
+      }) : [{ id: 'character-1', name: 'Lead character', description: `${activeTemplate === 'microDrama' ? 'Expressive dramatic protagonist' : activeTemplate === 'productAd' ? 'Natural lead character in a product advertisement' : 'Expressive 3D explainer character'} for ${effectiveTopic}` }];
+      const locationBible = plan.locationBible || (Array.isArray(plan.locations) && plan.locations.length ? plan.locations.map((location) => `${location.name || location.locationId}: ${location.description}`).join('\n') : `One coherent ${liveAction ? 'cinematic live-action story world' : 'miniature 3D explainer world'} for ${effectiveTopic}, with stable layout, palette, and lighting.`);
+
+      if (options.planOnly) {
+        const isVerbatimScript = options.inputType === 'verbatim_script';
+        const isStoryboardImport = options.inputType === 'storyboard_import' || options.contentSource === 'storyboard';
+        const sourceScript = isVerbatimScript ? plannerInput : plan.voiceover || '';
+        const draftInputType = isVerbatimScript ? 'verbatim_script' : isStoryboardImport ? 'storyboard_import' : 'topic_or_brief';
+        const manualDraft = { topic: effectiveTopic, script: sourceScript, sourceScript, inputType: draftInputType, storyArc: plan.storyArc || '', plan, beats, characters, modelUsed, storyId, templateId: activeTemplate, totalDuration: total, durations, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, stage: 'script_ready' };
+        const draftReadyMessage = isStoryboardImport
+          ? 'Storyboard analyzed. Review shots, attach character/location/product photos, then generate keyframes or video.'
+          : isVerbatimScript
+            ? 'Script analyzed. Review dialogue and attach cast, location, or product photos before creating the video.'
+            : 'Storyboard ready. Attach character, location, or product photos to match your vibe, then create the video.';
+        updateWorkspace({ status: 'draft', stageMessage: draftReadyMessage, topic: effectiveTopic, activeStoryId: storyId, templateId: activeTemplate, templateName: template.name, videoEngine: activeVideoEngine, resolution: activeResolution, aspectRatio: activeAspectRatio, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, plan, beats, characters, locationBible, durations, totalDuration: total, script: manualDraft.script, storyArc: manualDraft.storyArc, manualDraft, pendingProduction: null, history: [...(readWorkspace().history || []), { role: 'assistant', text: `${template.name} storyboard ready (${beats.length} scenes, ${total}s). Upload photos for any character, location, or product slot to lock identity.` }] });
+        ctxRef.current.studioProject?.upsertAssistantCard?.({
+          type: 'plan_ready',
+          beatCount: beats.length,
+          durationSec: total,
+          awaitingGenerate: true,
+          stage: 'plan',
+        }, { replaceType: true });
+        ctxRef.current.studioProject?.openPanelAtStage?.('plan', { mobileSnap: 'full' });
+        setManualScriptOpen(false);
+        setBoardTab('Workflow');
+        void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch((saveFailure) => console.warn('[Story workspace] Could not save the reviewed draft:', saveFailure.message));
+        return;
+      }
+      updateWorkspace({ topic: effectiveTopic, plan, videoEngine: activeVideoEngine, resolution: activeResolution, aspectRatio: activeAspectRatio, agentMode: isAgentMode, agentBrief: plan.agentBrief || null, agentTrace: Array.isArray(plan.agentTrace) ? plan.agentTrace : [], durations, totalDuration: total, pendingProduction: { ...(readWorkspace().pendingProduction || recoveryOptions), topic: effectiveTopic, plan, modelUsed, videoEngine: activeVideoEngine, agentMode: isAgentMode }, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, beats, script: plan.voiceover || '', storyArc: plan.storyArc || '', characters, locationBible, voice: options.voice || z3dVoice, voiceMode: effectiveVoiceMode, voiceEnabled: plannerVoiceEnabled, manualDraft: null, history: [{ role: 'user', text: effectiveTopic }, { role: 'assistant', text: `${isAgentMode ? 'ZeroLens AI Showrunner · ' : ''}${template.name} beat map ready: ${beats.length} beats over ${total} seconds (${useMagi2 ? `Magi 2 ${activeResolution}` : `Omni Flash 1.2 ${activeResolution}`}). ${isAgentMode ? 'Agent will generate from cast, product & location continuity.' : 'Keyframe-to-Keyframe image pipeline active.'}` }] });
+      ctxRef.current.studioProject?.upsertAssistantCard?.({
+        type: 'plan_ready',
+        beatCount: beats.length,
+        durationSec: total,
+        awaitingGenerate: false,
+        stage: 'plan',
+      }, { replaceType: true });
       setBoardTab('Scenes');
+
+      // Post-planning Master Google TTS synthesis for Topic/Brief mode (Google Omni Flash ONLY):
+      // Synthesizes the entire planned script ONCE with locked Google prebuilt voice, WPM tempo, and seed
+      // so Clip 1, Clip 2, Clip 3... share one unbroken Google TTS track with 0% voice slipping!
+      if (!useMagi2 && effectiveVoiceMode === 'tts' && plannerVoiceEnabled && !ttsAudioPayload?.url && !earlyVoiceReference && !options.stopAfterReferences) {
+        const plannedTtsScript = String(
+          plan.voiceover ||
+          beats.flatMap((b) => (b.spokenLines || []).map((l) => l.text)).filter(Boolean).join(' ')
+        ).trim();
+        if (plannedTtsScript) {
+          updateWorkspace({ stageMessage: `Synthesizing single continuous Google TTS voiceover (${googlePrebuiltVoice} · ${voiceTempoWpm} WPM)...` });
+          try {
+            const ttsResp = await fetch(getApiUrl('/api/ugc/pipeline-c/synthesize-script-audio'), {
+              method: 'POST',
+              headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+              signal: productionController.signal,
+              body: JSON.stringify({
+                script: plannedTtsScript,
+                voiceId: selectedVoiceId,
+                voice: googlePrebuiltVoice,
+                tempoWpm: voiceTempoWpm,
+                seed: storyVoiceSeed,
+                engine: activeVideoEngine,
+              }),
+            });
+            const ttsData = await ttsResp.json().catch(() => ({}));
+            if (ttsResp.ok && ttsData.audioUrl) {
+              ttsAudioPayload = {
+                role: 'voice',
+                url: ttsData.audioUrl,
+                durationSec: ttsData.durationSec || total,
+                segments: ttsData.audioSegments || [],
+                transcript: plannedTtsScript,
+              };
+              addAsset({ kind: 'Audio', title: `Google TTS (${googlePrebuiltVoice})`, url: ttsData.audioUrl, badge: 'GOOGLE TTS', assetRole: 'voice-reference' });
+              updateWorkspace({ voiceReferenceUrl: ttsData.audioUrl, voiceReferenceFileName: `TTS-${googlePrebuiltVoice}.wav` });
+            }
+          } catch (postTtsErr) {
+            if (postTtsErr?.name === 'AbortError') throw postTtsErr;
+            console.warn('[Pipeline C] Post-plan TTS fallback to Omni native speech:', postTtsErr?.message || postTtsErr);
+          }
+        }
+      }
 
       const imageRequest = async (imagePrompt, refs = [], metadata = {}) => {
         throwIfStopped();
@@ -432,12 +554,12 @@ export function createStylesProductionActions(ctxRef) {
       const locationReferences = new Map();
       let character = null;
 
-      if (isAgentMode || activeTemplate === 'collageBroll') {
+      if (activeTemplate === 'collageBroll') {
         for (const locAsset of locationUploadedAssets) {
           if (locAsset.locationId) locationReferences.set(String(locAsset.locationId), locAsset.url);
         }
       } else {
-        setStage('character', liveAction ? 'Preparing your cast and locations...' : 'Preparing your character reference...');
+        setStage('character', isAgentMode ? 'Agent establishing cast & location continuity plates...' : (liveAction ? 'Preparing your cast and locations...' : 'Preparing your character reference...'));
         const targetForCharacter = (characterItem) => characterReferenceAssets.find((asset) => {
           const target = String(asset.referenceTarget || 'auto').trim().toLocaleLowerCase();
           return target !== 'auto' && (target === String(characterItem.id).toLocaleLowerCase() || target === String(characterItem.name || '').trim().toLocaleLowerCase());
@@ -458,15 +580,15 @@ export function createStylesProductionActions(ctxRef) {
         character = skipCharacterSheet ? null : (previousCharacterSheet?.url || await imageRequest(directedCharacterPrompt, characterSheetReferenceUrls, { assetRole: 'character-bible', assetTitle: 'Character + visual bible' }));
         if (!skipCharacterSheet && !previousCharacterSheet) addAsset({ kind: 'Images', title: 'Character + visual bible', url: character, prompt: directedCharacterPrompt, assetRole: 'character-bible', badge: 'NANO BANANA' });
 
-        if (liveAction || isCustomMode) {
+        if (isAgentMode || liveAction || isCustomMode) {
           const locations = Array.isArray(plan.locations) && plan.locations.length ? plan.locations : [{ locationId: 'location-1', description: locationBible }];
           for (const location of locations) {
             const locationReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'location' && (!asset.referenceTarget || asset.referenceTarget === 'auto' || asset.referenceTarget === location.locationId));
             const locationReferenceUrls = locationReferenceAssets.map((asset) => asset.url);
             const locationReferenceNote = locationReferenceAssets.length ? `Use attached location reference image${locationReferenceAssets.length > 1 ? 's' : ''} (${locationReferenceAssets.map((asset) => asset.title).join(', ')}) to match this set's architecture, layout and lighting; do not reproduce the uploaded image as a frame.` : '';
-            const locationPrompt = isCustomMode
-              ? `Create a location continuity reference for the custom story "${plan.title || topic}". Location ID: ${location.locationId}. Strictly follow this visual style bible: ${customStyleSummary}. Depict only this exact set, with no characters and no collage: ${location.description}. ${locationReferenceNote} ${options.visualNotes ? `User visual direction: ${options.visualNotes}.` : ''} Preserve rigid Euclidean building architecture, true perspective vanishing points, plumb vertical walls, solid ground plane, fixed screen-left/screen-right landmarks, single motivated light source direction, and physically grounded shadows. Clean ${activeAspectRatio} establishing view, no text, labels, or watermark.`
-              : `Create a grounded photoreal cinematic location continuity reference for the ${template.name} story "${plan.title || topic}". Location ID: ${location.locationId}. Depict only this exact set, with no characters and no collage: ${location.description}. ${locationReferenceNote} ${options.visualNotes ? `User visual direction: ${options.visualNotes}.` : ''} Preserve rigid Euclidean building architecture, plumb vertical walls, true perspective vanishing points, fixed entrances, windows, furniture, prop positions, screen-left/screen-right geography, palette, and single motivated light direction so Omni Flash 1.2 stages multiple shots in this same location with zero architectural warping. Natural photographic exposure, believable real-world materials and contact shadows; no glossy CGI or over-processed look. Clean ${activeAspectRatio} establishing view, no text, labels, or watermark.`;
+            const locationPrompt = (isCustomMode || isAgentMode) && !liveAction
+              ? `Create a location continuity reference for the story "${plan.title || effectiveTopic}". Location ID: ${location.locationId}. Visual direction: ${isAgentMode ? agentVisualStyle : customStyleSummary}. Depict only this exact set/world, with no characters and no collage: ${location.description}. ${locationReferenceNote} ${options.visualNotes ? `User visual direction: ${options.visualNotes}.` : ''} Preserve rigid architecture, true perspective vanishing points, solid ground plane, fixed screen-left/screen-right landmarks, single motivated light source direction, and physically grounded shadows. Clean ${activeAspectRatio} establishing view, no text, labels, or watermark.`
+              : `Create a grounded photoreal cinematic location continuity reference for the ${template.name} story "${plan.title || effectiveTopic}". Location ID: ${location.locationId}. Depict only this exact set, with no characters and no collage: ${location.description}. ${locationReferenceNote} ${options.visualNotes ? `User visual direction: ${options.visualNotes}.` : ''} Preserve rigid Euclidean building architecture, plumb vertical walls, true perspective vanishing points, fixed entrances, windows, furniture, prop positions, screen-left/screen-right geography, palette, and single motivated light direction so multiple shots stage in this same location with zero architectural warping. Natural photographic exposure, believable real-world materials and contact shadows; no glossy CGI or over-processed look. Clean ${activeAspectRatio} establishing view, no text, labels, or watermark.`;
             const previousLocationSheet = options.reuseReferences ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && String(asset.locationId) === String(location.locationId) && asset.assetRole === 'location-reference') : null;
             const image = previousLocationSheet?.url || await imageRequest(locationPrompt, locationReferenceUrls, { assetRole: 'location-reference', assetTitle: `Location - ${location.locationId}`, locationId: location.locationId });
             locationReferences.set(String(location.locationId), image);
@@ -477,31 +599,15 @@ export function createStylesProductionActions(ctxRef) {
         }
       }
 
-      if (options.stopAfterReferences && activeTemplate !== 'collageBroll') {
-        const isVerbatimScript = options.inputType === 'verbatim_script';
-        const sourceScript = isVerbatimScript ? plannerInput : plan.voiceover || '';
-        const manualDraft = { topic, script: sourceScript, sourceScript, inputType: isVerbatimScript ? 'verbatim_script' : 'topic_or_brief', storyArc: plan.storyArc || '', plan, modelUsed, storyId, templateId: activeTemplate, totalDuration: total, durations, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, visualNotes: '', referenceUrls: uploadedImageReferences, stage: 'references_ready' };
-        updateWorkspace({ status: 'draft', stageMessage: `Character${activeTemplate === 'productAd' ? ', product' : ''} and location references are ready. Review them in Assets, then continue to video generation.`, manualDraft, pendingProduction: null, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, plan, durations, totalDuration: total, beats, script: manualDraft.script, storyArc: manualDraft.storyArc, characters, locationBible });
-        setBoardTab('Workflow');
-        return;
-      }
-
       const frames = [];
       const productBible = (Array.isArray(plan.props) ? plan.props : [])
         .map((prop) => `${prop.name || prop.propId}: ${prop.description}`)
         .filter(Boolean)
         .join('; ');
-      // Keyframe policy (Cine-Director Section 5b + Collage B-Roll Gate 2):
-      // - Collage B-Roll ('collageBroll') ALWAYS generates completed Gate 2 editorial collage still frames (<END_FRAME>) per beat across Auto, Agent, and 3-Gate Storyboard modes!
-      // - Zack D 3D ('zack3d') and Product Ad ('productAd') generate per-beat keyframes in non-Agent/non-Storyboard flows.
-      // - Micro Drama ('microDrama') and Custom ('none'/null) use Reference-to-Video (character + location sheets).
-      const isStoryboardFlow = Boolean(
-        options.userOverrides?.storyboardMode ||
-        options.inputType === 'storyboard_import' ||
-        options.contentSource === 'storyboard' ||
-        plan.inputClassification?.contentSource === 'storyboard'
-      );
-      const usesPresetKeyframes = activeTemplate === 'collageBroll' || ((activeTemplate === 'zack3d' || activeTemplate === 'productAd') && !isAgentMode && !isStoryboardFlow);
+      // Mode-driven Keyframe Architecture:
+      // - Auto & Manual (!isAgentMode): ALWAYS generate per-beat AI scene keyframes from the template + script/topic and animate Keyframe-to-Keyframe!
+      // - Agent (isAgentMode): NO per-beat keyframes (except Collage B-Roll Gate 2); Agent builds directly from Location, Cast, Product & rolling clip ending-frame continuation!
+      const usesPresetKeyframes = activeTemplate === 'collageBroll' || !isAgentMode;
       const skipKeyframes = !usesPresetKeyframes;
       if (skipKeyframes) {
         beats.forEach((beat) => frames.push({ beat, image: null }));
@@ -511,8 +617,10 @@ export function createStylesProductionActions(ctxRef) {
           activeTemplate === 'collageBroll'
             ? 'Gate 2: Creating editorial halftone paper-collage still frames for each beat...'
             : activeTemplate === 'productAd'
-              ? 'Creating commercial keyframes for each scene...'
-              : 'Preparing the visual guide for each scene...'
+              ? 'Creating commercial keyframes for each scene (Keyframe-to-Keyframe)...'
+              : activeTemplate === 'microDrama'
+                ? 'Creating cinematic drama keyframes for each scene (Keyframe-to-Keyframe)...'
+                : 'Creating AI scene keyframes for each beat (Keyframe-to-Keyframe)...'
         );
         // Generate keyframes in parallel batches of 3 so dynamic AI beat counts (1s/2s/3s/4s+) stay fast.
         const keyframeResults = new Array(beats.length);
@@ -521,6 +629,7 @@ export function createStylesProductionActions(ctxRef) {
           throwIfStopped();
           const beat = beats[beatIdx];
           const isProductAd = activeTemplate === 'productAd';
+          const isMicroDrama = activeTemplate === 'microDrama';
           const isCollageBroll = activeTemplate === 'collageBroll';
           const collageField = isCollageBroll ? resolveCollageColorFieldForBeat(beat, beatIdx) : null;
           const beatCharacters = (beat.characterIds || []).length
@@ -539,12 +648,14 @@ export function createStylesProductionActions(ctxRef) {
                 'Avoid: no typography, no readable letters, no words, no numerals, no logos, no watermark, no UI, no subtitles, no real human hands, no glossy 3D, no photoreal environment, no clutter.',
               ].join('\n')
             : isAgentMode
-              ? `Create the opening keyframe for beat ${beat.id} (${beat.label}) in ${activeAspectRatio} for "${topic}". Visual style: ${agentVisualStyle}. ${plan.agentBrief?.productSummary ? `Product/Brand Knowledge: ${plan.agentBrief.productSummary}. ` : ''}Action & composition: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}${beatCharacters.length ? `Characters: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}. ` : ''}World: ${locationBible}. ${plan.agentBrief?.continuityRules ? `Continuity: ${plan.agentBrief.continuityRules}. ` : ''}Preserve exact design, shape, colors, and character identity from the attached references. Clean frame with zero text or watermark.`
+              ? `Create the opening keyframe for beat ${beat.id} (${beat.label}) in ${activeAspectRatio} for "${effectiveTopic}". Visual style: ${agentVisualStyle}. ${plan.agentBrief?.productSummary ? `Product/Brand Knowledge: ${plan.agentBrief.productSummary}. ` : ''}Action & composition: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}${beatCharacters.length ? `Characters: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}. ` : ''}World: ${locationBible}. ${plan.agentBrief?.continuityRules ? `Continuity: ${plan.agentBrief.continuityRules}. ` : ''}Preserve exact design, shape, colors, and character identity from the attached references. Clean frame with zero text or watermark.`
               : isCustomMode
-                ? `Create the opening keyframe for beat ${beat.id} (${beat.label}) in ${activeAspectRatio} for "${topic}". Strictly follow this visual style bible: ${customStyleSummary}. ${plan.styleBible?.forbiddenLooks ? `Forbidden looks: ${plan.styleBible.forbiddenLooks}. ` : ''}Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Key props: ${productBible}. ` : ''}${beatCharacters.length ? `Characters: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}. ` : ''}World: ${locationBible}. Preserve exact character, prop, and world continuity from the attached references. This is the opening composition of the shot. No text or watermark.`
+                ? `Create the scene keyframe for beat ${beat.id} (${beat.label}) in ${activeAspectRatio} for "${effectiveTopic}". Strictly follow this visual style bible: ${customStyleSummary}. ${plan.styleBible?.forbiddenLooks ? `Forbidden looks: ${plan.styleBible.forbiddenLooks}. ` : ''}Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Key props: ${productBible}. ` : ''}${beatCharacters.length ? `Characters: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}. ` : ''}World: ${locationBible}. Preserve exact character, prop, and world continuity from the attached references. No text or watermark.`
                 : isProductAd
-                  ? `Create the commercial product keyframe for beat ${beat.id} (${beat.label}) of a vertical 9:16 commercial about ${topic}. Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, logo, and proportions from the attached product and cast references. ${beatCharacters.length ? `Show only the characters needed: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Focus cleanly on the product.'} World: ${locationBible}. High-craft commercial photography, sculpted key and rim lighting, crisp macro surface detail, cinematic depth of field, clean silhouette. This is the opening composition of the shot. No text or watermark.`
-                  : `Create the Zack D Films-style 3D keyframe for beat ${beat.id} of a vertical 9:16 educational explainer about ${topic}. Visual action: ${beat.text}. Show only the characters needed: ${characters.map((character) => `${character.name} (${character.description})`).join('; ')}. Preserve exact design and proportions from the attached cast sheet. World: ${locationBible}. Polished stylized 3D, expressive digital character, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field, clean silhouette. Make internal anatomy/mechanical cross-sections accurate and readable when relevant. This is the opening composition of the shot. No text or watermark.`;
+                  ? `Create the commercial product keyframe for beat ${beat.id} (${beat.label}) of a ${activeAspectRatio} commercial about ${effectiveTopic}. Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, logo, and proportions from the attached product and cast references. ${beatCharacters.length ? `Show only the characters needed: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Focus cleanly on the product.'} World: ${locationBible}. High-craft commercial photography, sculpted key and rim lighting, crisp macro surface detail, cinematic depth of field, clean silhouette. No text or watermark.`
+                  : isMicroDrama
+                    ? `Create the grounded photoreal cinematic keyframe for beat ${beat.id} (${beat.label}) of a ${activeAspectRatio} micro-drama about ${effectiveTopic}. Visual action & emotional expression: ${beat.text}. Camera framing: ${beat.cameraMove}. ${beatCharacters.length ? `Characters in shot: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : ''} Preserve exact facial bone structure, natural human skin texture with fine pores, hair, and wardrobe from the attached cast reference, and exact set geography from the attached location reference (${locationBible}). Motivated photographic lighting, shallow cinematic depth of field, zero beauty filter or glossy CGI, zero text or watermark.`
+                    : `Create the Zack D Films-style 3D keyframe for beat ${beat.id} of a ${activeAspectRatio} educational explainer about ${effectiveTopic}. Visual action: ${beat.text}. Show only the characters needed: ${characters.map((character) => `${character.name} (${character.description})`).join('; ')}. Preserve exact design and proportions from the attached cast sheet. World: ${locationBible}. Polished stylized 3D, expressive digital character, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field, clean silhouette. Make internal anatomy/mechanical cross-sections accurate and readable when relevant. No text or watermark.`;
           const imagePrompt = !isCollageBroll && !isProductAd && !isAgentMode && productReferenceAssets.length > 0
             ? `${baseImagePrompt} ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, label, and logo from the attached product reference image.`
             : baseImagePrompt;
@@ -570,11 +681,21 @@ export function createStylesProductionActions(ctxRef) {
         keyframeResults.forEach((item) => { if (item) frames.push(item); });
       }
 
-      if (options.stopAfterReferences && activeTemplate === 'collageBroll') {
+      if (options.stopAfterReferences) {
         const isVerbatimScript = options.inputType === 'verbatim_script';
         const sourceScript = isVerbatimScript ? plannerInput : plan.voiceover || '';
-        const manualDraft = { topic, script: sourceScript, sourceScript, inputType: isVerbatimScript ? 'verbatim_script' : 'topic_or_brief', storyArc: plan.storyArc || '', plan, modelUsed, storyId, templateId: activeTemplate, totalDuration: total, durations, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, visualNotes: options.visualNotes || '', referenceUrls: uploadedImageReferences, stage: 'references_ready' };
-        updateWorkspace({ status: 'draft', stageMessage: `Gate 2 ready: ${frames.filter((f) => f.image).length} editorial paper-collage still frames created. Review each still frame below, then click Gate 3 to assemble stop-motion B-roll.`, manualDraft, pendingProduction: null, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, plan, durations, totalDuration: total, beats, script: manualDraft.script, storyArc: manualDraft.storyArc, characters, locationBible });
+        const manualDraft = { topic: effectiveTopic, script: sourceScript, sourceScript, inputType: isVerbatimScript ? 'verbatim_script' : 'topic_or_brief', storyArc: plan.storyArc || '', plan, modelUsed, storyId, templateId: activeTemplate, totalDuration: total, durations, voice: options.voice || z3dVoice, voiceEnabled: plannerVoiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled !== false, visualNotes: options.visualNotes || '', referenceUrls: uploadedImageReferences, stage: 'references_ready' };
+        const keyframeCount = frames.filter((f) => f.image).length;
+        const pauseMessage = activeTemplate === 'collageBroll'
+          ? `Gate 2 ready: ${keyframeCount} editorial paper-collage still frames created. Review each still frame below, then click Gate 3 to assemble stop-motion B-roll.`
+          : `${keyframeCount} scene keyframes ready. Review your beat keyframes below, then click Generate Video (Keyframe-to-Keyframe).`;
+        updateWorkspace({ status: 'draft', stageMessage: pauseMessage, manualDraft, pendingProduction: null, templateId: activeTemplate, templateName: template.name, videoEngine: activeVideoEngine, plannerModel: modelUsed, plan, durations, totalDuration: total, beats, script: manualDraft.script, storyArc: manualDraft.storyArc, characters, locationBible });
+        ctxRef.current.studioProject?.upsertAssistantCard?.({
+          type: 'look_ready',
+          imageCount: keyframeCount + (character ? 1 : 0) + locationReferences.size,
+          awaitingApproval: true,
+          stage: 'look',
+        }, { replaceType: true });
         setBoardTab('Workflow');
         void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch(() => {});
         return;
@@ -591,27 +712,46 @@ export function createStylesProductionActions(ctxRef) {
           updateWorkspace({ voiceReferenceUrl: voiceReference, voiceReferenceFileName: options.voiceoverFile.name });
         }
       }
-      const effectiveVoiceEnabled = options.voiceEnabled !== false || Boolean(voiceReference);
+      const effectiveVoiceEnabled = useMagi2 ? Boolean(voiceReference) : (options.voiceEnabled !== false || Boolean(voiceReference));
       const isExternalVoiceTrack = plan.inputClassification?.audioRole === 'voice' || Boolean(ttsAudioPayload?.role === 'voice' && ttsAudioPayload?.url) || Boolean(voiceReference);
       const segments = [];
       if (activeTemplate === 'collageBroll') {
         // Collage B-Roll assembles each 3-5s beat cleanly from its own flat semantic #HEX <START_FRAME>
-        // into its completed Gate 2 collage <END_FRAME> via Gemini Omni 1.2 Flash FLF2V!
+        // into its completed Gate 2 collage <END_FRAME> via FLF2V!
         for (const frame of frames) {
-          const clampedDur = Math.max(3, Math.min(10, Math.round(Number(frame.beat.duration) || 4)));
+          const minClipSec = useMagi2 ? 4 : 3;
+          const clampedDur = Math.max(minClipSec, Math.min(10, Math.round(Number(frame.beat.duration) || 4)));
           segments.push({ frames: [frame], duration: clampedDur });
         }
       } else {
+        const maxSegSec = 15;
         let segment = { frames: [], duration: 0 };
         for (const frame of frames) {
-          if (segment.duration && segment.duration + frame.beat.duration > 15) { segments.push(segment); segment = { frames: [], duration: 0 }; }
+          if (segment.duration && segment.duration + frame.beat.duration > maxSegSec) { segments.push(segment); segment = { frames: [], duration: 0 }; }
           segment.frames.push(frame);
           segment.duration += frame.beat.duration;
         }
         if (segment.frames.length) segments.push(segment);
       }
 
-      setStage('motion', activeTemplate === 'collageBroll' ? `Gate 3: Assembling ${segments.length} stop-motion paper-collage B-roll clip${segments.length === 1 ? '' : 's'}...` : `Creating ${segments.length === 1 ? 'your video' : `${segments.length} video sections`}...`);
+      const lookImgTotal = frames.filter((f) => f.image).length + (character ? 1 : 0) + locationReferences.size;
+      if (lookImgTotal > 0) {
+        ctxRef.current.studioProject?.upsertAssistantCard?.({
+          type: 'look_ready',
+          imageCount: lookImgTotal,
+          awaitingApproval: false,
+          stage: 'look',
+        }, { replaceType: true });
+      }
+      const engineDisplay = useMagi2 ? `Magi 2 (${activeResolution})` : `Google Omni Flash (${activeResolution})`;
+      setStage('motion', activeTemplate === 'collageBroll' ? `Gate 3: Assembling ${segments.length} stop-motion paper-collage B-roll clip${segments.length === 1 ? '' : 's'} on ${engineDisplay}...` : `Creating ${segments.length === 1 ? 'your video' : `${segments.length} video sections`} on ${engineDisplay}...`);
+      ctxRef.current.studioProject?.upsertAssistantCard?.({
+        type: 'making_shots',
+        completedCount: 0,
+        totalCount: segments.length,
+        active: true,
+        stage: 'shots',
+      }, { replaceType: true });
       const clips = new Array(segments.length);
       for (let index = 0; index < segments.length; index += 1) {
         throwIfStopped();
@@ -738,31 +878,45 @@ export function createStylesProductionActions(ctxRef) {
           }
         }
         const useLastFrameContinuation = Boolean(continuationFrame);
-        if (useLastFrameContinuation && leadFrame?.image && !omniReferences.some((r) => r.url === leadFrame.image)) {
-          omniReferences.push({ url: leadFrame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'target composition for next beat' });
-        }
         const isCollageClip = activeTemplate === 'collageBroll' && Boolean(leadFrame?.image);
         const collageBeatColor = isCollageClip ? resolveCollageColorFieldForBeat(leadFrame.beat, index) : null;
         const collageFirstFrameDataUrl = isCollageClip ? createFlatPaperColorFieldDataUrl(collageBeatColor.hex, activeAspectRatio) : '';
         const collageLastFrameUrl = isCollageClip ? leadFrame.image : undefined;
-        const collageGenerateAudio = !isExternalVoiceTrack && Boolean(effectiveVoiceEnabled && ((leadFrame?.beat?.spokenLines || []).length > 0 || options.soundEffectsEnabled !== false));
-        const shouldGenerateClipAudio = activeTemplate === 'collageBroll' ? collageGenerateAudio : !isExternalVoiceTrack;
+        const collageGenerateAudio = !isExternalVoiceTrack && Boolean(effectiveVoiceEnabled || options.soundEffectsEnabled !== false);
+        const shouldGenerateClipAudio = useMagi2
+          ? (!isExternalVoiceTrack && options.soundEffectsEnabled !== false)
+          : (activeTemplate === 'collageBroll' ? collageGenerateAudio : !isExternalVoiceTrack);
 
-        // Hard reference budget: Omni Flash accepts at most 4 visual reference inputs total.
-        // Count the opening image (continuationFrame or leadFrame keyframe) INSIDE the <=4 budget!
+        // Keyframe-to-Keyframe start & end anchors for Auto and Manual modes (!usesRefToVideoFlow):
+        // - Start anchor: continuationFrame (if Clip 2+) or leadFrame.image (Beat 1 keyframe)
+        // - End anchor: last beat's generated keyframe in this segment (so the clip literally transitions Keyframe -> Keyframe!)
         const useOpeningKeyframe = !isCollageClip && !usesRefToVideoFlow && !useLastFrameContinuation && Boolean(leadFrame?.image);
-        const hasPrimaryImageSlot = isCollageClip || useLastFrameContinuation || useOpeningKeyframe;
-        const maxSideRefs = isCollageClip ? 0 : (hasPrimaryImageSlot ? 3 : 4);
-        // Template-aware priority ordering:
-        // - productAd: product -> character -> location (ending frame holds the primary image slot)
-        // - usesRefToVideoFlow (Storyboard / Micro Drama / Custom / Agent — skip keyframes): character sheet guaranteed first -> product -> location -> style
+        const startKeyframeUrl = isCollageClip
+          ? (collageFirstFrameDataUrl || collageLastFrameUrl)
+          : (useLastFrameContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined);
+        const rawEndBeatImage = !isCollageClip && !usesRefToVideoFlow
+          ? (segmentFrames.length > 1 ? segmentFrames[segmentFrames.length - 1]?.image : (useLastFrameContinuation ? leadFrame?.image : undefined))
+          : undefined;
+        const endKeyframeUrl = isCollageClip
+          ? (collageFirstFrameDataUrl && collageLastFrameUrl ? collageLastFrameUrl : undefined)
+          : (rawEndBeatImage && rawEndBeatImage !== startKeyframeUrl ? rawEndBeatImage : undefined);
+
+        if (useLastFrameContinuation && leadFrame?.image && leadFrame.image !== endKeyframeUrl && !omniReferences.some((r) => r.url === leadFrame.image)) {
+          omniReferences.push({ url: leadFrame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'target composition for next beat' });
+        }
+        const filteredOmniRefs = omniReferences.filter((r) => r?.url && r.url !== startKeyframeUrl && r.url !== endKeyframeUrl);
+
+        // Hard reference budget: Omni Flash accepts at most 4 visual reference inputs total (including start & end frames).
+        const usedFrameSlots = (startKeyframeUrl ? 1 : 0) + (endKeyframeUrl ? 1 : 0);
+        const maxSideRefs = isCollageClip ? 0 : Math.max(0, 4 - usedFrameSlots);
         const refPriority = (ref) => {
           const role = String(ref?.role || '').toLowerCase();
+          if (ref?.beat) return 1; // Prioritize intermediate beat keyframes in Keyframe-to-Keyframe mode
           if (activeTemplate === 'productAd' && !usesRefToVideoFlow) {
-            if (/product|prop/.test(role)) return 1;
-            if (/cast|character/.test(role)) return 2;
-            if (/location/.test(role)) return 3;
-            return 4;
+            if (/product|prop/.test(role)) return 2;
+            if (/cast|character/.test(role)) return 3;
+            if (/location/.test(role)) return 4;
+            return 5;
           }
           if (usesRefToVideoFlow) {
             if (/cast|character/.test(role)) return 1;
@@ -770,33 +924,40 @@ export function createStylesProductionActions(ctxRef) {
             if (/location/.test(role)) return 3;
             return 4;
           }
-          if (/product|prop/.test(role)) return 1;
-          if (/cast|character/.test(role)) return 2;
-          return 3;
+          if (/product|prop/.test(role)) return 2;
+          if (/cast|character/.test(role)) return 3;
+          return 4;
         };
-        const sortedOmniRefs = [...omniReferences].sort((a, b) => refPriority(a) - refPriority(b));
+        const sortedOmniRefs = [...filteredOmniRefs].sort((a, b) => refPriority(a) - refPriority(b));
         const cappedOmniReferences = sortedOmniRefs.slice(0, maxSideRefs).map((ref, idx) => ({
           ...ref,
           slot: idx,
           tag: `@image${idx + 1}`,
         }));
         const cappedReferenceDirection = cappedOmniReferences
-          .filter((reference) => reference.role)
+          .filter((reference) => reference.role || reference.beat)
           .map((reference, refIdx) => {
             const ordinal = ['first', 'second', 'third', 'fourth'][refIdx] || `attached #${refIdx + 1}`;
+            if (reference.beat) {
+              return `The ${ordinal} attached reference image (${reference.tag}) is the intermediate scene keyframe for ${reference.beat.label || `Beat ${reference.beat.id}`}: progress camera and action smoothly through it in storyboard order.`;
+            }
             return `The ${ordinal} attached reference image (${reference.tag}) controls ONLY the locked ${reference.role}: match its exact identity, proportions, materials, and visual details without copying reference-sheet framing.`;
           })
           .join(' ');
         const omniPhysicsAndAnatomyLock = 'Natural real-time speed obeying 9.8 m/s² Earth gravity, realistic mass, inertia, and planted heel-to-toe ground contact (no foot-sliding or floating props). Keep human skeletal anatomy, limb lengths, facial bone structure, wardrobe, and five-fingered hands 100% rigid and invariant while walking, turning, or spinning, and keep building walls, windows, floors, and perspective lines rigid and unwarped throughout.';
-        const firstAction = useLastFrameContinuation
-          ? 'Start IMMEDIATELY from the supplied exact ending frame screenshot of the preceding clip and continue the same uninterrupted motion, preserving subject position, who holds each prop, blocking, eyelines, screen direction, emotional state, wardrobe, product orientation, and lighting. Smoothly transition from this exact opening frame into the next storyboard beats without resetting or replaying the previous action or dialogue.'
-          : useOpeningKeyframe
-            ? 'Use the provided generated keyframe as the exact opening composition and smoothly move the camera (zoom in, zoom out, push-in, pull-back, pan, or orbit) through any referenced beat keyframes in storyboard order.'
-            : priorHandoff?.type === 'continuation'
-              ? 'Continue directly from the preceding clip’s planned ending state: preserve action, prop ownership, blocking, eyelines, screen direction, emotion, wardrobe, product orientation, lighting, and audio perspective. No ending still was available, so use the locked cast/location/product references and this written handoff. Do not replay the previous action or dialogue.'
-              : priorHandoff?.type === 'intentional_cut'
-                ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.'
-                : 'Begin directly as a cinematic live-action shot. Use attached cast, location and product sheets only as visual identity/set/product references; never frame them as a lineup, location board, or opening frame.';
+        const firstAction = useLastFrameContinuation && endKeyframeUrl
+          ? 'Start IMMEDIATELY from <START_FRAME> (the exact ending frame of the preceding clip) and transition smoothly and continuously across the beats into <END_FRAME> (the target scene keyframe), preserving subject identity, wardrobe, prop ownership, lighting, and natural camera motion without resetting or replaying prior action.'
+          : useLastFrameContinuation
+            ? 'Start IMMEDIATELY from the supplied exact ending frame screenshot of the preceding clip and continue the same uninterrupted motion, preserving subject position, who holds each prop, blocking, eyelines, screen direction, emotional state, wardrobe, product orientation, and lighting. Smoothly transition from this exact opening frame into the next storyboard beats without resetting or replaying the previous action or dialogue.'
+            : useOpeningKeyframe && endKeyframeUrl
+              ? 'Keyframe-to-Keyframe progression: begin at 00:00 on <START_FRAME>, progress smoothly with motivated camera movement and natural physical motion through any intermediate beat keyframes in storyboard order, and arrive seamlessly at <END_FRAME> by the end of the shot.'
+              : useOpeningKeyframe
+                ? 'Use the provided generated keyframe as the exact opening composition and smoothly move the camera (zoom in, zoom out, push-in, pull-back, pan, or orbit) through the storyboard action.'
+                : priorHandoff?.type === 'continuation'
+                  ? 'Continue directly from the preceding clip’s planned ending state: preserve action, prop ownership, blocking, eyelines, screen direction, emotion, wardrobe, product orientation, lighting, and audio perspective. No ending still was available, so use the locked cast/location/product references and this written handoff. Do not replay the previous action or dialogue.'
+                  : priorHandoff?.type === 'intentional_cut'
+                    ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.'
+                    : 'Begin directly as a cinematic shot anchored to the attached location, cast, and product references; never frame reference sheets as a lineup or collage board.';
         const compiledClipPrompt = !isAgentMode ? plan.clips?.[index]?.compiledPrompt : '';
         const collageAssemblySequence = isCollageClip
           ? (leadFrame.beat.assemblyOrder
@@ -804,17 +965,21 @@ export function createStylesProductionActions(ctxRef) {
               ? `Slide and snap these cutout groups sequentially into place: ${leadFrame.beat.cutoutElements.join(' -> ')}`
               : `Assemble ${leadFrame.beat.metaphor || leadFrame.beat.text} piece by piece from base structure to hero B&W halftone subject and colored cardstock accents`))
           : '';
-        const collageSpokenCue = isCollageClip && shouldGenerateClipAudio && (leadFrame.beat.spokenLines || []).length > 0
+        const collageSpokenCue = isCollageClip && shouldGenerateClipAudio && !useMagi2 && (leadFrame.beat.spokenLines || []).length > 0
           ? ` Speak the exact line once in ${voiceDirection} (seed=${storyVoiceSeed}): ${(leadFrame.beat.spokenLines || []).map((l) => `"${l.text}"`).join(' ')} with subtle dry paper-slide and cardstock-snap foley only; no music.`
           : isCollageClip && shouldGenerateClipAudio
             ? ' Subtle dry tactile paper-slide and cardstock-snap foley synced to each cutout placement only; no speech, no music.'
             : ' No sound, no speech, no music.';
+        const magiAudioDirection = options.soundEffectsEnabled === false || !shouldGenerateClipAudio
+          ? 'Silent visual performance with zero speech and zero background music.'
+          : 'Realistic synchronized environmental foley and ambient room tone ONLY; strictly NO speech, NO narration, and NO background music.';
+        const effectiveAudioDirection = useMagi2 ? magiAudioDirection : audioDirection;
         const baseMotionPrompt = isCollageClip
           ? `Paper-collage stop-motion assembly, using <START_FRAME> as the exact empty first frame and <END_FRAME> as the exact completed last frame. In one continuous locked-off ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'} shot, open on the empty flat ${collageBeatColor.colorName} (${collageBeatColor.hex}) paper field. Assemble the scene piece by piece with crisp physical stop-motion timing: ${collageAssemblySequence}. End by holding the supplied completed composition in <END_FRAME> steadily for the final second. Preserve the exact ${activeAspectRatio} framing, ${collageBeatColor.hex} color field, ${collageBeatColor.accents.join(', ')} colored cardstock accents, uncoated paper grain, B&W halftone dots, thin warm-cream (#F5EBD6) keylines, crisp cut edges and soft physical drop shadows. Restrained tactile 2D paper craft only. Single continuous shot, no scene cuts, no camera movement, no zoom, no morphing, no new objects, no text, no letters, no numbers, no logos, no watermark, no UI.${collageSpokenCue}`
           : compiledClipPrompt
-            ? `${compiledClipPrompt}\n${cappedReferenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`
-            : `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${cappedReferenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`;
-        const task = isCollageClip
+            ? `${compiledClipPrompt}\n${cappedReferenceDirection}\n[Audio: ${effectiveAudioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`
+            : `${visualDirection}\nTopic: ${effectiveTopic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${cappedReferenceDirection}\n[Audio: ${effectiveAudioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`;
+        const task = isCollageClip || Boolean(startKeyframeUrl && endKeyframeUrl)
           ? 'reference_to_video'
           : useLastFrameContinuation || useOpeningKeyframe
             ? 'image_to_video'
@@ -823,7 +988,7 @@ export function createStylesProductionActions(ctxRef) {
               : 'image_to_video';
 
         // Per-clip R2 idempotency checkpoint: if this exact clip already succeeded in a prior run, resume without re-billing
-        const clipIdempotencyKey = buildClientClipIdempotencyKey(storyId, index + 1, baseMotionPrompt);
+        const clipIdempotencyKey = buildClientClipIdempotencyKey(storyId, index + 1, baseMotionPrompt, activeVideoEngine);
         let restoredFromCheckpoint = null;
         try {
           const cpResp = await fetch(getApiUrl(`/api/ugc/pipeline-c/clip-checkpoint/${encodeURIComponent(clipIdempotencyKey)}`), {
@@ -846,6 +1011,40 @@ export function createStylesProductionActions(ctxRef) {
 
         if (restoredFromCheckpoint) {
           updateWorkspace({ stageMessage: `Restored checkpointed video section ${index + 1} of ${segments.length} (no re-billing).` });
+        } else if (useMagi2) {
+          throwIfStopped();
+          const magiHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
+          const magiMaxSide = activeResolution === '1080p' ? 8 : 7;
+          const magiSideUrls = sortedOmniRefs.slice(0, magiMaxSide).map((r) => r.url).filter(Boolean);
+          const magiRes = await runMagi2PipelineClip({
+            prompt: finalUsedPrompt,
+            firstFrame: startKeyframeUrl,
+            lastFrame: endKeyframeUrl,
+            referenceImages: endKeyframeUrl ? [] : magiSideUrls,
+            duration: Math.max(4, Math.round(segmentPlan.duration)),
+            aspectRatio: activeAspectRatio,
+            resolution: activeResolution,
+            generateAudio: shouldGenerateClipAudio,
+            headers: magiHeaders,
+            signal: productionController.signal,
+            onProgress: (msg) => updateWorkspace({ stageMessage: `Section ${index + 1}/${segments.length} · ${msg}` }),
+          });
+          videoUrl = magiRes.videoUrl;
+          segmentCredits = magiRes.creditsCharged;
+          refreshShorts?.();
+
+          void fetch(getApiUrl('/api/ugc/pipeline-c/clip-checkpoint'), {
+            method: 'POST',
+            headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              key: clipIdempotencyKey,
+              storyId,
+              clipIndex: index + 1,
+              videoUrl,
+              durationSec: segmentPlan.duration,
+              creditsCharged: segmentCredits,
+            }),
+          }).catch(() => {});
         } else {
           const clipExpectedScript = segmentFrames
             .flatMap(({ beat }) => (beat.spokenLines || []).map((l) => l.text))
@@ -853,7 +1052,7 @@ export function createStylesProductionActions(ctxRef) {
             .join(' ')
             .trim();
           const enforceVerbatimGate = (plan.inputClassification?.contentSource === 'script' || options.inputType === 'verbatim_script')
-            && plan.inputClassification?.audioRole !== 'voice'
+            && !isExternalVoiceTrack
             && effectiveVoiceEnabled
             && Boolean(clipExpectedScript);
           const MAX_VERBATIM_ATTEMPTS = enforceVerbatimGate ? 3 : 1; // 1 initial + up to 2 retries
@@ -871,10 +1070,11 @@ export function createStylesProductionActions(ctxRef) {
               body: JSON.stringify({
                 model: 'gemini-omni-1.2-flash',
                 task,
-                image: isCollageClip ? (collageFirstFrameDataUrl || collageLastFrameUrl) : (useLastFrameContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined),
-                ...(isCollageClip && collageFirstFrameDataUrl && collageLastFrameUrl ? { lastFrameImage: collageLastFrameUrl } : {}),
+                image: startKeyframeUrl,
+                ...(endKeyframeUrl ? { lastFrameImage: endKeyframeUrl } : {}),
                 voice: selectedVoiceId,
                 voiceName: googlePrebuiltVoice,
+                tempoWpm: voiceTempoWpm,
                 seed: storyVoiceSeed,
                 ref_images: cappedOmniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })),
                 multiReferenceMode: cappedOmniReferences.length > 0,
@@ -932,34 +1132,67 @@ export function createStylesProductionActions(ctxRef) {
         }
 
         clips[index] = videoUrl;
-        addAsset({ kind: 'Videos', title: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1} · ${segmentPlan.duration}s`, url: videoUrl, prompt: finalUsedPrompt, beatId: leadFrame.beat.id, beatIds: segmentFrames.map((item) => item.beat.id), badge: segments.length === 1 ? 'FINAL CUT · OMNI AUDIO' : 'OMNI FLASH 1.2 · AUDIO', assetRole: 'omni-segment', clipIndex: index + 1, finalCut: segments.length === 1, duration: segmentPlan.duration, creditsCharged: segmentCredits, nativeAudio: true });
-        updateWorkspace({ stageMessage: `Created video section ${index + 1} of ${segments.length}.` });
+        const segmentBadge = segments.length === 1 && !isExternalVoiceTrack
+          ? (useMagi2 ? 'FINAL CUT · MAGI 2' : 'FINAL CUT · OMNI AUDIO')
+          : (useMagi2 ? `MAGI 2 ${activeResolution} · AUDIO` : 'OMNI FLASH 1.2 · AUDIO');
+        addAsset({ kind: 'Videos', title: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1} · ${segmentPlan.duration}s`, url: videoUrl, prompt: finalUsedPrompt, beatId: leadFrame.beat.id, beatIds: segmentFrames.map((item) => item.beat.id), badge: segmentBadge, assetRole: 'omni-segment', clipIndex: index + 1, finalCut: segments.length === 1 && !isExternalVoiceTrack, duration: segmentPlan.duration, creditsCharged: segmentCredits, nativeAudio: true });
+        for (const sf of segmentFrames) {
+          ctxRef.current.studioProject?.recordBeatVersion?.({
+            beatId: sf.beat.id,
+            videoUrl,
+            keyframeUrl: sf.image || null,
+            instruction: 'Initial render',
+          });
+        }
+        ctxRef.current.studioProject?.upsertAssistantCard?.({
+          type: 'making_shots',
+          completedCount: index + 1,
+          totalCount: segments.length,
+          active: index + 1 < segments.length,
+          stage: 'shots',
+        }, { replaceType: true });
+        updateWorkspace({ stageMessage: `Created video section ${index + 1} of ${segments.length}.`, failedBeatId: null });
       }
 
       const existingFinalAsset = options.resume ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Videos' && asset.finalCut && /^https:\/\//i.test(asset.url || '')) : null;
       let finalVideoUrl = existingFinalAsset?.url || clips[0];
       const postMixMusicUrl = (ttsAudioPayload?.role === 'music' ? ttsAudioPayload.url : '') || (options.audio?.role === 'music' && options.audio?.url ? options.audio.url : '');
-      const postMixVoiceUrl = plan.inputClassification?.audioRole === 'voice' && (ttsAudioPayload?.url || options.audio?.url || voiceReference) ? (ttsAudioPayload?.url || options.audio?.url || voiceReference) : '';
+      const postMixVoiceUrl = (plan.inputClassification?.audioRole === 'voice' || (ttsAudioPayload?.role === 'voice' && ttsAudioPayload?.url))
+        ? (ttsAudioPayload?.url || options.audio?.url || voiceReference || '')
+        : '';
       const needsCompilePass = !existingFinalAsset && (clips.length > 1 || Boolean(postMixMusicUrl) || Boolean(postMixVoiceUrl));
       if (needsCompilePass) {
         throwIfStopped();
-        setStage('voice', clips.length > 1 ? `Joining ${clips.length} video sections into one final video...` : 'Mixing final audio track onto video...');
-        const response = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ script: { fullScript: plan.voiceover || beats.map((beat) => beat.dialogue).join(' ') || topic }, sceneVideos: clips, ...(postMixMusicUrl ? { bgMusicUrl: postMixMusicUrl } : {}), ...(postMixVoiceUrl ? { voiceTrackUrl: postMixVoiceUrl } : {}), nodeId: `pipeline_c_${activeTemplate}_export_${Date.now()}`, storyId, duration: total, nativeAudio: true, aspectRatio: activeAspectRatio, resolution: activeResolution }) });
+        setStage('voice', clips.length > 1 ? `Joining ${clips.length} video sections into one final video...` : 'Mixing voiceover audio track onto video...');
+        const response = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ script: { fullScript: plan.voiceover || beats.map((beat) => beat.dialogue).join(' ') || effectiveTopic }, sceneVideos: clips, ...(postMixMusicUrl ? { bgMusicUrl: postMixMusicUrl } : {}), ...(postMixVoiceUrl ? { voiceTrackUrl: postMixVoiceUrl } : {}), nodeId: `pipeline_c_${activeTemplate}_export_${Date.now()}`, storyId, duration: total, nativeAudio: true, aspectRatio: activeAspectRatio, resolution: activeResolution }) });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.taskId) throw new Error(data.error || 'Could not stitch the Omni audiovisual segments.');
+        if (!response.ok || !data.taskId) throw new Error(data.error || 'Could not stitch the audiovisual segments.');
         const finalVideo = await waitForExport(data.taskId, (message) => updateWorkspace({ stageMessage: message }), productionController.signal);
         finalVideoUrl = finalVideo.url;
       }
       throwIfStopped();
       const current = readWorkspace();
+      const finalBadge = useMagi2 ? 'FINAL CUT · MAGI 2' : 'FINAL CUT · OMNI AUDIO';
       const existingSingleAsset = (current.assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Videos' && asset.url === finalVideoUrl);
       const finalAsset = existingSingleAsset
-        ? { ...existingSingleAsset, title: `${total}s - ${topic}`, prompt: plan.voiceover || plan.storyArc, badge: 'FINAL CUT · OMNI AUDIO', finalCut: true, duration: total, nativeAudio: true }
-        : { id: `${Date.now()}-final`, storyId, kind: 'Videos', title: `${total}s - ${topic}`, url: finalVideoUrl, prompt: plan.voiceover || plan.storyArc, badge: 'FINAL CUT · OMNI AUDIO', assetRole: 'final-cut', finalCut: true, duration: total, nativeAudio: true };
+        ? { ...existingSingleAsset, title: `${total}s - ${effectiveTopic}`, prompt: plan.voiceover || plan.storyArc, badge: finalBadge, finalCut: true, duration: total, nativeAudio: true }
+        : { id: `${Date.now()}-final`, storyId, kind: 'Videos', title: `${total}s - ${effectiveTopic}`, url: finalVideoUrl, prompt: plan.voiceover || plan.storyArc, badge: finalBadge, assetRole: 'final-cut', finalCut: true, duration: total, nativeAudio: true };
       const nextAssets = existingSingleAsset
         ? (current.assets || []).map((asset) => (asset.id === existingSingleAsset.id ? finalAsset : asset))
         : [finalAsset, ...(current.assets || [])];
-      updateWorkspace({ status: 'complete', stageMessage: `Your ${total}s ${template.name} video is ready with its voice and scene sounds.`, pendingProduction: null, voiceoverUrl: null, voice: options.voice || z3dVoice, soundEffectsUrl: null, assets: nextAssets, history: [...(current.history || []), { role: 'assistant', text: `${template.name} video is ready with its spoken lines and scene sounds${clips.length > 1 ? '. The video sections have been joined into one story.' : '.'}` }] });
+      updateWorkspace({ status: 'complete', stageMessage: `Your ${total}s ${template.name} video is ready (${useMagi2 ? `Magi 2 ${activeResolution}` : `Omni Flash ${activeResolution}`}).`, pendingProduction: null, voiceoverUrl: null, voice: options.voice || z3dVoice, soundEffectsUrl: null, assets: nextAssets, history: [...(current.history || []), { role: 'assistant', text: `${template.name} video is ready (${useMagi2 ? `Magi 2 ${activeResolution}` : `Google Omni Flash ${activeResolution}`})${clips.length > 1 ? '. The video sections have been joined into one continuous story.' : '.'}` }] });
+      const recordedVid = ctxRef.current.studioProject?.recordVideoVersion?.({
+        url: finalVideoUrl,
+        durationSec: total,
+        title: `${total}s - ${effectiveTopic}`,
+      });
+      ctxRef.current.studioProject?.upsertAssistantCard?.({
+        type: 'video_ready',
+        version: recordedVid?.version || 1,
+        durationSec: total,
+        url: finalVideoUrl,
+        stage: 'video',
+      });
       setSelected(finalAsset);
       refreshPersistentAssets();
       void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch((saveFailure) => console.warn('[Story workspace] Could not save the finished story:', saveFailure.message));
@@ -968,16 +1201,48 @@ export function createStylesProductionActions(ctxRef) {
       if (stopRequestedRef.current || failure?.name === 'AbortError' || productionController.signal.aborted) {
         setError('');
         updateWorkspace({ status: 'interrupted', stageMessage: 'Generation stopped. You can continue from here or delete this story.', error: '' });
+        ctxRef.current.studioProject?.upsertAssistantCard?.({
+          type: 'making_shots',
+          active: false,
+          stopped: true,
+          stage: 'shots',
+        }, { replaceType: true });
         void persistProjectSnapshot(readWorkspace()).catch(() => {});
       } else {
         setError(failure.message || 'Z3D production failed.');
-        updateWorkspace({ status: 'error', stageMessage: failure.message || 'Pipeline C production failed.', error: failure.message || 'Z3D production failed.' });
+        const wsAfterErr = readWorkspace();
+        const errBeats = Array.isArray(wsAfterErr.beats) ? wsAfterErr.beats : [];
+        const errAssets = (wsAfterErr.assets || []).filter((a) => a.storyId === storyId && a.kind === 'Videos' && !a.finalCut);
+        const failedBeat = errBeats.find((b) => !errAssets.some((a) => (a.beatIds || [a.beatId]).map(String).includes(String(b.id))));
+        updateWorkspace({
+          status: 'error',
+          stageMessage: failure.message || 'Pipeline C production failed.',
+          error: failure.message || 'Z3D production failed.',
+          ...(failedBeat ? { failedBeatId: failedBeat.id } : {}),
+        });
+        if (failedBeat) {
+          ctxRef.current.studioProject?.upsertAssistantCard?.({
+            type: 'beat_failed',
+            beatId: failedBeat.id,
+            error: failure.message || 'Shot generation failed (credits refunded).',
+            stage: 'shots',
+          });
+        }
         void persistProjectSnapshot(readWorkspace()).catch(() => {});
       }
     } finally {
       if (productionAbortRef.current === productionController) productionAbortRef.current = null;
       busyRef.current = false;
       refreshShorts();
+      // Drain next queued edit if user sent an edit while rendering
+      const nextQueued = !stopRequestedRef.current ? ctxRef.current.studioProject?.shiftQueuedEdit?.() : null;
+      if (nextQueued?.beatId && nextQueued?.instruction) {
+        const wsNow = readWorkspace();
+        const targetBeat = (wsNow.beats || []).find((b) => String(b.id) === String(nextQueued.beatId));
+        if (targetBeat) {
+          window.setTimeout(() => { void recreateBeat(targetBeat, nextQueued.instruction); }, 150);
+        }
+      }
     }
   };
 
@@ -1009,16 +1274,18 @@ export function createStylesProductionActions(ctxRef) {
 
   const startManualScriptPlan = (modeOverride) => {
     const {
-      workspace, selectedTemplate, autoMode, duration, setDuration, videoResolution, videoAspectRatio, manualImportMode, manualScriptText, manualScriptFileName, storyboardImageFile, storyboardImageName, clearStoryboardImage, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+      selectedTemplate, videoEngine, duration, setDuration, videoResolution, videoAspectRatio, manualImportMode, manualScriptText, manualScriptFileName, storyboardImageFile, storyboardImageName, clearStoryboardImage, z3dVoice, z3dVoiceEnabled, voiceMode, soundEffectsEnabled, productPhotoFile, setError, setManualScriptText, setManualScriptFileName, busyRef, updateWorkspace, studioProject,
     } = ctxRef.current;
     const activeMode = typeof modeOverride === 'string' ? modeOverride : (manualImportMode || 'storyboard');
     const isStoryboardMode = activeMode !== 'script';
     const rawText = manualScriptText.trim();
+    const attachedFileName = manualScriptFileName;
     const attachedBoardImg = isStoryboardMode ? storyboardImageFile : null;
+    const attachedBoardName = storyboardImageName;
     if ((!rawText && !attachedBoardImg) || busyRef.current) return;
 
     const declaredTitle = rawText.match(/^\s*(?:title|story title|project_title)\s*[:=]\s*["']?([^"'\n]+)/im)?.[1]?.trim();
-    const fileTitle = (manualScriptFileName || storyboardImageName || '').replace(/\.(txt|md|json|fountain|png|jpe?g|webp)$/i, '').replace(/[_-]+/g, ' ').trim();
+    const fileTitle = (attachedFileName || attachedBoardName || '').replace(/\.(txt|md|json|fountain|png|jpe?g|webp)$/i, '').replace(/[_-]+/g, ' ').trim();
     const topic = declaredTitle || fileTitle || (isStoryboardMode ? 'Imported Storyboard' : 'User supplied script');
 
     const selectedSec = parseInt(duration, 10) || 15;
@@ -1028,9 +1295,56 @@ export function createStylesProductionActions(ctxRef) {
     setDuration?.(`${totalDuration} sec`);
     setError('');
     changeAutoMode(false);
+
+    const currentWs = readWorkspace();
+    const ensuredStoryId = currentWs.activeStoryId && (!currentWs.topic || currentWs.status === 'idle')
+      ? currentWs.activeStoryId
+      : `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    if (ensuredStoryId !== currentWs.activeStoryId) {
+      updateWorkspace({
+        activeStoryId: ensuredStoryId,
+        topic,
+        status: 'planning',
+        messages: [],
+        beatVersions: {},
+        videoVersions: [],
+        activeVideoVersion: null,
+        queuedEdits: [],
+      });
+    }
+
+    const attachments = [];
+    if (attachedBoardImg || attachedBoardName) {
+      attachments.push({
+        id: `att-board-${Date.now()}`,
+        kind: 'storyboard',
+        name: attachedBoardName || 'Storyboard image',
+      });
+    }
+    if (rawText) {
+      attachments.push({
+        id: `att-doc-${Date.now()}`,
+        kind: isStoryboardMode ? 'storyboard' : 'script',
+        name: attachedFileName || (isStoryboardMode ? 'Storyboard breakdown' : 'Verbatim script'),
+        durationSec: totalDuration,
+      });
+    }
+
+    studioProject?.appendChatMessage?.({
+      role: 'user',
+      text: rawText
+        ? (rawText.length > 180 ? `${rawText.slice(0, 180)}…` : rawText)
+        : `Analyze ${attachedBoardName || 'storyboard sheet'}`,
+      attachments,
+    });
+    studioProject?.openPanelAtStage?.('plan', { mobileSnap: 'peek' });
+
+    setManualScriptText('');
+    setManualScriptFileName('');
     if (attachedBoardImg) clearStoryboardImage?.();
 
     runProduction(topic, {
+      storyId: ensuredStoryId,
       topic,
       plannerInput: rawText || 'Analyze the uploaded multi-panel storyboard sheet image and translate every panel, camera angle, character, location, product, and lighting vibe into a complete scene-by-scene storyboard.',
       inputType: isStoryboardMode ? 'storyboard_import' : 'verbatim_script',
@@ -1042,7 +1356,11 @@ export function createStylesProductionActions(ctxRef) {
       totalDuration,
       durations: beatDurationsFor(totalDuration),
       templateId: selectedTemplate,
+      videoEngine,
+      resolution: videoResolution,
+      aspectRatio: videoAspectRatio,
       voice: z3dVoice,
+      voiceMode,
       voiceEnabled: z3dVoiceEnabled,
       soundEffectsEnabled,
       userOverrides: {
@@ -1146,7 +1464,11 @@ export function createStylesProductionActions(ctxRef) {
       const beatCastAssets = (beat.characterIds || []).map((characterId) => storyAssets.find((asset) => String(asset.characterId) === String(characterId) && asset.assetRole === 'character-sheet')).filter(Boolean);
       if (!beatCastAssets.length && castAsset) beatCastAssets.push(castAsset);
       const beatKeyframe = storyAssets.find((asset) => asset.kind === 'Images' && asset.beatId === beat.id);
-      const usesRecreateKeyframe = activeTemplate === 'zack3d' || activeTemplate === 'collageBroll';
+      const recreateUseMagi2 = isMagi2Engine(current.videoEngine || ctxRef.current.videoEngine);
+      const recreateRes = recreateUseMagi2
+        ? (String(current.resolution || videoResolution || '720p').toLowerCase() === '1080p' ? '1080p' : '720p')
+        : (current.resolution || videoResolution || '720p');
+      const usesRecreateKeyframe = activeTemplate === 'collageBroll' || !current.agentMode;
       const usesRefToVideoRecreate = !usesRecreateKeyframe;
       const collageRecreateField = activeTemplate === 'collageBroll' ? resolveCollageColorFieldForBeat(beat, (Number(beat.id) || 1) - 1) : null;
       let keyframe = null;
@@ -1162,7 +1484,13 @@ export function createStylesProductionActions(ctxRef) {
               'Materials/textures: visible printed halftone dots, crisp machine-cut edges, thin warm-cream paper keylines (#F5EBD6), soft low-opacity physical drop shadows.',
               'Avoid: no typography, no readable letters, no words, no numerals, no logos, no watermark, no UI, no subtitles, no real human hands, no glossy 3D, no photoreal environment, no clutter.',
             ].join('\n')
-          : `Recreate the Zack D 3D opening keyframe for beat ${beat.id}. Existing visual: ${beat.text}. Required change from the user: ${changeRequest}. Apply this change only to this beat; preserve unrelated story details. Maintain the curiosity-led educational explainer style: polished expressive stylized 3D, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field. Cast: ${characters.map((item) => `${item.name}: ${item.description}`).join('; ')}. Preserve exact design and world continuity from the cast reference${beatKeyframe ? ' and approved scene keyframe' : ''}. Include accurate internal cutaway only when relevant. No text or watermark.`;
+          : activeTemplate === 'productAd'
+            ? `Recreate the commercial product keyframe for beat ${beat.id}. Existing visual: ${beat.text}. Required change from the user: ${changeRequest}. Preserve exact product shape, colors, logo, and cast continuity. Sculpted commercial lighting, cinematic depth of field, zero text or watermark.`
+            : activeTemplate === 'microDrama'
+              ? `Recreate the grounded photoreal cinematic keyframe for beat ${beat.id}. Existing visual: ${beat.text}. Required change from the user: ${changeRequest}. Preserve exact facial identity, natural skin texture, wardrobe, and location continuity. Motivated photographic lighting, zero text or watermark.`
+              : isCustomMode
+                ? `Recreate the scene keyframe for beat ${beat.id}. Existing visual: ${beat.text}. Required change from the user: ${changeRequest}. Strictly follow style: ${current.plan?.styleBible?.look || 'established story style'}. Preserve cast and world continuity. Zero text or watermark.`
+                : `Recreate the Zack D 3D opening keyframe for beat ${beat.id}. Existing visual: ${beat.text}. Required change from the user: ${changeRequest}. Apply this change only to this beat; preserve unrelated story details. Maintain the curiosity-led educational explainer style: polished expressive stylized 3D, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field. Cast: ${characters.map((item) => `${item.name}: ${item.description}`).join('; ')}. Preserve exact design and world continuity from the cast reference${beatKeyframe ? ' and approved scene keyframe' : ''}. Include accurate internal cutaway only when relevant. No text or watermark.`;
         const { data: { session } = {} } = await supabase.auth.getSession();
         const beatLocationAssets = (beat.locationIds || []).map((locationId) => storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
           || storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload')
@@ -1227,8 +1555,9 @@ export function createStylesProductionActions(ctxRef) {
           ? `${visualDirection}\nRecreate only scene ${beat.sceneNumber || beat.id}, beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while retaining all other story facts.\nAct the line delivery precisely through face, eyes, posture and gesture; allow believable anticipation and evolving emotional reaction. Use attached character and location reference sheets strictly as identity and set geography references; do not show the sheets as an opening frame. ${continuationFrame ? 'Continue from the supplied actual frame of the preceding beat, preserving blocking, prop ownership, eyelines, emotion, wardrobe, and light. Do not repeat prior action or dialogue.' : 'Stage a fresh cinematic shot using the locked cast and location references.'}\nNatural real-time speed obeying 9.8 m/s² Earth gravity, rigid skeletal anatomy while walking, turning, or spinning, planted footsteps, and rigid unwarped building architecture. [Audio: ${speechDirection}]\nGenerate exactly ${segmentDuration} seconds in ${(current.aspectRatio || videoAspectRatio || '9:16') === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Do not add captions, text or watermark.`
           : `${visualDirection}\nRecreate beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while preserving the rest of the storyboard.\n[Audio: ${speechDirection}]\nAnimate from the supplied opening keyframe, preserve cast and location references, and generate exactly ${segmentDuration} seconds in ${(current.aspectRatio || videoAspectRatio || '9:16') === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Do not add captions, text or watermark.`;
       const recreateVoiceSeed = computeStoryVoiceSeed(current.activeStoryId, selectedRecreateVoiceId);
-      const finalMotionPrompt = current.voiceEnabled !== false && !hasSavedVoiceRef && !isCollageRecreate
-        ? `${motionPrompt}\n[Voice continuity] Lock vocal identity, timbre, pitch range, accent, and cadence to Google Gemini prebuilt voice "${recreateGoogleVoice}" (seed: ${recreateVoiceSeed}) following the selected ${voiceDirection} direction. Generate this scene's speech and effects natively.`
+      const recreateTempoWpm = resolveVoiceTempoWpm(selectedRecreateVoiceId);
+      const finalMotionPrompt = !recreateUseMagi2 && current.voiceEnabled !== false && !hasSavedVoiceRef && !isCollageRecreate
+        ? `${motionPrompt}\n[Voice continuity] Lock vocal identity, timbre, pitch range, steady ${recreateTempoWpm} WPM tempo, accent, and cadence to Google Gemini prebuilt voice "${recreateGoogleVoice}" (seed: ${recreateVoiceSeed}) following the selected ${voiceDirection} direction. Generate this scene's speech and effects natively.`
         : motionPrompt;
       const dramaReferences = usesRefToVideoRecreate ? dramaRefs.slice(0, continuationFrame ? 3 : 4) : [];
       const recreateTask = isCollageRecreate
@@ -1236,11 +1565,28 @@ export function createStylesProductionActions(ctxRef) {
         : usesRefToVideoRecreate
           ? (dramaReferences.length ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
           : 'image_to_video';
-      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: isCollageRecreate ? (collageRecreateStartFrame || keyframe) : (usesRefToVideoRecreate ? continuationFrame : keyframe), ...(isCollageRecreate && collageRecreateStartFrame ? { lastFrameImage: keyframe } : {}), voice: selectedRecreateVoiceId, voiceName: recreateGoogleVoice, seed: recreateVoiceSeed, ref_images: isCollageRecreate ? [] : (usesRefToVideoRecreate ? dramaReferences : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : []), multiReferenceMode: isCollageRecreate ? false : (usesRefToVideoRecreate ? dramaReferences.length > 0 : Boolean(beatCastAssets.length && continuityLocked)), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: Math.max(3, segmentDuration), aspectRatio: current.aspectRatio || videoAspectRatio || '9:16', resolution: current.resolution || videoResolution || '720p', generateAudio: recreateGenerateAudio, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate || 'custom'}_segment_${beat.id}_${Date.now()}` }) });
-      const videoData = await videoResponse.json().catch(() => ({}));
-      const videoUrl = videoData.videoUrl || videoData.url || videoData.urls?.[0];
-      if (!videoResponse.ok || !videoUrl) throw new Error(videoData.error || 'Could not recreate this scene motion.');
-      const newSegmentAsset = { storyId: current.activeStoryId, kind: 'Videos', title: `${template.name} scene ${beat.id} · ${segmentDuration}s`, url: videoUrl, prompt: finalMotionPrompt, beatId: beat.id, beatIds: [beat.id], badge: 'OMNI FLASH 1.2 · AUDIO · UPDATED', duration: segmentDuration, nativeAudio: true };
+      let videoUrl = '';
+      if (recreateUseMagi2) {
+        const magiHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
+        const magiResult = await runMagi2PipelineClip({
+          prompt: finalMotionPrompt,
+          firstFrame: isCollageRecreate ? (collageRecreateStartFrame || keyframe) : (usesRefToVideoRecreate ? continuationFrame : keyframe),
+          lastFrame: isCollageRecreate && collageRecreateStartFrame ? keyframe : undefined,
+          referenceImages: isCollageRecreate ? [] : (usesRefToVideoRecreate ? dramaReferences.map((r) => r.url) : []),
+          duration: Math.max(4, Math.round(segmentDuration)),
+          aspectRatio: current.aspectRatio || videoAspectRatio || '9:16',
+          resolution: recreateRes,
+          generateAudio: !hasSavedVoiceRef && current.soundEffectsEnabled !== false,
+          headers: magiHeaders,
+        });
+        videoUrl = magiResult.videoUrl;
+      } else {
+        const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: isCollageRecreate ? (collageRecreateStartFrame || keyframe) : (usesRefToVideoRecreate ? continuationFrame : keyframe), ...(isCollageRecreate && collageRecreateStartFrame ? { lastFrameImage: keyframe } : {}), voice: selectedRecreateVoiceId, voiceName: recreateGoogleVoice, tempoWpm: recreateTempoWpm, seed: recreateVoiceSeed, ref_images: isCollageRecreate ? [] : (usesRefToVideoRecreate ? dramaReferences : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : []), multiReferenceMode: isCollageRecreate ? false : (usesRefToVideoRecreate ? dramaReferences.length > 0 : Boolean(beatCastAssets.length && continuityLocked)), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: Math.max(3, segmentDuration), aspectRatio: current.aspectRatio || videoAspectRatio || '9:16', resolution: recreateRes, generateAudio: recreateGenerateAudio, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate || 'custom'}_segment_${beat.id}_${Date.now()}` }) });
+        const videoData = await videoResponse.json().catch(() => ({}));
+        videoUrl = videoData.videoUrl || videoData.url || videoData.urls?.[0];
+        if (!videoResponse.ok || !videoUrl) throw new Error(videoData.error || 'Could not recreate this scene motion.');
+      }
+      const newSegmentAsset = { storyId: current.activeStoryId, kind: 'Videos', title: `${template.name} scene ${beat.id} · ${segmentDuration}s`, url: videoUrl, prompt: finalMotionPrompt, beatId: beat.id, beatIds: [beat.id], badge: recreateUseMagi2 ? 'MAGI 2 · AUDIO · UPDATED' : 'OMNI FLASH 1.2 · AUDIO · UPDATED', duration: segmentDuration, nativeAudio: true };
       addBeatAsset(newSegmentAsset);
       const refreshed = readWorkspace();
       const refreshedStoryAssets = (refreshed.assets || []).filter((asset) => asset.storyId === refreshed.activeStoryId);
@@ -1267,16 +1613,82 @@ export function createStylesProductionActions(ctxRef) {
           const finalVideo = await waitForExport(exportData.taskId, (message) => updateWorkspace({ stageMessage: message }));
           finalVideoUrl = finalVideo.url;
         }
-        const finalAsset = { id: `${Date.now()}-final`, storyId: refreshed.activeStoryId, kind: 'Videos', title: `${finalDuration}s - ${refreshed.topic || template.name} · scene ${beat.id} updated`, url: finalVideoUrl, prompt: refreshed.script, badge: 'FINAL CUT · OMNI AUDIO', duration: finalDuration, nativeAudio: true };
-        updateWorkspace({ status: 'complete', stageMessage: `Scene ${beat.id} regenerated and final video is ready.`, voiceoverUrl: null, soundEffectsUrl: null, assets: [finalAsset, ...(readWorkspace().assets || [])] });
+        const finalAsset = { id: `${Date.now()}-final`, storyId: refreshed.activeStoryId, kind: 'Videos', title: `${finalDuration}s - ${refreshed.topic || template.name} · scene ${beat.id} updated`, url: finalVideoUrl, prompt: refreshed.script, badge: 'FINAL CUT · OMNI AUDIO', finalCut: true, duration: finalDuration, nativeAudio: true };
+        updateWorkspace({ status: 'complete', failedBeatId: null, stageMessage: `Scene ${beat.id} regenerated and final video is ready.`, voiceoverUrl: null, soundEffectsUrl: null, assets: [finalAsset, ...(readWorkspace().assets || [])] });
+        const priorSegmentForBeat = storyAssets.find((a) => a.kind === 'Videos' && !a.finalCut && (a.beatIds || [a.beatId]).map(String).includes(String(beat.id)));
+        const recordedBeatVer = ctxRef.current.studioProject?.recordBeatVersion?.({
+          beatId: beat.id,
+          videoUrl,
+          keyframeUrl: keyframe || beatKeyframe?.url || null,
+          instruction: changeRequest,
+          priorVideoUrl: priorSegmentForBeat?.url || null,
+          priorKeyframeUrl: beatKeyframe?.url || null,
+        });
+        const recordedVidVer = ctxRef.current.studioProject?.recordVideoVersion?.({
+          url: finalVideoUrl,
+          durationSec: finalDuration,
+          title: finalAsset.title,
+          beatVersionIds: recordedBeatVer ? [recordedBeatVer.id] : [],
+        });
+        ctxRef.current.studioProject?.upsertAssistantCard?.({
+          type: 'beat_updated',
+          beatId: beat.id,
+          version: recordedBeatVer?.version || 2,
+          videoVersion: recordedVidVer?.version || 2,
+          instruction: changeRequest,
+          canUndo: true,
+          stage: 'shots',
+        });
+        ctxRef.current.studioProject?.upsertAssistantCard?.({
+          type: 'video_ready',
+          version: recordedVidVer?.version || 2,
+          durationSec: finalDuration,
+          url: finalVideoUrl,
+          stage: 'video',
+        });
         setSelected(finalAsset);
         refreshPersistentAssets();
         setBoardTab('Scenes');
-      } else updateWorkspace({ status: 'complete', stageMessage: `Scene ${beat.id} ${activeTemplate === 'microDrama' ? 'motion' : 'keyframe and motion'} regenerated.` });
+      } else {
+        updateWorkspace({ status: 'complete', failedBeatId: null, stageMessage: `Scene ${beat.id} ${activeTemplate === 'microDrama' ? 'motion' : 'keyframe and motion'} regenerated.` });
+        const recordedBeatVer = ctxRef.current.studioProject?.recordBeatVersion?.({
+          beatId: beat.id,
+          videoUrl,
+          keyframeUrl: keyframe || beatKeyframe?.url || null,
+          instruction: changeRequest,
+          priorKeyframeUrl: beatKeyframe?.url || null,
+        });
+        ctxRef.current.studioProject?.upsertAssistantCard?.({
+          type: 'beat_updated',
+          beatId: beat.id,
+          version: recordedBeatVer?.version || 2,
+          instruction: changeRequest,
+          canUndo: true,
+          stage: 'shots',
+        });
+      }
     } catch (failure) {
       setError(failure.message || 'Could not recreate this scene.');
-      updateWorkspace({ status: 'error', stageMessage: `Scene ${beat.id} recreation failed`, error: failure.message || 'Could not recreate this scene.' });
-    } finally { busyRef.current = false; setRecreatingBeatId(null); refreshShorts(); }
+      updateWorkspace({ status: 'error', failedBeatId: beat.id, stageMessage: `Scene ${beat.id} recreation failed`, error: failure.message || 'Could not recreate this scene.' });
+      ctxRef.current.studioProject?.upsertAssistantCard?.({
+        type: 'beat_failed',
+        beatId: beat.id,
+        error: failure.message || 'Could not recreate this beat (credits refunded).',
+        stage: 'shots',
+      });
+    } finally {
+      busyRef.current = false;
+      setRecreatingBeatId(null);
+      refreshShorts();
+      const nextQueued = ctxRef.current.studioProject?.shiftQueuedEdit?.();
+      if (nextQueued?.beatId && nextQueued?.instruction) {
+        const wsNow = readWorkspace();
+        const targetBeat = (wsNow.beats || []).find((b) => String(b.id) === String(nextQueued.beatId));
+        if (targetBeat) {
+          window.setTimeout(() => { void recreateBeat(targetBeat, nextQueued.instruction); }, 150);
+        }
+      }
+    }
   };
 
   const addBeatAsset = (asset) => {
@@ -1524,10 +1936,12 @@ export function createStylesProductionActions(ctxRef) {
     const {
       setAutoMode, setAgentMode,
     } = ctxRef.current;
+    const isAuto = Boolean(enabled);
     setAgentMode(false);
     localStorage.setItem(AGENT_MODE_KEY, 'false');
-    setAutoMode(Boolean(enabled));
-    localStorage.setItem(AUTO_MODE_KEY, String(Boolean(enabled)));
+    setAutoMode(isAuto);
+    localStorage.setItem(AUTO_MODE_KEY, String(isAuto));
+    localStorage.setItem(STUDIO_MODE_KEY, isAuto ? 'auto' : 'manual');
   };
   const changeAgentMode = (enabled) => {
     const {
@@ -1536,6 +1950,7 @@ export function createStylesProductionActions(ctxRef) {
     const nextEnabled = Boolean(enabled);
     setAgentMode(nextEnabled);
     localStorage.setItem(AGENT_MODE_KEY, String(nextEnabled));
+    localStorage.setItem(STUDIO_MODE_KEY, nextEnabled ? 'agent' : 'auto');
     if (nextEnabled) {
       setAutoMode(false);
       localStorage.setItem(AUTO_MODE_KEY, 'false');
@@ -1597,21 +2012,44 @@ export function createStylesProductionActions(ctxRef) {
     if (!current.manualDraft) return;
     updateWorkspace({ manualDraft: { ...current.manualDraft, script }, script });
   };
-  const updateManualDraftBeat = (beatIndex, patch) => {
+  const updateManualDraftBeat = (beatIndexOrId, patch, { byId = false } = {}) => {
     const { updateWorkspace } = ctxRef.current;
     const current = readWorkspace();
+    if (!patch || typeof patch !== 'object') return;
+    const currentBeats = Array.isArray(current.beats) ? current.beats : [];
     const draft = current.manualDraft;
-    if (!draft?.plan || !patch || typeof patch !== 'object') return;
-    const nextPlan = { ...draft.plan };
-    if (Array.isArray(nextPlan.beats) && nextPlan.beats[beatIndex]) {
-      nextPlan.beats = nextPlan.beats.map((b, idx) => (idx === beatIndex ? { ...b, ...patch } : b));
+    const basePlan = draft?.plan || current.plan;
+    const resolvedIdx = byId
+      ? currentBeats.findIndex((b, idx) => String(b.id ?? idx + 1) === String(beatIndexOrId))
+      : Number(beatIndexOrId);
+    const targetIdx = resolvedIdx >= 0 ? resolvedIdx : Number(beatIndexOrId) - 1;
+
+    const nextBeats = currentBeats.length
+      ? currentBeats.map((b, idx) => (idx === targetIdx ? { ...b, ...patch } : b))
+      : currentBeats;
+
+    const nextPlan = basePlan ? { ...basePlan } : null;
+    if (nextPlan && targetIdx >= 0) {
+      if (Array.isArray(nextPlan.beats) && nextPlan.beats[targetIdx]) {
+        nextPlan.beats = nextPlan.beats.map((b, idx) => (idx === targetIdx ? { ...b, ...patch } : b));
+      }
+      if (Array.isArray(nextPlan.scenes) && nextPlan.scenes[targetIdx]) {
+        nextPlan.scenes = nextPlan.scenes.map((s, idx) => (idx === targetIdx ? { ...s, ...patch } : s));
+      }
     }
-    if (Array.isArray(nextPlan.scenes) && nextPlan.scenes[beatIndex]) {
-      nextPlan.scenes = nextPlan.scenes.map((s, idx) => (idx === beatIndex ? { ...s, ...patch } : s));
-    }
+
     updateWorkspace({
-      plan: nextPlan,
-      manualDraft: { ...draft, plan: nextPlan },
+      ...(nextBeats.length ? { beats: nextBeats } : {}),
+      ...(nextPlan ? { plan: nextPlan } : {}),
+      ...(draft
+        ? {
+            manualDraft: {
+              ...draft,
+              ...(nextPlan ? { plan: nextPlan } : {}),
+              ...(nextBeats.length ? { beats: nextBeats } : {}),
+            },
+          }
+        : {}),
     });
   };
   const applyManualHookSuggestion = (suggestion) => {
@@ -1664,7 +2102,7 @@ export function createStylesProductionActions(ctxRef) {
   };
   const prepareManualReferences = () => {
     const {
-      workspace, selectedTemplate, autoMode, duration, setDuration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+      videoEngine, setDuration, videoResolution, videoAspectRatio, voiceMode, studioProject,
     } = ctxRef.current;
     const draft = readWorkspace().manualDraft;
     if (!draft) return;
@@ -1672,14 +2110,19 @@ export function createStylesProductionActions(ctxRef) {
     const inputType = scriptChanged ? 'verbatim_script' : draft.inputType || 'topic_or_brief';
     const resolvedDuration = scriptChanged ? estimateScriptDurationSec(draft.script) : draft.totalDuration;
     if (scriptChanged) setDuration?.(`${resolvedDuration} sec`);
+    const isBoardImport = inputType === 'storyboard_import';
+    studioProject?.openPanelAtStage?.('look', { mobileSnap: 'peek' });
     runProduction(draft.topic, {
       topic: draft.topic,
       plannerInput: scriptChanged ? draft.script : inputType === 'verbatim_script' ? draft.sourceScript : draft.topic,
       inputType,
+      ...(isBoardImport ? { contentSource: 'storyboard' } : {}),
       agentMode: false,
+      videoEngine,
+      voiceMode,
       userOverrides: scriptChanged
-        ? { sourceTopic: draft.topic, userApprovedScript: true, autoTimedFromScript: true, storyboardMode: true }
-        : { storyboardMode: true },
+        ? { sourceTopic: draft.topic, userApprovedScript: true, autoTimedFromScript: true }
+        : isBoardImport ? { storyboardMode: true } : {},
       plan: scriptChanged ? undefined : draft.plan,
       modelUsed: draft.modelUsed,
       stopAfterReferences: true,
@@ -1697,23 +2140,37 @@ export function createStylesProductionActions(ctxRef) {
   };
   const generateManualVideo = (opts = {}) => {
     const {
-      setDuration, videoResolution, videoAspectRatio,
+      videoEngine, setDuration, videoResolution, videoAspectRatio, voiceMode, studioProject,
     } = ctxRef.current;
     const draft = readWorkspace().manualDraft;
     if (!draft) return;
+    const safeOpts = opts && typeof opts === 'object' && !('nativeEvent' in opts) ? opts : {};
     const scriptChanged = draft.script.trim() !== String(draft.sourceScript ?? draft.plan?.voiceover ?? '').trim();
     const resolvedDuration = scriptChanged ? estimateScriptDurationSec(draft.script) : draft.totalDuration;
     if (scriptChanged) setDuration?.(`${resolvedDuration} sec`);
+    const isBoardImport = draft.inputType === 'storyboard_import';
+    const shouldReuseRefs =
+      !scriptChanged &&
+      (safeOpts.skipReferenceRebuild !== undefined
+        ? Boolean(safeOpts.skipReferenceRebuild)
+        : draft.stage === 'references_ready');
+    studioProject?.openPanelAtStage?.('shots', { mobileSnap: 'peek' });
     runProduction(draft.topic, {
       topic: draft.topic,
       plannerInput: scriptChanged ? draft.script : draft.topic,
-      ...(scriptChanged ? { inputType: 'verbatim_script', contentSource: 'script' } : {}),
+      ...(scriptChanged
+        ? { inputType: 'verbatim_script', contentSource: 'script' }
+        : isBoardImport
+          ? { inputType: 'storyboard_import', contentSource: 'storyboard' }
+          : {}),
       plan: scriptChanged ? undefined : draft.plan,
       modelUsed: draft.modelUsed,
       agentMode: false,
+      videoEngine,
+      voiceMode,
       planOnly: false,
       stopAfterReferences: false,
-      reuseReferences: Boolean(opts.skipReferenceRebuild) && !scriptChanged,
+      reuseReferences: shouldReuseRefs,
       storyId: draft.storyId,
       totalDuration: resolvedDuration,
       durations: scriptChanged ? beatDurationsFor(resolvedDuration) : draft.durations,
@@ -1725,8 +2182,8 @@ export function createStylesProductionActions(ctxRef) {
       soundEffectsEnabled: draft.soundEffectsEnabled,
       visualNotes: draft.visualNotes || '',
       userOverrides: scriptChanged
-        ? { sourceTopic: draft.topic, userApprovedScript: true, autoTimedFromScript: true, storyboardMode: true }
-        : { storyboardMode: true },
+        ? { sourceTopic: draft.topic, userApprovedScript: true, autoTimedFromScript: true }
+        : isBoardImport ? { storyboardMode: true } : {},
     });
   };
 

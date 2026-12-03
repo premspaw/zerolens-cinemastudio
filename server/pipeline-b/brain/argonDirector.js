@@ -15,6 +15,7 @@ import {
 import { buildWordDrivenCutEdl, buildCaptionSegments } from '../media/wordTranscriber.js';
 import { extractGeminiUsage } from '../../lib/vertexTokenPricing.js';
 import { inferVisualDirection } from '../media/motionStyleProfiles.js';
+import { selectSmartGeminiModels, normalizeBrainKey } from '../../routes/edits/shared/llm.js';
 
 const KEY_FILE_PATH = [
   path.join(process.cwd(), 'zerolensai-sa.json'),
@@ -57,6 +58,22 @@ export function resolveArgonModelLocation(model) {
 }
 
 export async function getArgonGenAIClient({ model, vertexLocation, requireVertex = false, timeoutMs } = {}) {
+  // 1. PRIMARY: Google AI Studio Prepay Key (`GEMINI_API_KEY`) — supports Gemini 4 Hydrogen, Neon, Carbon + Files API video upload
+  const aiStudioKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_STUDIO_API_KEY || '').trim();
+  if (!requireVertex && aiStudioKey && aiStudioKey !== 'VERTEX_AI_CLIENT') {
+    return {
+      client: new GoogleGenAI({
+        apiKey: aiStudioKey,
+        ...(Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+          ? { httpOptions: { timeout: Number(timeoutMs) } }
+          : {}),
+      }),
+      mode: 'ai-studio',
+      location: 'global',
+      token: null,
+    };
+  }
+
   const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.GOOGLE_APPLICATION_CREDENTIALS_J || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
   const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
   let vertexSetupError = null;
@@ -128,8 +145,8 @@ export async function getArgonGenAIClient({ model, vertexLocation, requireVertex
 export async function callArgonSearchTool(query) {
   const models = [...new Set([
     process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+    process.env.CARBON_MODEL || 'gemini-4-carbon',
     process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon',
-    process.env.ARGON_MODEL || 'gemini-4-argon',
   ].filter(Boolean))];
   for (const model of models) {
     try {
@@ -494,17 +511,15 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
       },
     ];
 
-    // 3. Candidate models: VIDEO_DIRECTOR_MODEL (gemini-4-neon) -> PRIMARY_MODEL (gemini-4-hydrogen)
-    const normalizedEngine = String(engine || '').trim().toLowerCase();
-    const defaultCandidates = [
-      process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon',
-      process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
-    ];
-    const rawCandidateModels = [...new Set([
-      ...(modelOverride ? [String(modelOverride).trim()] : []),
-      ...(normalizedEngine === 'hydrogen' ? [process.env.PRIMARY_MODEL || 'gemini-4-hydrogen'] : []),
-      ...defaultCandidates,
-    ].filter(Boolean))];
+    // 3. Candidate models: strictly Gemini 4 Dual-Brain Adapter (`Hydrogen`, `Carbon`, `Neon` only — zero 3.x / Argon models)
+    const normalizedEngine = normalizeBrainKey(engine);
+    const rawCandidateModels = selectSmartGeminiModels({
+      role: 'wonder',
+      engine: normalizedEngine,
+      // Keep explicit Hydrogen -> Carbon using Hydrogen on Brain 1; auto-upgrade Smart Auto (`gemini`) to Carbon when video is attached
+      hasMultimodalMedia: Boolean(videoPart) && normalizedEngine === 'gemini',
+      modelOverride: modelOverride || null,
+    });
     const candidateModels = rawCandidateModels.filter((m) => !isArgonModelTemporarilyForbidden(m));
     if (candidateModels.length === 0) candidateModels.push(...rawCandidateModels);
     let lastError = null;

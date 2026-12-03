@@ -482,7 +482,7 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
               assetId: `beat_${beatNum}`,
               referenceImageDataUri,
               aspectRatio: '1:1',
-              imageModel: 'gemini-3.1-flash-lite-image',
+              imageModel: 'gemini-nano-banana-2.1',
             }),
             75000,
             `Nano Banana Lite beat ${beatNum}`
@@ -515,7 +515,7 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
       await Promise.all(slice.map((beat, offset) => generateOneBeatFrame(beat, i + offset)));
     }
     req.editsJob?.recordStage?.('nanoBananaImagesMs', Date.now() - imgStageStart, {
-      model: 'gemini-3.1-flash-lite-image',
+      model: 'gemini-nano-banana-2.1',
       totalTokens: generatedImageCount * 1290,
     });
 

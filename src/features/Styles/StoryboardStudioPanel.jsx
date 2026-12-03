@@ -59,19 +59,30 @@ export function StoryboardImportModal({
           ? { top: `${mobileViewport.top}px`, height: `${mobileViewport.height}px` }
           : undefined
       }
-      className="fixed inset-x-0 top-0 bottom-0 z-[130] lg:static lg:inset-auto lg:z-auto mx-auto flex h-full w-full max-w-4xl min-h-0 flex-col overflow-hidden bg-[#0E1016] lg:rounded-2xl lg:border lg:border-[#242938] shadow-2xl"
+      onDragOver={(e) => {
+        if (isStoryboard) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (!isStoryboard) return;
+        e.preventDefault();
+        const f = e.dataTransfer?.files?.[0];
+        if (f && String(f.type || '').startsWith('image/')) {
+          onSelectStoryboardImage?.(f);
+        }
+      }}
+      className="fixed inset-x-0 top-0 bottom-0 z-[130] sm:static sm:inset-auto sm:z-auto mx-auto flex h-full w-full max-w-4xl min-h-0 flex-col overflow-hidden bg-gradient-to-b from-[#181C2A] via-[#111420] to-[#0C0F18] font-['Inter',system-ui,sans-serif] antialiased sm:rounded-2xl sm:border sm:border-[#D5FF40]/30 shadow-[0_28px_80px_rgba(0,0,0,0.92)]"
     >
       {/* Header */}
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#222736] px-4 py-3 sm:px-5">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-white/[0.02] px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="inline-flex rounded-xl border border-[#262C3D] bg-[#141722] p-0.5">
+          <div className="inline-flex rounded-xl border border-white/[0.09] bg-[#090B12] p-1">
             <button
               type="button"
               onClick={() => setMode?.('storyboard')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold transition cursor-pointer ${
                 isStoryboard
                   ? 'bg-[#D5FF40] text-[#0A0B0E]'
-                  : 'text-[#949EBA] hover:text-white'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               <LayoutGrid className="size-3.5" />
@@ -80,17 +91,17 @@ export function StoryboardImportModal({
             <button
               type="button"
               onClick={() => setMode?.('script')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold transition cursor-pointer ${
                 !isStoryboard
                   ? 'bg-[#D5FF40] text-[#0A0B0E]'
-                  : 'text-[#949EBA] hover:text-white'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               <Icon3DScript className="size-3.5" />
               <span>Verbatim Script</span>
             </button>
           </div>
-          <span className="hidden sm:inline text-[11px] text-[#8E97B0] truncate">
+          <span className="hidden sm:inline text-[12px] font-medium text-slate-400 truncate">
             {selectedTemplateName} · {textValue.trim() ? `~${estimatedSec}s estimated` : 'Auto-timed'}
           </span>
         </div>
@@ -98,9 +109,10 @@ export function StoryboardImportModal({
         <button
           type="button"
           onClick={onClose}
-          className="shrink-0 rounded-lg border border-[#2A3042] bg-[#141722] px-3 py-1.5 text-[11px] font-semibold text-white/80 transition hover:border-white/30 hover:text-white cursor-pointer"
+          aria-label="Close modal"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.09] bg-white/[0.04] text-slate-400 transition hover:bg-white/[0.08] hover:text-white cursor-pointer"
         >
-          Close
+          <X className="size-4" />
         </button>
       </div>
 
@@ -296,7 +308,7 @@ export function StoryboardStudioReview({
   scriptChanged = false,
   needsReferenceRefresh = false,
 }) {
-  const [previewFramesFirst, setPreviewFramesFirst] = useState(false);
+  const [previewFramesFirst, setPreviewFramesFirst] = useState(true);
   const slotInputRefs = useRef({});
 
   const plan = manualDraft?.plan || {};
@@ -341,7 +353,7 @@ export function StoryboardStudioReview({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 rounded-md bg-[#D5FF40]/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#D5FF40]">
-              Storyboard Ready
+              Manual · Keyframe-to-Keyframe
             </span>
             <span className="text-[11px] text-[#8E97B0] tabular-nums">
               {beats.length} Scenes · {manualDraft.totalDuration}s · {templateName}
@@ -867,7 +879,7 @@ export function StoryboardStudioReview({
         </div>
       </div>
 
-      {/* Bottom Action Bar — Reference-to-Video Default (or Gate 2 Collage Still Preview for Collage B-Roll) */}
+      {/* Bottom Action Bar — Manual Keyframe-to-Keyframe Workflow */}
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#222736] bg-[#0B0D13] px-4 py-3 sm:px-5">
         <label className="inline-flex items-center gap-2 text-xs text-white/80 cursor-pointer select-none">
           <input
@@ -879,7 +891,7 @@ export function StoryboardStudioReview({
           <span>
             {isCollageTemplate
               ? 'Gate 2: Generate & Review Completed Collage Stills Before Video Assembly'
-              : 'Preview Cast & Location Reference Sheets Before Video (No Keyframes)'}
+              : 'Generate & Preview Scene Keyframe Images First (Keyframe-to-Keyframe)'}
           </span>
         </label>
 
@@ -895,7 +907,7 @@ export function StoryboardStudioReview({
               <span>
                 {isCollageTemplate
                   ? (referencesBuilt ? 'Rebuild Gate 2 Collage Stills' : 'Gate 2: Generate Collage Stills')
-                  : (referencesBuilt ? 'Rebuild Cast & Location Sheets' : 'Prepare Cast & Location Sheets')}
+                  : (referencesBuilt ? 'Rebuild Scene Keyframes' : 'Step 1: Generate Scene Keyframes')}
               </span>
             </button>
           ) : (
@@ -906,7 +918,13 @@ export function StoryboardStudioReview({
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#D5FF40] px-5 text-xs font-bold text-[#0A0B0E] shadow-[0_0_20px_rgba(213,255,64,0.22)] transition hover:bg-[#c5ef35] cursor-pointer disabled:opacity-40"
             >
               <Icon3DPlay className="size-4" />
-              <span>{isCollageTemplate ? 'Gate 3: Assemble Collage B-Roll Video' : 'Create Complete Video'}</span>
+              <span>
+                {isCollageTemplate
+                  ? 'Gate 3: Assemble Collage B-Roll Video'
+                  : referencesBuilt
+                    ? 'Step 2: Generate Video (Keyframe-to-Keyframe)'
+                    : 'Generate Keyframes & Video'}
+              </span>
             </button>
           )}
         </div>

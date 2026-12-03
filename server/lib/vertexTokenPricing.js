@@ -8,22 +8,48 @@ export const Z_STUDIO_MARGIN_MULTIPLIER = 1.7; // +70% margin (+50% base + 20% e
 
 export function getModelRatesUsdPerMillion(model = '') {
   const m = String(model || '').toLowerCase();
-  if (m.includes('argon')) {
-    const newPrice = Date.now() >= Date.parse('2026-12-01T00:00:00Z');
-    return {
-      input: newPrice ? 4.0 : 2.0,
-      cachedInput: newPrice ? 0.2 : 0.1,
-      output: newPrice ? 20.0 : 10.0,
-    };
-  }
-  if (m.includes('hydrogen')) {
-    return { input: 2.0, cachedInput: 0.2, output: 10.0 };
-  }
-  if (m.includes('carbon')) {
-    return { input: 1.5, cachedInput: 0.15, output: 7.5 };
+  // Official Google AI Studio Pricing (https://aistudio.google.com/docs/pricing — verified Dec 2026)
+  if (m.includes('carbon') || m.includes('argon')) {
+    return { input: 4.0, cachedInput: 0.4, output: 20.0 };
   }
   if (m.includes('neon')) {
-    return { input: 1.25, cachedInput: 0.125, output: 6.0 };
+    return { input: 3.0, cachedInput: 0.3, output: 15.0 };
+  }
+  if (m.includes('hydrogen')) {
+    return { input: 1.5, cachedInput: 0.15, output: 7.5 };
+  }
+  if (m.includes('decision')) {
+    return { input: 0.1, cachedInput: 0.01, output: 0.1 };
+  }
+  if (m.includes('3.8-flash-tts') || m.includes('tts')) {
+    return { input: 0.5, cachedInput: 0.05, output: 9.0 };
+  }
+  if (m.includes('transcribe-live') || m.includes('live-translate')) {
+    return { input: 3.5, cachedInput: 0.35, output: 21.0 };
+  }
+  if (m.includes('3.5-transcribe')) {
+    return { input: 2.0, cachedInput: 0.2, output: 12.0 };
+  }
+  if (m.includes('4-live')) {
+    return { input: 0.75, cachedInput: 0.075, output: 4.5 };
+  }
+  if (m.includes('nano-banana-2.1') || m.includes('omni-1.2') || m.includes('genie-4')) {
+    return { input: 1.5, cachedInput: 0.15, output: m.includes('nano-banana') ? 7.5 : 9.0 };
+  }
+  if (m.includes('3-pro-image') || m.includes('3.1-pro') || m.includes('pro-latest')) {
+    return { input: 2.0, cachedInput: 0.2, output: 12.0 };
+  }
+  if (m.includes('3.8-flash') || m.includes('flash-latest')) {
+    return { input: 0.75, cachedInput: 0.075, output: 3.75 };
+  }
+  if (m.includes('3-flash-preview')) {
+    return { input: 0.5, cachedInput: 0.05, output: 3.0 };
+  }
+  if (m.includes('3.5-flash-lite') || m.includes('flash-lite-latest')) {
+    return { input: 0.3, cachedInput: 0.03, output: 2.5 };
+  }
+  if (m.includes('3.1-flash-lite')) {
+    return { input: 0.25, cachedInput: 0.025, output: 1.5 };
   }
   if (m.includes('claude') || m.includes('sonnet')) {
     return { input: 3.0, cachedInput: 0.3, output: 15.0 };
@@ -31,13 +57,7 @@ export function getModelRatesUsdPerMillion(model = '') {
   if (m.includes('gpt-5.4') && !m.includes('mini')) {
     return { input: 2.5, cachedInput: 0.25, output: 10.0 };
   }
-  if (m.includes('pro')) {
-    return { input: 1.25, cachedInput: 0.125, output: 5.0 };
-  }
-  if (m.includes('flash') || m.includes('mini') || m.includes('transcribe')) {
-    return { input: 0.15, cachedInput: 0.0375, output: 0.6 };
-  }
-  return { input: 0.15, cachedInput: 0.0375, output: 0.6 };
+  return { input: 1.5, cachedInput: 0.15, output: 7.5 };
 }
 
 /**
@@ -121,7 +141,7 @@ export function calculateVertexShortsCost({
   const uncachedInput = Math.max(0, inputTokens - safeCached);
   const cachedRate = typeof rates.cachedInput === 'number' ? rates.cachedInput : rates.input * 0.1;
   const llmUsd = (uncachedInput * rates.input + safeCached * cachedRate + outputTokens * rates.output) / 1_000_000;
-  const ttsUsd = ttsSeconds > 0 ? (ttsSeconds * 25 * 10) / 1_000_000 : 0;
+  const ttsUsd = ttsSeconds > 0 ? (ttsSeconds * 25 * 9.0) / 1_000_000 : 0;
   // Whisper: $0.006/min ($0.0001/s); Deepgram Nova-3: $0.0043/min (~$0.0000717/s)
   const asrRatePerSec = asrProvider === 'whisper' ? 0.006 / 60 : 0.0043 / 60;
   const asrUsd = asrSeconds > 0 ? asrSeconds * asrRatePerSec : 0;
@@ -139,6 +159,72 @@ export function calculateVertexShortsCost({
     cachedTokens: safeCached,
     outputTokens,
     totalTokens: inputTokens + outputTokens,
+    llmUsd: +llmUsd.toFixed(6),
+    asrUsd: +asrUsd.toFixed(6),
+    infraUsd: +infraUsd.toFixed(6),
+    wholesaleUsd,
+    marginPct: Math.round((marginMultiplier - 1) * 100),
+    totalWithMarginUsd,
+    totalInr,
+    shortsDeducted,
+  };
+}
+
+/**
+ * Multi-stage exact token Shorts calculator for Dual-Brain runs (e.g. Z-Animator & Z-Editor
+ * where Brain 1 runs Hydrogen/Carbon and Brain 2 runs Neon/Carbon). Prices each stage's
+ * input/cached/output tokens at its own exact model rate!
+ */
+export function calculateMultiStageVertexShortsCost({
+  stages = [],
+  ttsSeconds = 0,
+  asrSeconds = 0,
+  asrProvider = 'deepgram',
+  infraSeconds = 0,
+  marginMultiplier = Z_STUDIO_MARGIN_MULTIPLIER,
+  minShorts = 2,
+} = {}) {
+  let totalInput = 0;
+  let totalCached = 0;
+  let totalOutput = 0;
+  let llmUsd = 0;
+  const modelsUsed = [];
+
+  for (const st of stages) {
+    if (!st) continue;
+    const modelName = String(st.model || 'gemini-4-neon').trim();
+    const inp = Math.max(0, Number(st.inputTokens ?? st.promptTokens) || 0);
+    const cached = Math.max(0, Math.min(inp, Number(st.cachedTokens) || 0));
+    const uncached = Math.max(0, inp - cached);
+    const out = Math.max(0, Number(st.outputTokens ?? st.completionTokens) || 0);
+    if (inp === 0 && out === 0) continue;
+
+    const rates = getModelRatesUsdPerMillion(modelName);
+    const cachedRate = typeof rates.cachedInput === 'number' ? rates.cachedInput : rates.input * 0.1;
+    llmUsd += (uncached * rates.input + cached * cachedRate + out * rates.output) / 1_000_000;
+    totalInput += inp;
+    totalCached += cached;
+    totalOutput += out;
+    if (modelName && !modelsUsed.includes(modelName)) modelsUsed.push(modelName);
+  }
+
+  const ttsUsd = ttsSeconds > 0 ? (ttsSeconds * 25 * 9.0) / 1_000_000 : 0;
+  const asrRatePerSec = asrProvider === 'whisper' ? 0.006 / 60 : 0.0043 / 60;
+  const asrUsd = asrSeconds > 0 ? asrSeconds * asrRatePerSec : 0;
+  const infraUsd = infraSeconds > 0 ? 0.005 + infraSeconds * 0.0002 : 0;
+
+  const wholesaleUsd = +(llmUsd + ttsUsd + asrUsd + infraUsd).toFixed(6);
+  const totalWithMarginUsd = +(wholesaleUsd * marginMultiplier).toFixed(6);
+  const totalInr = +(totalWithMarginUsd * USD_TO_INR).toFixed(2);
+  const shortsDeducted = Math.max(minShorts, Math.ceil(totalInr));
+
+  return {
+    model: modelsUsed.join(' + ') || 'gemini-4-hydrogen + gemini-4-neon',
+    modelsUsed,
+    inputTokens: totalInput,
+    cachedTokens: totalCached,
+    outputTokens: totalOutput,
+    totalTokens: totalInput + totalOutput,
     llmUsd: +llmUsd.toFixed(6),
     asrUsd: +asrUsd.toFixed(6),
     infraUsd: +infraUsd.toFixed(6),

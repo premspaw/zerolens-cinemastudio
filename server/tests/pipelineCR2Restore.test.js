@@ -113,3 +113,94 @@ test('Pipeline C story restore returns 404 (not 500) on corrupt JSON', async () 
     assert.equal(res.status, 404);
   });
 });
+
+test('Chat-first Studio checkpoint roundtrips messages, beatVersions, videoVersions, queuedEdits, classify & blocks Magi 2 TTS', async () => {
+  const r2Store = new Map();
+  await withUgcServer({
+    isR2Configured: () => true,
+    writeToR2: async (key, body) => { r2Store.set(key, body); },
+    readFromR2: async (key) => {
+      if (!r2Store.has(key)) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey', $metadata: { httpStatusCode: 404 } });
+      return r2Store.get(key);
+    },
+  }, async (origin) => {
+    // 1. Save full chat-first project object
+    const saveRes = await fetch(`${origin}/api/ugc/pipeline-c/project`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        project: {
+          activeStoryId: 'chat-coffee-1',
+          topic: 'Coffee Ad',
+          templateId: 'productAd',
+          studioMode: 'manual',
+          videoEngine: 'magi-2',
+          resolution: '1080p',
+          aspectRatio: '9:16',
+          messages: [
+            { id: 'm1', role: 'user', text: 'make a 20s coffee ad', attachments: [], cards: [] },
+            { id: 'm2', role: 'assistant', text: '', attachments: [], cards: [{ id: 'c1', type: 'video_ready', version: 2 }] },
+          ],
+          beatVersions: {
+            '3': [
+              { id: 'bv-3-1', version: 1, videoUrl: 'https://cdn.zerolens.in/b3v1.mp4', active: false },
+              { id: 'bv-3-2', version: 2, videoUrl: 'https://cdn.zerolens.in/b3v2.mp4', active: true },
+            ],
+          },
+          videoVersions: [
+            { id: 'vv-1', version: 1, url: 'https://cdn.zerolens.in/v1.mp4', durationSec: 20 },
+            { id: 'vv-2', version: 2, url: 'https://cdn.zerolens.in/v2.mp4', durationSec: 20 },
+          ],
+          activeVideoVersion: 2,
+          queuedEdits: [{ id: 'q1', beatId: 4, instruction: 'make beat 4 warmer' }],
+          assets: [
+            { id: 'a1', storyId: 'chat-coffee-1', kind: 'Videos', url: 'https://cdn.zerolens.in/v2.mp4', finalCut: true, versionNumber: 2, creditsCharged: 120 },
+          ],
+        },
+      }),
+    });
+    assert.equal(saveRes.status, 200);
+
+    const restoreRes = await fetch(`${origin}/api/ugc/pipeline-c/project/chat-coffee-1`);
+    assert.equal(restoreRes.status, 200);
+    const { project } = await restoreRes.json();
+    assert.equal(project.studioMode, 'manual');
+    assert.equal(project.videoEngine, 'magi-2');
+    assert.equal(project.resolution, '1080p');
+    assert.equal(project.messages.length, 2);
+    assert.equal(project.beatVersions['3'].length, 2);
+    assert.equal(project.videoVersions.length, 2);
+    assert.equal(project.activeVideoVersion, 2);
+    assert.equal(project.queuedEdits.length, 1);
+
+    // 2. Understood-as /classify endpoint
+    const classifyVoiceRes = await fetch(`${origin}/api/ugc/pipeline-c/classify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        input: 'Make a 20s ad',
+        templateId: 'productAd',
+        audio: { role: 'voice', durationSec: 20 },
+      }),
+    });
+    assert.equal(classifyVoiceRes.status, 200);
+    const classifyVoiceData = await classifyVoiceRes.json();
+    assert.equal(classifyVoiceData.ok, true);
+    assert.equal(classifyVoiceData.classified.contentSource, 'audio');
+    assert.equal(classifyVoiceData.classified.audio.role, 'voice');
+
+    // 3. Google TTS endpoint blocks Magi 2 with HTTP 400
+    const magiTtsRes = await fetch(`${origin}/api/ugc/pipeline-c/synthesize-script-audio`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        script: 'Cold brew coffee ready in seconds.',
+        voiceId: 'EN-IN',
+        engine: 'magi-2',
+      }),
+    });
+    assert.equal(magiTtsRes.status, 400);
+    const magiTtsBody = await magiTtsRes.json();
+    assert.match(String(magiTtsBody.error || ''), /Magi 2|Google Omni Flash/i);
+  });
+});

@@ -80,7 +80,7 @@ Selected Visual Template: "${format}"`;
   try {
     // 1. Primary: Gemini 4 Hydrogen (PRIMARY_MODEL); use Google Search Grounding ONLY for well-known canonical/historical entities
     const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
-    const preferredModels = [...new Set([primaryModel, 'gemini-4-neon', 'gemini-3.8-flash'].filter(Boolean))];
+    const preferredModels = [...new Set([primaryModel, 'gemini-4-carbon', 'gemini-4-neon'].filter(Boolean))];
     if (needsWebCanonLookup) {
       try {
         const groundedRes = await callGeminiModel({
@@ -156,7 +156,7 @@ Summarize the verified findings concisely in plain text with:
       temperature: 0.2,
       maxOutputTokens: 1200,
       thinkingLevel: 'none',
-      preferredModels: [...new Set([process.env.PRIMARY_MODEL || 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'].filter(Boolean))],
+      preferredModels: [...new Set([process.env.PRIMARY_MODEL || 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'].filter(Boolean))],
       enableGoogleSearch: true,
       timeoutMs: 18000,
     });

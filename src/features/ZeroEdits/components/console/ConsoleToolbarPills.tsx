@@ -26,6 +26,7 @@ interface ConsoleToolbarPillsProps {
   hideTimingPill?: boolean;
   hideFormatPill?: boolean;
   hideEnginePill?: boolean;
+  hideVoicePill?: boolean;
   hideSfxPill?: boolean;
   hideScriptPill?: boolean;
   solidPills?: boolean;
@@ -75,6 +76,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   hideTimingPill = false,
   hideFormatPill = false,
   hideEnginePill = false,
+  hideVoicePill = false,
   hideSfxPill = false,
   hideScriptPill = false,
   solidPills = false,
@@ -407,7 +409,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
       )}
 
       {/* Voice Selector Pill — Create Mode */}
-      {studioMode === "create" && !audioVoiceoverName && (
+      {studioMode === "create" && !hideVoicePill && !audioVoiceoverName && (
         <button
           type="button"
           data-console-pill="voice"

@@ -538,8 +538,10 @@ export default function PreviewCard({
     [beatIndexAt, playBeatVoice, uploadedNarration, syncUploadedNarration, syncSoundEffects]
   );
 
+  const activeVideoUrl = showCleanCut ? (videoUrl || finalDownloadUrl) : (finalDownloadUrl || videoUrl);
+
   useEffect(() => {
-    if (useSparkStage) return;
+    if (useSparkStage || useFinalizedMp4Stage || activeVideoUrl) return;
     const currentBeatStart =
       typeof beats[activeBeat]?.start === "number" ? beats[activeBeat].start : activeBeat * 2.5;
     syncSoundEffects(currentBeatStart, isPlaying);
@@ -558,7 +560,7 @@ export default function PreviewCard({
       voicedBeatRef.current = -1;
     }
     playBeatVoice(activeBeat);
-  }, [activeBeat, isPlaying, useSparkStage, beats, playBeatVoice, syncSoundEffects]);
+  }, [activeBeat, isPlaying, useSparkStage, useFinalizedMp4Stage, activeVideoUrl, beats, playBeatVoice, syncSoundEffects]);
 
   useEffect(() => {
     stopVoice();
@@ -566,8 +568,6 @@ export default function PreviewCard({
   }, [sparkCode, beats.length, stopVoice]);
 
   useEffect(() => () => stopVoice(true), [stopVoice]);
-
-  const activeVideoUrl = showCleanCut ? (videoUrl || finalDownloadUrl) : (finalDownloadUrl || videoUrl);
 
   useEffect(() => {
     if (activeVideoUrl || useFinalizedMp4Stage || audioStory || proceduralStory) {
@@ -579,6 +579,7 @@ export default function PreviewCard({
     if (!useFinalizedMp4Stage) return;
     const vid = finalizedVideoRef.current;
     if (!vid) return;
+    setFinalizedPlaying(isPlaying);
     if (isPlaying) {
       vid.play().catch(() => {
         vid.muted = true;
@@ -776,10 +777,15 @@ export default function PreviewCard({
             onClick={() => {
               const v = finalizedVideoRef.current;
               if (!v) return;
-              if (v.paused) {
+              const nextPlaying = v.paused;
+              setFinalizedPlaying(nextPlaying);
+              if (nextPlaying) {
                 v.play().catch(() => {});
               } else {
                 v.pause();
+              }
+              if (isPlaying !== nextPlaying) {
+                onTogglePlay?.();
               }
             }}
             className="w-full h-full object-cover cursor-pointer"
@@ -816,10 +822,15 @@ export default function PreviewCard({
             onClick={() => {
               const v = finalizedVideoRef.current;
               if (!v) return;
-              if (v.paused) {
+              const nextPlaying = v.paused;
+              setFinalizedPlaying(nextPlaying);
+              if (nextPlaying) {
                 v.play().catch(() => {});
               } else {
                 v.pause();
+              }
+              if (isPlaying !== nextPlaying) {
+                onTogglePlay?.();
               }
             }}
             aria-label={finalizedPlaying ? "Pause" : "Play"}
@@ -834,7 +845,11 @@ export default function PreviewCard({
               const v = finalizedVideoRef.current;
               if (!v) return;
               v.currentTime = 0;
+              setFinalizedPlaying(true);
               v.play().catch(() => {});
+              if (!isPlaying) {
+                onTogglePlay?.();
+              }
             }}
             aria-label="Replay"
             title="Replay"
@@ -919,7 +934,11 @@ export default function PreviewCard({
           playbackIsPlaying={isPlaying}
           onTogglePlay={() => {
             const sfx = soundEffectsAudioRef.current;
-            if (sfx && sfx.src && soundEffectsEnabled && !isPlaying) {
+            if (isPlaying) {
+              if (sfx && !sfx.paused) {
+                try { sfx.pause(); } catch {}
+              }
+            } else if (sfx && sfx.src && soundEffectsEnabled) {
               try {
                 sfx.currentTime = Math.max(0, lastSfxTimeRef.current || 0);
               } catch {}

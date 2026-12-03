@@ -7,6 +7,8 @@
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
+import { callGeminiModel } from '../../routes/edits/shared/llm.js';
+import { extractJsonObject } from '../../routes/edits/shared/llmParsers.js';
 
 function runFfmpeg(args, timeoutMs = 120000) {
   return new Promise((resolve, reject) => {
@@ -38,7 +40,11 @@ async function transcribeWithDeepgram(buf, apiKey, onLog, contentType = 'audio/m
     filler_words: 'true',
     utterances: 'true',
   });
-  if (process.env.DEEPGRAM_LANGUAGE) qs.set('language', process.env.DEEPGRAM_LANGUAGE);
+  if (process.env.DEEPGRAM_LANGUAGE) {
+    qs.set('language', process.env.DEEPGRAM_LANGUAGE);
+  } else if (/^nova-[23]/i.test(model)) {
+    qs.set('language', 'multi');
+  }
   onLog('ASR_STARTED', { provider: 'deepgram', model, bytes: buf.length, contentType });
   const res = await fetch(`https://api.deepgram.com/v1/listen?${qs.toString()}`, {
     method: 'POST',
@@ -61,8 +67,35 @@ async function transcribeWithDeepgram(buf, apiKey, onLog, contentType = 'audio/m
       };
     })
     .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end));
-  onLog('ASR_COMPLETED', { provider: 'deepgram', model, words: words.length });
-  return { words, text: alt.transcript || words.map((w) => w.word).join(' '), source: 'deepgram' };
+  const rawConf = (Array.isArray(alt.words) ? alt.words : []).map((w) => Number(w?.confidence)).filter((c) => Number.isFinite(c) && c > 0);
+  const avgConfidence = rawConf.length > 0 ? rawConf.reduce((a, b) => a + b, 0) / rawConf.length : (Number(alt?.confidence) || 1);
+  onLog('ASR_COMPLETED', { provider: 'deepgram', model, words: words.length, avgConfidence: +avgConfidence.toFixed(2) });
+  return { words, text: alt.transcript || words.map((w) => w.word).join(' '), source: 'deepgram', avgConfidence, durationSec: Number.isFinite(maxDur) ? maxDur : 0 };
+}
+
+async function transcribeWithGeminiRegional(buf, onLog, contentType = 'audio/mpeg', durationSec = 30) {
+  onLog('ASR_STARTED', { provider: 'gemini-regional', model: 'gemini-3.5-transcribe', bytes: buf.length, contentType });
+  const res = await callGeminiModel({
+    userPrompt: `Precision Indian & multilingual word-level speech-to-text transcriber. Accurately transcribe Kannada (ಕನ್ನಡ / Kanglish), Telugu (తెలుగు / Tenglish), Tamil (தமிழ் / Tanglish), Malayalam (മലയാളം), Hindi (हिन्दी / Hinglish), Marathi, Gujarati, Bengali, Punjabi, Urdu, or English with exact word timestamps (preserving fillers/retakes). Return ONLY valid JSON: { "text": "full spoken transcript", "words": [{ "word": "exact", "start": 0.4, "end": 0.7 }] }`,
+    inlineMedia: [{ mimeType: contentType, data: buf.toString('base64') }],
+    jsonMode: true,
+    temperature: 0.1,
+    maxOutputTokens: 8192,
+    preferredModels: ['gemini-3.5-transcribe', 'gemini-4-hydrogen', 'gemini-4-carbon'],
+    timeoutMs: 120000,
+  });
+  const parsed = extractJsonObject(res?.text || '');
+  const text = String(parsed?.text || parsed?.transcript || '').trim();
+  const words = (Array.isArray(parsed?.words) ? parsed.words : [])
+    .map((w) => ({
+      word: String(w?.word || w?.text || '').trim(),
+      start: Math.max(0, +Number(w?.start).toFixed(3)),
+      end: +Number(w?.end).toFixed(3),
+    }))
+    .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end))
+    .map((w) => (w.end <= w.start ? { ...w, end: +(w.start + 0.08).toFixed(3) } : w));
+  onLog('ASR_COMPLETED', { provider: 'gemini-regional', model: res?.modelUsed || 'gemini-3.5-transcribe', words: words.length });
+  return { words, text: text || words.map((w) => w.word).join(' '), source: 'gemini-transcribe', durationSec };
 }
 
 async function transcribeWithWhisper(buf, apiKey, onLog, contentType = 'audio/mpeg') {
@@ -135,16 +168,38 @@ export async function transcribeWords({ videoPath, preExtractedWavPath = null, r
     }
     const buf = fs.readFileSync(audioPath);
 
+    let dgCandidate = null;
     if (deepgramKey) {
       try {
-        return await transcribeWithDeepgram(buf, deepgramKey, onLog, contentType);
+        const dg = await transcribeWithDeepgram(buf, deepgramKey, onLog, contentType);
+        const dur = dg.durationSec || 0;
+        const lastEnd = dg.words[dg.words.length - 1]?.end || 0;
+        const lowConf = (dg.avgConfidence ?? 1) < 0.72;
+        const sparse = dur >= 8 && (dg.words.length < Math.max(5, Math.floor(dur * 0.45)) || dur - lastEnd > Math.max(8.5, dur * 0.42));
+        if (!lowConf && !sparse && dg.words.length > 0) return dg;
+        onLog('ASR_REGIONAL_UPGRADE', { reason: lowConf ? `low-confidence (${dg.avgConfidence?.toFixed(2)})` : 'sparse-coverage', dgWords: dg.words.length });
+        dgCandidate = dg;
       } catch (dgErr) {
         onLog('ASR_PRIMARY_FAILED', { provider: 'deepgram', error: dgErr.message });
         console.warn('[WORD-ASR] Deepgram primary failed:', dgErr.message);
-        if (!openAiKey) throw dgErr;
       }
     }
-    return await transcribeWithWhisper(buf, openAiKey, onLog, contentType);
+    try {
+      const gm = await transcribeWithGeminiRegional(buf, onLog, contentType, dgCandidate?.durationSec || 30);
+      if (gm.words.length > 0) return gm;
+    } catch (gmErr) {
+      onLog('ASR_GEMINI_REGIONAL_FAILED', { error: gmErr.message });
+    }
+    if (openAiKey) {
+      try {
+        const wh = await transcribeWithWhisper(buf, openAiKey, onLog, contentType);
+        if (wh.words.length > 0) return wh;
+      } catch (whErr) {
+        if (!dgCandidate) throw whErr;
+      }
+    }
+    if (dgCandidate) return dgCandidate;
+    throw new Error('No ASR provider returned word timestamps');
   } catch (err) {
     onLog('ASR_FAILED', { error: err.message });
     console.warn('[WORD-ASR] transcription failed:', err.message);
@@ -158,7 +213,7 @@ export async function transcribeWords({ videoPath, preExtractedWavPath = null, r
 
 function attachPunctuation(words, fullText) {
   const tokens = String(fullText).split(/\s+/).filter(Boolean);
-  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9']/g, '');
+  const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
   let ti = 0;
   for (const w of words) {
     const target = norm(w.word);

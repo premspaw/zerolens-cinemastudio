@@ -26,19 +26,24 @@ let activeWorkspaceStorageKey = WORKSPACE_KEY;
 export const getActiveWorkspaceStorageKey = () => activeWorkspaceStorageKey;
 export const setActiveWorkspaceStorageKey = (nextKey) => { activeWorkspaceStorageKey = nextKey; };
 export const TEMPLATE_SELECTION_KEY = 'zerolens.pipeline-c.selected-template.v1';
+export const STUDIO_MODE_KEY = 'zerolens.pipeline-c.studio-mode.v2';
+export const VIDEO_ENGINE_KEY = 'zerolens.pipeline-c.video-engine.v1';
 export const AUTO_MODE_KEY = 'zerolens.pipeline-c.auto-mode.v1';
 export const AGENT_MODE_KEY = 'zerolens.pipeline-c.agent-mode.v1';
 export const VOICE_MODE_KEY = 'zerolens.pipeline-c.voice-mode.v1';
 export const FILTERS = ['All assets', 'Images', 'Videos', 'Audio'];
-export const buildClientClipIdempotencyKey = (storyId = 'story', clipIndex = 1, promptText = '') => {
+export const normalizeVideoEngine = (engineId) => (String(engineId || '').trim().toLowerCase() === 'magi-2' ? 'magi-2' : 'omni-flash-1.2');
+export const isMagi2Engine = (engineId) => normalizeVideoEngine(engineId) === 'magi-2';
+export const buildClientClipIdempotencyKey = (storyId = 'story', clipIndex = 1, promptText = '', engineId = 'omni-flash-1.2') => {
   const safeStory = String(storyId || 'story').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+  const safeEngine = isMagi2Engine(engineId) ? 'magi2' : 'omni12';
   let hash = 2166136261;
-  const input = String(promptText || '');
+  const input = `${safeEngine}:${String(promptText || '')}`;
   for (let i = 0; i < input.length; i += 1) {
     hash ^= input.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
-  return `${safeStory}:clip${Number(clipIndex) || 1}:${(hash >>> 0).toString(16).padStart(8, '0')}`;
+  return `${safeStory}:${safeEngine}:clip${Number(clipIndex) || 1}:${(hash >>> 0).toString(16).padStart(8, '0')}`;
 };
 export const rewordPromptForSafetyClient = (rawPrompt = '') => String(rawPrompt || '')
   .replace(/\b(?:blood|bloody|bleeding|gore|gory)\b/gi, 'intense dramatic shadow and crimson mood lighting')
@@ -55,36 +60,27 @@ export const normalizeTemplateId = (templateId) => {
 };
 export const isCustomTemplate = (templateId) => normalizeTemplateId(templateId) === null;
 export const isLiveActionTemplate = (templateId) => templateId === 'microDrama' || templateId === 'productAd';
-export const computeStoryVoiceSeed = (storyId = '', voiceId = 'GEMINI-KORE') => {
-  const input = `${storyId || 'story'}:${voiceId || 'GEMINI-KORE'}`;
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (Math.abs(hash) % 2000000000) + 100000;
-};
-// Maps every UI voice option to Google's official Gemini prebuilt voice model name
-// so Omni Flash & Argon never confuse human UI aliases (e.g. "Arjun", "Kavya", "Prabhat") with story characters.
+// 1-to-1 synced with server/routes/edits/shared/voiceProfiles.js so Google TTS & Omni Flash
+// ALWAYS receive the exact same Google prebuilt voice name, canonical seed, and WPM tempo across all clips & videos.
 export const GOOGLE_PREBUILT_VOICE_BY_ID = {
   'EN-IN': 'Kore', 'IN-SLANG': 'Kore', 'IN-NEERJA': 'Aoede', 'IN-KAVYA': 'Leda',
   'IN-ARJUN': 'Orus', 'IN-VIHAAN-EN': 'Fenrir', 'IN-MAYA': 'Zephyr', 'IN-ROHIT': 'Puck',
   'TE-MOHAN': 'Orus', 'TE-SHRUTI': 'Kore', 'TE-CHAITANYA': 'Puck', 'TE-BHAVANA': 'Aoede',
   'TE-SURYA': 'Fenrir', 'TE-ANANYA': 'Leda', 'TE-KARTHIK': 'Charon', 'TE-DEEPTHI': 'Zephyr',
-  'HI-VIHAAN': 'Orus', 'HI-ANANYA': 'Aoede', 'IN-HINGLISH': 'Puck', 'HI-MADHUR': 'Fenrir',
-  'HI-SWARA': 'Leda', 'HI-ROSHAN': 'Charon', 'HI-PRIYA': 'Zephyr',
-  'KN-KIRAN': 'Orus', 'KN-DIVYA': 'Kore', 'IN-SOUTH': 'Charon', 'KN-CHETAN': 'Puck',
-  'KN-SAHANA': 'Aoede', 'KN-RAKESH': 'Fenrir',
-  'TA-VALLUVAR': 'Orus', 'TA-PALLAVI': 'Aoede', 'TA-KARTHIK': 'Fenrir', 'TA-MEERA': 'Leda',
+  'HI-VIHAAN': 'Fenrir', 'HI-ANANYA': 'Aoede', 'IN-HINGLISH': 'Puck', 'HI-MADHUR': 'Orus',
+  'HI-SWARA': 'Kore', 'HI-ROSHAN': 'Charon', 'HI-PRIYA': 'Zephyr',
+  'KN-KIRAN': 'Orus', 'KN-DIVYA': 'Kore', 'IN-SOUTH': 'Fenrir', 'KN-CHETAN': 'Puck',
+  'KN-SAHANA': 'Aoede', 'KN-RAKESH': 'Charon',
+  'TA-VALLUVAR': 'Fenrir', 'TA-PALLAVI': 'Aoede', 'TA-KARTHIK': 'Orus', 'TA-MEERA': 'Kore',
   'TA-SURYA': 'Puck', 'TA-ANITHA': 'Zephyr',
-  'ML-MIDHUN': 'Orus', 'ML-SOBHANA': 'Aoede', 'ML-RAHUL': 'Fenrir', 'ML-ANJALI': 'Kore', 'ML-ARUN': 'Puck',
-  'EN-US': 'Puck', 'GLOBAL-STUDIO': 'Zephyr', 'US-SLANG': 'Puck', 'US-JENNY': 'Aoede',
+  'ML-MIDHUN': 'Fenrir', 'ML-SOBHANA': 'Aoede', 'ML-RAHUL': 'Orus', 'ML-ANJALI': 'Kore', 'ML-ARUN': 'Puck',
+  'EN-US': 'Puck', 'GLOBAL-STUDIO': 'Zephyr', 'US-SLANG': 'Charon', 'US-JENNY': 'Aoede',
   'US-GUY': 'Fenrir', 'US-ERIC': 'Orus', 'US-LEDA': 'Leda', 'US-DESPINA': 'Despina',
   'US-ALGIEBA': 'Algieba', 'US-CALLIRRHOE': 'Callirrhoe',
   'UK-SLANG': 'Charon', 'UK-FEMALE': 'Aoede', 'UK-ARTHUR': 'Orus', 'UK-LIBBY': 'Kore',
-  'UK-GEORGE': 'Puck', 'UK-BEATRICE': 'Zephyr',
-  'ES-MATEO': 'Orus', 'ES-SOFIA': 'Aoede', 'ES-ALVARO': 'Puck', 'ES-ELVIRA': 'Zephyr',
-  'FR-HENRI': 'Orus', 'FR-DENISE': 'Aoede', 'FR-ALAIN': 'Fenrir', 'FR-BRIGITTE': 'Kore',
+  'UK-GEORGE': 'Fenrir', 'UK-BEATRICE': 'Zephyr', 'AU-SLANG': 'Charon',
+  'ES-MATEO': 'Puck', 'ES-SOFIA': 'Aoede', 'ES-ALVARO': 'Orus', 'ES-ELVIRA': 'Kore',
+  'FR-HENRI': 'Fenrir', 'FR-DENISE': 'Aoede', 'FR-ALAIN': 'Orus', 'FR-BRIGITTE': 'Kore',
   'DE-CONRAD': 'Orus', 'DE-KATJA': 'Kore', 'DE-KILLIAN': 'Fenrir', 'DE-BERNA': 'Aoede',
 };
 export const resolveGooglePrebuiltVoice = (voiceId = 'GEMINI-KORE') => {
@@ -96,6 +92,27 @@ export const resolveGooglePrebuiltVoice = (voiceId = 'GEMINI-KORE') => {
   }
   return 'Kore';
 };
+export const resolveVoiceTempoWpm = (voiceId = 'GEMINI-KORE') => {
+  const key = String(voiceId || 'GEMINI-KORE').trim().toUpperCase();
+  if (/^(?:HI-|TE-|TA-|KN-|ML-|IN-SOUTH|IN-HINGLISH)/.test(key)) return 126;
+  if (/^(?:ES-|FR-)/.test(key)) return 156;
+  if (/^DE-/.test(key)) return 132;
+  if (/^(?:IN-ROHIT|US-GUY)/.test(key)) return 152;
+  return 144;
+};
+// Canonical deterministic per-voice seed (independent of story timestamp) so Video 1, Video 2, and all clips
+// share the exact same Google voice identity & tempo without slipping.
+export const computeStoryVoiceSeed = (_storyId = '', voiceId = 'GEMINI-KORE') => {
+  const normId = String(voiceId || 'GEMINI-KORE').trim().toUpperCase();
+  const prebuilt = resolveGooglePrebuiltVoice(normId);
+  const input = `${normId}:${prebuilt}`;
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (Math.abs(hash) % 2000000000) + 100000;
+};
 export const userFacingAssetBadge = (badge = '') => {
   const value = String(badge).toLowerCase();
   if (value.includes('final cut')) return 'Final video';
@@ -105,7 +122,7 @@ export const userFacingAssetBadge = (badge = '') => {
   if (value.includes('collage still')) return 'Collage frame';
   if (value.includes('keyframe')) return 'Scene image';
   if (value.includes('nano banana') || value === 'nano banana') return 'Visual guide';
-  if (value.includes('omni flash') || value.includes('omni audio') || value.includes('collage assembly')) return 'Video clip';
+  if (value.includes('omni flash') || value.includes('omni audio') || value.includes('magi 2') || value.includes('collage assembly')) return 'Video clip';
   if (value === 'uploaded') return 'Uploaded';
   if (value.startsWith('saved')) return 'Saved';
   return badge || 'Asset';
@@ -476,16 +493,232 @@ export function readWorkspace(key = activeWorkspaceStorageKey) {
   } catch { return {}; }
 }
 
+export async function runMagi2PipelineClip({
+  prompt,
+  firstFrame,
+  lastFrame,
+  referenceImages = [],
+  referenceAudios = [],
+  duration = 10,
+  aspectRatio = '9:16',
+  resolution = '720p',
+  generateAudio = true,
+  headers = { 'Content-Type': 'application/json' },
+  signal,
+  onProgress,
+}) {
+  const resolvedRes = String(resolution || '720p').toLowerCase() === '1080p' ? '1080p' : '720p';
+  const resolvedAspect = aspectRatio === '16:9' ? '16:9' : '9:16';
+  const maxDur = resolvedRes === '1080p' ? 30 : 15;
+  const clampedDur = Math.max(4, Math.min(maxDur, Math.round(Number(duration) || 8)));
+  const maxImgs = resolvedRes === '1080p' ? 10 : 9;
+  const cleanRefs = Array.from(new Set((referenceImages || []).filter(Boolean)));
+  const cleanAudios = Array.from(new Set((referenceAudios || []).filter(Boolean)));
+
+  // Keyframe-to-Keyframe (first_frame_image + optional last_frame_image) uses Magi 2 image_to_video when no extra side-refs/audios are needed,
+  // or multi_reference when combining multiple cast/location/keyframe references or reference audio.
+  const useKeyframePairMode = Boolean(firstFrame && (lastFrame || (cleanRefs.length === 0 && cleanAudios.length === 0)));
+  const allMultiImages = Array.from(new Set([firstFrame, ...cleanRefs, lastFrame].filter(Boolean))).slice(0, maxImgs);
+  const mode = useKeyframePairMode
+    ? 'image_to_video'
+    : allMultiImages.length > 0
+      ? 'multi_reference'
+      : 'text_to_video';
+
+  const magiPayload = {
+    prompt,
+    mode,
+    duration: clampedDur,
+    resolution: resolvedRes,
+    aspect_ratio: resolvedAspect,
+    aspectRatio: resolvedAspect,
+    generate_audio: Boolean(generateAudio),
+    generateAudio: Boolean(generateAudio),
+    creditReason: 'studio_magi2_generation',
+    projectId: 'z3d-style',
+  };
+  if (mode === 'image_to_video') {
+    magiPayload.first_frame_image = firstFrame;
+    if (lastFrame) magiPayload.last_frame_image = lastFrame;
+  } else if (mode === 'multi_reference') {
+    magiPayload.images = allMultiImages;
+    if (cleanAudios.length > 0) magiPayload.audios = cleanAudios.slice(0, 3);
+  }
+
+  const submitRes = await fetch(getApiUrl('/api/magi2/generate'), {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify(magiPayload),
+  });
+  const submitData = await submitRes.json().catch(() => ({}));
+  if (!submitRes.ok) {
+    throw new Error(submitData.error || `Magi 2 (${resolvedRes}) request failed.`);
+  }
+
+  let finalVideoUrl = submitData.videoUrl || submitData.url || '';
+  const jobId = submitData.jobId || submitData.requestId || submitData.taskId;
+  const creditCost = Number(submitData.creditCost) || Math.ceil(clampedDur * (resolvedRes === '1080p' ? 18 : 6.5));
+
+  if (!finalVideoUrl && jobId) {
+    const startTime = Date.now();
+    const maxPollMs = 25 * 60 * 1000;
+    const cancelOnAbort = () => {
+      void fetch(getApiUrl(`/api/magi2/cancel/${encodeURIComponent(jobId)}`), {
+        method: 'POST',
+        headers,
+      }).catch(() => {});
+    };
+    if (signal) {
+      if (signal.aborted) {
+        cancelOnAbort();
+        throw new DOMException('Generation stopped by user.', 'AbortError');
+      }
+      signal.addEventListener('abort', cancelOnAbort, { once: true });
+    }
+    try {
+      while (!finalVideoUrl && Date.now() - startTime < maxPollMs) {
+        await new Promise((resolve, reject) => {
+          const t = window.setTimeout(resolve, 4000);
+          if (signal) {
+            signal.addEventListener('abort', () => {
+              window.clearTimeout(t);
+              reject(new DOMException('Generation stopped by user.', 'AbortError'));
+            }, { once: true });
+          }
+        });
+        const elapsedSec = Math.round((Date.now() - startTime) / 1000);
+        onProgress?.(`Rendering on Magi 2 (${resolvedRes} · ${elapsedSec}s)...`);
+        const pollRes = await fetch(getApiUrl(`/api/magi2/status/${encodeURIComponent(jobId)}`), {
+          headers,
+          signal,
+        });
+        if (!pollRes.ok) continue;
+        const pollData = await pollRes.json().catch(() => ({}));
+        if (pollData.status === 'queued' && Number(pollData.queuePosition) > 0) {
+          onProgress?.(`Queued (#${pollData.queuePosition}) on Magi 2 (${resolvedRes})...`);
+        }
+        if (pollData.status === 'completed') {
+          finalVideoUrl = pollData.videoUrl || pollData.url || '';
+          break;
+        }
+        if (pollData.status === 'failed' || pollData.status === 'canceled') {
+          throw new Error(pollData.error || 'Magi 2 video generation failed.');
+        }
+      }
+    } finally {
+      if (signal) signal.removeEventListener('abort', cancelOnAbort);
+    }
+  }
+
+  if (!finalVideoUrl) {
+    throw new Error('Magi 2 video generation timed out or returned no video URL.');
+  }
+  return { videoUrl: finalVideoUrl, creditsCharged: creditCost, durationSec: clampedDur };
+}
+
+export function videoRatePerSecondShorts(engine = 'omni-flash-1.2', resolution = '720p') {
+  const resNorm = String(resolution || '720p').toLowerCase();
+  if (isMagi2Engine(engine)) {
+    return resNorm === '1080p' ? 18 : 6.5;
+  }
+  if (resNorm === '1080p') return 13;
+  if (resNorm === '360p' || resNorm === '320p') return 2.7;
+  return 8;
+}
+
+export function estimateProjectShortsCost({
+  durationSec = 10,
+  beatCount = 0,
+  mode = 'auto',
+  engine = 'omni-flash-1.2',
+  resolution = '720p',
+  templateId = null,
+} = {}) {
+  const safeDur = Math.max(4, Math.min(60, Number(durationSec) || 10));
+  const resolvedBeats = beatCount > 0 ? beatCount : Math.max(1, Math.ceil(safeDur / 5));
+  const rate = videoRatePerSecondShorts(engine, resolution);
+  const videoCost = Math.ceil(safeDur * rate);
+  const usesKeyframes = templateId === 'collageBroll' || mode !== 'agent';
+  const lookImageCount = usesKeyframes ? resolvedBeats + 1 : 2;
+  const planCost = mode === 'agent' ? 2 : 1;
+  return planCost + lookImageCount + videoCost;
+}
+
+export function estimateSingleBeatShortsCost({
+  durationSec = 5,
+  mode = 'auto',
+  engine = 'omni-flash-1.2',
+  resolution = '720p',
+  templateId = null,
+} = {}) {
+  const safeDur = Math.max(3, Math.min(15, Number(durationSec) || 5));
+  const rate = videoRatePerSecondShorts(engine, resolution);
+  const usesKeyframes = templateId === 'collageBroll' || mode !== 'agent';
+  return Math.ceil(safeDur * rate) + (usesKeyframes ? 1 : 0);
+}
+
+export const MAX_STORED_FILES_PER_BEAT = 5;
+
+export function pruneBeatVersionFiles(beatVersions = {}) {
+  if (!beatVersions || typeof beatVersions !== 'object') return {};
+  const next = {};
+  for (const [beatKey, list] of Object.entries(beatVersions)) {
+    if (!Array.isArray(list)) continue;
+    const total = list.length;
+    next[beatKey] = list.map((ver, idx) => {
+      const keepFiles = idx >= total - MAX_STORED_FILES_PER_BEAT;
+      if (keepFiles) return ver;
+      return {
+        ...ver,
+        videoUrl: null,
+        keyframeUrl: null,
+        filesPruned: true,
+      };
+    });
+  }
+  return next;
+}
+
 export function buildPipelineCProjectCheckpoint(source) {
+  const prunedBeatVersions = pruneBeatVersionFiles(source.beatVersions || {});
+  const prunedUrls = new Set();
+  for (const list of Object.values(source.beatVersions || {})) {
+    if (!Array.isArray(list) || list.length <= MAX_STORED_FILES_PER_BEAT) continue;
+    for (const oldVer of list.slice(0, list.length - MAX_STORED_FILES_PER_BEAT)) {
+      if (oldVer?.videoUrl) prunedUrls.add(oldVer.videoUrl);
+      if (oldVer?.keyframeUrl) prunedUrls.add(oldVer.keyframeUrl);
+    }
+  }
   const durableAssets = (Array.isArray(source.assets) ? source.assets : [])
-    .filter((asset) => asset?.storyId === source.activeStoryId && typeof asset.url === 'string' && /^https:\/\//i.test(asset.url));
+    .filter((asset) => asset?.storyId === source.activeStoryId && typeof asset.url === 'string' && /^https:\/\//i.test(asset.url) && !prunedUrls.has(asset.url));
   const reusableCharacters = (Array.isArray(source.reusableCharacters) ? source.reusableCharacters : [])
     .filter((item) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url));
+  const messages = (Array.isArray(source.messages) ? source.messages : [])
+    .slice(-150)
+    .map((msg) => ({
+      id: msg.id,
+      role: msg.role,
+      text: msg.text || '',
+      createdAt: msg.createdAt,
+      attachments: Array.isArray(msg.attachments)
+        ? msg.attachments.map((att) => ({
+            id: att.id,
+            kind: att.kind,
+            name: att.name,
+            durationSec: att.durationSec,
+            url: typeof att.url === 'string' && /^https:\/\//i.test(att.url) ? att.url : undefined,
+          }))
+        : [],
+      cards: Array.isArray(msg.cards) ? msg.cards : [],
+    }));
   return {
     activeStoryId: source.activeStoryId,
     topic: source.topic,
     templateId: source.templateId,
     templateName: source.templateName,
+    videoEngine: normalizeVideoEngine(source.videoEngine),
+    studioMode: source.studioMode || (source.agentMode ? 'agent' : 'auto'),
     agentMode: Boolean(source.agentMode),
     agentBrief: source.agentBrief || null,
     agentTrace: Array.isArray(source.agentTrace) ? source.agentTrace : [],
@@ -502,8 +735,11 @@ export function buildPipelineCProjectCheckpoint(source) {
     locationBible: source.locationBible,
     durations: source.durations,
     totalDuration: source.totalDuration,
+    resolution: source.resolution,
+    aspectRatio: source.aspectRatio,
     voice: source.voice,
     voiceEnabled: source.voiceEnabled,
+    voiceMode: source.voiceMode,
     soundEffectsEnabled: source.soundEffectsEnabled,
     continuityLocked: source.continuityLocked,
     sceneEdits: source.sceneEdits,
@@ -511,6 +747,13 @@ export function buildPipelineCProjectCheckpoint(source) {
     pendingProduction: source.pendingProduction,
     voiceReferenceUrl: source.voiceReferenceUrl,
     voiceReferenceFileName: source.voiceReferenceFileName,
+    audioRoleOverride: source.audioRoleOverride || null,
+    versionBranchParent: source.versionBranchParent || null,
+    messages,
+    beatVersions: prunedBeatVersions,
+    videoVersions: Array.isArray(source.videoVersions) ? source.videoVersions.slice(-50) : [],
+    activeVideoVersion: source.activeVideoVersion || null,
+    queuedEdits: Array.isArray(source.queuedEdits) ? source.queuedEdits.slice(0, 20) : [],
     history: Array.isArray(source.history) ? source.history.slice(-100) : [],
     reusableCharacters,
     assets: durableAssets,

@@ -2,7 +2,7 @@
 // Strict ZeroLens Law: File must remain <= 600 lines.
 import fs from 'fs';
 import path from 'path';
-import { callUnifiedDirectorLLM } from '../../routes/edits/shared/llm.js';
+import { callUnifiedDirectorLLM, selectSmartGeminiModels, normalizeBrainKey } from '../../routes/edits/shared/llm.js';
 import {
   PIPELINE_B_CODER_FUNCTION_DECLARATIONS,
   createPipelineBCoderToolHandlers,
@@ -136,13 +136,12 @@ export async function invokeHydrogenSceneCoder({
   faceUnionBox = null,
   onLog = () => {},
 }) {
-  const normalizedEngine = String(engine || '').trim().toLowerCase();
+  const normalizedEngine = normalizeBrainKey(engine);
+  const explicitCustomModel = modelName && modelName !== CODER_MODEL ? modelName : null;
   const resolvedModelName =
-    modelName && modelName !== CODER_MODEL
-      ? modelName
-      : normalizedEngine === 'hydrogen'
-        ? HYDROGEN_MODEL
-        : CODER_MODEL;
+    explicitCustomModel ||
+    selectSmartGeminiModels({ role: 'coder', engine: normalizedEngine || 'gemini' })[0] ||
+    CODER_MODEL;
   const dur = Math.max(0.3, (sc.end || 0) - (sc.start || 0));
   const box = safeBox || computePostZoomSafeBox((sc.scene || 1) - 1, sc.zoom || 1.15);
   const isFullScreen = sc.local === false || box.zone === 'fullscreen';
@@ -209,11 +208,11 @@ export async function invokeHydrogenSceneCoder({
     });
     const res = await callUnifiedDirectorLLM({
       role: 'coder',
-      engine: engine || 'neon',
-      modelOverride: resolvedModelName,
-      allowEngineOverride: Boolean(normalizedEngine && ['hydrogen', 'codex', 'claude'].includes(normalizedEngine)),
+      engine: normalizedEngine || 'gemini',
+      modelOverride: explicitCustomModel,
+      allowEngineOverride: true,
       preferGemini: true,
-      hydrogenOnly: normalizedEngine === 'hydrogen',
+      hydrogenOnly: false,
       systemInstruction: sceneSystemPrompt,
       userPrompt: promptText,
       inlineMedia: referenceFrame
@@ -431,13 +430,11 @@ export async function generateHydrogenVisualOverlay({
   coderClient = null,
   onLog = () => {},
 }) {
-  const normalizedEngine = String(engine || '').trim().toLowerCase();
+  const normalizedEngine = normalizeBrainKey(engine);
   const resolvedCoderModel =
     modelName && modelName !== CODER_MODEL
       ? modelName
-      : normalizedEngine === 'hydrogen'
-        ? HYDROGEN_MODEL
-        : CODER_MODEL;
+      : selectSmartGeminiModels({ role: 'coder', engine: normalizedEngine || 'gemini' })[0] || CODER_MODEL;
   onLog('HYDROGEN_MOTION_OVERLAY_STARTED', { runId, cleanVideoPath, duration, model: resolvedCoderModel, engine: normalizedEngine || 'default' });
 
   const rawScenes = editPlan?.visualSegments || manifest?.scenes || [];

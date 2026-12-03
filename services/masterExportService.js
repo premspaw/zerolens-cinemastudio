@@ -191,14 +191,30 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             }
         }
         let resolvedVoiceTrackPath = '';
-        if (storageOptions?.voiceTrackUrl && /^https:\/\//i.test(storageOptions.voiceTrackUrl)) {
-            const voiceTarget = path.resolve(tempDir, 'post_mix_voice.mp3');
-            try {
-                const { buffer } = await fetchAllowedProxyResource(storageOptions.voiceTrackUrl, { maxBytes: 50 * 1024 * 1024 });
-                fs.writeFileSync(voiceTarget, buffer);
+        if (storageOptions?.voiceTrackUrl) {
+            const rawVoiceUrl = String(storageOptions.voiceTrackUrl).trim();
+            const voiceDataMatch = rawVoiceUrl.match(/^data:(audio\/[a-z0-9.+-]+);base64,([\s\S]+)$/i);
+            if (voiceDataMatch) {
+                const ct = voiceDataMatch[1].toLowerCase();
+                const voiceBuf = Buffer.from(voiceDataMatch[2], 'base64');
+                const ext = ct.includes('wav') || voiceBuf.slice(0, 4).toString('ascii') === 'RIFF' ? 'wav' : ct.includes('mp4') || ct.includes('m4a') || ct.includes('aac') ? 'm4a' : ct.includes('ogg') ? 'ogg' : 'mp3';
+                const voiceTarget = path.resolve(tempDir, `post_mix_voice.${ext}`);
+                fs.writeFileSync(voiceTarget, voiceBuf);
                 if (fs.existsSync(voiceTarget) && fs.statSync(voiceTarget).size > 0) resolvedVoiceTrackPath = voiceTarget;
-            } catch (voiceErr) {
-                console.warn('[EXPORT] Could not fetch voiceTrackUrl for post-mix:', voiceErr?.message || voiceErr);
+            } else if (/^https:\/\//i.test(rawVoiceUrl)) {
+                try {
+                    const { buffer, contentType } = await fetchAllowedProxyResource(rawVoiceUrl, { maxBytes: 50 * 1024 * 1024 });
+                    const ct = String(contentType || '').toLowerCase();
+                    const isWav = ct.includes('wav') || /\.wav(?:[?#]|$)/i.test(rawVoiceUrl) || buffer.slice(0, 4).toString('ascii') === 'RIFF';
+                    const isM4a = ct.includes('mp4') || ct.includes('m4a') || ct.includes('aac') || /\.(?:m4a|aac|mp4)(?:[?#]|$)/i.test(rawVoiceUrl);
+                    const isOgg = ct.includes('ogg') || ct.includes('opus') || /\.(?:ogg|opus)(?:[?#]|$)/i.test(rawVoiceUrl);
+                    const ext = isWav ? 'wav' : isM4a ? 'm4a' : isOgg ? 'ogg' : 'mp3';
+                    const voiceTarget = path.resolve(tempDir, `post_mix_voice.${ext}`);
+                    fs.writeFileSync(voiceTarget, buffer);
+                    if (fs.existsSync(voiceTarget) && fs.statSync(voiceTarget).size > 0) resolvedVoiceTrackPath = voiceTarget;
+                } catch (voiceErr) {
+                    console.warn('[EXPORT] Could not fetch voiceTrackUrl for post-mix:', voiceErr?.message || voiceErr);
+                }
             }
         }
         const hasMusic = Boolean(resolvedMusicPath);
@@ -323,7 +339,7 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                         filters.push(`[a_music_raw][a_native_sc] sidechaincompress=threshold=0.03:ratio=6:attack=40:release=300 [a_music_ducked]`);
                         mixInputs.push('[a_native_main]', '[a_music_ducked]');
                     }
-                    filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0 [a_out]`);
+                    filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0:normalize=0 [a_out]`);
                 } else {
                     filters.push(`${joinedNativeLabel} acopy [a_out]`);
                 }

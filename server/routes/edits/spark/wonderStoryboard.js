@@ -473,8 +473,26 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
     const cameraCycle = ['auto-zoom-in', 'parallax-drift', 'pan-right', 'zoom-out', 'handheld-breathe', 'tilt-up'];
     const camera = isSubdividedBeat
       ? cameraCycle[i % cameraCycle.length]
-      : normStr(rb.camera, i % 2 === 0 ? 'Slow cinematic push-in' : 'Dynamic pan');
-    const layout = String(rb.layout || (isSingleScene ? 'full-bleed-scene' : i === 0 ? 'hero-center-stage' : i % 2 === 1 ? 'split-diagram-card' : 'full-bleed-showcase')).trim();
+      : normStr(rb.camera, cameraCycle[i % cameraCycle.length]);
+    const layoutCycle = [
+      'establishing-world',
+      'close-up-focal',
+      'split-contrast',
+      'animated-mechanism',
+      'tilted-cascade',
+      'climax-transformation',
+    ];
+    const prevBeatOut = i > 0 ? beats[i - 1] : null;
+    const rawLayout = String(rb.layout || '').trim();
+    const defaultLayout = isSingleScene
+      ? 'full-bleed-scene'
+      : i === targetCount - 1
+        ? 'climax-transformation'
+        : layoutCycle[i % layoutCycle.length];
+    const layout =
+      !isSingleScene && rawLayout && prevBeatOut && rawLayout === prevBeatOut.layout
+        ? layoutCycle[(i + 1) % layoutCycle.length]
+        : rawLayout || defaultLayout;
     const lighting = String(rb.lighting || templateTheme.effect).trim();
     const transition = String(rb.transition || (isSingleScene || i === targetCount - 1 ? 'continuous-loop' : 'whip-pan-morph')).trim();
     const tone = String(rb.tone || (isSingleScene ? 'cinematic' : i === 0 ? 'hook' : i === targetCount - 1 ? 'payoff' : 'revelation')).trim();

@@ -73,10 +73,14 @@ Available Pipeline A Templates (choose exactly one ID for "chosenFormat"):
 
 24. "toon3d" — Toon 3D Story (cel-shaded 3D cartoon world with 3-step gradient ramps, #1B1330 ink outlines, multi-layer 3D parallax ridges, articulated 3D cartoon characters & varied 3D camera moves).
    CHOOSE "toon3d" WHEN: The prompt asks for 3D cartoon, toon 3D, cel-shaded 3D story, animated 3D story world, or playful 3D adventure.
+25. "storyReel2d" — 2D Night-Noir Suspense Series (flat 2D dark thriller/horror story reel with top-down/corridor shots, countdown HUD & dramatic tension).
+   CHOOSE "storyReel2d" WHEN: The prompt asks for a Hindi/Hinglish/English horror, mystery, crime, paranormal, or multi-part cliffhanger suspense story.
+26. "dataChart" / "mapStory" / "textMessage" / "kineticType":
+   CHOOSE "dataChart" for pure financial/statistical chart races, "mapStory" for geographic border/flight/empire map explainers, "textMessage" for iMessage/WhatsApp chat threads, or "kineticType" for high-impact word-by-word kinetic typography reels.
 
 Return ONLY valid JSON with this structure:
 {
-  "chosenFormat": "clay3d" | "toon3d" | "anime" | "paperCut" | "paperCard" | "newsroom" | "vox" | "appleKeynote" | "kurzgesagt" | "chalkboard" | "logo3d" | "gourmetDish" | "mascot3d" | "deviceMockup3d" | "universalExplainer" | "blackNeon" | "procedural" | "minimal" | "glass" | "cutout" | "stickman" | "motion3d" | "fable_cutout_story" | "storyBeatReel",
+  "chosenFormat": "clay3d" | "toon3d" | "anime" | "paperCut" | "paperCard" | "newsroom" | "vox" | "appleKeynote" | "kurzgesagt" | "chalkboard" | "logo3d" | "gourmetDish" | "mascot3d" | "deviceMockup3d" | "universalExplainer" | "storyReel2d" | "dataChart" | "mapStory" | "textMessage" | "kineticType" | "blackNeon" | "procedural" | "minimal" | "glass" | "cutout" | "stickman" | "motion3d" | "fable_cutout_story" | "storyBeatReel",
   "isCustomStyle": true | false,
   "customStyle": {
     "name": "Short name of the user's bespoke visual style (e.g. '1980s VHS Pixel Noir' or 'Chalkboard Physics')",
@@ -135,6 +139,7 @@ Analyze the input${referenceImageDataUri ? ' and the attached reference image' :
       'imageStory',
       'procedural',
       'clay3d',
+      'toon3d',
       'anime',
       'paperCut',
       'paperCard',
@@ -155,6 +160,11 @@ Analyze the input${referenceImageDataUri ? ' and the attached reference image' :
       'mascot3d',
       'deviceMockup3d',
       'universalExplainer',
+      'storyReel2d',
+      'textMessage',
+      'dataChart',
+      'mapStory',
+      'kineticType',
     ];
 
     if (parsed && validFormats.includes(parsed.chosenFormat)) {

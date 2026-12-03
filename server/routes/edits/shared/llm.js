@@ -15,7 +15,20 @@ export { parseDataUri, extractResponseOutputText };
 
 let cachedVertexAuth = null;
 const VERTEX_PROMPT_CACHE = new Map();
-const VERTEX_FORBIDDEN_MODELS = new Map(); // modelId -> disabledUntilMs (circuit-breaks HTTP 403 models)
+const VERTEX_FORBIDDEN_MODELS = new Map(); // modelId -> disabledUntilMs (circuit-breaks HTTP 403/429 models)
+
+/**
+ * Resolves the correct Vertex AI hostname for a location.
+ * Multi-regions ('global', 'us', 'eu') MUST use 'aiplatform.googleapis.com' —
+ * 'us-aiplatform.googleapis.com' and 'eu-aiplatform.googleapis.com' are invalid DNS/API hosts (HTTP 400).
+ */
+export function resolveVertexApiHost(location = 'global') {
+  const loc = String(location || 'global').trim().toLowerCase();
+  if (!loc || loc === 'global' || loc === 'us' || loc === 'eu') {
+    return 'aiplatform.googleapis.com';
+  }
+  return `${loc}-aiplatform.googleapis.com`;
+}
 
 /**
  * Normalizes Gemini 4 thinking level. Never emits `xhigh`.
@@ -62,7 +75,7 @@ async function resolveVertexCachedContent({
   }
 
   try {
-    const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
+    const host = resolveVertexApiHost(region);
     const url = `https://${host}/v1beta1/projects/${projectId}/locations/${region}/cachedContents`;
     const modelResource = `projects/${projectId}/locations/${region}/publishers/google/models/${modelId}`;
     const res = await fetch(url, {
@@ -158,76 +171,90 @@ export async function getSharedVertexToken(deps = {}, forceRefresh = false) {
 }
 
 export const AVAILABLE_BRAINS = {
-  hydrogen: {
-    id: 'hydrogen',
-    label: 'Gemini 4 Hydrogen (Primary Brain)',
-    models: ['gemini-4-hydrogen'],
-    provider: 'vertex-gemini',
-    description: 'Vertex AI Gemini 4 Hydrogen primary story, prompt analysis, and framing director',
+  gemini: {
+    id: 'gemini',
+    label: 'Hydrogen -> Neon (Default Dual-Brain)',
+    models: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'],
+    provider: 'google-ai-studio',
+    description: 'Brain 1: Gemini 4 Hydrogen (Carbon on vision) -> Brain 2: Gemini 4 Neon 60fps TSX coder',
   },
-  neon: {
-    id: 'neon',
-    label: 'Gemini 4 Neon (Coding Agent)',
-    models: ['gemini-4-neon'],
-    provider: 'vertex-gemini',
-    description: 'Vertex AI Gemini 4 Neon heavy-lifting animation coder & multimodal video director with context caching',
+  carbon_neon: {
+    id: 'carbon_neon',
+    label: 'Carbon -> Neon (Rich Story + Fast Code)',
+    models: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'],
+    provider: 'google-ai-studio',
+    description: 'Brain 1: Gemini 4 Carbon visual story director -> Brain 2: Gemini 4 Neon 60fps TSX coder',
+  },
+  hydrogen_carbon: {
+    id: 'hydrogen_carbon',
+    label: 'Hydrogen -> Carbon (Fast Plan + Rich SVG)',
+    models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'],
+    provider: 'google-ai-studio',
+    description: 'Brain 1: Gemini 4 Hydrogen beat planner -> Brain 2: Gemini 4 Carbon high-detail SVG/TSX artist',
   },
   carbon: {
     id: 'carbon',
-    label: 'Gemini 4 Carbon (Multimodal & Vision)',
-    models: ['gemini-4-carbon'],
-    provider: 'vertex-gemini',
-    description: 'Vertex AI Gemini 4 Carbon multimodal vision, reference style cloning, and high-craft animation engine',
+    label: 'Carbon -> Carbon (Max Visual Craft)',
+    models: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen'],
+    provider: 'google-ai-studio',
+    description: 'Gemini 4 Carbon across both Brain 1 (director) and Brain 2 (detailed SVG/3D coder)',
+  },
+  neon: {
+    id: 'neon',
+    label: 'Neon -> Neon (Turbo Speed)',
+    models: ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'],
+    provider: 'google-ai-studio',
+    description: 'Fast Gemini 4 Neon across both storyboard and 60fps TSX animation code',
+  },
+  hydrogen: {
+    id: 'hydrogen',
+    label: 'Hydrogen -> Neon (Story Primary)',
+    models: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'],
+    provider: 'google-ai-studio',
+    description: 'Gemini 4 Hydrogen primary storyboard brain paired with Neon coder',
   },
   argon: {
     id: 'argon',
     label: 'Gemini 4 Hydrogen (Migrated from Argon)',
     models: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'],
-    provider: 'vertex-gemini',
-    description: 'Routes legacy Argon requests directly to Vertex AI Gemini 4 Hydrogen / Neon / Carbon',
-  },
-  gemini: {
-    id: 'gemini',
-    label: 'Very Smart (Hydrogen + Neon + Carbon)',
-    models: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'],
-    provider: 'vertex-gemini',
-    description: 'Smart adaptive router combining Gemini 4 Hydrogen (director), Neon (context-cached coder), and Carbon (multimodal vision)',
+    provider: 'google-ai-studio',
+    description: 'Routes legacy Argon requests directly to Gemini 4 Hydrogen / Neon / Carbon',
   },
   codex: {
     id: 'codex',
     label: 'OpenAI Codex (GPT-5.4)',
-    models: ['gpt-5.4-mini', 'gpt-5.4', 'gpt-4o', 'gpt-4o-mini'],
+    models: ['gpt-5.4-mini', 'gpt-5.4'],
     provider: 'openai-codex',
-    description: 'OpenAI high-tier reasoning and code generation',
+    description: 'OpenAI reasoning and code generation',
   },
   claude: {
     id: 'claude',
-    label: 'Anthropic Claude Sonnet 5 (Vertex AI)',
-    models: ['claude-sonnet-5', 'claude-3-7-sonnet'],
+    label: 'Anthropic Claude',
+    models: ['claude-sonnet-4-6'],
     provider: 'vertex-anthropic',
-    description: 'Anthropic Claude Sonnet 5 on Google Cloud Vertex AI with 200K context & hybrid reasoning',
+    description: 'Anthropic Claude via Vertex AI',
   },
 };
 
 export function normalizeBrainKey(input = '') {
-  const raw = String(input || '').trim().toLowerCase();
-  if (raw === 'carbon' || raw === 'gemini-4-carbon') return 'carbon';
-  if (raw === 'neon' || raw === 'nexxon' || raw === 'gemini-4-neon' || raw === 'coder') return 'neon';
-  if (raw === 'hydrogen' || raw === 'gemini-4-hydrogen') return 'hydrogen';
-  if (raw === 'spark' || raw === 'meta' || raw === 'muse') return 'hydrogen';
-  if (raw === 'openai' || raw === 'codex' || raw === 'gpt' || raw === 'gpt-5.4' || raw === 'ultra') return 'codex';
-  if (raw === 'argon' || raw === 'gemini-4-argon') return 'hydrogen';
-  if (raw === 'gemini' || raw === 'google' || raw === 'very_smart' || raw === 'smart' || raw === 'auto') return 'gemini';
-  if (raw === 'claude' || raw === 'anthropic' || raw === 'sonnet' || raw === 'claude-sonnet-5') return 'claude';
+  const raw = String(input || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (raw === 'carbon_neon' || raw === 'carbon_to_neon') return 'carbon_neon';
+  if (raw === 'hydrogen_carbon' || raw === 'hydrogen_to_carbon') return 'hydrogen_carbon';
+  if (raw === 'carbon' || raw === 'gemini_4_carbon' || raw === 'carbon_carbon') return 'carbon';
+  if (raw === 'neon' || raw === 'nexxon' || raw === 'gemini_4_neon' || raw === 'coder' || raw === 'neon_neon') return 'neon';
+  if (raw === 'hydrogen' || raw === 'gemini_4_hydrogen') return 'hydrogen';
+  if (raw === 'spark' || raw === 'meta' || raw === 'muse') return 'gemini';
+  if (raw === 'openai' || raw === 'codex' || raw === 'gpt' || raw === 'gpt_5.4' || raw === 'ultra') return 'codex';
+  if (raw === 'argon' || raw === 'gemini_4_argon') return 'gemini';
+  if (raw === 'gemini' || raw === 'google' || raw === 'very_smart' || raw === 'smart' || raw === 'auto' || raw === 'hydrogen_neon') return 'gemini';
+  if (raw === 'claude' || raw === 'anthropic' || raw === 'sonnet') return 'claude';
   return raw || 'gemini';
 }
 
 /**
- * Smart Gemini 4 Model Adapter:
- * Routes requests across Gemini 4 Carbon (`gemini-4-carbon`), Neon (`gemini-4-neon`),
- * Hydrogen (`gemini-4-hydrogen`), and 3.8 Flash (`gemini-3.8-flash`) based on:
- * - Explicit user selection (`carbon`, `neon`, `hydrogen`)
- * - Or "Very Smart" (`gemini` / `very_smart`) adaptive routing by task role + multimodal media.
+ * Smart Gemini 4 Dual-Brain Combination Adapter:
+ * Strictly uses ONLY Gemini 4 models (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`)
+ * across both Brain 1 (`wonder`/`router`) and Brain 2 (`coder`), with zero 3.x fallbacks.
  */
 export function selectSmartGeminiModels({
   role = 'wonder',
@@ -239,15 +266,19 @@ export function selectSmartGeminiModels({
   const hydrogenModel = process.env.HYDROGEN_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
   const neonModel = process.env.CODER_MODEL || 'gemini-4-neon';
   const carbonModel = process.env.CARBON_MODEL || 'gemini-4-carbon';
-  const flashFallbackModel = 'gemini-3.8-flash';
 
+  // STRICT GEMINI 4 ONLY POLICY: Never fall back to dated 3.x models (3.8-flash / 3.1-pro).
   if (hydrogenOnly) {
-    return [hydrogenModel];
+    return [...new Set([hydrogenModel, carbonModel, neonModel].filter(Boolean))];
   }
 
   if (modelOverride && typeof modelOverride === 'string' && modelOverride.trim()) {
-    const cleaned = modelOverride.trim().toLowerCase() === 'gemini-4-argon' ? hydrogenModel : modelOverride.trim();
-    return [...new Set([cleaned, neonModel, hydrogenModel, carbonModel, flashFallbackModel].filter(Boolean))];
+    const lower = modelOverride.trim().toLowerCase();
+    const cleaned =
+      lower === 'gemini-4-argon' || /gemini-3/i.test(lower)
+        ? hydrogenModel
+        : modelOverride.trim();
+    return [...new Set([cleaned, neonModel, carbonModel, hydrogenModel].filter(Boolean))];
   }
 
   const normalizedRole = String(role || 'wonder').trim().toLowerCase();
@@ -257,34 +288,44 @@ export function selectSmartGeminiModels({
     normalizedRole === 'spark';
   const normalizedEng = normalizeBrainKey(engine);
 
-  // 1. Explicit Carbon selection: prioritize gemini-4-carbon for both storyboard & codegen
+  // 1. Carbon -> Neon: Carbon directs rich story/visuals (Brain 1), Neon writes crisp 60fps TSX (Brain 2)
+  if (normalizedEng === 'carbon_neon') {
+    return isCodegen
+      ? [...new Set([neonModel, carbonModel, hydrogenModel].filter(Boolean))]
+      : [...new Set([carbonModel, hydrogenModel, neonModel].filter(Boolean))];
+  }
+
+  // 2. Hydrogen -> Carbon: Hydrogen plans fast beats (Brain 1, or Carbon on vision), Carbon draws richer artistic SVG/TSX (Brain 2)
+  if (normalizedEng === 'hydrogen_carbon') {
+    return isCodegen
+      ? [...new Set([carbonModel, neonModel, hydrogenModel].filter(Boolean))]
+      : hasMultimodalMedia
+        ? [...new Set([carbonModel, hydrogenModel, neonModel].filter(Boolean))]
+        : [...new Set([hydrogenModel, carbonModel, neonModel].filter(Boolean))];
+  }
+
+  // 3. Carbon -> Carbon (Max Visual Craft): Carbon on BOTH Brain 1 and Brain 2
   if (normalizedEng === 'carbon') {
-    return [...new Set([carbonModel, neonModel, hydrogenModel, flashFallbackModel].filter(Boolean))];
+    return isCodegen
+      ? [...new Set([carbonModel, neonModel, hydrogenModel].filter(Boolean))]
+      : [...new Set([carbonModel, hydrogenModel, neonModel].filter(Boolean))];
   }
 
-  // 2. Explicit Neon selection: prioritize gemini-4-neon (with context caching) for both storyboard & codegen
+  // 4. Neon -> Neon (Turbo Speed): Neon on BOTH Brain 1 and Brain 2
   if (normalizedEng === 'neon') {
-    return [...new Set([neonModel, hydrogenModel, carbonModel, flashFallbackModel].filter(Boolean))];
+    return [...new Set([neonModel, carbonModel, hydrogenModel].filter(Boolean))];
   }
 
-  // 3. Explicit Hydrogen selection: prioritize gemini-4-hydrogen for both storyboard & codegen
-  if (normalizedEng === 'hydrogen') {
-    return [...new Set([hydrogenModel, neonModel, carbonModel, flashFallbackModel].filter(Boolean))];
-  }
-
-  // 4. "Very Smart" (`gemini`) Adaptive Router:
-  //    - Codegen (`coder`): Neon first (context-cached 60fps TSX specialist), Carbon second when visual reference keyframes exist, Hydrogen third
-  //    - Multimodal Director (`wonder` + reference image/video frames): Carbon first (multimodal vision specialist) -> Hydrogen -> Neon
-  //    - Text/Audio Director (`wonder`): Hydrogen first (narrative showrunner) -> Carbon -> Neon
+  // 5. Default (`gemini` / `hydrogen` — Hydrogen -> Neon):
+  //    Brain 1 = Hydrogen (auto-switches to Carbon if reference image/video attached)
+  //    Brain 2 = Neon 60fps TSX coder
   if (isCodegen) {
-    return hasMultimodalMedia
-      ? [...new Set([neonModel, carbonModel, hydrogenModel, flashFallbackModel].filter(Boolean))]
-      : [...new Set([neonModel, hydrogenModel, carbonModel, flashFallbackModel].filter(Boolean))];
+    return [...new Set([neonModel, carbonModel, hydrogenModel].filter(Boolean))];
   }
   if (hasMultimodalMedia) {
-    return [...new Set([carbonModel, hydrogenModel, neonModel, flashFallbackModel].filter(Boolean))];
+    return [...new Set([carbonModel, hydrogenModel, neonModel].filter(Boolean))];
   }
-  return [...new Set([hydrogenModel, carbonModel, neonModel, flashFallbackModel].filter(Boolean))];
+  return [...new Set([hydrogenModel, carbonModel, neonModel].filter(Boolean))];
 }
 
 let activePrimaryBrain = normalizeBrainKey(process.env.PRIMARY_AI_BRAIN || 'neon');
@@ -373,30 +414,27 @@ export async function callGeminiModel({
     conversationContents = [{ role: 'user', parts }],
     includeFunctionTools = true
   ) => {
-    const isThinkingModel = includeThinking && /thinking|argon|carbon|hydrogen|neon|reasoning/i.test(modelId) && !/flash/i.test(modelId);
-    const isLevelOnlyThinking = /argon|carbon|hydrogen|neon/i.test(modelId);
+    const isThinkingModel =
+      includeThinking &&
+      (/thinking|argon|carbon|hydrogen|neon|reasoning|3\.1-pro|3\.8|3\.7/i.test(modelId) || /pro/i.test(modelId));
+    const isLevelOnlyThinking = /argon|carbon|hydrogen|neon|3\.1-pro|3\.8/i.test(modelId);
     const resolvedThinkingConfig = (() => {
       if (!includeThinking) return undefined;
-      // Gemini 4 models reject thinkingBudget (HTTP 400); they use thinkingLevel (never xhigh).
       if (isLevelOnlyThinking) {
         const sanitized = sanitizeGemini4ThinkingLevel(thinkingLevel, 'none');
         if (!sanitized || sanitized === 'none') {
-          return undefined;
+          return /argon|carbon|hydrogen|neon/i.test(modelId) ? undefined : { thinkingBudget: 0 };
         }
         return { thinkingLevel: sanitized.toUpperCase() };
       }
       if (typeof thinkingBudget === 'number') {
         return { thinkingBudget };
       }
-      if (
-        thinkingLevel === 'none' ||
-        thinkingLevel === 0 ||
-        (/flash/i.test(modelId) && (!thinkingLevel || thinkingLevel === 'low'))
-      ) {
+      if (thinkingLevel === 'none' || thinkingLevel === 0) {
         return { thinkingBudget: 0 };
       }
       if (thinkingLevel && isThinkingModel) {
-        return { thinkingLevel: sanitizeGemini4ThinkingLevel(thinkingLevel, 'medium') };
+        return { thinkingLevel: sanitizeGemini4ThinkingLevel(thinkingLevel, 'medium').toUpperCase() };
       }
       return undefined;
     })();
@@ -429,7 +467,142 @@ export async function callGeminiModel({
 
   let lastErr = null;
 
-  // 1. Try Vertex AI FIRST (uses zerolensai-sa.json / new Vertex service account with Gemini 4 Hydrogen/Neon & 3.8 Flash)
+  // Normalize model list: remap legacy gemini-4-argon and dated gemini-3.x LLM models to Gemini 4 only
+  // (allow Google's dedicated audio-ASR model `gemini-3.5-transcribe` when explicitly requested for speech-to-text)
+  const normalizedGemini4Models = [...new Set(
+    preferredModels
+      .map((m) => {
+        const s = String(m || '').trim();
+        if (!s) return '';
+        if (s.toLowerCase() === 'gemini-3.5-transcribe') return s;
+        if (s.toLowerCase() === 'gemini-4-argon' || /^gemini-3/i.test(s)) return 'gemini-4-hydrogen';
+        return s;
+      })
+      .filter(Boolean)
+  )];
+  const activeModelList = normalizedGemini4Models.length > 0
+    ? normalizedGemini4Models
+    : ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'];
+
+  // `gemini-3.5-transcribe` is live on Vertex AI (`global` / `us` -> 200 OK), so run Vertex FIRST
+  // and fall back to Google AI Studio; Gemini 4 LLMs run Google AI Studio Prepay FIRST with Vertex fallback.
+  const preferVertexFirst = activeModelList[0]?.toLowerCase() === 'gemini-3.5-transcribe';
+
+  const runAiStudioPass = async () => {
+    const aiStudioKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_STUDIO_API_KEY || '').trim();
+    if (!aiStudioKey || aiStudioKey === 'VERTEX_AI_CLIENT') return null;
+    for (const modelId of activeModelList) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(aiStudioKey)}`;
+        let includeThinking = true;
+        let includeFunctionTools = canAttachFunctionTools;
+        const conversationContents = [{ role: 'user', parts }];
+        const toolCallsExecuted = [];
+        const maxRounds = includeFunctionTools && toolHandlers ? Math.max(1, Number(maxToolRounds) || 3) : 0;
+        const effectiveTimeout = timeoutMs || 180000;
+
+        const sendAiStudioRequest = async () => {
+          const reqInit = {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(buildPayload(modelId, includeThinking, null, conversationContents, includeFunctionTools)),
+            signal: AbortSignal.timeout(effectiveTimeout),
+          };
+          if (effectiveTimeout > 300000 && typeof fetch === 'function' && fetch.toString().includes('[native code]')) {
+            const { default: nodeFetch } = await import('node-fetch');
+            return nodeFetch(url, reqInit);
+          }
+          return fetch(url, reqInit);
+        };
+
+        for (let round = 0; round <= maxRounds; round++) {
+          let res = await sendAiStudioRequest();
+          let rawText = await res.text();
+          if (!res.ok && res.status === 400 && includeThinking && /thinking|budget|level|unknown name/i.test(rawText)) {
+            includeThinking = false;
+            res = await sendAiStudioRequest();
+            rawText = await res.text();
+          }
+          if (!res.ok && res.status === 400 && includeFunctionTools && /tool|function|declaration/i.test(rawText)) {
+            includeFunctionTools = false;
+            res = await sendAiStudioRequest();
+            rawText = await res.text();
+          }
+          if (!res.ok) {
+            throw new Error(`AI Studio Gemini (${modelId}) HTTP ${res.status}: ${rawText.slice(0, 260)}`);
+          }
+          const data = JSON.parse(rawText);
+          const candidate = data?.candidates?.[0];
+          const responseParts = candidate?.content?.parts || [];
+          const functionCallParts = responseParts.filter((p) => p?.functionCall?.name);
+
+          if (includeFunctionTools && toolHandlers && functionCallParts.length > 0 && round < maxRounds) {
+            conversationContents.push({ role: 'model', parts: responseParts });
+            const fnResponseParts = [];
+            for (const fcPart of functionCallParts) {
+              const { name, args } = fcPart.functionCall;
+              toolCallsExecuted.push({ name, round });
+              let resultObj = { error: `Unknown tool: ${name}` };
+              try {
+                const handler = toolHandlers[name];
+                if (typeof handler === 'function') {
+                  const out = await handler(args || {});
+                  resultObj = out && typeof out === 'object' ? out : { result: out };
+                }
+              } catch (toolErr) {
+                resultObj = { error: toolErr?.message || String(toolErr) };
+              }
+              fnResponseParts.push({ functionResponse: { name, response: resultObj } });
+            }
+            conversationContents.push({ role: 'user', parts: fnResponseParts });
+            continue;
+          }
+
+          const text = responseParts
+            .filter((p) => !p?.thought)
+            .map((p) => p?.text || '')
+            .join('')
+            .trim();
+          if (text) {
+            return {
+              text,
+              modelUsed: modelId,
+              provider: 'google-ai-studio',
+              finishReason: candidate?.finishReason || null,
+              cachedContentUsed: false,
+              toolCallsExecuted,
+              usageMetadata: data?.usageMetadata || null,
+              groundingMetadata: candidate?.groundingMetadata || null,
+              urlContextMetadata: candidate?.urlContextMetadata || null,
+            };
+          }
+          const fallbackToolCode = functionCallParts
+            .map((p) => p?.functionCall?.args?.code)
+            .find((c) => typeof c === 'string' && c.trim().length > 40);
+          if (fallbackToolCode) {
+            return {
+              text: fallbackToolCode.trim(),
+              modelUsed: modelId,
+              provider: 'google-ai-studio',
+              finishReason: candidate?.finishReason || null,
+              cachedContentUsed: false,
+              toolCallsExecuted,
+              usageMetadata: data?.usageMetadata || null,
+              groundingMetadata: candidate?.groundingMetadata || null,
+              urlContextMetadata: candidate?.urlContextMetadata || null,
+            };
+          }
+          throw new Error(`AI Studio Gemini (${modelId}) returned empty text (finishReason: ${candidate?.finishReason || 'unknown'})`);
+        }
+      } catch (err) {
+        lastErr = err;
+        console.warn(`[PipelineA AI Studio Gemini] ${modelId} failed:`, err?.message || err);
+      }
+    }
+    return null;
+  };
+
+  const runVertexPass = async () => {
   try {
     const token = await getSharedVertexToken(deps);
     if (token) {
@@ -444,26 +617,22 @@ export async function callGeminiModel({
       } catch {}
       const projectId = deps.VERTEX_PROJECT_ID || saProjectId || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
       const defaultRegion = deps.VERTEX_REGION || process.env.GOOGLE_VERTEX_REGION || 'us-central1';
-      // Remap any legacy gemini-4-argon callers directly onto gemini-4-hydrogen
-      const normalizedModels = [...new Set(
-        preferredModels.map((m) => (String(m || '').trim().toLowerCase() === 'gemini-4-argon' ? 'gemini-4-hydrogen' : m)).filter(Boolean)
-      )];
-      for (const modelId of normalizedModels) {
+      for (const modelId of activeModelList) {
         const forbiddenUntil = VERTEX_FORBIDDEN_MODELS.get(modelId) || 0;
         if (forbiddenUntil > Date.now() && preferredModels.length > 1) {
           continue;
         }
         try {
-          // Gemini 4 Neon runs on 'eu'; Hydrogen, Carbon, Argon run on 'us' multi-region; 3.8 runs on 'global'.
+          // Gemini 4 Neon runs on 'eu'; Hydrogen, Carbon, Argon run on 'us' multi-region; 3.x models run on 'global'.
           const region = /neon/i.test(modelId)
             ? 'eu'
             : /hydrogen|carbon|argon/i.test(modelId)
             ? 'us'
-            : /3\.8/i.test(modelId)
+            : /3\.8|3\.7|3\.6|3\.5|3\.1|3-pro|3-flash/i.test(modelId)
             ? 'global'
             : defaultRegion;
-          const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
-          const apiVersion = enableGoogleSearch || enableUrlContext || canAttachFunctionTools || /hydrogen|neon|carbon|3\.8/i.test(modelId) ? 'v1beta1' : 'v1';
+          const host = resolveVertexApiHost(region);
+          const apiVersion = enableGoogleSearch || enableUrlContext || canAttachFunctionTools || /hydrogen|neon|carbon|3\./i.test(modelId) ? 'v1beta1' : 'v1';
           const url = `https://${host}/${apiVersion}/projects/${projectId}/locations/${region}/publishers/google/models/${modelId}:generateContent`;
           let authHeaders = { Authorization: `Bearer ${token}` };
 
@@ -535,6 +704,8 @@ export async function callGeminiModel({
               const errText = await res.text().catch(() => '');
               if (res.status === 403) {
                 VERTEX_FORBIDDEN_MODELS.set(modelId, Date.now() + 30 * 60_000);
+              } else if (res.status === 429 && activeModelList.length > 1) {
+                VERTEX_FORBIDDEN_MODELS.set(modelId, Date.now() + 90_000);
               }
               throw new Error(`Vertex Gemini (${modelId}) HTTP ${res.status}: ${errText.slice(0, 240)}`);
             }
@@ -616,10 +787,16 @@ export async function callGeminiModel({
   } catch (tokenErr) {
     lastErr = tokenErr;
   }
+  return null;
+  };
 
-  // Vertex AI only: no Google AI Studio / API-key fallback (project policy).
+  const passes = preferVertexFirst ? [runVertexPass, runAiStudioPass] : [runAiStudioPass, runVertexPass];
+  for (const runPass of passes) {
+    const out = await runPass();
+    if (out) return out;
+  }
 
-  throw lastErr || new Error('Gemini 4 / 3.8 request failed across all configured credentials.');
+  throw lastErr || new Error('Gemini 4 request failed across all configured credentials.');
 }
 
 /**
@@ -1045,8 +1222,10 @@ export async function callUnifiedDirectorLLM({
     hydrogenOnly,
   });
 
-  // Default to `medium` thinking for codegen; only escalate to `high` on explicit retry; never use `xhigh`.
+  // Default to `medium` thinking for codegen; honor explicit `reasoningEffort` (`low`/`medium`) on storyboard director too!
   const resolvedCodegenThinking = sanitizeGemini4ThinkingLevel(reasoningEffort, 'medium');
+  const resolvedDirectorThinking = sanitizeGemini4ThinkingLevel(reasoningEffort, normalizedRole === 'wonder' ? 'low' : 'none');
+  const activeThinkingLevel = isPipelineACodegen ? resolvedCodegenThinking : resolvedDirectorThinking;
   const shouldUseContextCache =
     typeof enableContextCache === 'boolean'
       ? enableContextCache
@@ -1061,8 +1240,8 @@ export async function callUnifiedDirectorLLM({
       jsonMode,
       temperature,
       maxOutputTokens,
-      thinkingLevel: isPipelineACodegen ? resolvedCodegenThinking : 'none',
-      thinkingBudget: isPipelineACodegen ? undefined : 0,
+      thinkingLevel: activeThinkingLevel,
+      thinkingBudget: activeThinkingLevel === 'none' ? 0 : undefined,
       preferredModels: geminiModels,
       enableGoogleSearch,
       enableUrlContext,
@@ -1109,11 +1288,13 @@ export async function callUnifiedDirectorLLM({
 
   // Build the provider plan for this request.
   const enginePriorityMap = {
+    gemini: [tryGemini],
+    carbon_neon: [tryGemini],
+    hydrogen_carbon: [tryGemini],
     hydrogen: [tryGemini],
     neon: [tryGemini],
     carbon: [tryGemini],
     argon: [tryGemini],
-    gemini: [tryGemini],
     muse: [tryGemini],
     spark: [tryGemini],
     codex: [tryCodex, tryGemini],

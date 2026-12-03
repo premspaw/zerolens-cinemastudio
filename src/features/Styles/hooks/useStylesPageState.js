@@ -7,11 +7,15 @@ import {
   getActiveWorkspaceStorageKey,
   setActiveWorkspaceStorageKey,
   TEMPLATE_SELECTION_KEY,
+  STUDIO_MODE_KEY,
+  VIDEO_ENGINE_KEY,
   AUTO_MODE_KEY,
   AGENT_MODE_KEY,
   VOICE_MODE_KEY,
   TEMPLATES,
   normalizeTemplateId,
+  normalizeVideoEngine,
+  isMagi2Engine,
   getTemplateById,
   userFacingStoryError,
   fileAsDataUrl,
@@ -20,6 +24,7 @@ import {
   buildPipelineCProjectCheckpoint,
 } from '../stylesHelpers';
 import { createStylesProductionActions } from './stylesProductionActions';
+import { useStudioProject } from './useStudioProject';
 import {
   buildProxyDownloadUrl,
   canShareMediaFiles,
@@ -36,18 +41,24 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     refreshShorts();
   }, [refreshShorts]);
   const [workspace, setWorkspace] = useState({});
-  const [selectedTemplate, setSelectedTemplate] = useState(() => {
-    const stored = localStorage.getItem(TEMPLATE_SELECTION_KEY);
-    if (stored !== null) return normalizeTemplateId(stored);
-    if (workspace.templateId !== undefined) return normalizeTemplateId(workspace.templateId);
-    return null;
-  });
-  const [agentMode, setAgentMode] = useState(() => localStorage.getItem(AGENT_MODE_KEY) !== 'false');
-  const [autoMode, setAutoMode] = useState(() => localStorage.getItem(AGENT_MODE_KEY) === 'false' && localStorage.getItem(AUTO_MODE_KEY) !== 'false');
+  // Always start with No Template selected (null) unless the user picks one for the active chat
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  // Default to 'auto' (Keyframe-to-Keyframe) unless the user explicitly selected 'manual' or 'agent'
+  const initialStudioMode = (() => {
+    const savedV2 = localStorage.getItem(STUDIO_MODE_KEY);
+    if (savedV2 === 'auto' || savedV2 === 'manual' || savedV2 === 'agent') return savedV2;
+    return 'auto';
+  })();
+  const [agentMode, setAgentMode] = useState(() => initialStudioMode === 'agent');
+  const [autoMode, setAutoMode] = useState(() => initialStudioMode === 'auto');
+  const [videoEngine, setVideoEngineState] = useState(() => normalizeVideoEngine(localStorage.getItem(VIDEO_ENGINE_KEY)));
   const [filter, setFilter] = useState('All assets');
   const [selected, setSelected] = useState(null);
   const [duration, setDuration] = useState(workspace.duration || '10 sec');
-  const [videoResolution, setVideoResolution] = useState(workspace.resolution || '720p');
+  const [videoResolution, setVideoResolution] = useState(() => {
+    const res = workspace.resolution || '720p';
+    return isMagi2Engine(localStorage.getItem(VIDEO_ENGINE_KEY)) && res === '360p' ? '720p' : res;
+  });
   const [videoAspectRatio, setVideoAspectRatio] = useState(workspace.aspectRatio || '9:16');
   const [prompt, setPrompt] = useState('');
   const [z3dInput, setZ3dInput] = useState('');
@@ -79,15 +90,13 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const [z3dEngine, setZ3dEngine] = useState('gemini');
   const [z3dVoice, setZ3dVoice] = useState('GEMINI-KORE');
   const [z3dVoiceEnabled, setZ3dVoiceEnabled] = useState(true);
-  const [voiceMode, setVoiceModeState] = useState(() => {
-    const stored = localStorage.getItem(VOICE_MODE_KEY);
-    return stored === 'tts' ? 'tts' : 'native';
-  });
+  const [voiceMode, setVoiceModeState] = useState('native');
   const setVoiceMode = useCallback((nextMode) => {
     const normalized = nextMode === 'tts' ? 'tts' : 'native';
     setVoiceModeState(normalized);
     localStorage.setItem(VOICE_MODE_KEY, normalized);
   }, []);
+  const [engineMenuOpen, setEngineMenuOpen] = useState(false);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
   const [previewTime, setPreviewTime] = useState(0);
   const [previewDuration, setPreviewDuration] = useState(0);
@@ -183,16 +192,17 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   }, [templateMenuOpen]);
 
   useEffect(() => {
-    if (!ratioMenuOpen && !resMenuOpen && !modeMenuOpen) return undefined;
+    if (!ratioMenuOpen && !resMenuOpen && !modeMenuOpen && !engineMenuOpen) return undefined;
     const handleOutside = (event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (ratioMenuOpen && !target?.closest('[data-dropup-menu="ratio"]')) setRatioMenuOpen(false);
       if (resMenuOpen && !target?.closest('[data-dropup-menu="res"]')) setResMenuOpen(false);
       if (modeMenuOpen && !target?.closest('[data-dropup-menu="mode"]')) setModeMenuOpen(false);
+      if (engineMenuOpen && !target?.closest('[data-dropup-menu="engine"]')) setEngineMenuOpen(false);
     };
     document.addEventListener('pointerdown', handleOutside);
     return () => document.removeEventListener('pointerdown', handleOutside);
-  }, [ratioMenuOpen, resMenuOpen, modeMenuOpen]);
+  }, [ratioMenuOpen, resMenuOpen, modeMenuOpen, engineMenuOpen]);
   const [openingStoryId, setOpeningStoryId] = useState('');
   const [deletingStoryId, setDeletingStoryId] = useState('');
   const [storageUserId, setStorageUserId] = useState(null);
@@ -218,20 +228,44 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const lastFailedProjectRef = useRef('');
   const embedded = layoutMode === 'template-studio';
   const allWorkspaceAssets = useMemo(() => (Array.isArray(workspace.assets) ? workspace.assets : []), [workspace.assets]);
-  const assets = workspace.activeStoryId
-    ? allWorkspaceAssets.filter((asset) => asset.storyId === workspace.activeStoryId)
-    : allWorkspaceAssets;
+  const assets = useMemo(() => {
+    const base = workspace.activeStoryId
+      ? allWorkspaceAssets.filter((asset) => !asset.storyId || asset.storyId === workspace.activeStoryId)
+      : allWorkspaceAssets;
+    const recoveredForStory = workspace.activeStoryId
+      ? persistedAssets.filter((asset) => asset.storyId === workspace.activeStoryId)
+      : persistedAssets;
+    if (!recoveredForStory.length) return base;
+    const seen = new Set(base.map((a) => a?.url).filter(Boolean));
+    const extras = recoveredForStory.filter((a) => a?.url && !seen.has(a.url) && seen.add(a.url));
+    return extras.length ? [...base, ...extras] : base;
+  }, [allWorkspaceAssets, persistedAssets, workspace.activeStoryId]);
   const galleryAssets = useMemo(() => {
     const merged = [...allWorkspaceAssets, ...persistedAssets];
     const seen = new Set();
     return merged.filter((asset) => asset?.url && !seen.has(asset.url) && seen.add(asset.url));
   }, [allWorkspaceAssets, persistedAssets]);
   const visibleAssets = useMemo(() => filter === 'All assets' ? galleryAssets : galleryAssets.filter((asset) => asset.kind === filter), [galleryAssets, filter]);
-  const beats = Array.isArray(workspace.beats) ? workspace.beats : [];
-  const characters = Array.isArray(workspace.characters) ? workspace.characters : [];
+  const beats = useMemo(() => (Array.isArray(workspace.beats) ? workspace.beats : []), [workspace.beats]);
+  const characters = useMemo(() => (Array.isArray(workspace.characters) ? workspace.characters : []), [workspace.characters]);
   const continuityLocked = workspace.continuityLocked !== false;
   const busy = ['planning', 'beats', 'character', 'keyframes', 'motion', 'voice'].includes(workspace.status);
-  const activePreviewItem = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images');
+  const selectedVersionAsset = useMemo(() => {
+    const vers = Array.isArray(workspace.videoVersions) ? workspace.videoVersions : [];
+    if (!vers.length || !workspace.activeVideoVersion) return null;
+    const matched = vers.find((v) => v.version === workspace.activeVideoVersion || v.id === workspace.activeVideoVersion);
+    if (!matched?.url) return null;
+    return {
+      id: matched.id || `video-v${matched.version}`,
+      kind: 'Videos',
+      url: matched.url,
+      title: matched.title || workspace.topic || `Video v${matched.version}`,
+      duration: matched.durationSec || workspace.totalDuration || 10,
+      badge: `FINAL CUT · v${matched.version}`,
+      finalCut: true,
+    };
+  }, [workspace.videoVersions, workspace.activeVideoVersion, workspace.topic, workspace.totalDuration]);
+  const activePreviewItem = selected || selectedVersionAsset || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images');
 
   useEffect(() => {
     if (!isPreviewPlaying) return undefined;
@@ -424,16 +458,24 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       if (restored?.activeStoryId) localStorage.setItem(storageKey, JSON.stringify(restored));
       else localStorage.removeItem(storageKey);
       setWorkspace(restored || {});
-      if (restored && restored.templateId !== undefined) {
+      if (restored && restored.templateId !== undefined && restored.topic) {
         setSelectedTemplate(normalizeTemplateId(restored.templateId));
       } else {
-        const storedTpl = localStorage.getItem(TEMPLATE_SELECTION_KEY);
-        setSelectedTemplate(storedTpl !== null ? normalizeTemplateId(storedTpl) : null);
+        setSelectedTemplate(null);
+      }
+      if (restored?.videoEngine) {
+        const nextEng = normalizeVideoEngine(restored.videoEngine);
+        setVideoEngineState(nextEng);
+        localStorage.setItem(VIDEO_ENGINE_KEY, nextEng);
       }
       if (restored?.totalDuration) setDuration(`${restored.totalDuration} sec`);
-      if (restored?.resolution) setVideoResolution(restored.resolution);
+      if (restored?.resolution) {
+        const safeRes = isMagi2Engine(restored?.videoEngine || localStorage.getItem(VIDEO_ENGINE_KEY)) && restored.resolution === '360p' ? '720p' : restored.resolution;
+        setVideoResolution(safeRes);
+      }
       if (restored?.aspectRatio) setVideoAspectRatio(restored.aspectRatio);
       if (restored?.voice) setZ3dVoice(restored.voice);
+      setVoiceMode('native');
       setZ3dVoiceEnabled(restored?.voiceEnabled !== false);
       if (restored?.soundEffectsEnabled !== undefined) setSoundEffectsEnabled(restored.soundEffectsEnabled !== false);
       setR2SyncStatus(remote ? 'saved' : 'idle');
@@ -444,7 +486,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     });
     void supabase.auth.getSession().then(({ data: { session } = {} }) => restoreUserWorkspace(session));
     return () => { disposed = true; subscription?.unsubscribe(); };
-  }, []);
+  }, [setVoiceMode]);
 
   const uploadReferenceImage = async (file, options = {}) => {
     const fileType = String(file?.type || '').toLowerCase();
@@ -649,6 +691,24 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     }
   }, [updateWorkspace]);
 
+  const changeVideoEngine = useCallback((nextEngine) => {
+    const normalized = normalizeVideoEngine(nextEngine);
+    setVideoEngineState(normalized);
+    localStorage.setItem(VIDEO_ENGINE_KEY, normalized);
+    const patch = { videoEngine: normalized };
+    if (isMagi2Engine(normalized)) {
+      if (activePopover === 'voice') setActivePopover(null);
+      setVideoResolution((prev) => {
+        if (prev === '360p') {
+          patch.resolution = '720p';
+          return '720p';
+        }
+        return prev;
+      });
+    }
+    updateWorkspace(patch);
+  }, [activePopover, updateWorkspace]);
+
   const chooseTemplate = (templateId) => {
     const normalized = normalizeTemplateId(templateId);
     setSelectedTemplate(normalized);
@@ -714,8 +774,29 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.taskId) throw new Error(data.error || 'Could not apply the storyboard cuts.');
       const result = await waitForExport(data.taskId, (message) => updateWorkspace({ stageMessage: message }));
-      const finalAsset = { id: `${Date.now()}-final-cut`, storyId: current.activeStoryId, kind: 'Videos', title: `${totalDuration.toFixed(1)}s - ${current.topic || 'Edited story'}`, url: result.url, prompt: current.script || current.storyArc, badge: 'FINAL CUT · OMNI AUDIO', duration: totalDuration, nativeAudio: true };
-      updateWorkspace({ status: 'complete', stageMessage: 'Storyboard cuts applied. Final video is ready.', assets: [finalAsset, ...readWorkspace().assets.filter((asset) => asset.id !== finalAsset.id)] });
+      const finalAsset = { id: `${Date.now()}-final-cut`, storyId: current.activeStoryId, kind: 'Videos', title: `${totalDuration.toFixed(1)}s - ${current.topic || 'Edited story'}`, url: result.url, prompt: current.script || current.storyArc, badge: 'FINAL CUT · OMNI AUDIO', duration: totalDuration, nativeAudio: true, finalCut: true };
+      const prevVers = Array.isArray(readWorkspace().videoVersions) ? readWorkspace().videoVersions : [];
+      const nextVerNum = (prevVers[prevVers.length - 1]?.version || 0) + 1;
+      const newVidVer = { id: finalAsset.id, version: nextVerNum, url: result.url, durationSec: Math.round(totalDuration), title: finalAsset.title, beatVersionIds: [], createdAt: new Date().toISOString() };
+      const prevMsgs = Array.isArray(readWorkspace().messages) ? readWorkspace().messages : [];
+      updateWorkspace({
+        status: 'complete',
+        stageMessage: 'Storyboard cuts applied. Final video is ready.',
+        assets: [finalAsset, ...readWorkspace().assets.filter((asset) => asset.id !== finalAsset.id)],
+        videoVersions: [...prevVers, newVidVer],
+        activeVideoVersion: nextVerNum,
+        messages: [
+          ...prevMsgs,
+          {
+            id: `msg-recut-${Date.now()}`,
+            role: 'assistant',
+            text: '',
+            createdAt: new Date().toISOString(),
+            attachments: [],
+            cards: [{ id: `card-vid-${Date.now()}`, type: 'video_ready', version: nextVerNum, durationSec: Math.round(totalDuration), url: result.url, stage: 'video' }],
+          },
+        ],
+      });
       setSelected(finalAsset);
       refreshPersistentAssets();
       setBoardTab('Scenes');
@@ -728,7 +809,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     }
   };
 
-  const persistProjectSnapshot = async (source) => {
+  const persistProjectSnapshot = useCallback(async (source) => {
     if (!source?.activeStoryId) return;
     const checkpoint = buildPipelineCProjectCheckpoint(source);
     const serialized = JSON.stringify(checkpoint);
@@ -763,7 +844,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     });
     projectSaveQueueRef.current = saveTask;
     await saveTask;
-  };
+  }, [storageUserId]);
 
   const stopProduction = useCallback(() => {
     stopRequestedRef.current = true;
@@ -811,8 +892,8 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         const nextWorkspace = {
           activeStoryId: freshStoryId,
           topic: '',
-          templateId: selectedTemplate,
-          templateName: TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',
+          templateId: null,
+          templateName: 'No Template',
           status: 'idle',
           stageMessage: 'Ready when you are',
           error: '',
@@ -833,6 +914,13 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
           sceneEdits: {},
           manualDraft: null,
           pendingProduction: null,
+          messages: [],
+          beatVersions: {},
+          videoVersions: [],
+          activeVideoVersion: null,
+          queuedEdits: [],
+          audioRoleOverride: null,
+          versionBranchParent: null,
           history: [],
           assets: remainingAssets,
           reusableCharacters: latest.reusableCharacters || [],
@@ -842,6 +930,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         lastSavedProjectRef.current = '';
         lastFailedProjectRef.current = '';
         setWorkspace(nextWorkspace);
+        setSelectedTemplate(null);
         setSelected(null);
         setBoardTab('Workflow');
         setManualScriptOpen(false);
@@ -872,8 +961,8 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       const nextWorkspace = {
         activeStoryId: nextStoryId,
         topic: '',
-        templateId: selectedTemplate,
-        templateName: TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',
+        templateId: null,
+        templateName: 'No Template',
         status: 'idle',
         plan: null,
         storyArc: '',
@@ -890,6 +979,13 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         sceneEdits: {},
         manualDraft: null,
         pendingProduction: null,
+        messages: [],
+        beatVersions: {},
+        videoVersions: [],
+        activeVideoVersion: null,
+        queuedEdits: [],
+        audioRoleOverride: null,
+        versionBranchParent: null,
         history: [],
         assets: current.assets || [],
         reusableCharacters: current.reusableCharacters || [],
@@ -897,6 +993,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       };
       localStorage.setItem(getActiveWorkspaceStorageKey(), JSON.stringify(nextWorkspace));
       setWorkspace(nextWorkspace);
+      setSelectedTemplate(null);
       await persistProjectSnapshot(nextWorkspace);
       await refreshSavedStories();
       setSelected(null);
@@ -938,9 +1035,20 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       const restoredTpl = restored.templateId !== undefined ? normalizeTemplateId(restored.templateId) : null;
       setSelectedTemplate(restoredTpl);
       localStorage.setItem(TEMPLATE_SELECTION_KEY, restoredTpl === null ? 'none' : restoredTpl);
+      if (restored.videoEngine) {
+        const nextEng = normalizeVideoEngine(restored.videoEngine);
+        setVideoEngineState(nextEng);
+        localStorage.setItem(VIDEO_ENGINE_KEY, nextEng);
+      }
+      if (restored.resolution) {
+        const safeRes = isMagi2Engine(restored.videoEngine || videoEngine) && restored.resolution === '360p' ? '720p' : restored.resolution;
+        setVideoResolution(safeRes);
+      }
+      if (restored.aspectRatio) setVideoAspectRatio(restored.aspectRatio);
       if (restored.totalDuration) setDuration(`${restored.totalDuration} sec`);
       if (restored.voice) setZ3dVoice(restored.voice);
-      setZ3dVoiceEnabled(restored.voiceEnabled === true);
+      if (restored.voiceMode === 'tts' || restored.voiceMode === 'native') setVoiceMode(restored.voiceMode);
+      setZ3dVoiceEnabled(restored.voiceEnabled !== false);
       if (restored.soundEffectsEnabled !== undefined) setSoundEffectsEnabled(restored.soundEffectsEnabled !== false);
       setR2SyncStatus('saved');
       setR2SyncError('');
@@ -998,19 +1106,21 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       for (const file of files) {
         const isAudio = file.type.startsWith('audio/');
         const current = readWorkspace();
+        const ensuredStoryId = current.activeStoryId || `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const referenceType = isAudio ? undefined : referenceOptions.referenceType || 'character';
         const referenceTarget = referenceOptions.referenceTarget || 'auto';
-        const url = await uploadReferenceImage(file, { ...referenceOptions, storyId: current.activeStoryId, referenceType, referenceTarget, assetRole: isAudio ? 'voice-reference' : 'reference-upload' });
+        const url = await uploadReferenceImage(file, { ...referenceOptions, storyId: ensuredStoryId, referenceType, referenceTarget, assetRole: isAudio ? 'voice-reference' : 'reference-upload' });
         const filteredAssets = !isAudio && referenceTarget !== 'auto'
-          ? (current.assets || []).filter((a) => !(a.storyId === current.activeStoryId && a.badge === 'UPLOADED' && a.referenceType === referenceType && String(a.referenceTarget) === String(referenceTarget)))
+          ? (current.assets || []).filter((a) => !(a.storyId === ensuredStoryId && a.badge === 'UPLOADED' && a.referenceType === referenceType && String(a.referenceTarget) === String(referenceTarget)))
           : (current.assets || []);
         const next = {
           ...current,
+          activeStoryId: ensuredStoryId,
           clientUpdatedAt: Date.now(),
           assets: [
             {
               id: `${Date.now()}-${Math.random()}`,
-              storyId: current.activeStoryId || null,
+              storyId: ensuredStoryId,
               kind: isAudio ? 'Audio' : 'Images',
               title: referenceOptions.assetTitle || file.name,
               url,
@@ -1347,10 +1457,48 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         triggerDirectFileDownload(buildProxyDownloadUrl(resolvedUrl, filename), filename);
         setDownloadFeedback('Download started — check your Downloads / Files.');
       }
+      if (mediaKind === 'video' && /^https:\/\//i.test(resolvedUrl)) {
+        const curMsgs = Array.isArray(readWorkspace().messages) ? readWorkspace().messages : [];
+        updateWorkspace({
+          messages: [
+            ...curMsgs,
+            {
+              id: `msg-export-${Date.now()}`,
+              role: 'assistant',
+              text: '',
+              createdAt: new Date().toISOString(),
+              attachments: [],
+              cards: [{ id: `card-exp-${Date.now()}`, type: 'exported', url: resolvedUrl, filename, stage: 'video' }],
+            },
+          ],
+        });
+      }
     } finally {
       setIsDownloading(false);
     }
   };
+
+  const activeStudioMode = agentMode ? 'agent' : autoMode ? 'auto' : 'manual';
+  const studioProject = useStudioProject({
+    workspace,
+    updateWorkspace,
+    readWorkspace,
+    assets,
+    beats,
+    characters,
+    selectedTemplate,
+    studioMode: activeStudioMode,
+    videoEngine,
+    videoResolution,
+    videoAspectRatio,
+    duration,
+    z3dVoice,
+    z3dVoiceEnabled,
+    voiceMode,
+    soundEffectsEnabled,
+    busy,
+    recreatingBeatId,
+  });
 
   const productionCtxRef = useRef({});
   const productionActionsRef = useRef(null);
@@ -1386,8 +1534,71 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     generateManualVideo,
   } = productionActionsRef.current;
 
+  const branchStoryForSettingsChange = useCallback(async ({
+    templateId: nextTemplateId,
+    aspectRatio: nextAspectRatio,
+    studioMode: nextMode,
+    reasonLabel = 'Settings changed',
+  } = {}) => {
+    const current = readWorkspace();
+    if (current.activeStoryId) {
+      try {
+        await persistProjectSnapshot(current);
+      } catch (err) {
+        console.warn('[StudioProject] Could not snapshot parent branch before settings fork:', err?.message);
+      }
+    }
+    const branchId = `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const resolvedTemplate = nextTemplateId !== undefined ? normalizeTemplateId(nextTemplateId) : selectedTemplate;
+    const resolvedRatio = nextAspectRatio || videoAspectRatio;
+    const resolvedMode = nextMode || activeStudioMode;
+    const tplObj = TEMPLATES.find((t) => t.id === resolvedTemplate) || TEMPLATES[0];
+    const branchTitle = current.topic ? `${current.topic} (Branch)` : '';
+    const branchWorkspace = {
+      ...current,
+      activeStoryId: branchId,
+      versionBranchParent: current.activeStoryId || null,
+      topic: branchTitle,
+      templateId: resolvedTemplate,
+      templateName: tplObj?.name || 'No Template',
+      studioMode: resolvedMode,
+      agentMode: resolvedMode === 'agent',
+      aspectRatio: resolvedRatio,
+      status: 'draft',
+      pipelineStage: 'planning',
+      stageMessage: `${reasonLabel} — started new branch keeping your previous version intact.`,
+      beatVersions: {},
+      videoVersions: [],
+      activeVideoVersion: null,
+      queuedEdits: [],
+      assets: [],
+      messages: [
+        {
+          id: `branch-msg-${Date.now()}`,
+          role: 'assistant',
+          text: `${reasonLabel}. Branched from "${current.topic || 'previous chat'}" so your existing shots remain saved.`,
+          createdAt: new Date().toISOString(),
+          attachments: [],
+          cards: [],
+        },
+      ],
+      clientUpdatedAt: Date.now(),
+    };
+    localStorage.setItem(getActiveWorkspaceStorageKey(), JSON.stringify(branchWorkspace));
+    lastSavedProjectRef.current = '';
+    lastFailedProjectRef.current = '';
+    setWorkspace(branchWorkspace);
+    if (nextTemplateId !== undefined) chooseTemplate(resolvedTemplate);
+    if (nextAspectRatio) setVideoAspectRatio(resolvedRatio);
+    if (nextMode === 'agent') changeAgentMode(true);
+    else if (nextMode === 'auto') changeAutoMode(true);
+    else if (nextMode === 'manual') changeAutoMode(false);
+    void refreshSavedStories();
+    return branchId;
+  }, [selectedTemplate, videoAspectRatio, activeStudioMode, changeAgentMode, changeAutoMode, refreshSavedStories, persistProjectSnapshot]);
+
   productionCtxRef.current = {
-    workspace, selectedTemplate, autoMode, agentMode, duration, setDuration, videoResolution, videoAspectRatio, manualImportMode, setManualImportMode, manualScriptText, manualScriptFileName, storyboardImageFile, storyboardImageName, clearStoryboardImage, z3dVoice, z3dVoiceEnabled, voiceMode, setVoiceMode, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+    workspace, selectedTemplate, autoMode, agentMode, videoEngine, changeVideoEngine, duration, setDuration, videoResolution, videoAspectRatio, manualImportMode, setManualImportMode, manualScriptText, manualScriptFileName, storyboardImageFile, storyboardImageName, clearStoryboardImage, z3dVoice, z3dVoiceEnabled, voiceMode, setVoiceMode, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, z3dVoiceoverDuration, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab, studioProject,
   };
   runProductionRef.current = runProduction;
 
@@ -1403,11 +1614,11 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const manualVisualChange = Boolean(manualDraft?.visualNotes?.trim());
   const manualNeedsReferenceRefresh = Boolean(manualDraft && (workspace.assets || []).some((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === manualDraft.storyId) && !(manualDraft.referenceUrls || []).includes(asset.url)));
   const manualAction = manualDraft?.stage === 'references_ready' && !manualScriptChanged && !manualVisualChange && !manualNeedsReferenceRefresh ? generateManualVideo : prepareManualReferences;
-  const manualActionLabel = manualDraft?.stage !== 'references_ready' ? (manualDraft?.inputType === 'verbatim_script' ? 'Create cast & location sheets' : 'Create character sheets') : manualScriptChanged || manualVisualChange || manualNeedsReferenceRefresh ? 'Rebuild character sheets' : 'Generate video';
+  const manualActionLabel = manualDraft?.stage !== 'references_ready' ? 'Generate scene keyframes' : manualScriptChanged || manualVisualChange || manualNeedsReferenceRefresh ? 'Rebuild scene keyframes' : 'Generate video';
   const manualUploadedReferences = manualDraft ? (workspace.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === manualDraft.storyId)) : [];
 
   return {
-    shorts, workspace, setWorkspace, selectedTemplate, autoMode, agentMode, filter, setFilter, selected, setSelected,
+    shorts, workspace, setWorkspace, selectedTemplate, autoMode, agentMode, videoEngine, changeVideoEngine, filter, setFilter, selected, setSelected,
     duration, setDuration, videoResolution, setVideoResolution, videoAspectRatio, setVideoAspectRatio,
     prompt, setPrompt, z3dInput, setZ3dInput, manualScriptOpen, setManualScriptOpen, manualImportMode, setManualImportMode,
     manualScriptText, setManualScriptText, manualScriptFileName, setManualScriptFileName,
@@ -1422,7 +1633,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     previewMuted, setPreviewMuted, showCCStudio, setShowCCStudio,
     savedStories, savedStoriesLoading, savedStoriesError, savedStoriesMenuOpen, setSavedStoriesMenuOpen,
     templateMenuOpen, setTemplateMenuOpen, ratioMenuOpen, setRatioMenuOpen, resMenuOpen, setResMenuOpen,
-    modeMenuOpen, setModeMenuOpen,
+    modeMenuOpen, setModeMenuOpen, engineMenuOpen, setEngineMenuOpen,
     mobileHistoryOpen, setMobileHistoryOpen, templateMenuRef, chatTextareaRef, manualScriptTextareaRef,
     startingNewStory, mobileScriptViewport, openingStoryId, deletingStoryId, r2SyncStatus, r2SyncError,
     recreatingCharacterId, recreatingLocationId, isUploadingReference, busyRef, previewVideoRef, audioFileInputRef,
@@ -1438,6 +1649,6 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     updateManualDraftBeat, applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft, prepareManualReferences, generateManualVideo,
     manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualVisualChange, manualNeedsReferenceRefresh,
     manualAction, manualActionLabel, manualUploadedReferences, mobileAiTab, setMobileAiTab, handleMobileDownload, isDownloading,
-    downloadFeedback, hasReadyBurnedShare, hasBurnableCC,
+    downloadFeedback, hasReadyBurnedShare, hasBurnableCC, studioProject, activeStudioMode, branchStoryForSettingsChange,
   };
 }

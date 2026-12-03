@@ -91,12 +91,16 @@ export function createReelsLibraryRouter(ctx) {
           return next;
         })
       );
+      const deletedIdSet = new Set(
+        Array.isArray(req.body?.deletedIds) ? req.body.deletedIds.map((x) => String(x || '').trim()).filter(Boolean) : []
+      );
       const existing = await readUserReels(userId);
       const mergedMap = new Map();
       for (const r of existing) {
-        if (r?.id) mergedMap.set(r.id, r);
+        if (r?.id && !deletedIdSet.has(String(r.id))) mergedMap.set(r.id, r);
       }
       for (const r of incoming) {
+        if (deletedIdSet.has(String(r.id))) continue;
         const prev = mergedMap.get(r.id);
         const mergedVoiceTracks = Array.isArray(r.voiceTracks) && r.voiceTracks.length > 0
           ? r.voiceTracks.map((vt, idx) => {

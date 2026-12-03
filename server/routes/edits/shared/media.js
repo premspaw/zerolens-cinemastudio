@@ -41,7 +41,7 @@ export function resolvePythonBin() {
 
 // (GEMINI_TTS_VOICE_PROFILES and EDGE_VOICE_MAP are imported from ./voiceProfiles.js above)
 
-function pcmToWavBuffer(pcmBuffer, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
+export function pcmToWavBuffer(pcmBuffer, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
   const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
   const blockAlign = (numChannels * bitsPerSample) / 8;
   const dataSize = pcmBuffer.length;
@@ -349,9 +349,55 @@ export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], tr
   const desiredMinBeats = totalDur < 4.5 ? 1 : Math.max(2, Math.min(20, Math.round(totalDur / 2.75)));
   const longestSeg = cleanSegs.reduce((m, s) => Math.max(m, s.end - s.start), 0);
 
+  // Helper: guarantee no single segment ever holds on 1 visual frame for > 4.4s (e.g. sparse ASR, pauses, or music tails)
+  const capSegmentDurations = (segList) => {
+    if (!Array.isArray(segList) || segList.length === 0 || totalDur < 5.0) return segList;
+    const capped = [];
+    for (let idx = 0; idx < segList.length; idx++) {
+      const s = segList[idx];
+      const start = Math.max(0, Number(s.start) || 0);
+      const isLastSeg = idx === segList.length - 1;
+      const end = isLastSeg && totalDur - (Number(s.end) || 0) > 3.8
+        ? totalDur
+        : Math.min(totalDur, Math.max(start + 0.25, Number(s.end) || start + 0.25));
+      const dur = end - start;
+      if (dur <= 4.4 || capped.length >= 19) {
+        capped.push({ ...s, start: +start.toFixed(3), end: +end.toFixed(3) });
+        continue;
+      }
+      const parts = Math.min(Math.max(2, Math.ceil(dur / 3.1)), Math.max(2, 20 - capped.length));
+      const sWords = Array.isArray(s.words) && s.words.length > 0 ? s.words : null;
+      const toks = String(s.text || '').split(/\s+/).filter(Boolean);
+      for (let k = 0; k < parts; k++) {
+        const subStart = +(start + (k / parts) * dur).toFixed(3);
+        const subEnd = +(start + ((k + 1) / parts) * dur).toFixed(3);
+        if (sWords) {
+          const inWin = sWords.filter((w) => {
+            const mid = (w.start + w.end) / 2;
+            return k === parts - 1 ? mid >= subStart && mid <= subEnd + 0.05 : mid >= subStart && mid < subEnd;
+          });
+          const fallbackTok = toks.length
+            ? toks.slice(Math.floor((k / parts) * toks.length), Math.ceil(((k + 1) / parts) * toks.length)).join(' ')
+            : s.text;
+          capped.push({
+            start: subStart,
+            end: subEnd,
+            text: (inWin.map((w) => w.word).join(' ').trim() || fallbackTok || s.text || '').trim(),
+            words: inWin,
+          });
+        } else {
+          const perTok = Math.max(1, Math.ceil(toks.length / parts));
+          const sliceText = toks.slice(k * perTok, (k + 1) * perTok).join(' ').trim() || s.text;
+          capped.push({ start: subStart, end: subEnd, text: sliceText });
+        }
+      }
+    }
+    return capped;
+  };
+
   // If ASR already produced enough crisp phrase segments with no overly long holds, keep them
   if (cleanSegs.length >= desiredMinBeats && longestSeg <= 4.0) {
-    return cleanSegs;
+    return capSegmentDurations(cleanSegs);
   }
 
   // Build crisp phrase-level segments directly from word timestamps (handles continuous 1-utterance Deepgram audio!)
@@ -379,7 +425,8 @@ export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], tr
         bucket.length >= 2 &&
         ((curDur >= targetDur * 0.58 && (endsPunct || pauseGap >= 0.2)) ||
           (curDur >= targetDur * 0.78 && (endsComma || pauseGap >= 0.12)) ||
-          curDur >= targetDur * 1.05);
+          curDur >= targetDur * 1.05 ||
+          pauseGap >= 1.8);
 
       if (shouldCut) {
         built.push({
@@ -399,7 +446,7 @@ export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], tr
         words: bucket.map((x) => ({ word: x.word, start: x.start, end: x.end })),
       });
     }
-    if (built.length >= 2) return built;
+    if (built.length >= 2) return capSegmentDurations(built);
   }
 
   // If ASR returned a few coarse segments (e.g. 2-3 long segments across 44s) without word timestamps,
@@ -409,8 +456,8 @@ export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], tr
     for (const seg of cleanSegs) {
       const segDur = Math.max(0.4, seg.end - seg.start);
       const segTokens = seg.text.split(/\s+/).filter(Boolean);
-      const subCount = segDur > 4.0 && segTokens.length >= 4
-        ? Math.min(Math.max(2, Math.round(segDur / 2.8)), Math.max(2, Math.floor(segTokens.length / 2)))
+      const subCount = segDur > 4.0 && segTokens.length >= 2
+        ? Math.min(Math.max(2, Math.round(segDur / 2.8)), Math.max(2, segTokens.length))
         : 1;
       if (subCount <= 1) {
         subdivided.push(seg);
@@ -427,8 +474,8 @@ export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], tr
         }
       }
     }
-    if (subdivided.length >= Math.min(desiredMinBeats, 4)) {
-      return subdivided;
+    if (subdivided.length >= Math.min(desiredMinBeats, 3)) {
+      return capSegmentDurations(subdivided);
     }
   }
 
@@ -449,11 +496,11 @@ export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], tr
           text: slice.join(' '),
         });
       }
-      if (out.length >= 2) return out;
+      if (out.length >= 2) return capSegmentDurations(out);
     }
   }
 
-  return cleanSegs;
+  return capSegmentDurations(cleanSegs);
 }
 
 export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType = 'audio/mpeg', durationSec = 15, nova3Only = false }) {
@@ -461,7 +508,9 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
     return { transcript: '', words: [], segments: [], englishSummary: '' };
   }
 
-  // 1. PRIMARY: Deepgram Nova-3 (fast, word-accurate ASR)
+  let sparseFallbackCandidate = null;
+
+  // 1. PRIMARY: Deepgram Nova-3 (fast, word-accurate ASR — use `language=multi` for Hinglish/multilingual code-switching!)
   const deepgramKey = (process.env.DEEPGRAM_API_KEY || '').trim();
   if (nova3Only && !deepgramKey) {
     throw new Error('DEEPGRAM_API_KEY is not configured; Deepgram Nova-3 is required for this transcription.');
@@ -477,6 +526,8 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
       });
       if (process.env.DEEPGRAM_LANGUAGE) {
         qs.set('language', process.env.DEEPGRAM_LANGUAGE);
+      } else if (/^nova-[23]/i.test(model)) {
+        qs.set('language', 'multi');
       } else {
         qs.set('detect_language', 'true');
       }
@@ -519,7 +570,7 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
       if (transcript && words.length > 0) {
         const effectiveDur = Number(dgJson?.metadata?.duration) || durationSec || (words[words.length - 1]?.end || 15);
         const multiSegments = ensureMultiBeatAudioSegments(segments, words, transcript, effectiveDur);
-        return {
+        const dgCandidate = {
           transcript,
           englishSummary: '',
           words,
@@ -527,6 +578,26 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
           language: ch?.detected_language || detectTextLanguage(transcript),
           timingSource: 'deepgram-nova-3',
         };
+        const rawWordConfidences = (Array.isArray(alt.words) ? alt.words : [])
+          .map((w) => Number(w?.confidence))
+          .filter((c) => Number.isFinite(c) && c > 0);
+        const avgConfidence = rawWordConfidences.length > 0
+          ? rawWordConfidences.reduce((a, b) => a + b, 0) / rawWordConfidences.length
+          : Number(alt?.confidence) || 1;
+        const lastWordEnd = words[words.length - 1]?.end || 0;
+        const isLowConfidenceRegional = !nova3Only && avgConfidence < 0.72;
+        const isSuspiciouslySparse =
+          !nova3Only &&
+          effectiveDur >= 8 &&
+          (words.length < Math.max(5, Math.floor(effectiveDur * 0.45)) ||
+            effectiveDur - lastWordEnd > Math.max(8.5, effectiveDur * 0.42));
+        if (!isSuspiciouslySparse && !isLowConfidenceRegional) {
+          return dgCandidate;
+        }
+        console.warn(
+          `[transcribeAudioBuffer Deepgram Nova-3] ${isLowConfidenceRegional ? `Low confidence (${avgConfidence.toFixed(2)} — likely Kannada/Telugu/Tamil/Malayalam/regional language)` : `Sparse transcript (${words.length} words across ${effectiveDur.toFixed(1)}s)`} — checking Gemini Transcribe / Whisper for full Indian & regional speech...`
+        );
+        sparseFallbackCandidate = { ...dgCandidate, _lowConfidence: isLowConfidenceRegional };
       }
     } catch (dgErr) {
       if (nova3Only) {
@@ -586,7 +657,7 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
       if (transcript && words.length > 0) {
         const effectiveDur = Number(wJson?.duration) || durationSec || (words[words.length - 1]?.end || 15);
         const multiSegments = ensureMultiBeatAudioSegments(segments, words, transcript, effectiveDur);
-        return {
+        const whisperCandidate = {
           transcript,
           englishSummary: '',
           words,
@@ -594,27 +665,37 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
           language: wJson?.language || detectTextLanguage(transcript),
           timingSource: 'openai-whisper',
         };
+        if (!sparseFallbackCandidate || whisperCandidate.words.length >= sparseFallbackCandidate.words.length) {
+          const lastWEnd = words[words.length - 1]?.end || 0;
+          const stillSparse =
+            effectiveDur >= 8 &&
+            (words.length < Math.max(5, Math.floor(effectiveDur * 0.45)) ||
+              effectiveDur - lastWEnd > Math.max(8.5, effectiveDur * 0.42));
+          if (!stillSparse) return whisperCandidate;
+          sparseFallbackCandidate = whisperCandidate;
+        }
       }
     } catch (wErr) {
       console.warn('[transcribeAudioBuffer OpenAI Whisper] fallback to Gemini:', wErr?.message);
     }
   }
 
-  // 3. FALLBACK 2: Gemini Transcribe
+  // 2. PRIMARY REGIONAL / MULTILINGUAL FALLBACK: Gemini 3.5 Transcribe + Gemini 4 Hydrogen
+  // Excels at Kannada, Telugu, Tamil, Malayalam, Marathi, Gujarati, Bengali, Punjabi, Urdu, Hindi & Kanglish/Tenglish/Tanglish/Hinglish!
   try {
     const base64Audio = audioBuffer.toString('base64');
     const res = await callGeminiModel({
       deps,
-      userPrompt: `You are a precision multilingual speech-to-text transcriber. Understand ANY spoken language or mixed/code-switched speech (English, Hindi, Tamil, Telugu, Kannada, Malayalam, Spanish, Arabic, etc.). Listen carefully to the exact audio timing (including silences, SFX, and pauses before/between speech). Transcribe this ${durationSec}s audio file verbatim in its original language/script and return ONLY valid JSON (no markdown fences): { "transcript": "full spoken text", "englishSummary": "concise English meaning if non-English, else empty string", "segments": [{ "start": 0.4, "end": 1.6, "text": "short 1-4 word phrase" }], "words": [{ "word": "exact", "start": 0.4, "end": 0.7 }] }`,
+      userPrompt: `You are a precision Indian & global multilingual speech-to-text transcriber. Accurately transcribe ANY spoken language or mixed/code-switched speech including Kannada (ಕನ್ನಡ / Kanglish), Telugu (తెలుగు / Tenglish), Tamil (தமிழ் / Tanglish), Malayalam (മലയാളം), Hindi (हिन्दी / Hinglish), Marathi, Gujarati, Bengali, Punjabi, Urdu, English, Spanish, Arabic, etc. Listen carefully to exact audio timing (silences, SFX, pauses). Transcribe this ${durationSec}s audio verbatim in its natural spoken language/script and return ONLY valid JSON (no markdown fences): { "transcript": "full spoken text", "englishSummary": "concise English meaning if non-English, else empty string", "segments": [{ "start": 0.4, "end": 1.6, "text": "short 1-4 word phrase" }], "words": [{ "word": "exact", "start": 0.4, "end": 0.7 }] }`,
       inlineMedia: [{ mimeType: mimeType || 'audio/mpeg', data: base64Audio }],
-      jsonMode: false,
+      jsonMode: true,
       temperature: 0.1,
-      maxOutputTokens: 4096,
+      maxOutputTokens: 8192,
       preferredModels: [
-        process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-4-neon',
-        'gemini-3.8-flash',
+        process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-3.5-transcribe',
         'gemini-4-hydrogen',
-        'gemini-4-argon',
+        'gemini-4-carbon',
+        'gemini-4-neon',
       ],
       timeoutMs: 120000,
     });
@@ -643,23 +724,30 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
           ? segmentWords
           : buildEvenWordTimestamps(transcript, durationSec);
       const multiSegments = ensureMultiBeatAudioSegments(segments, bestWords, transcript, durationSec);
-      return {
+      const geminiCandidate = {
         transcript,
         englishSummary,
         words: bestWords,
         segments: multiSegments,
         language: detectTextLanguage(transcript),
         timingSource: rawWordsComplete
-          ? 'transcriber-words'
+          ? 'gemini-transcribe-words'
           : segmentWords.length
-            ? 'transcriber-segments'
+            ? 'gemini-transcribe-segments'
             : 'even-estimate',
       };
+      if (
+        !sparseFallbackCandidate ||
+        sparseFallbackCandidate._lowConfidence ||
+        geminiCandidate.words.length >= sparseFallbackCandidate.words.length
+      ) {
+        return geminiCandidate;
+      }
     }
   } catch (err) {
     console.warn('[transcribeAudioBuffer Gemini] fallback:', err?.message);
   }
-  return { transcript: '', words: [], segments: [], englishSummary: '' };
+  return sparseFallbackCandidate || { transcript: '', words: [], segments: [], englishSummary: '' };
 }
 
 /**

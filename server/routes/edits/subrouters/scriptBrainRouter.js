@@ -42,7 +42,7 @@ export function createScriptBrainRouter(ctx, trainingStore) {
         jsonMode: true,
         temperature: options.temperature ?? 0.75,
         maxOutputTokens: maxTokens,
-        preferredModels: [...new Set([process.env.SCRIPT_MODEL || primaryModel, primaryModel, 'gemini-4-neon', 'gemini-3.8-flash'].filter(Boolean))],
+        preferredModels: [...new Set([process.env.SCRIPT_MODEL || primaryModel, primaryModel, 'gemini-4-carbon', 'gemini-4-neon'].filter(Boolean))],
       });
       if (gemRes?.text) return gemRes.text;
     } catch (_) {}

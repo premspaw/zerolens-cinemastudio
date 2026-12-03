@@ -557,8 +557,8 @@ export default function createRouter(deps) {
                             }
                         }
 
-                        // 2. Fallback to Google AI Studio REST only if Vertex failed and a valid studio key is present
-                        if (!b64 && apiKey && apiKey !== 'VERTEX_AI_CLIENT') {
+                        // Vertex AI ONLY for Nano Banana inpainting (never spend AI Studio Prepay key on image models)
+                        if (false && !b64 && apiKey && apiKey !== 'VERTEX_AI_CLIENT') {
                             try {
                                 const studioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
                                 console.log(`[Inpaint] [AI Studio FALLBACK] Calling model ${activeModel} via API Key`);

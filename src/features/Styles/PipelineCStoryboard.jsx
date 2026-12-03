@@ -86,16 +86,12 @@ export default function PipelineCStoryboard({
   const locations = Array.isArray(workspace.plan?.locations) && workspace.plan.locations.length
     ? workspace.plan.locations
     : [{ locationId: 'location-1', name: 'Primary location', description: workspace.locationBible || 'Describe this location’s layout, materials, lighting, and defining landmarks.' }];
-  const usesKeyframes = currentTemplateId === 'collageBroll' || ((currentTemplateId === 'zack3d' || currentTemplateId === 'productAd')
-    && !workspace.agentMode
-    && workspace.plan?.inputClassification?.contentSource !== 'storyboard');
+  const usesKeyframes = currentTemplateId === 'collageBroll' || !workspace.agentMode;
   const activeStages = currentTemplateId === 'collageBroll'
     ? STAGES.filter(([key]) => key !== 'character')
-    : workspace.agentMode
-      ? STAGES.filter(([key]) => key !== 'character' && key !== 'keyframes')
-      : !usesKeyframes
-        ? STAGES.filter(([key]) => key !== 'keyframes')
-        : STAGES;
+    : !usesKeyframes
+      ? STAGES.filter(([key]) => key !== 'keyframes')
+      : STAGES;
   const stageKey = workspace.pipelineStage || workspace.status;
   const matchingStageIndex = activeStages.findIndex(([key]) => key === stageKey);
   const stageIndex = matchingStageIndex < 0 && busy ? 0 : matchingStageIndex;
@@ -137,7 +133,10 @@ export default function PipelineCStoryboard({
   const planShorts = Number(workspace.planCostBreakdown?.shortsDeducted || 0);
   const imageShorts = generatedImagesCount * 1;
   const resNorm = String(workspace.resolution || '720p').toLowerCase();
-  const videoRatePerSec = resNorm === '1080p' ? 13 : (resNorm === '360p' || resNorm === '320p') ? 2.7 : 8;
+  const isMagi = String(workspace.videoEngine || '').toLowerCase() === 'magi-2';
+  const videoRatePerSec = isMagi
+    ? (resNorm === '1080p' ? 18 : 6.5)
+    : (resNorm === '1080p' ? 13 : (resNorm === '360p' || resNorm === '320p') ? 2.7 : 8);
   const videoShorts = countedVideos.reduce(
     (sum, a) => sum + (Number(a.creditsCharged) > 0 ? Number(a.creditsCharged) : Math.ceil(videoRatePerSec * Math.max(0, Number(a.duration) || 0))),
     0
@@ -155,7 +154,7 @@ export default function PipelineCStoryboard({
             <h1 className="truncate text-xs sm:text-[13px] font-semibold tracking-tight text-white">AI Storyboard</h1>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <div className={"hidden xl:flex max-w-[200px] min-w-0 items-center gap-1.5 text-right text-[10.5px] leading-snug " + (busy ? "text-[#d2ff58]" : workspace.status === "error" ? "text-rose-200" : "text-white/45")}>
+            <div className={"hidden xl:flex max-w-[200px] min-w-0 items-center gap-1.5 text-right text-[12px] leading-snug " + (busy ? "text-[#d2ff58]" : workspace.status === "error" ? "text-rose-200" : "text-white/45")}>
               {busy && <Loader2 size={11} className="shrink-0 animate-spin" />}
               <span className="truncate">{workspace.status === "error" ? "Paused, see details below" : workspace.stageMessage || (workspace.topic ? "Story ready" : "Ready")}</span>
             </div>
@@ -185,15 +184,15 @@ export default function PipelineCStoryboard({
           </div>
         </div>
         {busy && workspace.stageMessage && (
-          <div className="mt-1.5 flex sm:hidden items-center gap-1.5 text-[10px] font-medium text-[#d2ff58]">
+          <div className="mt-1.5 flex sm:hidden items-center gap-1.5 text-[11px] font-medium text-[#d2ff58]">
             <Loader2 size={11} className="shrink-0 animate-spin" />
             <span className="truncate">{workspace.stageMessage}</span>
           </div>
         )}
-        {workspace.activeStoryId && showStorageNotice && <div role={storageSyncStatus === 'error' ? 'alert' : 'status'} aria-live="polite" className={"mt-1.5 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[10px] sm:text-[7px] " + (storageSyncStatus === 'error' ? 'border-rose-300/20 bg-rose-400/[.06] text-rose-100/75' : storageSyncStatus === 'saving' ? 'border-sky-300/15 bg-sky-300/[.04] text-sky-100/70' : 'border-emerald-300/15 bg-emerald-300/[.035] text-emerald-100/65')}><span>{storageSyncStatus === 'error' ? readableStorageError : storageSyncStatus === 'saving' ? 'Saving this story to your account...' : 'Saved to your account.'}</span>{storageSyncStatus === 'error' && <button type="button" onClick={onRetryStorageSync} className="shrink-0 rounded-md border border-rose-200/20 px-2 py-1 text-rose-100 hover:bg-rose-200/10">Retry save</button>}</div>}
+        {workspace.activeStoryId && showStorageNotice && <div role={storageSyncStatus === 'error' ? 'alert' : 'status'} aria-live="polite" className={"mt-1.5 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[12px] " + (storageSyncStatus === 'error' ? 'border-rose-300/20 bg-rose-400/[.06] text-rose-100/80' : storageSyncStatus === 'saving' ? 'border-sky-300/15 bg-sky-300/[.04] text-sky-100/75' : 'border-emerald-300/15 bg-emerald-300/[.035] text-emerald-100/70')}><span>{storageSyncStatus === 'error' ? readableStorageError : storageSyncStatus === 'saving' ? 'Saving this story to your account...' : 'Saved to your account.'}</span>{storageSyncStatus === 'error' && <button type="button" onClick={onRetryStorageSync} className="shrink-0 rounded-md border border-rose-200/20 px-2 py-1 text-rose-100 hover:bg-rose-200/10">Retry save</button>}</div>}
 
         {(workspace.status === 'error' || workspace.status === 'interrupted') && canResume && !busy && (
-          <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-500/[.08] px-3 py-2 text-[11px] sm:text-[8px]">
+          <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-500/[.08] px-3 py-2 text-[11px]">
             <div className="min-w-0 flex-1 text-rose-100/90">
               <span className="font-semibold text-rose-200">Stopped at {activeStages[Math.max(0, stageIndex)]?.[1] || 'current step'}:</span>{' '}
               <span>{errorMessage || 'Completed scenes and references are saved.'}</span>
@@ -201,7 +200,7 @@ export default function PipelineCStoryboard({
             <button
               type="button"
               onClick={onResume}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#d2ff58] px-3 py-1.5 text-[11px] sm:text-[8px] font-bold text-[#101113] shadow-[0_0_16px_rgba(210,255,88,.25)] transition hover:brightness-110 active:scale-95 cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#d2ff58] px-3 py-1.5 text-[11px] font-bold text-[#101113] shadow-[0_0_16px_rgba(210,255,88,.25)] transition hover:brightness-110 active:scale-95 cursor-pointer"
             >
               <Icon3DPlay className="w-3 h-3" />
               <span>Continue from here</span>
@@ -255,7 +254,7 @@ export default function PipelineCStoryboard({
                     {active && <span aria-hidden="true" className="pointer-events-none absolute -inset-[4px] sm:-inset-[5px] z-30 animate-spin rounded-full border-2 border-transparent border-t-[#d5ff40] border-r-[#38bdf8]" style={{ animationDuration: "2.2s" }} />}
                     {failed ? <AlertCircle size={13} /> : reached ? <Check size={13} strokeWidth={3} /> : <Icon className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${active ? "animate-pulse" : ""}`} />}
                   </span>
-                  <span className={"mt-1 max-w-full truncate text-[9px] leading-tight sm:text-[8px] transition-colors duration-300 " + labelStyle}>{label}</span>
+                  <span className={"mt-1 max-w-full truncate text-[11px] leading-tight transition-colors duration-300 " + labelStyle}>{label}</span>
                 </div>
               );
             })}
@@ -265,10 +264,10 @@ export default function PipelineCStoryboard({
 
       <nav aria-label="AI storyboard tabs" className="shrink-0 border-b border-white/[.08] px-2 py-1.5 sm:px-3 flex flex-col gap-1.5 md:flex-row md:items-center md:justify-between">
         <div className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
-          {TABS.map(([tab, Icon, activeCls]) => <button key={tab} type="button" onClick={() => setBoardTab(tab)} aria-pressed={boardTab === tab} className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] sm:text-[9px] font-medium transition cursor-pointer ${boardTab === tab ? activeCls : 'border-transparent text-white/45 hover:bg-white/[.05] hover:text-white/80'}`}><Icon className="w-3 h-3 shrink-0"/>{tab}{tab === 'Scenes' || tab === 'Cuts' ? <span className="text-[10px] sm:text-[8px] opacity-60">{beats.length}</span> : null}</button>)}
+          {TABS.map(([tab, Icon, activeCls]) => <button key={tab} type="button" onClick={() => setBoardTab(tab)} aria-pressed={boardTab === tab} className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition cursor-pointer ${boardTab === tab ? activeCls : 'border-transparent text-white/50 hover:bg-white/[.05] hover:text-white/85'}`}><Icon className="w-3.5 h-3.5 shrink-0"/>{tab}{tab === 'Scenes' || tab === 'Cuts' ? <span className="text-[11px] opacity-65">{beats.length}</span> : null}</button>)}
         </div>
         {(planTokens || generatedImagesCount > 0 || generatedVideoSeconds > 0) && (
-          <div className="flex shrink-0 items-center justify-between md:justify-end gap-2 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-[10px] sm:text-[8px] text-white/75">
+          <div className="flex shrink-0 items-center justify-between md:justify-end gap-2 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-[12px] text-white/80">
             <div className="flex items-center gap-2 min-w-0 truncate">
               {planTokens && (
                 <span className="hidden sm:inline">
@@ -277,15 +276,11 @@ export default function PipelineCStoryboard({
                   <strong className="text-white">{Number(planTokens.outputTokens || 0).toLocaleString()}</strong> out ={' '}
                   <strong className="text-[#d2ff58]">{Number(planTokens.totalTokens || 0).toLocaleString()}</strong>
                   {workspace.planCostBreakdown?.marginPct === 0 && (
-                    <span className="ml-1 text-white/55">({planShorts}⚡ · 0% margin)</span>
+                    <span className="ml-1 text-white/55">({planShorts}⚡)</span>
                   )}
                 </span>
               )}
-              {workspace.agentMode && generatedImagesCount === 0 ? (
-                <span>Keyframes: <strong className="text-white/75">Off</strong></span>
-              ) : (
-                <span>Images: <strong className="text-white">{generatedImagesCount}</strong></span>
-              )}
+              <span>Images: <strong className="text-white">{generatedImagesCount}</strong></span>
               <span>
                 · Video: <strong className="text-white">{generatedVideoSeconds}s</strong>
                 {videoShorts > 0 && <span className="ml-1 text-[#d2ff58]">({videoShorts}⚡)</span>}
@@ -298,47 +293,48 @@ export default function PipelineCStoryboard({
         )}
       </nav>
 
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5 sm:p-3">
-        {boardTab === 'Workflow' && <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-          <section className="hidden lg:block min-w-0 overflow-hidden rounded-xl border border-white/[.08] bg-white/[.025] p-2.5">
+      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5 sm:p-3.5">
+        {boardTab === 'Workflow' && <div className="grid gap-2.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+          <section className="hidden lg:block min-w-0 overflow-hidden rounded-xl border border-white/[.08] bg-white/[.025] p-3">
             <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-1.5 text-[9px] font-semibold shrink-0"><FolderOpen size={12} className="text-sky-300"/>Your stories</div>
-              {currentStoryIsSaved && <span className="truncate rounded-full border border-emerald-300/20 bg-emerald-500/10 px-2 py-0.5 text-[7px] text-emerald-200/80">Saved</span>}
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-white/90 shrink-0"><FolderOpen size={13} className="text-sky-300"/>Your stories</div>
+              {currentStoryIsSaved && <span className="truncate rounded-full border border-emerald-300/20 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-200/90">Saved</span>}
             </div>
-            <div className="custom-scrollbar mt-2 max-h-28 space-y-1 overflow-y-auto pr-0.5">
+            <div className="custom-scrollbar mt-2 max-h-36 space-y-1.5 overflow-y-auto pr-0.5">
               {savedStoriesLoading && !savedStories.length ? (
-                <div className="flex items-center gap-2 px-2 py-2.5 text-[8px] text-white/40"><Loader2 size={10} className="animate-spin"/>Loading your stories…</div>
+                <div className="flex items-center gap-2 px-2 py-2.5 text-[11px] text-white/45"><Loader2 size={12} className="animate-spin"/>Loading your stories…</div>
               ) : savedStories.length ? (
                 savedStories.map((story) => (
-                  <div key={story.storyId} className={`flex w-full min-w-0 items-center gap-1.5 rounded-lg border p-1.5 transition ${story.storyId === workspace.activeStoryId ? 'border-sky-400/35 bg-sky-500/10' : 'border-white/[.06] bg-black/15 hover:border-white/15 hover:bg-white/[.035]'}`}>
+                  <div key={story.storyId} className={`flex w-full min-w-0 items-center gap-1.5 rounded-lg border p-2 transition ${story.storyId === workspace.activeStoryId ? 'border-sky-400/35 bg-sky-500/10' : 'border-white/[.06] bg-black/15 hover:border-white/15 hover:bg-white/[.035]'}`}>
                     <button type="button" disabled={busy || Boolean(openingStoryId) || Boolean(deletingStoryId)} onClick={() => onOpenStory(story.storyId)} className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-left disabled:opacity-50 cursor-pointer">
-                      {story.previewUrl ? <img src={story.previewUrl} alt="" className="h-8 w-6 shrink-0 rounded object-cover"/> : <span className="grid h-8 w-6 shrink-0 place-items-center rounded bg-white/[.05]"><Icon3DScript className="w-3 h-3"/></span>}
+                      {story.previewUrl ? <img src={story.previewUrl} alt="" className="h-9 w-7 shrink-0 rounded object-cover"/> : <span className="grid h-9 w-7 shrink-0 place-items-center rounded bg-white/[.05]"><Icon3DScript className="w-3.5 h-3.5"/></span>}
                       <span className="min-w-0 flex-1 overflow-hidden">
-                        <span className="block truncate text-[8px] font-medium text-white/80">{story.topic || 'Untitled story'}</span>
-                        <span className="mt-0.5 block truncate text-[7px] text-white/40">{story.templateName} · {story.totalDuration ? `${story.totalDuration}s` : 'Draft'}{story.storyId === workspace.activeStoryId ? ' · Current' : ''}</span>
+                        <span className="block truncate text-[11px] font-semibold text-white/85">{story.topic || 'Untitled story'}</span>
+                        <span className="mt-0.5 block truncate text-[11px] text-white/45">{story.templateName} · {story.totalDuration ? `${story.totalDuration}s` : 'Draft'}{story.storyId === workspace.activeStoryId ? ' · Current' : ''}</span>
                       </span>
-                      {openingStoryId === story.storyId ? <Loader2 size={11} className="shrink-0 animate-spin text-sky-300"/> : <span className="shrink-0 text-[7px] text-white/35">{story.status === 'complete' ? 'Ready' : 'Saved'}</span>}
+                      {openingStoryId === story.storyId ? <Loader2 size={12} className="shrink-0 animate-spin text-sky-300"/> : <span className="shrink-0 text-[11px] text-white/40">{story.status === 'complete' ? 'Ready' : 'Saved'}</span>}
                     </button>
                     {onDeleteStory && (
-                      <button type="button" disabled={Boolean(deletingStoryId)} onClick={() => onDeleteStory(story.storyId)} title="Delete saved story" aria-label={`Delete ${story.topic || 'saved story'}`} className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-white/35 transition hover:bg-rose-500/15 hover:text-rose-200 cursor-pointer disabled:opacity-40">
-                        {deletingStoryId === story.storyId ? <Loader2 size={10} className="animate-spin" /> : <Trash2 size={10} />}
+                      <button type="button" disabled={Boolean(deletingStoryId)} onClick={() => onDeleteStory(story.storyId)} title="Delete saved story" aria-label={`Delete ${story.topic || 'saved story'}`} className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-white/40 transition hover:bg-rose-500/15 hover:text-rose-200 cursor-pointer disabled:opacity-40">
+                        {deletingStoryId === story.storyId ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
                       </button>
                     )}
                   </div>
                 ))
               ) : (
-                <div className="rounded-lg border border-dashed border-white/[.08] px-3 py-3 text-center text-[8px] text-white/35">Your saved stories will appear here.</div>
+                <div className="rounded-lg border border-dashed border-white/[.08] px-3 py-3 text-center text-[11px] text-white/40">Your saved stories will appear here.</div>
               )}
             </div>
-            {readableSavedStoriesError && <div role="alert" className="mt-1.5 rounded-lg border border-rose-300/15 bg-rose-300/[.05] px-2.5 py-1.5 text-[7px] text-rose-100/75">{readableSavedStoriesError}</div>}
+            {readableSavedStoriesError && <div role="alert" className="mt-1.5 rounded-lg border border-rose-300/15 bg-rose-300/[.05] px-2.5 py-1.5 text-[12px] text-rose-100/80">{readableSavedStoriesError}</div>}
             {workspace.activeStoryId && (
-              <div className="mt-2 grid grid-cols-2 gap-1.5">
-                <div className="min-w-0 rounded-lg border border-white/[.06] bg-black/20 px-2 py-1.5"><div className="text-[7px] uppercase tracking-[.12em] text-white/35">Style</div><div className="mt-0.5 truncate text-[8px] font-medium text-sky-200">{activeTemplate}</div></div>
-                <div className="min-w-0 rounded-lg border border-white/[.06] bg-black/20 px-2 py-1.5"><div className="text-[7px] uppercase tracking-[.12em] text-white/35">Length</div><div className="mt-0.5 truncate text-[8px] font-medium text-amber-200">{workspace.totalDuration || 0}s</div></div>
+              <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                <div className="min-w-0 rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-1.5"><div className="text-[11px] uppercase tracking-wider text-white/40">Template</div><div className="mt-0.5 truncate text-[11px] font-semibold text-sky-200">{activeTemplate}</div></div>
+                <div className="min-w-0 rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-1.5"><div className="text-[11px] uppercase tracking-wider text-white/40">Engine</div><div className="mt-0.5 truncate text-[11px] font-semibold text-[#d2ff58]">{isMagi ? 'Magi 2' : 'Omni Flash'}</div></div>
+                <div className="min-w-0 rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-1.5"><div className="text-[11px] uppercase tracking-wider text-white/40">Length</div><div className="mt-0.5 truncate text-[11px] font-semibold text-amber-200">{workspace.totalDuration || 0}s</div></div>
               </div>
             )}
           </section>
-          <section className="min-w-0 overflow-hidden rounded-xl border border-white/[.08] bg-white/[.025] p-2.5"><div className="flex items-center gap-1.5 text-[11px] sm:text-[8px] font-semibold text-white/80"><Icon3DSparkles className="w-3.5 h-3.5 sm:w-3 sm:h-3"/><span>Production conversation</span></div><div className="mt-2 max-h-44 sm:max-h-36 space-y-2 overflow-y-auto">{(workspace.history || []).length ? workspace.history.map((item, index) => <div key={index} className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[92%] break-words rounded-xl px-3 py-2 text-[11px] sm:text-[8px] leading-relaxed ${item.role === 'user' ? 'bg-violet-500/15 border border-violet-400/20 text-white/90' : 'bg-white/[.045] text-white/70'}`}>{item.text}</div></div>) : <p className="text-[11px] sm:text-[8px] text-white/40">Your prompt and production updates will appear here.</p>}</div></section>
+          <section className="min-w-0 overflow-hidden rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex items-center gap-1.5 text-xs font-semibold text-white/85"><Icon3DSparkles className="w-3.5 h-3.5"/><span>Production Updates</span></div><div className="mt-2 max-h-48 space-y-2 overflow-y-auto custom-scrollbar">{(workspace.history || []).length ? workspace.history.map((item, index) => <div key={index} className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[92%] break-words rounded-xl px-3 py-2 text-xs leading-relaxed ${item.role === 'user' ? 'bg-violet-500/15 border border-violet-400/25 text-white/95' : 'bg-white/[.045] text-white/80'}`}>{item.text}</div></div>) : <p className="text-xs text-white/45">Your prompt, keyframe status, and video updates appear here.</p>}</div></section>
           {showAgentBrain && (() => {
             const subAgentLabel = currentTemplateId === 'microDrama'
               ? 'Micro Drama Agent'
@@ -365,13 +361,13 @@ export default function PipelineCStoryboard({
               .replace(/gemini-[a-z0-9.-]+/gi, 'AI')
               .trim();
             return (
-            <section className="rounded-xl border border-[#d2ff58]/25 bg-[#d2ff58]/[.04] p-3 md:col-span-2">
+            <section className="rounded-xl border border-[#d2ff58]/25 bg-[#d2ff58]/[.04] p-3.5 md:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[10px] sm:text-[8px] font-semibold uppercase tracking-[.12em] text-[#d2ff58]">
-                  <Bot size={12} />
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#d2ff58]">
+                  <Bot size={13} />
                   <span>ZeroLens AI Showrunner · {subAgentLabel}</span>
                 </div>
-                <span className="rounded-full border border-[#d2ff58]/30 bg-black/30 px-2 py-0.5 font-mono text-[9px] sm:text-[7px] text-[#d2ff58]">
+                <span className="rounded-full border border-[#d2ff58]/30 bg-black/30 px-2.5 py-0.5 font-mono text-[11px] text-[#d2ff58]">
                   {agentTrace.length >= 2
                     ? `${subAgentLabel} · Done`
                     : agentTrace.length === 1
@@ -380,20 +376,20 @@ export default function PipelineCStoryboard({
                 </span>
               </div>
               {agentTrace.length > 0 && (
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
                   {agentTrace.map((entry) => (
-                    <div key={`${entry.step}-${entry.agent}`} className="rounded-lg border border-white/[.08] bg-black/25 p-2.5">
+                    <div key={`${entry.step}-${entry.agent}`} className="rounded-lg border border-white/[.08] bg-black/25 p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] sm:text-[8px] font-semibold text-white/90">
+                        <span className="text-xs font-semibold text-white/90">
                           {entry.step}. {cleanAgentName(entry.agent)}
                         </span>
-                        <span className="rounded bg-[#d2ff58]/15 px-1.5 py-0.5 font-mono text-[9px] sm:text-[7px] text-[#d2ff58]">
+                        <span className="rounded bg-[#d2ff58]/15 px-2 py-0.5 font-mono text-[11px] text-[#d2ff58]">
                           {entry.status === 'completed' ? 'Done' : 'Running'}
                         </span>
                       </div>
-                      <p className="mt-1 text-[10px] sm:text-[7.5px] leading-relaxed text-white/70">{cleanSummary(entry.summary)}</p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-white/75">{cleanSummary(entry.summary)}</p>
                       {(entry.searchGrounded || Number(entry.imageCount) > 0) && (
-                        <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8px] sm:text-[6.5px] text-sky-200/80">
+                        <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-[11px] text-sky-200/85">
                           {entry.searchGrounded && <span className="rounded border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5">Live Research</span>}
                           {Number(entry.imageCount) > 0 && <span className="rounded border border-emerald-400/25 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200">{entry.imageCount} Reference(s)</span>}
                         </div>
@@ -403,37 +399,37 @@ export default function PipelineCStoryboard({
                 </div>
               )}
               {workspace.agentBrief && (
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                   <div>
-                    <div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Product Knowledge</div>
-                    <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/80">{workspace.agentBrief.productSummary}</p>
+                    <div className="text-[11px] uppercase tracking-wider text-white/45">Product Knowledge</div>
+                    <p className="mt-1 text-xs leading-relaxed text-white/85">{workspace.agentBrief.productSummary}</p>
                   </div>
                   <div>
-                    <div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Brand Identity</div>
-                    <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/80">{workspace.agentBrief.brandIdentity}</p>
+                    <div className="text-[11px] uppercase tracking-wider text-white/45">Brand Identity</div>
+                    <p className="mt-1 text-xs leading-relaxed text-white/85">{workspace.agentBrief.brandIdentity}</p>
                   </div>
                   <div>
-                    <div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Story Framework</div>
-                    <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/80">{workspace.agentBrief.storyFramework}</p>
+                    <div className="text-[11px] uppercase tracking-wider text-white/45">Story Framework</div>
+                    <p className="mt-1 text-xs leading-relaxed text-white/85">{workspace.agentBrief.storyFramework}</p>
                   </div>
                   <div>
-                    <div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Visual &amp; Continuity Spec</div>
-                    <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/80">{workspace.agentBrief.visualStyleDirection || workspace.agentBrief.continuityRules}</p>
+                    <div className="text-[11px] uppercase tracking-wider text-white/45">Visual &amp; Location Continuity</div>
+                    <p className="mt-1 text-xs leading-relaxed text-white/85">{workspace.agentBrief.visualStyleDirection || workspace.agentBrief.continuityRules}</p>
                   </div>
                 </div>
               )}
               {agentClips.length > 0 && (
-                <details className="mt-2.5 rounded-lg border border-white/[.08] bg-black/30 p-2">
-                  <summary className="cursor-pointer select-none font-mono text-[10px] sm:text-[7.5px] font-semibold text-[#d2ff58]">
+                <details className="mt-2.5 rounded-lg border border-white/[.08] bg-black/30 p-2.5">
+                  <summary className="cursor-pointer select-none font-mono text-[11px] font-semibold text-[#d2ff58]">
                     View {agentClips.length} Directed Scene Plan{agentClips.length > 1 ? 's' : ''} ({subAgentLabel})
                   </summary>
                   <div className="mt-2 max-h-60 space-y-2 overflow-y-auto custom-scrollbar">
                     {agentClips.map((clip) => (
-                      <div key={clip.clipIndex} className="rounded-md border border-white/[.06] bg-black/40 p-2">
-                        <div className="font-mono text-[9px] sm:text-[7px] font-bold text-sky-200">
+                      <div key={clip.clipIndex} className="rounded-md border border-white/[.06] bg-black/40 p-2.5">
+                        <div className="font-mono text-[11px] font-bold text-sky-200">
                           Segment {clip.clipIndex} ({clip.durationSec}s)
                         </div>
-                        <pre className="mt-1 whitespace-pre-wrap font-mono text-[9.5px] sm:text-[7.5px] leading-relaxed text-white/75">
+                        <pre className="mt-1 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-white/80">
                           {clip.omniFlashPrompt}
                         </pre>
                       </div>
@@ -444,59 +440,59 @@ export default function PipelineCStoryboard({
             </section>
             );
           })()}
-          {workspace.storyArc && <section className="rounded-xl border border-violet-400/20 bg-violet-500/[.05] p-3 md:col-span-2"><div className="text-[10px] sm:text-[7px] font-semibold uppercase tracking-[.14em] text-violet-300">Story arc</div><p className="mt-1 text-xs sm:text-[8px] leading-relaxed text-white/75">{workspace.storyArc}</p></section>}
-          {!workspace.topic && <div className="rounded-xl border border-dashed border-white/10 p-3 text-center text-[11px] sm:text-[8px] text-white/45 md:col-span-2">Pick a style below and describe your video or tap Script to paste your own.</div>}
+          {workspace.storyArc && <section className="rounded-xl border border-violet-400/20 bg-violet-500/[.05] p-3.5 md:col-span-2"><div className="text-[12px] font-semibold uppercase tracking-wider text-violet-300">Story arc</div><p className="mt-1 text-xs leading-relaxed text-white/80">{workspace.storyArc}</p></section>}
+          {!workspace.topic && <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-xs text-white/45 md:col-span-2">Pick a template on the left, choose Auto / Manual / Agent, and describe your video — or upload a voiceover audio file to generate directly from audio.</div>}
         </div>}
 
-        {boardTab === 'Script' && <div className="space-y-2">
-          {adStrategy && <section className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div className="text-[10px] sm:text-[8px] font-semibold uppercase tracking-[.12em] text-[#d2ff58]">Product ad strategy</div>{adEvaluation && <div className="rounded-full border border-[#d2ff58]/20 px-2 py-0.5 text-[10px] sm:text-[7px] text-[#d2ff58]">{Math.round(adEvaluation.overallScore)}/100 · {String(adEvaluation.verdict || '').replaceAll('_', ' ')}</div>}</div><div className="mt-2 grid gap-2 sm:grid-cols-2"><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Audience insight</div><p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/75">{adStrategy.audienceInsight}</p></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Advertising angle</div><p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/75">{adStrategy.advertisingAngle}</p></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Core message</div><p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/75">{adStrategy.centralMessage}</p></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">CTA</div><p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/75">{adStrategy.ctaStrategy?.message} · {adStrategy.ctaStrategy?.action}</p></div></div></section>}
-          {adConcepts.length > 0 && <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="mb-2 text-[11px] sm:text-[8px] font-semibold text-white/80">Concept routes</div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{adConcepts.map((concept) => { const selected = concept.conceptId === adStrategy?.selectedConceptId; return <article key={concept.conceptId} className={`rounded-lg border p-2.5 ${selected ? 'border-[#d2ff58]/25 bg-[#d2ff58]/[.045]' : 'border-white/[.07] bg-black/10'}`}><div className="flex items-center justify-between gap-2"><div className="truncate text-[11px] sm:text-[8px] font-semibold text-white/85">{concept.title}</div>{selected && <span className="shrink-0 text-[9px] sm:text-[6px] font-semibold uppercase tracking-wider text-[#d2ff58]">Selected</span>}</div><p className="mt-1 text-[10px] sm:text-[7px] leading-relaxed text-white/60">{concept.description}</p><p className="mt-1.5 text-[10px] sm:text-[7px] leading-relaxed text-white/75">Hook: {concept.hook}</p></article>; })}</div></section>}
-          {adEvaluation && <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="text-[11px] sm:text-[8px] font-semibold text-white/80">Ad quality review</div><div className="mt-2 grid gap-x-3 gap-y-1 sm:grid-cols-2">{adEvaluation.categories?.map((category) => <div key={category.id} className="flex items-start justify-between gap-2 border-b border-white/[.04] py-1"><span className="text-[10px] sm:text-[7px] text-white/55">{String(category.id).replaceAll('_', ' ')}</span><span className="shrink-0 text-[10px] sm:text-[7px] text-[#d2ff58]">{category.rawScore}/10</span></div>)}</div>{adEvaluation.weaknesses?.filter((item) => item.priority === 'high').map((item, index) => <p key={`${item.category}-${index}`} className="mt-2 text-[10px] sm:text-[7px] leading-relaxed text-amber-100/75">Revision note · {item.recommendation}</p>)}</section>}
-          <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex items-center justify-between text-[11px] sm:text-[8px] font-semibold text-white/80"><span>{currentTemplateId === 'productAd' ? 'Advertisement script and dialogue' : currentTemplateId === 'microDrama' ? 'Drama script and dialogue' : 'Voiceover narration'}</span><span className="text-[#d2ff58]">Story plan</span></div>{workspace.storyArc && <p className="mt-2 text-[11px] sm:text-[8px] leading-relaxed text-white/55">{workspace.storyArc}</p>}{workspace.script && <p className="mt-2 whitespace-pre-wrap text-xs sm:text-[9px] leading-relaxed text-white/85">{workspace.script}</p>}{!beats.length && <p className="mt-2 text-[11px] sm:text-[8px] text-white/40">Your script appears after the story is planned.</p>}</section>
-          {beats.map((beat) => <article key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-2.5"><div className="flex justify-between text-[10px] sm:text-[7px] font-semibold text-[#d2ff58]"><span>{['microDrama', 'productAd'].includes(currentTemplateId) ? `Scene ${beat.sceneNumber} · ` : ''}{beat.label}</span><span>{beat.duration}s</span></div>{beat.text && <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/65">{beat.text}</p>}{beat.narration && <p className="mt-1 text-xs sm:text-[8px] leading-relaxed text-white/85">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-xs sm:text-[8px] italic leading-relaxed text-white/75">{beat.dialogue}</p>}</article>)}
+        {boardTab === 'Script' && <div className="space-y-2.5">
+          {adStrategy && <section className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-3.5"><div className="flex flex-wrap items-center justify-between gap-2"><div className="text-[11px] font-semibold uppercase tracking-wider text-[#d2ff58]">Product ad strategy</div>{adEvaluation && <div className="rounded-full border border-[#d2ff58]/20 px-2.5 py-0.5 text-[12px] font-semibold text-[#d2ff58]">{Math.round(adEvaluation.overallScore)}/100 · {String(adEvaluation.verdict || '').replaceAll('_', ' ')}</div>}</div><div className="mt-2.5 grid gap-2.5 sm:grid-cols-2"><div><div className="text-[11px] uppercase tracking-wider text-white/45">Audience insight</div><p className="mt-1 text-xs leading-relaxed text-white/80">{adStrategy.audienceInsight}</p></div><div><div className="text-[11px] uppercase tracking-wider text-white/45">Advertising angle</div><p className="mt-1 text-xs leading-relaxed text-white/80">{adStrategy.advertisingAngle}</p></div><div><div className="text-[11px] uppercase tracking-wider text-white/45">Core message</div><p className="mt-1 text-xs leading-relaxed text-white/80">{adStrategy.centralMessage}</p></div><div><div className="text-[11px] uppercase tracking-wider text-white/45">CTA</div><p className="mt-1 text-xs leading-relaxed text-white/80">{adStrategy.ctaStrategy?.message} · {adStrategy.ctaStrategy?.action}</p></div></div></section>}
+          {adConcepts.length > 0 && <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3.5"><div className="mb-2 text-xs font-semibold text-white/85">Concept routes</div><div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">{adConcepts.map((concept) => { const selected = concept.conceptId === adStrategy?.selectedConceptId; return <article key={concept.conceptId} className={`rounded-lg border p-3 ${selected ? 'border-[#d2ff58]/25 bg-[#d2ff58]/[.045]' : 'border-white/[.07] bg-black/10'}`}><div className="flex items-center justify-between gap-2"><div className="truncate text-xs font-semibold text-white/90">{concept.title}</div>{selected && <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-[#d2ff58]">Selected</span>}</div><p className="mt-1 text-[11px] leading-relaxed text-white/65">{concept.description}</p><p className="mt-1.5 text-[11px] leading-relaxed text-white/80">Hook: {concept.hook}</p></article>; })}</div></section>}
+          {adEvaluation && <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3.5"><div className="text-xs font-semibold text-white/85">Ad quality review</div><div className="mt-2 grid gap-x-3 gap-y-1 sm:grid-cols-2">{adEvaluation.categories?.map((category) => <div key={category.id} className="flex items-start justify-between gap-2 border-b border-white/[.04] py-1"><span className="text-[11px] text-white/60">{String(category.id).replaceAll('_', ' ')}</span><span className="shrink-0 text-[11px] font-semibold text-[#d2ff58]">{category.rawScore}/10</span></div>)}</div>{adEvaluation.weaknesses?.filter((item) => item.priority === 'high').map((item, index) => <p key={`${item.category}-${index}`} className="mt-2 text-[11px] leading-relaxed text-amber-100/80">Revision note · {item.recommendation}</p>)}</section>}
+          <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3.5"><div className="flex items-center justify-between text-xs font-semibold text-white/85"><span>{currentTemplateId === 'productAd' ? 'Advertisement script and dialogue' : currentTemplateId === 'microDrama' ? 'Drama script and dialogue' : 'Voiceover narration'}</span><span className="text-[#d2ff58]">Story plan</span></div>{workspace.storyArc && <p className="mt-2 text-xs leading-relaxed text-white/60">{workspace.storyArc}</p>}{workspace.script && <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-white/90">{workspace.script}</p>}{!beats.length && <p className="mt-2 text-xs text-white/45">Your script appears after the story is planned.</p>}</section>
+          {beats.map((beat) => <article key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex justify-between text-[11px] font-semibold text-[#d2ff58]"><span>{['microDrama', 'productAd'].includes(currentTemplateId) ? `Scene ${beat.sceneNumber} · ` : ''}{beat.label}</span><span>{beat.duration}s</span></div>{beat.text && <p className="mt-1 text-xs leading-relaxed text-white/70">{beat.text}</p>}{beat.narration && <p className="mt-1 text-xs leading-relaxed text-white/90">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-xs italic leading-relaxed text-white/80">{beat.dialogue}</p>}</article>)}
         </div>}
 
-        {boardTab === 'Cast' && <div className="space-y-2">
-          <div className="flex items-center justify-between rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div><div className="text-[8px] font-semibold">Cast & location continuity</div><div className="mt-1 text-[7px] text-white/40">These references guide each scene</div></div><button type="button" onClick={toggleContinuity} aria-pressed={continuityLocked} className={`rounded-full border px-2.5 py-1.5 text-[7px] ${continuityLocked ? 'border-[#d2ff58]/30 bg-[#d2ff58]/[.08] text-[#d2ff58]' : 'border-white/10 text-white/45'}`}>{continuityLocked ? 'Locked' : 'Unlocked'}</button></div>
+        {boardTab === 'Cast' && <div className="space-y-2.5">
+          <div className="flex items-center justify-between rounded-xl border border-white/[.08] bg-white/[.025] p-3.5"><div><div className="text-xs font-semibold text-white/90">Cast &amp; location continuity</div><div className="mt-0.5 text-[11px] text-white/45">These references lock character identity and set geography across scenes</div></div><button type="button" onClick={toggleContinuity} aria-pressed={continuityLocked} className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold cursor-pointer ${continuityLocked ? 'border-[#d2ff58]/35 bg-[#d2ff58]/[.09] text-[#d2ff58]' : 'border-white/10 text-white/50'}`}>{continuityLocked ? 'Locked' : 'Unlocked'}</button></div>
           {characters.length ? characters.map((character) => {
             const reference = assets.find((asset) => asset.characterId === character.id && asset.assetRole === 'character-sheet') || assets.find((asset) => asset.title === 'Character + visual bible');
             const isRecreating = recreatingCharacterId === character.id;
             const isReusable = (workspace.reusableCharacters || []).some((item) => item.characterId === character.id || item.character?.name === character.name);
-            return <article key={character.id} className="grid gap-3 rounded-xl border border-white/[.08] bg-white/[.025] p-3 sm:grid-cols-[minmax(0,1fr)_180px]">
-              <div className="min-w-0"><div className="text-[9px] font-semibold text-white/80">{character.name}</div><p className="mt-1 text-[8px] leading-relaxed text-white/50">{character.description}</p>
+            return <article key={character.id} className="grid gap-3 rounded-xl border border-white/[.08] bg-white/[.025] p-3.5 sm:grid-cols-[minmax(0,1fr)_180px]">
+              <div className="min-w-0"><div className="text-xs font-semibold text-white/90">{character.name}</div><p className="mt-1 text-[11px] leading-relaxed text-white/60">{character.description}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  <button type="button" disabled={busy || isRecreating} onClick={() => onRecreateCharacter(character)} className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-2 text-[7px] font-semibold text-violet-200 disabled:opacity-40">{isRecreating ? <Loader2 size={10} className="animate-spin"/> : <Icon3DSwap className="w-3 h-3"/>} {isRecreating ? 'Rebuilding...' : 'Recreate character'}</button>
-                  <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-2 text-[7px] font-medium text-white/65 hover:border-white/20 hover:text-white ${busy || isRecreating ? 'pointer-events-none opacity-40' : ''}`}><Icon3DUpload className="w-3 h-3"/> Upload & rebuild<input type="file" accept="image/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onRecreateCharacter(character, file); }}/></label>
-                  <button type="button" disabled={busy || isRecreating} onClick={() => onToggleReusableCharacter(character)} className={`rounded-lg border px-2.5 py-2 text-[7px] font-medium disabled:opacity-40 ${isReusable ? 'border-sky-300/25 bg-sky-300/[.06] text-sky-100/80' : 'border-white/10 text-white/50 hover:text-white/80'}`}>{isReusable ? 'Saved for new projects' : 'Save for new projects'}</button>
+                  <button type="button" disabled={busy || isRecreating} onClick={() => onRecreateCharacter(character)} className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-violet-200 disabled:opacity-40 cursor-pointer">{isRecreating ? <Loader2 size={11} className="animate-spin"/> : <Icon3DSwap className="w-3 h-3"/>} {isRecreating ? 'Rebuilding...' : 'Recreate character'}</button>
+                  <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white/70 hover:border-white/25 hover:text-white ${busy || isRecreating ? 'pointer-events-none opacity-40' : ''}`}><Icon3DUpload className="w-3 h-3"/> Upload &amp; rebuild<input type="file" accept="image/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onRecreateCharacter(character, file); }}/></label>
+                  <button type="button" disabled={busy || isRecreating} onClick={() => onToggleReusableCharacter(character)} className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium cursor-pointer disabled:opacity-40 ${isReusable ? 'border-sky-300/25 bg-sky-300/[.06] text-sky-100/85' : 'border-white/10 text-white/55 hover:text-white/85'}`}>{isReusable ? 'Saved for new projects' : 'Save for new projects'}</button>
                 </div>
               </div>
               {reference && <img src={reference.url} alt={`${character.name} visual reference`} className="max-h-36 w-full rounded-lg bg-black object-contain"/>}
             </article>;
-          }) : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[8px] text-white/40">Character reference sheets appear as production progresses.</div>}
-          <section className="space-y-2 rounded-xl border border-white/[.08] bg-white/[.025] p-3">
-            <div className="flex items-center justify-between gap-2"><div><div className="text-[8px] font-semibold text-white/75">Location bible</div><p className="mt-1 text-[7px] text-white/40">Edit a place, assign it to scenes, or upload a photo to rebuild its reference.</p></div><button type="button" disabled={busy} onClick={onAddLocation} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#d2ff58]/25 px-2 py-1.5 text-[7px] font-semibold text-[#d2ff58] disabled:opacity-40"><Plus size={10}/>Add location</button></div>
+          }) : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-xs text-white/45">Character reference sheets appear as production progresses.</div>}
+          <section className="space-y-2.5 rounded-xl border border-white/[.08] bg-white/[.025] p-3.5">
+            <div className="flex items-center justify-between gap-2"><div><div className="text-xs font-semibold text-white/85">Location bible</div><p className="mt-0.5 text-[11px] text-white/45">Edit a place, assign it to scenes, or upload a photo to rebuild its reference.</p></div><button type="button" disabled={busy} onClick={onAddLocation} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#d2ff58]/30 px-2.5 py-1.5 text-[11px] font-semibold text-[#d2ff58] cursor-pointer disabled:opacity-40"><Plus size={12}/>Add location</button></div>
             {locations.map((location) => {
               const locationId = String(location.locationId || 'location-1');
               const reference = assets.find((asset) => String(asset.locationId) === locationId && asset.assetRole === 'location-reference');
               const isRecreating = String(recreatingLocationId) === locationId;
-              return <article key={locationId} className="grid gap-3 rounded-xl border border-white/[.08] bg-black/25 p-3 sm:grid-cols-[minmax(0,1fr)_180px] items-start">
+              return <article key={locationId} className="grid gap-3 rounded-xl border border-white/[.08] bg-black/25 p-3.5 sm:grid-cols-[minmax(0,1fr)_180px] items-start">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[8px] font-semibold text-white/75"><MapPin size={10} className="text-[#d2ff58]"/>{location.name || locationId}</div>
-                  <input key={`${locationId}-name-${location.name || ''}`} defaultValue={location.name || ''} disabled={busy || isRecreating} onBlur={(event) => onUpdateLocation(locationId, { name: event.currentTarget.value.trim() || locationId })} placeholder="Location name" className="mt-2 w-full rounded-lg border border-white/10 bg-[#090a0c] px-2 py-1.5 text-[8px] text-white/70 outline-none focus:border-[#d2ff58]/35 disabled:opacity-50"/>
-                  <textarea key={`${locationId}-${location.description || ''}`} defaultValue={location.description || ''} rows={3} disabled={busy || isRecreating} onBlur={(event) => onUpdateLocation(locationId, event.currentTarget.value)} placeholder="Describe architecture, layout, lighting, and landmarks..." className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-[#090a0c] p-2 text-[8px] leading-relaxed text-white/70 outline-none focus:border-[#d2ff58]/35 disabled:opacity-50"/>
-                  {beats.length > 0 && <div className="mt-2"><div className="mb-1 text-[7px] text-white/40">Use this location in</div><div className="flex flex-wrap gap-1">{beats.map((beat) => <label key={beat.id} className="inline-flex items-center gap-1 rounded-md border border-white/[.07] px-1.5 py-1 text-[7px] text-white/55"><input type="checkbox" checked={(beat.locationIds || []).some((id) => String(id) === locationId)} disabled={busy || isRecreating} onChange={(event) => onToggleLocationScene(locationId, beat.id, event.target.checked)} className="accent-[#d2ff58]"/>Scene {beat.sceneNumber || beat.id}</label>)}</div></div>}
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white/85"><MapPin size={12} className="text-[#d2ff58]"/>{location.name || locationId}</div>
+                  <input key={`${locationId}-name-${location.name || ''}`} defaultValue={location.name || ''} disabled={busy || isRecreating} onBlur={(event) => onUpdateLocation(locationId, { name: event.currentTarget.value.trim() || locationId })} placeholder="Location name" className="mt-2 w-full rounded-lg border border-white/10 bg-[#090a0c] px-2.5 py-1.5 text-xs text-white/80 outline-none focus:border-[#d2ff58]/40 disabled:opacity-50"/>
+                  <textarea key={`${locationId}-${location.description || ''}`} defaultValue={location.description || ''} rows={3} disabled={busy || isRecreating} onBlur={(event) => onUpdateLocation(locationId, event.currentTarget.value)} placeholder="Describe architecture, layout, lighting, and landmarks..." className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-[#090a0c] p-2.5 text-xs leading-relaxed text-white/80 outline-none focus:border-[#d2ff58]/40 disabled:opacity-50"/>
+                  {beats.length > 0 && <div className="mt-2"><div className="mb-1 text-[12px] text-white/45">Use this location in</div><div className="flex flex-wrap gap-1.5">{beats.map((beat) => <label key={beat.id} className="inline-flex items-center gap-1 rounded-md border border-white/[.08] px-2 py-1 text-[12px] text-white/65"><input type="checkbox" checked={(beat.locationIds || []).some((id) => String(id) === locationId)} disabled={busy || isRecreating} onChange={(event) => onToggleLocationScene(locationId, beat.id, event.target.checked)} className="accent-[#d2ff58]"/>Scene {beat.sceneNumber || beat.id}</label>)}</div></div>}
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    <button type="button" disabled={busy || isRecreating} onClick={() => onRecreateLocation(location)} className="inline-flex items-center gap-1 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2 py-1.5 text-[7px] font-semibold text-violet-200 disabled:opacity-40">{isRecreating ? <Loader2 size={9} className="animate-spin"/> : <Icon3DSwap className="w-2.5 h-2.5"/>} {isRecreating ? 'Rebuilding...' : 'Recreate location'}</button>
-                    <label className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/10 px-2 py-1.5 text-[7px] text-white/60 hover:text-white ${busy || isRecreating ? 'pointer-events-none opacity-40' : ''}`}><Icon3DUpload className="w-2.5 h-2.5"/>Upload & rebuild<input type="file" accept="image/*" className="hidden" disabled={busy || isRecreating} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onRecreateLocation(location, file); }}/></label>
+                    <button type="button" disabled={busy || isRecreating} onClick={() => onRecreateLocation(location)} className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-violet-200 cursor-pointer disabled:opacity-40">{isRecreating ? <Loader2 size={11} className="animate-spin"/> : <Icon3DSwap className="w-3 h-3"/>} {isRecreating ? 'Rebuilding...' : 'Recreate location'}</button>
+                    <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white/70 hover:text-white ${busy || isRecreating ? 'pointer-events-none opacity-40' : ''}`}><Icon3DUpload className="w-3 h-3"/>Upload &amp; rebuild<input type="file" accept="image/*" className="hidden" disabled={busy || isRecreating} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onRecreateLocation(location, file); }}/></label>
                   </div>
                 </div>
                 {reference ? (
-                  <button type="button" onClick={() => setSelected(reference)} className="group relative overflow-hidden rounded-lg border border-white/10 bg-black">
+                  <button type="button" onClick={() => setSelected(reference)} className="group relative overflow-hidden rounded-lg border border-white/10 bg-black cursor-pointer">
                     <img src={reference.url} alt={`${location.name || locationId} reference`} className="max-h-40 w-full rounded-lg bg-black object-contain transition group-hover:scale-[1.02]"/>
                   </button>
                 ) : (
-                  <div className="flex h-32 w-full flex-col items-center justify-center rounded-lg border border-dashed border-white/10 bg-black/30 px-2 text-center text-[7px] text-white/35">
-                    <MapPin size={14} className="mb-1 text-[#d2ff58]/50"/>
+                  <div className="flex h-32 w-full flex-col items-center justify-center rounded-lg border border-dashed border-white/10 bg-black/30 px-2 text-center text-[11px] text-white/40">
+                    <MapPin size={16} className="mb-1 text-[#d2ff58]/50"/>
                     <span>Location reference appears here</span>
                   </div>
                 )}
@@ -505,15 +501,15 @@ export default function PipelineCStoryboard({
           </section>
         </div>}
 
-        {boardTab === 'Scenes' && <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{beats.length ? beats.map((beat) => { const keyframe = assets.find((asset) => asset.kind === 'Images' && asset.beatId === beat.id); const clip = assets.find((asset) => asset.kind === 'Videos' && (asset.beatIds || [asset.beatId]).includes(beat.id)); const sceneBusy = recreatingBeatId === beat.id; return <article key={beat.id} className="overflow-hidden rounded-xl border border-white/[.08] bg-white/[.025]"><div className="flex items-center justify-between px-2.5 py-2"><div><div className="text-[8px] font-semibold text-sky-300">{['microDrama', 'productAd'].includes(currentTemplateId) || !usesKeyframes ? `Scene ${beat.sceneNumber} · ` : ''}{String(beat.id).padStart(2, '0')} · {beat.label}</div><div className="mt-0.5 text-[7px] text-white/40">{beat.duration}s · {clip ? 'Video ready' : keyframe ? 'Scene image ready' : !usesKeyframes ? 'Reference-to-Video ready' : 'Waiting'}</div></div><button type="button" onClick={() => setBoardTab('Cuts')} className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[7px] text-white/60 hover:border-rose-400/35 hover:text-rose-200"><Icon3DScissors className="w-2.5 h-2.5"/>Trim</button></div>{keyframe && <button type="button" onClick={() => setSelected(keyframe)} className="block aspect-[9/10] w-full bg-black"><img src={keyframe.url} alt={`${beat.label} scene image`} className="h-full w-full object-contain"/></button>}<div className="p-2.5"><p className="text-[8px] leading-relaxed text-white/55">{beat.text}</p>{beat.narration && <p className="mt-1.5 text-[8px] italic leading-relaxed text-white/40">{beat.narration}</p>}{beat.dialogue && <p className="mt-1.5 text-[8px] italic leading-relaxed text-white/40">{beat.dialogue}</p>}<button type="button" disabled={busy || sceneBusy || (!keyframe && usesKeyframes)} onClick={() => onRecreateBeat(beat)} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2 py-2 text-[8px] font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40">{sceneBusy ? <Loader2 size={10} className="animate-spin"/> : <Icon3DSparkles className="w-3 h-3"/>} {sceneBusy ? 'Recreating scene…' : 'Recreate this scene'}</button></div></article>; }) : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-[8px] text-white/40 sm:col-span-2 xl:col-span-3">Your scene videos will appear here as they are created.</div>}</div>}
+        {boardTab === 'Scenes' && <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">{beats.length ? beats.map((beat) => { const keyframe = assets.find((asset) => asset.kind === 'Images' && asset.beatId === beat.id); const clip = assets.find((asset) => asset.kind === 'Videos' && (asset.beatIds || [asset.beatId]).includes(beat.id)); const sceneBusy = recreatingBeatId === beat.id; return <article key={beat.id} className="overflow-hidden rounded-xl border border-white/[.08] bg-white/[.025] flex flex-col"><div className="flex items-center justify-between px-3 py-2.5"><div><div className="text-[11px] font-semibold text-sky-300">{['microDrama', 'productAd'].includes(currentTemplateId) || !usesKeyframes ? `Scene ${beat.sceneNumber} · ` : ''}{String(beat.id).padStart(2, '0')} · {beat.label}</div><div className="mt-0.5 text-[11px] text-white/45">{beat.duration}s · {clip ? 'Video ready' : keyframe ? 'Keyframe ready' : !usesKeyframes ? 'Location continuity ready' : 'Waiting'}</div></div><button type="button" onClick={() => setBoardTab('Cuts')} className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-[12px] text-white/65 hover:border-rose-400/35 hover:text-rose-200 cursor-pointer"><Icon3DScissors className="w-3 h-3"/>Trim</button></div>{keyframe && <button type="button" onClick={() => setSelected(keyframe)} className="block aspect-[9/10] w-full bg-black cursor-pointer"><img src={keyframe.url} alt={`${beat.label} scene image`} className="h-full w-full object-contain"/></button>}<div className="p-3 flex-1 flex flex-col justify-between"><div><p className="text-xs leading-relaxed text-white/75">{beat.text}</p>{beat.narration && <p className="mt-1.5 text-[11px] italic leading-relaxed text-white/55">{beat.narration}</p>}{beat.dialogue && <p className="mt-1.5 text-[11px] italic leading-relaxed text-white/55">{beat.dialogue}</p>}</div><button type="button" disabled={busy || sceneBusy || (!keyframe && usesKeyframes)} onClick={() => onRecreateBeat(beat)} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-2 text-[11px] font-semibold text-violet-200 hover:bg-violet-500/25 cursor-pointer disabled:opacity-40">{sceneBusy ? <Loader2 size={12} className="animate-spin"/> : <Icon3DSparkles className="w-3.5 h-3.5"/>} {sceneBusy ? 'Recreating scene…' : 'Recreate this scene'}</button></div></article>; }) : <div className="rounded-xl border border-dashed border-white/10 p-6 text-center text-xs text-white/45 sm:col-span-2 xl:col-span-3">Your generated keyframes and scene videos appear here.</div>}</div>}
 
-        {boardTab === 'Cuts' && <div className="space-y-2">
-          <div className="rounded-xl border border-rose-400/25 bg-rose-500/[.06] p-3"><div className="flex items-center gap-1.5 text-[9px] font-semibold text-rose-200"><Icon3DScissors className="w-3.5 h-3.5"/><span>Scene cut editor</span></div><p className="mt-1 text-[7px] leading-relaxed text-white/45">Set scene start and end points or remove a scene. The picture and its sound stay together.</p></div>
-          {beats.length ? beats.map((beat) => { const edit = sceneEditFor(beat); const sourceDuration = Number(beat.sourceDuration || beat.duration) || 0; const invalid = !(edit.end > edit.start); return <article key={beat.id} className={`rounded-xl border bg-white/[.025] p-3 ${edit.include ? 'border-white/[.08]' : 'border-white/[.04] opacity-55'}`}><div className="flex items-start gap-2"><div className="min-w-0 flex-1"><div className="text-[8px] font-semibold text-[#d2ff58]">{['microDrama', 'productAd'].includes(currentTemplateId) ? `Scene ${beat.sceneNumber} · ` : ''}{String(beat.id).padStart(2, '0')} · {beat.label}</div><p className="mt-1 line-clamp-2 text-[7px] leading-relaxed text-white/45">{beat.text}</p></div><label className="flex shrink-0 items-center gap-1 text-[7px] text-white/55"><input type="checkbox" checked={edit.include} onChange={(event) => updateSceneEdit(beat.id, { include: event.target.checked })} className="accent-[#d2ff58]"/>Keep</label></div><div className="mt-2 grid grid-cols-2 gap-2"><label className="text-[7px] text-white/45">In (seconds)<input aria-label={`Scene ${beat.id} in point`} type="number" min="0" max={sourceDuration} step="0.1" value={edit.start} onChange={(event) => updateSceneEdit(beat.id, { start: event.target.value === '' ? 0 : Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#111215] px-2 py-1.5 text-[8px] text-white outline-none focus:border-[#d2ff58]/40"/></label><label className="text-[7px] text-white/45">Out (seconds)<input aria-label={`Scene ${beat.id} out point`} type="number" min="0" max={sourceDuration} step="0.1" value={edit.end} onChange={(event) => updateSceneEdit(beat.id, { end: event.target.value === '' ? 0 : Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#111215] px-2 py-1.5 text-[8px] text-white outline-none focus:border-[#d2ff58]/40"/></label></div>{invalid && <p className="mt-1 text-[7px] text-rose-300">Out point must be after the in point.</p>}</article>; }) : <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-[8px] text-white/40">Scene cut controls appear when the storyboard has scenes.</div>}
-          {beats.length > 0 && <button type="button" disabled={busy || beats.every((beat) => !sceneEditFor(beat).include) || beats.some((beat) => sceneEditFor(beat).include && !(sceneEditFor(beat).end > sceneEditFor(beat).start))} onClick={applyStoryboardCuts} className="sticky bottom-0 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 px-3 py-2.5 text-[9px] font-bold text-white shadow-lg disabled:cursor-not-allowed disabled:opacity-40"><Icon3DScissors className="w-3.5 h-3.5"/>{busy ? 'Preparing final edit…' : 'Apply cuts & update final video'}</button>}
+        {boardTab === 'Cuts' && <div className="space-y-2.5">
+          <div className="rounded-xl border border-rose-400/25 bg-rose-500/[.06] p-3.5"><div className="flex items-center gap-1.5 text-xs font-semibold text-rose-200"><Icon3DScissors className="w-3.5 h-3.5"/><span>Scene cut editor</span></div><p className="mt-1 text-[11px] leading-relaxed text-white/55">Set scene start and end points or uncheck a scene to remove it. Video and audio stay synchronized.</p></div>
+          {beats.length ? beats.map((beat) => { const edit = sceneEditFor(beat); const sourceDuration = Number(beat.sourceDuration || beat.duration) || 0; const invalid = !(edit.end > edit.start); return <article key={beat.id} className={`rounded-xl border bg-white/[.025] p-3.5 ${edit.include ? 'border-white/[.08]' : 'border-white/[.04] opacity-55'}`}><div className="flex items-start gap-2.5"><div className="min-w-0 flex-1"><div className="text-xs font-semibold text-[#d2ff58]">{['microDrama', 'productAd'].includes(currentTemplateId) ? `Scene ${beat.sceneNumber} · ` : ''}{String(beat.id).padStart(2, '0')} · {beat.label}</div><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-white/55">{beat.text}</p></div><label className="flex shrink-0 items-center gap-1.5 text-xs text-white/70 cursor-pointer"><input type="checkbox" checked={edit.include} onChange={(event) => updateSceneEdit(beat.id, { include: event.target.checked })} className="accent-[#d2ff58]"/>Keep</label></div><div className="mt-2.5 grid grid-cols-2 gap-2.5"><label className="text-[11px] text-white/55">In (seconds)<input aria-label={`Scene ${beat.id} in point`} type="number" min="0" max={sourceDuration} step="0.1" value={edit.start} onChange={(event) => updateSceneEdit(beat.id, { start: event.target.value === '' ? 0 : Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#111215] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#d2ff58]/40"/></label><label className="text-[11px] text-white/55">Out (seconds)<input aria-label={`Scene ${beat.id} out point`} type="number" min="0" max={sourceDuration} step="0.1" value={edit.end} onChange={(event) => updateSceneEdit(beat.id, { end: event.target.value === '' ? 0 : Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#111215] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#d2ff58]/40"/></label></div>{invalid && <p className="mt-1.5 text-[11px] text-rose-300">Out point must be after the in point.</p>}</article>; }) : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-white/45">Scene cut controls appear when the storyboard has scenes.</div>}
+          {beats.length > 0 && <button type="button" disabled={busy || beats.every((beat) => !sceneEditFor(beat).include) || beats.some((beat) => sceneEditFor(beat).include && !(sceneEditFor(beat).end > sceneEditFor(beat).start))} onClick={applyStoryboardCuts} className="sticky bottom-0 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 px-3.5 py-2.5 text-xs font-bold text-white shadow-lg cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"><Icon3DScissors className="w-3.5 h-3.5"/>{busy ? 'Preparing final edit…' : 'Apply cuts & update final video'}</button>}
         </div>}
 
-        {boardTab === 'Audio' && <div className="space-y-2"><div className="rounded-xl border border-teal-400/25 bg-teal-500/[.06] p-3"><div className="flex items-center gap-1.5 text-[9px] font-semibold text-teal-200"><Icon3DSoundWave className="w-3.5 h-3.5"/><span>Voice and sound</span></div><p className="mt-1 text-[8px] leading-relaxed text-white/50">Voice: {workspace.voice || 'Selected in the composer'} · {workspace.voiceEnabled === false ? 'Speech off' : 'Speech on'}. Speech and scene sounds are created together with each video.</p></div>{beats.map((beat) => <div key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-2"><div className="text-[8px] font-semibold text-teal-300">{beat.label}</div>{beat.narration && <p className="mt-1 text-[7px] leading-relaxed text-white/55">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-[7px] leading-relaxed text-white/55">{beat.dialogue}</p>}<div className="mt-1 text-[7px] leading-relaxed text-white/40">{beat.audio || 'Scene-matched ambience and effects are included with the video.'}</div></div>)}</div>}
+        {boardTab === 'Audio' && <div className="space-y-2.5"><div className="rounded-xl border border-teal-400/25 bg-teal-500/[.06] p-3.5"><div className="flex items-center gap-1.5 text-xs font-semibold text-teal-200"><Icon3DSoundWave className="w-3.5 h-3.5"/><span>Voice &amp; Sound Continuity</span></div><p className="mt-1 text-[11px] leading-relaxed text-white/65">{isMagi ? (workspace.voiceReferenceUrl ? `Magi 2 synced to uploaded voiceover (${workspace.voiceReferenceFileName || 'Audio'})` : 'Magi 2 scene sound effects (Google TTS disabled on Magi 2 — upload audio to use a voice track)') : `Google Omni Flash · Voice: ${workspace.voice || 'GEMINI-KORE'} (${workspace.voiceMode === 'tts' ? 'Google TTS Single-Track Lock' : 'Omni Voice + Tempo & Seed Lock'}) · ${workspace.voiceEnabled === false ? 'Speech OFF' : 'Speech ON'}`}</p></div>{beats.map((beat) => <div key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="text-xs font-semibold text-teal-300">{beat.label}</div>{beat.narration && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.dialogue}</p>}<div className="mt-1 text-[11px] leading-relaxed text-white/45">{beat.audio || 'Scene-matched ambience and effects are included with the video.'}</div></div>)}</div>}
       </div>
     </section>
   );

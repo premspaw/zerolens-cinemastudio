@@ -16,6 +16,37 @@ const DATA_DIR = path.join(process.cwd(), 'data', 'z-animator');
 const CUSTOM_SKILLS_DIR = path.join(DATA_DIR, 'skills');
 const MEMORY_FILE = path.join(DATA_DIR, 'memory.json');
 
+const DEFAULT_TEMPLATE_MASTERY = {
+  clay3d: 'Clay Reel Director v2 plasticine 3D world: single root 1080x1920 SVG, <ClayDefs/> with softShadow & blur14 filters, multi-stop <radialGradient> with top-left specular highlight, squash-and-stretch bounce, blinking eyes, <PillCaption> keywords, <ClayCounter> bars, and contact shadows — distinct sculpted clay scene & hero pose per beat.',
+  paperCut: 'Multi-layered physical shadowbox diorama: 4-5 overlapping paper-cut silhouette & illustrated ridges with feDropShadow depth, hanging celestial sun/moon on threads, origami birds, warm backlit paper grain, and distinct diorama composition per beat.',
+  paperCard: 'Warm archival cream editorial (#F5F1E8): Instrument Serif display headlines, hand-drawn animated ink SVG diagrams (strokeDasharray draw-on), highlighter marker sweeps behind key words, tactile card shadows, and distinct semantic visual layouts per beat (chart -> diagram -> comparison -> timeline -> checklist).',
+  blackNeon: 'Cybernetic neon world (#08090C): perspective neon grid, glowing cyan (#00F0FF) & violet (#A855F7) laser borders, animated neural/circuit nodes with traveling signal pulses, and distinct HUD/hologram scenes per beat.',
+  anime: 'Shonen impact anime stage (#0B0719): radial speed-lines, diagonal manga slash panels, crimson (#FF2E63) & teal (#08D9D6) energy auras, chromatic impact frames, dramatic camera punch-ins, and distinct sakuga action frames per beat.',
+  cutout: 'Neo-brutalist street collage (#FFE600 / split pop colors): 3px solid black borders, hard 7px offset shadows (#0D0D0D), halftone dots, tilted sticker badges, and bold pop-art vector cutouts changing layout every beat.',
+  glass: 'VisionOS spatial glass (#0F172A): orbiting aurora mesh blobs, frosted backdropFilter blur(20px) spatial panels with specular top-edge highlights, and 3D parallax float with distinct spatial compositions per beat.',
+  minimal: 'Swiss keynote precision grid (#FAFAFA): crisp 1px architectural hairlines, clean bento modules, animated radial/bar data visualizations, and high-contrast geometric vector art evolving every beat.',
+  procedural: 'Seeded generative landscape & world: multi-stop morphing sky gradient, layered organic horizon/ocean waves, orbital particles, and detailed articulated SVG/Canvas subject driven purely by currentTime with distinct visual chapters per beat and zero HUD text.',
+  toon3d: 'Toon 3D Story Director cel-shaded 3D world: single root 1080x1920 full-bleed SVG, 3-step cel-shading gradient ramps (lit -> mid -> shadow) with top-left specular highlights, unified #1B1330 dark violet ink outlines, 3 distant parallax ridges, varied 3D camera moves per beat (parallax_truck, dolly, orbit, crane, track), and bespoke articulated characters/vehicles/creatures per beat.',
+  motion3d: 'Z8 Prompt-Adaptive 3D Motion (Argon Technician + Nitrogen Coder): dynamically classifies every prompt into PHYSICAL_3D_PRODUCT (Three.js 3D mesh + 2D kinetic poster + sunburst glare + particles), KINETIC_RETAIL_POSTER (color-inverting kinetic typography + speed stripes + rotated stamps), EDITORIAL_LUXURY (PBR metallic & caustic gold glare), or SAAS_SPATIAL_UI (3D glass UI panels + sheen sweep), transforming scene angle & composition on every beat.',
+  stickman: 'DEMIC Stickman 2D contrast world: warm parchment gradient (#E4DFD3 -> #C8C1B2), horizontal #161614 ground line at 71% with grass tufts, crisp articulated stick-figure rigs (#FFFFFF heads, #161614 ink limbs, crimson #D93829 highlights), hatched earthy props (#C86D44 / #6E9942), split-screen comparison or sequential story vignettes with distinct poses/props on EVERY beat, and clean 2-line top punchline.',
+  newsroom: 'Newsroom Print Broadsheet (#F7F4EB off-white newsprint, #FFFDF9 crisp cards, #B91C1C deep crimson accent, #171614 carbon ink): authoritative serif headlines + clean sans-serif body, printed newspaper masthead & pan to red-highlighted headline, translated title card + central thesis, sequential numbered fact cards linked by crimson SVG arrows, and source+date closing card.',
+  vox: 'Vox Documentary Editorial (#F4EFE4 archival newsprint + grid, #FFE600 animated yellow marker highlighter sweeps, #181816 charcoal ink, #D93829 signal red, #1F6E6C map teal): cycle distinct broadcast plates per beat — archival press clipping with kraft tape -> annotated topographic/city map with pulsing pins & elbow callout leader lines -> live rising data-journalism bar/line chart -> split comparison diagram.',
+  appleKeynote: 'Apple Cupertino Keynote (#000000 OLED obsidian, #12141B brushed titanium bento cards, #2997FF -> #A855F7 -> #FF375F spectrum glow): real Three.js PBR beveled titanium silicon/hardware with PMREMGenerator studio softbox reflections + radiating circuit traces + staggered titanium bento spec grids + hero emblem lockup across beats.',
+  kurzgesagt: 'Kurzgesagt Flat-Vector Science (#0B1026 deep cosmic indigo, #FFD166 solar gold, #00E5FF cyan, #FF5E7E coral, #2EE59D mint): twinkling deterministic starfields, crescent-shaded planets/atoms/cells with zero heavy black outlines, friendly geometric vector creatures, and distinct cosmic/microscopic zoom scales per beat.',
+  chalkboard: 'Chalkboard Math / 3Blue1Brown (#10151C slate blackboard, #58C4DD cyan, #F7D046 gold, #FC6255 coral, #83C167 green): animated strokeDashoffset coordinate axes & parametric curves, live moving tangent/vector arrows with dashed projections, geometric proof transformations, and boxed chalk theorem callouts per beat.',
+  logo3d: '3D Logo Reveal (#05060A obsidian studio, #D4AF37 brushed champagne gold): Three.js ExtrudeGeometry beveled 3D brand medallion/monogram, PMREMGenerator studio softbox reflections, sweeping rim spotlights, orbiting halo rings, and InstancedMesh gold dust across dramatic camera angles.',
+  gourmetDish: '3D Gourmet Dish Showcase: Three.js rotating ceramic bowl/plate on warm walnut/slate turntable, stylized 3D culinary ingredients, rising volumetric steam, warm spice particles, and bold menu/price callouts across hero macro & overhead angles.',
+  mascot3d: '3D Character Mascot: Three.js articulated chibi vinyl/clay character rig (CapsuleGeometry + SphereGeometry + matte PBR) with blinking eyes, beat-synced expressions, waving/bouncing limbs, floating 3D props, and camera dolly/orbit per beat.',
+  deviceMockup3d: '3D Smartphone & App Mockup: Three.js ExtrudeGeometry beveled titanium smartphone with Dynamic Island, live animated CanvasTexture app UI screens that change per beat, sweeping studio glass sheen, and floating feature callouts.',
+  universalExplainer: 'Universal Explainer Engine: warm espresso radial stage (#241E1A -> #09090B) & cream editorial cards (#F8F6F2) with #E8501A vermilion & #1E8E4E emerald accents — MUST cycle distinct visual primitives across beats (full-bleed hero chart -> split comparison -> typewriter search + 2x2 grid -> tilted 3D habit/map grid -> stacked timeline -> StampSlam payoff), NEVER repeating the same static card layout across beats!',
+  storyReel2d: 'Suspense Series 2D (flat night-noir 2D at 720x1280): hard-cut location-locked palettes across beats (cold midnight bedroom #070B1E + #6F8FE0 -> warm evidence table #5A3A22 + #E8A857 -> washed shrine #E9E4DA -> fog outdoor #0C1A1A), 3px dark outlines, varied camera angles (wide room, top-down bed, close eye reaction, macro prop insert), ticking countdown HUD, and boxless #FFC72C karaoke captions.',
+  textMessage: 'Text Message Chat Story (#07090F dark mobile chat UI): realistic contact header, live 3-dot typing indicators, spring-popping left/right chat bubbles (#1E293B vs #2563EB), read receipts, inline photo/location attachment cards, and high-contrast #DC2626 twist reveal.',
+  dataChart: 'Data & Chart Infographic Reel (#090D16 slate data stage, #38BDF8 cyan, #22C55E emerald): cycle distinct data-viz types per beat — rolling hero KPI counter -> staggered rising bar chart -> animated strokeDashoffset trend line -> radial donut/comparison breakdown.',
+  mapStory: 'Editorial Map Story (#DDE6E8 cartographic stage, #EFE9DB landmasses, #D93829 route red, #1F6E6C teal): animated strokeDashoffset flight/trade routes, pulsing city pins, smooth camera zoom-pan tracking each leg per beat, and live distance/stat callouts.',
+  kineticType: 'High-Impact Kinetic Typography (#0A0B0E <-> #D5FF40 / #FF5A36 beat-synced background color inversions): oversized Anton/Montserrat display words with baseline mask-up rises, spring overshoot word slams, geometric accent rules, and alternating layout alignments on every beat.',
+  fable_cutout_story: '5-Layer Fable Cutout Storybook Diorama: per-beat atmospheric palettePreset shifts (morning_pastoral, night_tragedy, stormy_maritime, feudal_noir, dusk_betrayal, dawn_redemption), ghosted far backdrops, detailed midground set pieces, locked cast silhouettes with crisp #DCDAD2-#EAE8E0 hairline outlines, micro-detailed props, and centered single-word captions.',
+};
+
 const MOTION_BANK_DIR = path.join(process.cwd(), '.agents', 'skills', 'motion-bank');
 
 const SKILL_ROOT_DIRS = [
@@ -169,6 +200,23 @@ function ensureZAnimatorDirs() {
   }
 }
 
+const NON_ANIMATOR_INFRA_SKILLS = new Set([
+  'supabase',
+  'supabase-postgres-best-practices',
+  'kie-chat-agents',
+  'kie-models',
+  'mediapipe-web-vision',
+  'shorts-system',
+  'zerolens-live-camera-director',
+  'zerolens-teleprompter-director',
+  'zerolens-content-aware-editor',
+  'talking-head-recut',
+  'hormozi-talking-head-editor',
+  'ugc-product-director',
+  'ugc-broll-montage-director',
+  'seedance-api',
+]);
+
 function parseSkillMarkdown(filePath, folderName) {
   try {
     const raw = fs.readFileSync(filePath, 'utf8');
@@ -187,18 +235,53 @@ function parseSkillMarkdown(filePath, folderName) {
       if (descMatch) description = descMatch[1].trim().replace(/^['"]|['"]$/g, '');
     }
 
-    // Extract key actionable bullet points & headings. The matched format
-    // skill is the director's brain for this reel — keep enough of it to
-    // actually steer generation (including the kit code blocks).
-    const cleanBody = body
-      .replace(/```[\s\S]*?```/g, (block) => (block.length < 4500 ? block : block.slice(0, 1000) + '\n// ...\n```'))
+    // Also load any companion craft/motion reference files inside `<skillDir>/references/*.md`
+    // (e.g. `suspense-series-reel/references/visual-language.md`, `motion-recipes.md`, `caption-hud.md`)
+    // so skills that split their visual & motion formulas into `references/` are 100% injected!
+    let refAppendix = '';
+    const refsDir = path.join(path.dirname(filePath), 'references');
+    if (fs.existsSync(refsDir)) {
+      try {
+        const refFiles = fs
+          .readdirSync(refsDir)
+          .filter((f) => f.endsWith('.md'))
+          .sort((a, b) => {
+            const rank = (fn) => (/visual|motion|caption|palette|layout|choreograph|craft/i.test(fn) ? 0 : 1);
+            return rank(a) - rank(b) || a.localeCompare(b);
+          })
+          .slice(0, 4);
+        const refChunks = [];
+        for (const rf of refFiles) {
+          const refRaw = fs.readFileSync(path.join(refsDir, rf), 'utf8').replace(/\r/g, '');
+          const refLines = refRaw
+            .split('\n')
+            .map((l) => l.trim())
+            .filter((l) => l && !l.startsWith('<!--'))
+            .slice(0, 65)
+            .join('\n')
+            .slice(0, 2600);
+          if (refLines) {
+            refChunks.push(`### Reference (${rf}):\n${refLines}`);
+          }
+        }
+        if (refChunks.length > 0) {
+          refAppendix = `\n\n${refChunks.join('\n\n')}`;
+        }
+      } catch {}
+    }
+
+    // Preserve complete kit & choreography code blocks up to 7500 chars so the coder
+    // sees the full working primitives and motion equations from every uploaded skill.
+    const combinedBody = `${body}${refAppendix}`;
+    const cleanBody = combinedBody
+      .replace(/```[\s\S]*?```/g, (block) => (block.length < 7500 ? block : block.slice(0, 2800) + '\n// ...\n```'))
       .replace(/\r/g, '')
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l && !l.startsWith('<!--'))
-      .slice(0, 220)
+      .slice(0, 320)
       .join('\n')
-      .slice(0, 14000);
+      .slice(0, 18000);
 
     return {
       id: folderName,
@@ -214,8 +297,9 @@ function parseSkillMarkdown(filePath, folderName) {
 }
 
 /**
- * Dynamically scans all skill directories so any newly added skill folder or .md file
- * is automatically discovered and used by Z Animator without restarting the server.
+ * Dynamically scans all skill directories (including nested pack subdirectories)
+ * so ANY newly uploaded skill folder or .md file is automatically discovered and
+ * used by Z Animator without restarting the server.
  */
 export function scanAllZAnimatorSkills({ force = false } = {}) {
   ensureZAnimatorDirs();
@@ -226,46 +310,47 @@ export function scanAllZAnimatorSkills({ force = false } = {}) {
 
   const discovered = new Map();
 
-  for (const rootDir of SKILL_ROOT_DIRS) {
-    if (!fs.existsSync(rootDir)) continue;
+  const scanDirTree = (dirPath, depth = 0, rootDir = dirPath) => {
+    if (!fs.existsSync(dirPath) || depth > 2) return;
     let entries = [];
     try {
-      entries = fs.readdirSync(rootDir, { withFileTypes: true });
+      entries = fs.readdirSync(dirPath, { withFileTypes: true });
     } catch {
-      continue;
+      return;
     }
 
     for (const entry of entries) {
       if (entry.isDirectory()) {
         const folderName = entry.name;
-        const skillMdPath = path.join(rootDir, folderName, 'SKILL.md');
-        if (!fs.existsSync(skillMdPath)) continue;
-
-        // Index all custom skills in data/z-animator/skills, .agent/skills, motion-bank, and animation/video skills in .agents/skills
-        const isCustomDir =
-          rootDir === CUSTOM_SKILLS_DIR ||
-          rootDir === MOTION_BANK_DIR ||
-          rootDir.includes('.agent\\skills') ||
-          rootDir.includes('.agent/skills');
-        const isAnimationSkill =
-          isCustomDir ||
-          ANIMATION_RELEVANT_SKILL_IDS.has(folderName) ||
-          /animat|video|reel|motion|clay|kinetic|sound|audio|story|spark|wonder|zee|zero/i.test(folderName);
-
-        if (!isAnimationSkill) continue;
-
-        const parsed = parseSkillMarkdown(skillMdPath, folderName);
-        if (parsed) {
-          discovered.set(folderName, parsed);
+        if (folderName === 'references' || folderName === 'scripts' || folderName === 'examples' || folderName === 'resources' || folderName === 'node_modules') {
+          continue;
         }
-      } else if (entry.isFile() && entry.name.endsWith('.md') && rootDir === CUSTOM_SKILLS_DIR) {
+        if (NON_ANIMATOR_INFRA_SKILLS.has(folderName)) {
+          continue;
+        }
+        const subDir = path.join(dirPath, folderName);
+        const skillMdPath = path.join(subDir, 'SKILL.md');
+        if (fs.existsSync(skillMdPath)) {
+          const parsed = parseSkillMarkdown(skillMdPath, folderName);
+          if (parsed) {
+            discovered.set(folderName, parsed);
+          }
+        } else if (depth < 2) {
+          // Recurse into nested skill packs (e.g. `.agents/skills/motion-bank/<skill>/SKILL.md` or custom packs)
+          scanDirTree(subDir, depth + 1, rootDir);
+        }
+      } else if (entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md' && rootDir === CUSTOM_SKILLS_DIR) {
         const baseName = path.basename(entry.name, '.md');
-        const parsed = parseSkillMarkdown(path.join(rootDir, entry.name), baseName);
+        const parsed = parseSkillMarkdown(path.join(dirPath, entry.name), baseName);
         if (parsed) {
           discovered.set(baseName, parsed);
         }
       }
     }
+  };
+
+  for (const rootDir of SKILL_ROOT_DIRS) {
+    scanDirTree(rootDir, 0, rootDir);
   }
 
   cachedSkills = Array.from(discovered.values());
@@ -276,13 +361,13 @@ export function scanAllZAnimatorSkills({ force = false } = {}) {
 const ELEVENLABS_SFX_RULE = {
   id: 'rule-elevenlabs-sfx',
   category: 'sound',
-  rule: 'Sound is rendered by ElevenLabs SFX v3 (zerolens-sfx-director + animation-multi-sfx + talking-head-context-sfx). Animations get rich multi-section foley, minor/minute UI pops, world ambience, and cut transition sounds (2-4 cues per active beat). Talking-head Editor videos get context-sparse single cues ONLY at hook/cutaway transitions/ending (never fill routine speaking beats). Ducked cleanly under voice.',
+  rule: 'Sound is rendered by ElevenLabs SFX v3 (with Earshot/procedural fallback). Animations get rich multi-section foley, minor/minute UI pops, world ambience, and cut transition sounds (2-4 cues per active beat). Talking-head Editor videos get context-sparse single cues ONLY at hook/cutaway transitions/ending. Ducked cleanly under voice.',
 };
 
-const DURATION_SCENE_RULE = {
-  id: 'rule-duration-scene-vs-reel',
+const BEAT_BY_BEAT_SCENE_EVOLUTION_RULE = {
+  id: 'rule-beat-by-beat-scene-evolution',
   category: 'animation',
-  rule: 'Duration-Aware Structure Law: For short animations (<= 15s, such as 5s, 10s, 15s), NEVER split into Hook / Beat 1 / Beat 2 / Climax / Payoff and NEVER render "01 / HOOK" badges or marketing text cards. Instead, render 1 single continuous scene from 0s to duration focusing 100% on constructing the exact character/subject (anatomy, attire, vehicle, props), multi-plane environment (ocean waves, beach, sky, forest trees), color palette, and continuous 60fps motion. Only use multi-beat Hook -> Context -> Climax -> Payoff structure when duration > 15s.',
+  rule: 'Beat-by-Beat Visual Transformation Law: NEVER render one static image, one frozen character, or one repeated card container across the reel! Every single beat (whether 3 beats in 6s, 5 beats in 15s, or 12-20 beats in 45s-60s uploaded audio) MUST stage a genuinely NEW visual scene composition — cycling distinct shot archetypes (1: Full-Bleed Establishing World + Hero, 2: Close-Up Focal/Reaction Cut, 3: Split-Screen / Dual Contrast, 4: Live Animated Diagram/Chart/Map/Mechanism, 5: Overhead/Tilted Perspective Cascade, 6: Climax Payoff Lockup), distinct background/stage layouts, camera moves, and continuous 60fps currentTime physics.',
 };
 
 const NO_TECHNICAL_TEXT_RULE = {
@@ -302,19 +387,33 @@ export function loadZAnimatorMemory() {
           : d
       );
     }
+    // Always backfill all 28+ templateMastery entries so newer templates never fall back to `paperCard`!
+    memory.templateMastery = {
+      ...DEFAULT_TEMPLATE_MASTERY,
+      ...(memory.templateMastery || {}),
+    };
+    for (const [tplKey, defaultDesc] of Object.entries(DEFAULT_TEMPLATE_MASTERY)) {
+      if (!memory.templateMastery[tplKey] || memory.templateMastery[tplKey].length < defaultDesc.length * 0.7) {
+        memory.templateMastery[tplKey] = defaultDesc;
+      }
+    }
     if (Array.isArray(memory.learnedRules)) {
+      const explicitTrainRx = /^(?:train:|rule:|always\s+remember|from\s+now\s+on|make\s+sure\s+every\s+reel)/i;
       memory.learnedRules = memory.learnedRules.filter(
         (r) =>
+          r &&
           r.id !== 'rule-layered-sfx' &&
           r.id !== 'rule-story-specific-sfx' &&
           r.id !== 'rule-earshot-sfx' &&
+          r.id !== 'rule-duration-scene-vs-reel' &&
           r.id !== ELEVENLABS_SFX_RULE.id &&
-          r.id !== DURATION_SCENE_RULE.id &&
-          r.id !== NO_TECHNICAL_TEXT_RULE.id
+          r.id !== BEAT_BY_BEAT_SCENE_EVOLUTION_RULE.id &&
+          r.id !== NO_TECHNICAL_TEXT_RULE.id &&
+          !(r.category === 'auto-learned' && !explicitTrainRx.test(String(r.rule || '')))
       );
       memory.learnedRules.push(
+        { ...BEAT_BY_BEAT_SCENE_EVOLUTION_RULE, addedAt: new Date().toISOString() },
         { ...ELEVENLABS_SFX_RULE, addedAt: new Date().toISOString() },
-        { ...DURATION_SCENE_RULE, addedAt: new Date().toISOString() },
         { ...NO_TECHNICAL_TEXT_RULE, addedAt: new Date().toISOString() }
       );
       try { fs.writeFileSync(MEMORY_FILE, JSON.stringify(memory, null, 2), 'utf8'); } catch {}
@@ -325,8 +424,8 @@ export function loadZAnimatorMemory() {
       agentName: 'Z Animator',
       version: '2.0',
       coreDirectives: [],
-      learnedRules: [],
-      templateMastery: {},
+      learnedRules: [BEAT_BY_BEAT_SCENE_EVOLUTION_RULE, ELEVENLABS_SFX_RULE, NO_TECHNICAL_TEXT_RULE],
+      templateMastery: { ...DEFAULT_TEMPLATE_MASTERY },
       assetMemory: [],
       generationCount: 0,
       recentGenerations: [],
@@ -401,9 +500,9 @@ export function recordZAnimatorGeneration({
   const memory = loadZAnimatorMemory();
   memory.generationCount = (Number(memory.generationCount) || 0) + 1;
 
-  // Auto-detect explicit user style/training instructions inside the prompt
+  // Auto-detect ONLY explicit training commands (never save ordinary user topics like "Why honey never spoils"!)
   const p = String(prompt || '').trim();
-  if (/\b(always|never|from now on|remember to|make sure every|train:|rule:)\b/i.test(p) && p.length < 320) {
+  if (/^(?:train:|rule:|always\s+remember\b|from\s+now\s+on,?\s+always\b|make\s+sure\s+every\s+reel\b)/i.test(p) && p.length < 320) {
     const exists = (memory.learnedRules || []).some((r) => r.rule === p);
     if (!exists) {
       memory.learnedRules = memory.learnedRules || [];
@@ -638,38 +737,35 @@ export function buildZAnimatorPromptContext({
     .join('\n');
 
   // The top-scored skill (the selected format's director skill, boosted +100
-  // above) gets a deep excerpt — it is the craft brain for this reel. The
-  // remaining skills stay as one-line awareness so the prompt stays lean.
+  // above) gets a deep full-fidelity excerpt (up to 12,000 chars / 260 lines,
+  // including its complete TSX kit & reference recipes). Co-director craft skills
+  // (idx 1 & 2) also get substantial actionable rules so uploaded skills genuinely steer output!
   const skillsDigest = activeSkills
     .map((s, idx) => {
       if (idx === 0) {
-        // Deep excerpt for the primary director skill. The old 42-line /
-        // 2600-char cap cut off before the clay kit code (ClayDefs, ClayText,
-        // choreography constants) that lives deep in clay-reel-director, so
-        // the model never saw the actual toolkit it was told to use.
         const lines = s.summary.split('\n');
-        let excerpt = lines.slice(0, 150).join('\n').slice(0, 7500);
-        const kitStart = s.summary.search(/ClayDefs|##.*[Kk]it|clay-kit/);
-        if (kitStart > 2000 && !excerpt.includes('ClayDefs')) {
-          excerpt += `\n--- KIT (required toolkit) ---\n${s.summary.slice(kitStart, kitStart + 2200)}`;
+        let excerpt = lines.slice(0, 260).join('\n').slice(0, 12000);
+        const kitStart = s.summary.search(/ClayDefs|##.*[Kk]it|clay-kit|### Reference/);
+        if (kitStart > 2000 && kitStart >= excerpt.length - 200) {
+          excerpt += `\n--- KIT & CRAFT RECIPES ---\n${s.summary.slice(kitStart, kitStart + 3500)}`;
         }
-        return `• **PRIMARY SKILL: ${s.name} (\`${s.id}\`)** — follow this director skill closely:\n${excerpt}`;
+        return `• **PRIMARY TEMPLATE DIRECTOR SKILL: ${s.name} (\`${s.id}\`)** — OBEY EVERY VISUAL, LAYOUT, COLOR & MOTION LAW IN THIS SKILL:\n${excerpt}`;
       }
       if (idx === 1 && s.id === 'threejs-motion-craft') {
-        const threeExcerpt = s.summary.split('\n').slice(0, 95).join('\n').slice(0, 3800);
+        const threeExcerpt = s.summary.split('\n').slice(0, 110).join('\n').slice(0, 4200);
         return `• **CO-DIRECTOR 3D ENGINE SKILL: ${s.name} (\`${s.id}\`)** — use this deterministic Three.js PBR contract:\n${threeExcerpt}`;
       }
-      if (idx === 1 && s.filePath.includes('motion-bank')) {
-        const craftExcerpt = s.summary.split('\n').slice(0, 55).join('\n').slice(0, 2400);
-        return `• **CO-DIRECTOR MOTION CRAFT SKILL: ${s.name} (\`${s.id}\`)** — stack these timing/easing/composition laws onto the primary style:\n${craftExcerpt}`;
+      if (idx === 1 || idx === 2) {
+        const craftExcerpt = s.summary.split('\n').slice(0, 75).join('\n').slice(0, 3000);
+        return `• **CO-DIRECTOR CRAFT & PACING SKILL: ${s.name} (\`${s.id}\`)** — apply these motion, beat-sync & composition rules across every beat:\n${craftExcerpt}`;
       }
-      return `• **Skill: ${s.name} (\`${s.id}\`)**: ${s.description.slice(0, 220)}\n  Key Rules: ${s.summary
+      return `• **Supporting Skill: ${s.name} (\`${s.id}\`)**: ${s.description.slice(0, 240)}\n  Actionable Rules: ${s.summary
         .split('\n')
-        .slice(0, 6)
+        .slice(0, 14)
         .join(' | ')
-        .slice(0, 360)}`;
+        .slice(0, 680)}`;
     })
-    .join('\n');
+    .join('\n\n');
 
   const recentAssetNotes = (memory.assetMemory || [])
     .slice(0, 3)
