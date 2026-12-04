@@ -27,7 +27,7 @@ export const SERVER_FEATURE_GATES = {
   motion_transfer: {
     minRank: 3,
     planName: 'Studio Master (₹2,499 / $27)',
-    featureLabel: 'Motion Transfer Studio',
+    featureLabel: 'Remix',
   },
   object_swap: {
     minRank: 3,

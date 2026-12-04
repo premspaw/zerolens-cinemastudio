@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { X, Download, Loader2, Film, Check } from 'lucide-react';
 import { useUGC } from '../../context/UGCContext';
 import { resolveUrl } from '../../../../config/apiConfig';
+import MotionVideoSaveButton from '../../../../components/common/MotionVideoSaveButton';
 
 // Helper to resolve video URLs without proxying external URLs, enabling browser range requests for buffering/seeking
 const resolveVideoUrl = (url: string): string => {
@@ -12,7 +13,7 @@ const resolveVideoUrl = (url: string): string => {
   return resolveUrl(url);
 };
 
-export default function GalleryExpandModal() {
+export default function GalleryExpandModal({ motionVideoActions = false }: { motionVideoActions?: boolean } = {}) {
   const {
     galleryExpandItem,
     setGalleryExpandItem,
@@ -40,7 +41,8 @@ export default function GalleryExpandModal() {
     }
   }, [galleryExpandItem?.id]);
 
-  if (isMobile || !galleryExpandItem) return null;
+  if (!galleryExpandItem || (isMobile && !motionVideoActions)) return null;
+  const isMotionVideo = motionVideoActions && galleryExpandItem.type === 'video';
 
   const resolvedUrl = galleryExpandItem.type === 'video'
     ? resolveVideoUrl(galleryExpandItem.url)
@@ -57,6 +59,8 @@ export default function GalleryExpandModal() {
       >
         {/* Close */}
         <button
+          type="button"
+          aria-label="Close preview"
           onClick={() => setGalleryExpandItem(null)}
           className="absolute top-3 right-3 z-10 w-8 h-8 flex items-center justify-center rounded-full bg-black/70 border border-white/20 text-white hover:bg-white/20 transition-all"
         >
@@ -88,7 +92,7 @@ export default function GalleryExpandModal() {
               ref={videoRef}
               key={resolvedUrl}
               src={resolvedUrl}
-              className="w-full max-h-[80vh] object-contain bg-black"
+              className={`w-full object-contain bg-black ${isMotionVideo ? 'max-h-[68dvh]' : 'max-h-[80vh]'}`}
               controls
               autoPlay
               playsInline
@@ -117,7 +121,7 @@ export default function GalleryExpandModal() {
         {/* Action & Download bar */}
         <div className="bg-black/80 border-t border-white/10 px-4 py-3 flex items-center justify-between gap-2.5 flex-wrap">
           <span className="text-[9px] text-white/40 font-mono uppercase tracking-widest">
-            {galleryExpandItem.type === 'video' ? 'MP4 Video' : 'PNG Image'}
+            {isMotionVideo ? 'Finished Video' : galleryExpandItem.type === 'video' ? 'MP4 Video' : 'PNG Image'}
           </span>
           <div className="flex items-center gap-2 ml-auto">
             {galleryExpandItem.type === 'image' && (
@@ -161,6 +165,13 @@ export default function GalleryExpandModal() {
                 <span>{attachedRefImage === galleryExpandItem.url ? 'Start Frame ✓' : 'Use as Scene Ref'}</span>
               </button>
             )}
+            {isMotionVideo ? (
+              <MotionVideoSaveButton
+                key={galleryExpandItem.id}
+                url={resolvedUrl}
+                filename={`zerolens-motion-${galleryExpandItem.id}.mp4`}
+              />
+            ) : (
             <button
               onClick={async () => {
                 const ext = galleryExpandItem.type === 'video' ? 'mp4' : 'png';
@@ -184,6 +195,7 @@ export default function GalleryExpandModal() {
             >
               <Download size={12} /> Download {galleryExpandItem.type === 'video' ? 'MP4' : 'PNG'}
             </button>
+            )}
           </div>
         </div>
       </div>

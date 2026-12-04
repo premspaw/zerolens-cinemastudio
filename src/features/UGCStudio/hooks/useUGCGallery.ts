@@ -185,7 +185,7 @@ const persistToLS = (items: GalleryItem[], userId: string) => {
 };
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
-export function useUGCGallery(currentUserId: string) {
+export function useUGCGallery(currentUserId: string, galleryRequest = 0) {
   const lsKey = getLSKey(currentUserId);
 
   const projects = useAppStore(state => state.projects);
@@ -217,7 +217,16 @@ export function useUGCGallery(currentUserId: string) {
   // Instead, the server fetch replaces the gallery and re-populates IDB.
   useEffect(() => {
     if (!currentUserId || currentUserId === 'local_user' || currentUserId === 'anon') return;
-    fetch(getApiUrl(`/api/ugc/assets/${currentUserId}`))
+    const controller = new AbortController();
+    const load = async () => {
+      const { data } = await supabase.auth.getSession();
+      const token = data?.session?.access_token;
+      return fetch(getApiUrl(`/api/ugc/assets/${encodeURIComponent(currentUserId)}`), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: controller.signal,
+      });
+    };
+    load()
       .then(async r => {
         if (!r.ok) {
           const errText = await r.text().catch(() => r.statusText);
@@ -226,6 +235,7 @@ export function useUGCGallery(currentUserId: string) {
         return r.json();
       })
       .then(({ assets }) => {
+        if (controller.signal.aborted) return;
         const dbItems: GalleryItem[] = (Array.isArray(assets) ? assets : [])
           .filter((a: any) => isValidItem(a, false) && inferStudioFolder(a) === 'ugc')
           .map((a: any) => ({
@@ -253,8 +263,11 @@ export function useUGCGallery(currentUserId: string) {
           return merged;
         });
       })
-      .catch(err => console.error('[Gallery Assets Load Error]', err));
-  }, [currentUserId]);
+      .catch(err => {
+        if (!controller.signal.aborted) console.error('[Gallery Assets Load Error]', err);
+      });
+    return () => controller.abort();
+  }, [currentUserId, galleryRequest]);
 
   // ── addToGallery ─────────────────────────────────────────────────────────
   // If an item with the same URL already exists, update it in place instead of

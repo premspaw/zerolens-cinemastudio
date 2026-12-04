@@ -428,7 +428,8 @@ export function useGalleryShareFile(
   enabled: boolean = false,
   title?: string,
   preloadedBlobOrKind?: Blob | null | GalleryMediaKind | "auto",
-  explicitKind: GalleryMediaKind | "auto" = "auto"
+  explicitKind: GalleryMediaKind | "auto" = "auto",
+  mobileGalleryOnly = false
 ): GalleryShareState {
   const preloadedBlob = preloadedBlobOrKind instanceof Blob ? preloadedBlobOrKind : null;
   const kindHint: GalleryMediaKind | "auto" =
@@ -495,6 +496,12 @@ export function useGalleryShareFile(
     setFeedback(null);
     const actionLabel = mediaKind === "image" ? "Save Image" : "Save Video";
     const safeName = sanitizeMediaFilename(filename, mediaKind);
+    const requiresNativeShare = mobileGalleryOnly && isMobile;
+    const unsupportedMessage = "This browser can’t save directly to your gallery. Open this page in your device’s browser and try again.";
+    if (requiresNativeShare && !canShareFiles) {
+      setFeedback(unsupportedMessage);
+      return;
+    }
 
     const canNativeShareFile = (fileToShare: File) =>
       isMobile &&
@@ -525,9 +532,13 @@ export function useGalleryShareFile(
           await shareFile(activeFile);
           setFeedback(
             isIOS
-              ? `Opened Share menu — tap "${actionLabel}" to save to Photos!`
-              : "Shared! Choose Photos / Gallery to save it."
+              ? `Choose "${actionLabel}" in the share menu to save to Photos.`
+              : "Choose Photos or Gallery in the share menu."
           );
+          return;
+        }
+        if (requiresNativeShare) {
+          setFeedback(unsupportedMessage);
           return;
         }
         triggerBlobDownload(activeFile, activeFile.name || safeName);
@@ -556,12 +567,16 @@ export function useGalleryShareFile(
         await shareFile(freshFile);
         setFeedback(
           isIOS
-            ? `Opened Share menu — tap "${actionLabel}" to save to Photos!`
-            : "Shared! Choose Photos / Gallery to save it."
+            ? `Choose "${actionLabel}" in the share menu to save to Photos.`
+            : "Choose Photos or Gallery in the share menu."
         );
         return;
       }
 
+      if (requiresNativeShare) {
+        setFeedback(unsupportedMessage);
+        return;
+      }
       // Browser does not support sharing files (or desktop responsive view): trigger clean download
       triggerBlobDownload(freshFile, freshFile.name || safeName);
       setFeedback("Saved to Downloads / Files.");
@@ -577,6 +592,10 @@ export function useGalleryShareFile(
       // don't silently dump it into Files — prompt one quick tap so Web Share runs in 0ms.
       if (activeFile && canNativeShareFile(activeFile)) {
         setFeedback(`Ready! Tap "Save to Gallery" once more to open "${actionLabel}".`);
+        return;
+      }
+      if (requiresNativeShare) {
+        setFeedback("Could not prepare this video for your gallery. Try again.");
         return;
       }
       // Graceful download fallback if Web Share is unsupported (e.g. desktop / embedded WebView)
@@ -599,7 +618,7 @@ export function useGalleryShareFile(
     } finally {
       setIsSharing(false);
     }
-  }, [url, preloadedBlob, activeKey, preparedFile, filename, title, isMobile, isIOS, mediaKind]);
+  }, [url, preloadedBlob, activeKey, preparedFile, filename, title, isMobile, isIOS, mediaKind, mobileGalleryOnly, canShareFiles]);
 
   return {
     canShareFiles,

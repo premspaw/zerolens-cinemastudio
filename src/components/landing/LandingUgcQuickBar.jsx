@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronUp, Globe, Lock, Sparkles, Wand2, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronUp, Globe, Sparkles, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 const LANGUAGE_OPTIONS = [
@@ -12,71 +12,6 @@ const LANGUAGE_OPTIONS = [
   { id: 'ar-AE', label: 'Arabic', flag: '🇦🇪' },
   { id: 'fr-FR', label: 'French', flag: '🇫🇷' },
 ];
-
-const SAMPLE_PRESET = {
-  productUrl: '/media/landing/features/photo-studio.jpg',
-  productName: 'Sample Skincare Serum',
-  selfieUrl: '/media/landing/features/ugc-ads.jpg',
-  selfieName: 'Sample Creator',
-  prompt: 'Show this glowing skincare serum in natural sunlight and explain how fast it hydrates skin in 10 seconds',
-};
-
-const RATIO_CYCLE = [
-  { id: '9:16', title: 'Vertical Reel (9:16)' },
-  { id: '16:9', title: 'Widescreen (16:9)' },
-  { id: '1:1', title: 'Square Post (1:1)' },
-];
-
-/* Crisp aspect-ratio frame symbol (symbols only, no ratio text) */
-function RatioFrameSymbol({ ratio }) {
-  if (ratio === '16:9') {
-    return (
-      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className="size-4">
-        <rect
-          x="2.2"
-          y="5.2"
-          width="15.6"
-          height="9.6"
-          rx="2.2"
-          stroke="currentColor"
-          strokeWidth="1.75"
-        />
-        <circle cx="14.8" cy="8" r="0.9" fill="#D5FF40" />
-      </svg>
-    );
-  }
-  if (ratio === '1:1') {
-    return (
-      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className="size-4">
-        <rect
-          x="3.8"
-          y="3.8"
-          width="12.4"
-          height="12.4"
-          rx="2.4"
-          stroke="currentColor"
-          strokeWidth="1.75"
-        />
-        <circle cx="13.4" cy="6.6" r="0.9" fill="#D5FF40" />
-      </svg>
-    );
-  }
-  // Default: 9:16 vertical frame symbol
-  return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className="size-4">
-      <rect
-        x="5.2"
-        y="2.2"
-        width="9.6"
-        height="15.6"
-        rx="2.2"
-        stroke="currentColor"
-        strokeWidth="1.75"
-      />
-      <circle cx="10" cy="4.8" r="0.85" fill="#D5FF40" />
-    </svg>
-  );
-}
 
 /* Bespoke lightweight 3D product box icon */
 function Mini3DProductIcon({ className }) {
@@ -176,9 +111,7 @@ export default function LandingUgcQuickBar({
   const [inputFocused, setInputFocused] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [language, setLanguage] = useState('en-US');
-  const [ratioIdx, setRatioIdx] = useState(0); // Default 0 => '9:16'
   const [langMenuOpen, setLangMenuOpen] = useState(false);
-  const [stepHint, setStepHint] = useState('');
 
   const [productImg, setProductImg] = useState(null);
   const [productName, setProductName] = useState('');
@@ -190,7 +123,6 @@ export default function LandingUgcQuickBar({
   const productInputRef = useRef(null);
   const selfieInputRef = useRef(null);
   const locationInputRef = useRef(null);
-  const promptInputRef = useRef(null);
   const langRef = useRef(null);
   const manualOpenAtRef = useRef(0);
 
@@ -229,7 +161,6 @@ export default function LandingUgcQuickBar({
     if (!file) return;
     try {
       const dataUrl = await readImageAsDataUrl(file);
-      setStepHint('');
       if (type === 'product') {
         setProductImg(dataUrl);
         setProductName(file.name || 'Product');
@@ -245,29 +176,7 @@ export default function LandingUgcQuickBar({
     }
   };
 
-  const handleLoadSamplePreset = () => {
-    setProductImg(SAMPLE_PRESET.productUrl);
-    setProductName(SAMPLE_PRESET.productName);
-    setSelfieImg(SAMPLE_PRESET.selfieUrl);
-    setSelfieName(SAMPLE_PRESET.selfieName);
-    setPrompt(SAMPLE_PRESET.prompt);
-    setStepHint('');
-  };
-
   const activeLangObj = LANGUAGE_OPTIONS.find((l) => l.id === language) || LANGUAGE_OPTIONS[0];
-  const activeRatio = RATIO_CYCLE[ratioIdx] || RATIO_CYCLE[0];
-
-  // Determine current guided step (1 -> Product/Image, 2 -> Selfie/Creator, 3 -> Location, 4 -> Direction & Sign In / Generate)
-  const currentStep = !productImg
-    ? 1
-    : !locationImg && !selfieImg
-      ? 2
-      : !locationImg
-        ? 3
-        : 4;
-
-  const hasAnyInput = Boolean(productImg || selfieImg || locationImg || prompt.trim());
-
   // Restore saved draft into chat box if returning after sign-in
   useEffect(() => {
     if (!initialDraft) return;
@@ -279,10 +188,7 @@ export default function LandingUgcQuickBar({
     if (initialDraft.locationName) setLocationName(initialDraft.locationName);
     if (initialDraft.prompt) setPrompt(initialDraft.prompt);
     if (initialDraft.languageCode) setLanguage(initialDraft.languageCode);
-    if (initialDraft.aspectRatio) {
-      const idx = RATIO_CYCLE.findIndex((r) => r.id === initialDraft.aspectRatio);
-      if (idx >= 0) setRatioIdx(idx);
-    }
+    manualOpenAtRef.current = Date.now();
     setMinimized(false);
   }, [initialDraft]);
 
@@ -293,10 +199,6 @@ export default function LandingUgcQuickBar({
     }
   }, [isSignedIn, hasFreeTrial]);
 
-  const handleCycleRatio = () => {
-    setRatioIdx((prev) => (prev + 1) % RATIO_CYCLE.length);
-  };
-
   const buildDraftPayload = () => ({
     productDataUrl: productImg,
     productName,
@@ -306,7 +208,7 @@ export default function LandingUgcQuickBar({
     locationName,
     language: activeLangObj.label,
     languageCode: language,
-    aspectRatio: activeRatio.id,
+    aspectRatio: '9:16',
     prompt: prompt.trim(),
     durationSec: 10,
     mode: 'talking_ugc_sample',
@@ -316,17 +218,12 @@ export default function LandingUgcQuickBar({
   });
 
   const handleGenerateClick = () => {
-    setStepHint('');
     onSubmit?.(buildDraftPayload());
   };
 
-  const guideMessage = !productImg
-    ? 'Pick a language & hit Generate (or upload your product) — auto-creates a 10s UGC video right here'
-    : !locationImg
-      ? 'Optional: Add a location/selfie, or hit Generate now for your 10s UGC video'
-      : !prompt.trim()
-        ? 'Ready! Leave blank for an auto 10s AI script or add a quick direction'
-        : 'Ready! Click Generate to create your 10-second UGC video right here';
+  const guideMessage = initialDraft && isSignedIn
+    ? 'Your draft is ready. Click Generate Video.'
+    : 'Create a 10-second video with your product.';
 
   const attachedThumbs = [productImg, locationImg, selfieImg].filter(Boolean);
   const shouldShow = visible || inputFocused || langMenuOpen;
@@ -407,13 +304,7 @@ export default function LandingUgcQuickBar({
                       </span>
                     )}
                     <span className="whitespace-nowrap">
-                      {attachedThumbs.length > 0
-                        ? 'Continue Sample Video'
-                        : !isSignedIn
-                          ? 'Try 1 Sample Video'
-                          : hasFreeTrial
-                            ? 'Generate Sample Video'
-                            : 'Quick Create UGC'}
+                      {attachedThumbs.length > 0 || initialDraft ? 'Continue Draft' : 'Create a 10-Second Video'}
                     </span>
                     <span className="rounded-full bg-[#D5FF40] px-2 py-0.5 font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#08090C] shadow-[0_0_10px_rgba(213,255,64,0.35)]">
                       {!isSignedIn || hasFreeTrial ? 'FREE' : 'OPEN'}
@@ -451,32 +342,6 @@ export default function LandingUgcQuickBar({
                     </button>
                   </div>
 
-              {/* Validation / Step Nudge Banner */}
-              {stepHint && (
-                <div
-                  className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-[#D5FF40]/45 bg-[#19200E]/95 px-3 py-1.5 text-[11.5px] font-medium text-[#EAFF8A] shadow-lg backdrop-blur-md animate-[fadeIn_0.16s_ease-out]"
-                >
-                  <span>{stepHint}</span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleLoadSamplePreset}
-                      className="rounded-lg bg-[#D5FF40] px-2 py-0.5 text-[10.5px] font-bold text-[#08090C] hover:brightness-105 cursor-pointer"
-                    >
-                      Try Sample
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStepHint('')}
-                      aria-label="Dismiss hint"
-                      className="text-white/60 hover:text-white cursor-pointer"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* Compact 3D Beveled Obsidian Chat Box: Left 2-Row Guided Composer + Right Full-Height Generate Button */}
               <div className="relative rounded-2xl border border-white/[0.15] border-b-white/[0.06] bg-gradient-to-b from-[#1B202C] via-[#12151E] to-[#0A0C12] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),inset_0_-2px_0_rgba(0,0,0,0.65),0_24px_64px_rgba(0,0,0,0.9),0_0_28px_rgba(213,255,64,0.12)] backdrop-blur-2xl">
                 {/* Top specular glass rim */}
@@ -485,34 +350,32 @@ export default function LandingUgcQuickBar({
                 <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
                   {/* LEFT COLUMN: Top row numbered guided pills + Bottom row prompt input */}
                   <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
-                    {/* Top Row: Numbered Step-by-Step Pills (1. Image · 2. Location · 3. Selfie · Language · Ratio · Try Sample) */}
+                    {/* Attachments and language */}
                     <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
                       {/* STEP 1: Product / Subject Image Pill */}
                       <div className="relative">
                         <button
                           type="button"
                           onClick={() => productInputRef.current?.click()}
-                          title={productImg ? `Image: ${productName}` : 'Step 1: Upload product or subject image'}
+                          title={productImg ? `Product: ${productName}` : 'Upload a product photo'}
                           className={cn(
                             'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold leading-none transition active:scale-95 cursor-pointer',
                             productImg
                               ? 'border-[#D5FF40]/60 bg-[#1A2210] text-[#D5FF40]'
-                              : currentStep === 1
-                                ? 'border-[#D5FF40]/65 bg-[#182012] text-white shadow-[0_0_14px_rgba(213,255,64,0.22)] hover:border-[#D5FF40]'
-                                : 'border-white/[0.11] bg-[#161A25] text-white/85 hover:border-[#D5FF40]/45'
+                              : 'border-white/[0.11] bg-[#161A25] text-white/85 hover:border-[#D5FF40]/45'
                           )}
                         >
                           {productImg ? (
                             <img
                               src={productImg}
-                              alt="Uploaded subject"
+                              alt="Uploaded product"
                               className="size-4 rounded object-cover border border-white/20"
                             />
                           ) : (
                             <Mini3DProductIcon className="size-4 shrink-0" />
                           )}
                           <span className="whitespace-nowrap">
-                            {productImg ? '1. Image ✓' : '1. Add Image'}
+                            {productImg ? 'Product' : 'Add Product'}
                           </span>
                         </button>
                         {productImg && (
@@ -538,15 +401,13 @@ export default function LandingUgcQuickBar({
                           title={
                             locationImg
                               ? `Location: ${locationName}`
-                              : 'Step 2: Upload a location or background photo'
+                              : 'Upload a location or background photo'
                           }
                           className={cn(
                             'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold leading-none transition active:scale-95 cursor-pointer',
                             locationImg
                               ? 'border-amber-400/60 bg-[#241B0E] text-amber-200'
-                              : productImg && !locationImg
-                                ? 'border-amber-400/55 bg-[#1F1910] text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.18)] hover:border-amber-300'
-                                : 'border-dashed border-white/[0.15] bg-[#141822] text-white/80 hover:border-amber-400/45 hover:text-white'
+                              : 'border-dashed border-white/[0.15] bg-[#141822] text-white/80 hover:border-amber-400/45 hover:text-white'
                           )}
                         >
                           {locationImg ? (
@@ -559,7 +420,7 @@ export default function LandingUgcQuickBar({
                             <MiniLocationIcon className="size-3.5 shrink-0" />
                           )}
                           <span className="whitespace-nowrap">
-                            {locationImg ? '2. Location ✓' : '2. Location'}
+                            {locationImg ? 'Location' : 'Add Location'}
                           </span>
                         </button>
                         {locationImg && (
@@ -582,7 +443,7 @@ export default function LandingUgcQuickBar({
                         <button
                           type="button"
                           onClick={() => selfieInputRef.current?.click()}
-                          title={selfieImg ? `Selfie: ${selfieName}` : 'Step 3 (Optional): Upload creator selfie or let AI cast a creator'}
+                          title={selfieImg ? `Selfie: ${selfieName}` : 'Upload a selfie or leave it blank for an AI creator'}
                           className={cn(
                             'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold leading-none transition active:scale-95 cursor-pointer',
                             selfieImg
@@ -600,11 +461,8 @@ export default function LandingUgcQuickBar({
                             <MiniSelfieIcon className="size-4 shrink-0" />
                           )}
                           <span className="whitespace-nowrap">
-                            {selfieImg ? '3. Selfie ✓' : '3. Selfie'}
+                            {selfieImg ? 'Selfie' : 'Selfie or AI'}
                           </span>
-                          {!selfieImg && (
-                            <span className="hidden md:inline text-[9px] font-normal text-sky-300/70">or AI</span>
-                          )}
                         </button>
                         {selfieImg && (
                           <button
@@ -669,58 +527,23 @@ export default function LandingUgcQuickBar({
                         )}
                       </div>
 
-                      {/* 5. Aspect Ratio Symbol-Only Click-to-Cycle Button (Default 9:16) */}
-                      <button
-                        type="button"
-                        onClick={handleCycleRatio}
-                        aria-label={`Aspect ratio: ${activeRatio.title}. Click to switch ratio`}
-                        title={`${activeRatio.title} — click to switch`}
-                        className="relative grid size-7 place-items-center overflow-hidden rounded-lg border border-white/[0.12] bg-[#161A25] text-white/90 transition-transform duration-150 active:scale-90 hover:border-[#D5FF40]/55 hover:text-[#D5FF40] cursor-pointer"
-                      >
-                        <span
-                          key={activeRatio.id}
-                          className="grid place-items-center animate-[fadeIn_0.15s_ease-out]"
-                        >
-                          <RatioFrameSymbol ratio={activeRatio.id} />
-                        </span>
-                      </button>
-
-                      {/* Quick 1-Click Sample Preset for instant testing */}
-                      {!productImg && (
-                        <button
-                          type="button"
-                          onClick={handleLoadSamplePreset}
-                          title="Load a sample product & creator to test the free video flow in 1 click"
-                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 text-[10.5px] font-medium text-[#D5FF40]/90 transition hover:border-[#D5FF40]/40 hover:bg-[#D5FF40]/10 cursor-pointer"
-                        >
-                          <Wand2 className="size-3 shrink-0" />
-                          <span className="whitespace-nowrap">Try Sample</span>
-                        </button>
-                      )}
                     </div>
 
                     {/* Bottom Row: Step-Guided Prompt Input */}
                     <input
-                      ref={promptInputRef}
                       type="text"
                       value={prompt}
                       onFocus={() => setInputFocused(true)}
                       onBlur={() => setInputFocused(false)}
-                      onChange={(e) => {
-                        setPrompt(e.target.value);
-                        if (stepHint) setStepHint('');
-                      }}
+                      onChange={(e) => setPrompt(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           handleGenerateClick();
                         }
                       }}
-                      placeholder={
-                        !productImg
-                          ? 'Upload creator & product above, or describe your UGC video...'
-                          : 'Add style/script direction (optional) → Press Enter to generate video...'
-                      }
+                      placeholder="Describe your video (optional)"
+                      aria-label="Video direction"
                       className="h-9 w-full min-w-0 rounded-xl border border-white/[0.09] bg-black/40 px-3 text-[12.5px] sm:text-[13px] text-white placeholder:text-white/40 outline-none transition focus:border-[#D5FF40]/50"
                     />
                   </div>
@@ -729,11 +552,7 @@ export default function LandingUgcQuickBar({
                   <button
                     type="button"
                     onClick={handleGenerateClick}
-                    title={
-                      hasFreeTrial || !isSignedIn
-                        ? 'Create your Free Sample Video in ZeroLens Studio'
-                        : 'Open in UGC Studio to generate video'
-                    }
+                    title={isSignedIn ? 'Generate your 10-second video' : 'Sign up to continue with your draft'}
                     className="group relative inline-flex min-h-[42px] sm:self-stretch sm:min-w-[192px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#EBFF80] via-[#D5FF40] to-[#98C90E] px-4 py-1.5 sm:px-5 text-[#07090B] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.78),0_4px_0_#5D7D05,0_12px_30px_rgba(213,255,64,0.38)] transition-all duration-150 hover:brightness-105 hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.85),0_4px_0_#5D7D05,0_16px_38px_rgba(213,255,64,0.52)] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_2px_0_#5D7D05,0_6px_16px_rgba(213,255,64,0.28)] cursor-pointer"
                     style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
                   >
@@ -745,9 +564,7 @@ export default function LandingUgcQuickBar({
                     <span className="relative z-10 inline-flex items-center gap-1.5 text-[12.5px] sm:text-[13.5px] font-extrabold tracking-[-0.015em] leading-tight">
                       <Sparkles className="size-3.5 shrink-0 text-[#07090B]" strokeWidth={2.4} />
                       <span className="whitespace-nowrap">
-                        {!isSignedIn || hasFreeTrial
-                          ? 'Create Free Video'
-                          : 'Generate Video'}
+                        {isSignedIn ? 'Generate Video' : 'Sign Up to Continue'}
                       </span>
                       <ArrowRight
                         className="size-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"

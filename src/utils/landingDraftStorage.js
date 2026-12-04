@@ -87,6 +87,15 @@ export async function loadPendingLandingDraft() {
   return result;
 }
 
+export async function loadPendingLandingDraftForUser(user) {
+  if (!user?.email) return null;
+  const draft = await loadPendingLandingDraft();
+  if (!draft) return null;
+  const email = user.email.trim().toLowerCase();
+  if (draft.signupEmail) return draft.signupEmail === email ? draft : null;
+  return hasPendingLandingDraftFlag() ? draft : null;
+}
+
 export async function clearPendingLandingDraftStorage() {
   try {
     sessionStorage.removeItem(SESSION_FLAG_KEY);

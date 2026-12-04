@@ -5,7 +5,7 @@ import { supabase } from './lib/supabase';
 import { initFaviconAnimation } from './utils/favicon';
 import { Toast } from './components/common/Toast';
 import { useAppStore } from './store';
-import { hasPendingLandingDraftFlag, loadPendingLandingDraft } from './utils/landingDraftStorage';
+import { loadPendingLandingDraftForUser } from './utils/landingDraftStorage';
 import { getAuthReturnTarget, clearAuthReturnTarget } from './utils/authRedirect';
 import { trackMetaPageView } from './utils/metaPixel';
 
@@ -171,7 +171,6 @@ const FULL_HEIGHT_TABS = new Set([
   'ads-studio',
   'ugc',
   'motion-control',
-  'motion-transfer',
   'assets',
   'admin',
   'auth',
@@ -233,8 +232,8 @@ const PATH_TO_TAB_ALIASES = {
   '/studio-generator': 'studio',
   '/remix': 'remix',
   '/remix-studio': 'remix',
-  '/motion-transfer': 'motion-transfer',
-  '/motiontransfer': 'motion-transfer',
+  '/motion-transfer': 'remix',
+  '/motiontransfer': 'remix',
   '/assets': 'assets',
   '/assets-library': 'assets',
   '/script-writer': 'script-writer',
@@ -266,6 +265,7 @@ function App() {
   )
   const [hasVisitedEdits, setHasVisitedEdits] = useState(() => activeTab === 'edits')
   const [hasVisitedUgc, setHasVisitedUgc] = useState(() => activeTab === 'ugc')
+  const [ugcGalleryRequest, setUgcGalleryRequest] = useState(0)
   const [hasVisitedStudio, setHasVisitedStudio] = useState(() => activeTab === 'studio')
 
   useEffect(() => {
@@ -307,7 +307,6 @@ function App() {
         'ai-create',
         'pipeline-c',
         'remix',
-        'motion-transfer',
         'object-swap',
         'ai-influencer',
         'creator-influencer',
@@ -489,8 +488,8 @@ function App() {
             if (consumePendingOAuthRedirect(session.user)) {
               return;
             }
-            if (!useAppStore.getState().pendingLandingUgcDraft && hasPendingLandingDraftFlag()) {
-              const restored = await loadPendingLandingDraft();
+            if (!useAppStore.getState().pendingLandingUgcDraft) {
+              const restored = await loadPendingLandingDraftForUser(session.user);
               if (restored && mounted) {
                 useAppStore.getState().setPendingLandingUgcDraft(restored);
                 setActiveTab('home');
@@ -560,17 +559,18 @@ function App() {
     }
   };
 
-  const handleQuickUgc = (draft) => {
+  const handleQuickUgc = async (draft) => {
     if (draft && !draft.openStudioGuide) {
-      useAppStore.getState().setPendingLandingUgcDraft({
+      await useAppStore.getState().setPendingLandingUgcDraft({
         ...draft,
         durationSec: 10,
+        aspectRatio: '9:16',
         inlineDashboard: true,
         savedAt: draft.savedAt || Date.now(),
       });
     }
     if (user) {
-      // Stay right on the dashboard so the inline 10s free generator handles it
+      // Return to the dashboard composer with the saved draft.
       setActiveTab('home');
       return;
     }
@@ -605,8 +605,12 @@ function App() {
       return;
     }
     let draft = useAppStore.getState().pendingLandingUgcDraft;
-    if (!draft && hasPendingLandingDraftFlag()) {
-      draft = await loadPendingLandingDraft();
+    if (draft?.signupEmail && draft.signupEmail !== authUser?.email?.trim().toLowerCase()) {
+      draft = null;
+      useAppStore.getState().clearPendingLandingUgcDraft();
+    }
+    if (!draft) {
+      draft = await loadPendingLandingDraftForUser(authUser);
       if (draft) {
         useAppStore.getState().setPendingLandingUgcDraft(draft);
       }
@@ -621,7 +625,7 @@ function App() {
     }
 
     if (savedReturn?.tab && savedReturn.tab !== 'auth') {
-      setActiveTab(savedReturn.tab);
+      setActiveTab(savedReturn.tab === 'motion-transfer' ? 'remix' : savedReturn.tab);
       useAppStore.getState().showToast?.(
         `Signed in! Returning to ${savedReturn.label} — use NB2 2.1 for 3+ free starter images ⚡`,
         'success'
@@ -650,7 +654,13 @@ function App() {
             onPricing={() => setActiveTab('pricing')}
             onQuickUgc={handleQuickUgc}
             onOpenUgcStudio={() => setActiveTab('ugc')}
+            onOpenUgcGallery={() => {
+              useAppStore.getState().setActiveProjectId('default');
+              setUgcGalleryRequest((request) => request + 1);
+              setActiveTab('ugc');
+            }}
             isSignedIn={Boolean(user)}
+            signedInUserId={user?.id}
             isAdmin={isAdmin}
           />
         );
@@ -677,8 +687,6 @@ function App() {
         return null;
       case 'motion-control':
         return <MotionControl />;
-      case 'motion-transfer':
-        return <MotionTransferStudio />;
       case 'admin':
         return <AssetManager />;
       case 'settings':
@@ -714,9 +722,9 @@ function App() {
       case 'mobile-record':
         return <EditsMobileRecordPage />;
       case 'remix':
-        return <RemixStudio initialMode="motion-transfer" />;
+        return <MotionTransferStudio key="remix" />;
       case 'object-swap':
-        return <RemixStudio initialMode="object-swap" />;
+        return <MotionTransferStudio key="object-swap" initialMode="object" />;
       case 'ai-influencer':
       case 'creator-influencer':
       case 'remixnfluencer':
@@ -759,7 +767,7 @@ function App() {
           >
             <StudioErrorBoundary key="ugc-persistent">
               <Suspense fallback={<StudioLoader />}>
-                <UGC isPageVisible={activeTab === 'ugc'} />
+                <UGC isPageVisible={activeTab === 'ugc'} galleryRequest={ugcGalleryRequest} />
               </Suspense>
             </StudioErrorBoundary>
           </div>

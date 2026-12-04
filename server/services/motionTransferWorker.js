@@ -246,6 +246,15 @@ function restoreSourceAudioLossless(generatedMp4, sourceMp4, outMp4, hasAudio) {
   });
 }
 
+function getShotExportDimensions(job) {
+  const width = job.source_meta?.width || 1080;
+  const height = job.source_meta?.height || 1920;
+  if (job.engine !== 'gemini_omni') return { width, height };
+
+  const scale = Math.min(1, 720 / Math.min(width, height), 1280 / Math.max(width, height));
+  return { width: Math.floor(width * scale), height: Math.floor(height * scale) };
+}
+
 /**
  * Tiles up to 6 reference buffers onto an obsidian contact sheet for the Prompt Compiler.
  */
@@ -440,6 +449,19 @@ export function createMotionTransferWorker(deps = {}) {
     return dir;
   }
 
+  async function prepareShotReference(job, sourcePath, shot, shotIndex) {
+    const fileName = `shot_${shotIndex}_src_with_audio.mp4`;
+    const localPath = path.join(getJobDir(job.id), fileName);
+    await sliceShotClip(sourcePath, shot.start, shot.duration, localPath);
+    const url = await uploadToR2OrGcs(
+      fs.readFileSync(localPath),
+      `motion-transfer/temp/${job.id}/${fileName}`,
+      'video/mp4'
+    );
+    shot.sourceClipUrl = url;
+    return { localPath, url };
+  }
+
   /**
    * Topview / Seedance enforces a strict 20 MB per-media-URL fetch limit
    * ("Unable to fetch media: use a public HTTPS URL without redirects, up to 20 MB").
@@ -452,7 +474,6 @@ export function createMotionTransferWorker(deps = {}) {
     localVideoPath,
     referenceVideoUrl,
     durationSec,
-    keepAudio = false,
     maxBytes = 18 * 1024 * 1024,
   }) {
     if (!referenceVideoUrl) return referenceVideoUrl;
@@ -473,6 +494,7 @@ export function createMotionTransferWorker(deps = {}) {
     };
     const validatedReferenceUrl = validatePublicHttpsUrl(referenceVideoUrl, 'Reference video');
     const jobDir = getJobDir(job.id);
+    const proxyId = randomUUID();
     let srcPath = localVideoPath && fs.existsSync(localVideoPath) ? localVideoPath : null;
     let fileBytes = srcPath ? fs.statSync(srcPath).size : 0;
     let downloadedPath = null;
@@ -480,7 +502,7 @@ export function createMotionTransferWorker(deps = {}) {
     if (!fileBytes) {
       try {
         const headRes = await fetch(validatedReferenceUrl, { method: 'HEAD', signal: AbortSignal.timeout(15000) });
-        const len = Number(headRes.headers.get('content-length') || 0);
+        const len = headRes.ok ? Number(headRes.headers.get('content-length')) : 0;
         if (Number.isFinite(len) && len > 0) fileBytes = len;
       } catch (_) {}
     }
@@ -490,7 +512,7 @@ export function createMotionTransferWorker(deps = {}) {
     }
 
     if (!srcPath) {
-      const dlPath = path.join(jobDir, `ref_dl_${Date.now()}.mp4`);
+      const dlPath = path.join(jobDir, `ref_dl_${proxyId}.mp4`);
       try {
         const dlRes = await fetch(validatedReferenceUrl, { signal: AbortSignal.timeout(120000) });
         if (!dlRes.ok) throw new Error(`HTTP ${dlRes.status}`);
@@ -508,9 +530,10 @@ export function createMotionTransferWorker(deps = {}) {
     const safeDur = Math.max(4, Math.min(35, Number(durationSec) || Number(job?.source_meta?.duration) || 10));
     // Target ~14.5 MB total so even VBR peaks + MP4 atoms stay well below Topview's 20 MB ceiling
     const targetBytes = 14.5 * 1024 * 1024;
-    const audioKbps = keepAudio ? 96 : 0;
+    const audioKbps = 96;
     const targetVideoKbps = Math.max(700, Math.min(5500, Math.floor((targetBytes * 8) / safeDur / 1000) - audioKbps));
-    const compressedPath = path.join(jobDir, `driving_ref_under20mb_${Date.now()}.mp4`);
+    const proxyName = `driving_ref_under20mb_${proxyId}.mp4`;
+    const compressedPath = path.join(jobDir, proxyName);
 
     try {
       await new Promise((resolve, reject) => {
@@ -523,13 +546,12 @@ export function createMotionTransferWorker(deps = {}) {
             `-b:v ${targetVideoKbps}k`,
             `-maxrate ${Math.round(targetVideoKbps * 1.15)}k`,
             `-bufsize ${Math.round(targetVideoKbps * 2)}k`,
+            '-map 0:v:0',
+            '-map 0:a:0?',
+            '-c:a aac',
+            `-b:a ${audioKbps}k`,
             '-movflags +faststart',
           ]);
-        if (keepAudio) {
-          cmd.outputOptions(['-c:a aac', `-b:a ${audioKbps}k`]);
-        } else {
-          cmd.outputOptions(['-an']);
-        }
         cmd
           .output(compressedPath)
           .on('end', resolve)
@@ -543,7 +565,7 @@ export function createMotionTransferWorker(deps = {}) {
       }
       const uploadedProxyUrl = await uploadToR2OrGcs(
         compressedBuf,
-        `motion-transfer/temp/${job.id}/driving_ref_under20mb_${Date.now()}.mp4`,
+        `motion-transfer/temp/${job.id}/${proxyName}`,
         'video/mp4'
       );
       const safeProxyUrl = validatePublicHttpsUrl(uploadedProxyUrl, 'Uploaded reference proxy');
@@ -582,7 +604,6 @@ export function createMotionTransferWorker(deps = {}) {
         localVideoPath: referenceVideoPath,
         referenceVideoUrl,
         durationSec,
-        keepAudio: true,
       });
       const { videoBuffer, rawRenderUrl, taskId } = await adapter.renderWithMagi2({
         modelSlug: models.renderMagi2,
@@ -606,7 +627,7 @@ export function createMotionTransferWorker(deps = {}) {
         referenceImageUrls: clampedImages,
         referenceVideoPath: referenceVideoPath && fs.existsSync(referenceVideoPath) ? referenceVideoPath : null,
         referenceVideoUrl,
-        resolution,
+        durationSec,
         aspectRatio: job.aspect_ratio,
       });
       fs.writeFileSync(outMp4Path, videoBuffer);
@@ -623,7 +644,6 @@ export function createMotionTransferWorker(deps = {}) {
         localVideoPath: referenceVideoPath,
         referenceVideoUrl,
         durationSec,
-        keepAudio: false,
       });
       const idempKey = randomUUID();
       const submitted = await adapter.submitTopviewOmniRender({
@@ -670,6 +690,7 @@ export function createMotionTransferWorker(deps = {}) {
     await persistJob(job);
 
     if (!isMultiShot) {
+      const drivingVideoUrl = job.depth_video_url || job.source_video_url;
       const firstLock = shots[0]?.swappedFirstFrameUrl ? [shots[0].swappedFirstFrameUrl] : [];
       const allImages = [
         ...firstLock,
@@ -683,8 +704,8 @@ export function createMotionTransferWorker(deps = {}) {
         resolution: job.resolution,
         prompt: job.compiled_prompt,
         referenceImageUrls: allImages,
-        referenceVideoPath: localSource,
-        referenceVideoUrl: job.depth_video_url || job.source_video_url,
+        referenceVideoPath: drivingVideoUrl === job.source_video_url ? localSource : null,
+        referenceVideoUrl: drivingVideoUrl,
         durationSec: job.duration_sec,
         outMp4Path: rawMp4Path,
         existingTaskId: job.render_task_id,
@@ -713,14 +734,7 @@ export function createMotionTransferWorker(deps = {}) {
         shot.status = 'rendering';
         await persistJob(job);
 
-        const shotSrcPath = path.join(jobDir, `shot_${i}_src.mp4`);
-        await sliceShotClip(localSource, shot.start, shot.duration, shotSrcPath);
-        const shotSrcUrl = await uploadToR2OrGcs(
-          fs.readFileSync(shotSrcPath),
-          `motion-transfer/temp/${job.id}/shot_${i}_src.mp4`,
-          'video/mp4'
-        );
-        shot.sourceClipUrl = shotSrcUrl;
+        const shotReference = await prepareShotReference(job, localSource, shot, i);
 
         const shotImages = [
           ...(shot.swappedFirstFrameUrl ? [shot.swappedFirstFrameUrl] : []),
@@ -728,7 +742,11 @@ export function createMotionTransferWorker(deps = {}) {
           ...(Array.isArray(job.environment_plates) ? job.environment_plates : []),
         ];
 
-        const shotPrompt = buildShotScopedPrompt(job, shot, i, shots.length);
+        const scopedPrompt = buildShotScopedPrompt(job, shot, i, shots.length);
+        const edit = job.source_meta?.regeneratePrompt;
+        const shotPrompt = edit
+          ? `${scopedPrompt}\n\nApply these revised directions wherever they concern this shot: ${edit}`
+          : scopedPrompt;
         shot.scopedPrompt = shotPrompt;
 
         const shotRenderedPath = path.join(jobDir, `shot_${i}_rendered.mp4`);
@@ -738,8 +756,8 @@ export function createMotionTransferWorker(deps = {}) {
           resolution: job.resolution,
           prompt: shotPrompt,
           referenceImageUrls: shotImages,
-          referenceVideoPath: shotSrcPath,
-          referenceVideoUrl: shotSrcUrl,
+          referenceVideoPath: shotReference.localPath,
+          referenceVideoUrl: shotReference.url,
           durationSec: Math.max(4, Math.ceil(shot.duration)),
           outMp4Path: shotRenderedPath,
           existingTaskId: shot.renderTaskId || '',
@@ -776,8 +794,7 @@ export function createMotionTransferWorker(deps = {}) {
         sourcePath: localSource,
         workDir: jobDir,
         outPath: finalMp4Path,
-        width: job.source_meta?.width || 1080,
-        height: job.source_meta?.height || 1920,
+        ...getShotExportDimensions(job),
         fps: 30,
         hasAudio: Boolean(job.source_meta?.hasAudio),
       });
@@ -1135,6 +1152,15 @@ export function createMotionTransferWorker(deps = {}) {
   }
 
   async function enqueueRegenerate({ job, editedPrompt, engineOverride, resolutionOverride, additionalShorts = 0 }) {
+    const shots = Array.isArray(job.source_meta?.shots) ? job.source_meta.shots : [];
+    if (shots.length > 1 && editedPrompt && editedPrompt !== job.compiled_prompt) {
+      job.source_meta.regeneratePrompt = editedPrompt;
+    }
+    for (const shot of shots) {
+      shot.status = 'pending';
+      shot.renderTaskId = '';
+      shot.renderedUrl = '';
+    }
     job.compiled_prompt = editedPrompt || job.compiled_prompt;
     if (engineOverride && MOTION_TRANSFER_ENGINES[engineOverride]) {
       job.engine = engineOverride;
@@ -1206,17 +1232,7 @@ export function createMotionTransferWorker(deps = {}) {
           if (srcResp.ok) fs.writeFileSync(localSource, Buffer.from(await srcResp.arrayBuffer()));
         }
 
-        const shotSrcPath = path.join(jobDir, `shot_${shotIndex}_src.mp4`);
-        if (!fs.existsSync(shotSrcPath)) {
-          await sliceShotClip(localSource, targetShot.start, targetShot.duration, shotSrcPath);
-        }
-        const shotSrcUrl =
-          targetShot.sourceClipUrl ||
-          (await uploadToR2OrGcs(
-            fs.readFileSync(shotSrcPath),
-            `motion-transfer/temp/${job.id}/shot_${shotIndex}_src.mp4`,
-            'video/mp4'
-          ));
+        const shotReference = await prepareShotReference(job, localSource, targetShot, shotIndex);
 
         const shotImages = [
           ...(targetShot.swappedFirstFrameUrl ? [targetShot.swappedFirstFrameUrl] : []),
@@ -1232,8 +1248,8 @@ export function createMotionTransferWorker(deps = {}) {
           resolution,
           prompt: shotPrompt,
           referenceImageUrls: shotImages,
-          referenceVideoPath: shotSrcPath,
-          referenceVideoUrl: shotSrcUrl,
+          referenceVideoPath: shotReference.localPath,
+          referenceVideoUrl: shotReference.url,
           durationSec: Math.max(4, Math.ceil(targetShot.duration)),
           outMp4Path: shotRenderedPath,
         });
@@ -1269,8 +1285,7 @@ export function createMotionTransferWorker(deps = {}) {
           sourcePath: localSource,
           workDir: jobDir,
           outPath: finalMp4Path,
-          width: job.source_meta?.width || 1080,
-          height: job.source_meta?.height || 1920,
+          ...getShotExportDimensions(job),
           fps: 30,
           hasAudio: Boolean(job.source_meta?.hasAudio),
         });

@@ -116,10 +116,10 @@ export const SEO_ROUTE_META = {
     ],
   },
   '/remix': {
-    title: 'AI Video Swap, Outfit & Object Remix | ZeroLens',
-    h1: 'AI Video Swap, Outfit & Object Remix Studio',
+    title: 'AI Motion Transfer & Object Swap | ZeroLens Remix',
+    h1: 'ZeroLens Remix for Motion Transfer and Object Swap',
     description:
-      'Swap products, outfits, subjects, or backgrounds inside existing images and videos while preserving lighting and motion.',
+      'Remix existing video with motion transfer, character and location references, or object swaps. Choose Seedance 2.5, MAGI-2, or Omni Flash and check the Shorts estimate before rendering.',
     canonical: `${BASE_URL}/remix`,
     priority: '0.8',
     changefreq: 'weekly',
@@ -211,7 +211,7 @@ export const SEO_ROUTE_META = {
     h1: 'AI Motion Transfer Studio — Character, Location & Object Swap up to 30s',
     description:
       'Transfer full-body choreography, facial likeness, locations, and props across 4–30s videos in ZeroLens Motion Transfer Studio. Unlocked on Studio Master ($27 / ₹2,499) one-time packs.',
-    canonical: `${BASE_URL}/motion-transfer`,
+    canonical: `${BASE_URL}/remix`,
     priority: '0.9',
     changefreq: 'weekly',
     highlights: [
@@ -251,6 +251,7 @@ export const SEO_ROUTE_META = {
 const EXTRA_SITEMAP_URLS = [
   { loc: `${BASE_URL}/blog`, priority: '0.9', changefreq: 'weekly' },
   { loc: `${BASE_URL}/blog/zerolens-vs-higgsfield-ai-pricing-comparison`, priority: '0.9', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/blog/higgsfield-genjutsu-alternative-zerolens-remix`, priority: '0.9', changefreq: 'weekly' },
   { loc: `${BASE_URL}/higgsfield-alternative`, priority: '0.9', changefreq: 'weekly' },
   { loc: `${BASE_URL}/ai-video-generator-india`, priority: '0.9', changefreq: 'weekly' },
   { loc: `${BASE_URL}/ai-reel-editor`, priority: '0.9', changefreq: 'weekly' },
@@ -524,7 +525,7 @@ export function generateDynamicSitemapXml(landingAssets = null) {
     priority: m.priority || '0.8',
     changefreq: m.changefreq || 'weekly',
   }));
-  const allEntries = [...routeEntries, ...EXTRA_SITEMAP_URLS];
+  const allEntries = [...new Map([...routeEntries, ...EXTRA_SITEMAP_URLS].map((entry) => [entry.loc, entry])).values()];
   const body = allEntries
     .map((u) => {
       const pageVideos = videosByLoc.get(u.loc) || [];

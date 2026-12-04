@@ -40,7 +40,9 @@ export default function LandingPage({
   onPricing,
   onQuickUgc,
   onOpenUgcStudio,
+  onOpenUgcGallery,
   isSignedIn,
+  signedInUserId,
   isAdmin = false,
 }) {
   const [assets, setAssets] = useState(INITIAL_ASSETS);
@@ -52,7 +54,6 @@ export default function LandingPage({
   const [scrollUpOpenTick, setScrollUpOpenTick] = useState(0);
   const [scrollDownCloseTick, setScrollDownCloseTick] = useState(0);
   const [inlineUgcDraft, setInlineUgcDraft] = useState(null);
-  const [restoredDraft, setRestoredDraft] = useState(null);
   const [freeTierTick, setFreeTierTick] = useState(0);
   const scrollContainerRef = React.useRef(null);
   const lastScrollTopRef = React.useRef(0);
@@ -80,15 +81,6 @@ export default function LandingPage({
     window.addEventListener('zerolens_freetier_updated', onFreeTierUpdated);
     return () => window.removeEventListener('zerolens_freetier_updated', onFreeTierUpdated);
   }, []);
-
-  // Automatically pick up a saved draft after sign-in and run the 10s UGC flow right on the dashboard
-  useEffect(() => {
-    if (!effectiveIsSignedIn || !pendingLandingUgcDraft) return;
-    const draftToRun = pendingLandingUgcDraft;
-    clearPendingLandingUgcDraft?.();
-    setRestoredDraft(draftToRun);
-    setInlineUgcDraft({ ...draftToRun, durationSec: 10, inlineDashboard: true });
-  }, [effectiveIsSignedIn, pendingLandingUgcDraft, clearPendingLandingUgcDraft]);
 
   const freeTrialAvailable = useMemo(
     () => hasFreeVideoAvailable(userProfile?.id, userProfile),
@@ -983,10 +975,10 @@ export default function LandingPage({
         scrollDownCloseTick={scrollDownCloseTick}
         isSignedIn={effectiveIsSignedIn}
         hasFreeTrial={freeTrialAvailable}
-        initialDraft={restoredDraft}
+        initialDraft={effectiveIsSignedIn ? pendingLandingUgcDraft : null}
         onSubmit={(draft) => {
           if (effectiveIsSignedIn) {
-            // Stay right on the dashboard and run the complete 10-second free UGC flow inline
+            if (pendingLandingUgcDraft) clearPendingLandingUgcDraft();
             setInlineUgcDraft({ ...draft, durationSec: 10, inlineDashboard: true });
             return;
           }
@@ -1004,9 +996,10 @@ export default function LandingPage({
           <LandingInlineUgcModal
             open={Boolean(inlineUgcDraft)}
             draft={inlineUgcDraft}
-            userProfile={userProfile}
+            userId={signedInUserId || userProfile?.id}
             isAdmin={isAdmin}
             onClose={() => setInlineUgcDraft(null)}
+            onOpenGallery={onOpenUgcGallery}
             onOpenStudio={() => {
               if (typeof onOpenUgcStudio === 'function') {
                 onOpenUgcStudio();

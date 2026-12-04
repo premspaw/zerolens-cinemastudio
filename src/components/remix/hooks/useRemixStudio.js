@@ -98,40 +98,11 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
 
   const { shorts, spend, refund, canAfford, refresh: refreshShorts } = useShorts();
   const userProfile = useAppStore(state => state.userProfile);
-  const remixInitialData = useAppStore(state => state.remixInitialData);
-  const clearRemixInitialData = useAppStore(state => state.clearRemixInitialData);
   const showToast = useAppStore(state => state.showToast);
 
   useEffect(() => {
     refreshShorts();
   }, [refreshShorts]);
-
-  // Apply template pre-population data if sent from Templates page
-  useEffect(() => {
-    if (remixInitialData) {
-      if (remixInitialData.videoUrl) {
-        setVideoPreview(remixInitialData.videoUrl);
-        setVideoFile(null);
-        if (remixInitialData.duration) {
-          const parsed = parseInt(remixInitialData.duration, 10);
-          if (!isNaN(parsed) && parsed > 0) {
-            setVideoDuration(parsed);
-          }
-        }
-        probeVideoDuration(remixInitialData.videoUrl).then(dur => {
-          if (dur > 0) setVideoDuration(dur);
-        });
-      }
-      if (remixInitialData.prompt) {
-        setPrompt(remixInitialData.prompt);
-      }
-      setActiveMode('motion-transfer');
-      if (showToast) {
-        showToast(`Template applied: ${remixInitialData.templateTitle || 'Ready to Remix'}!`, 'success');
-      }
-      clearRemixInitialData();
-    }
-  }, [remixInitialData, clearRemixInitialData, showToast]);
 
   const isSwapMode = activeMode === 'object-swap';
   const isInfluencerMode = activeMode === 'ai-influencer';
@@ -399,17 +370,7 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
 
   // Switch Mode handler
   const handleModeChange = (mode) => {
-    setActiveMode(mode);
-    setErrorMessage('');
-    if (mode === 'object-swap') {
-      if (prompt === defaultMotionPrompt || !prompt.trim()) {
-        setPrompt(defaultSwapPrompt);
-      }
-    } else if (mode === 'motion-transfer') {
-      if (prompt === defaultSwapPrompt || !prompt.trim()) {
-        setPrompt(defaultMotionPrompt);
-      }
-    }
+    useAppStore.getState().setActiveTab(mode === 'object-swap' ? 'object-swap' : 'remix');
   };
 
   // Convert File to Base64 Data URL

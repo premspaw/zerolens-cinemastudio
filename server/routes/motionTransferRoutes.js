@@ -8,7 +8,9 @@ import os from 'os';
 import path from 'path';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
+import { createProxyByteLimit, fetchAllowedProxyResource, fetchAllowedProxyResponse } from '../utils/safeProxy.js';
 import { assertFeatureTierAccess } from '../lib/planTiers.js';
 import {
   MOTION_TRANSFER_MODES,
@@ -16,6 +18,7 @@ import {
   MOTION_TRANSFER_PREP_FEE,
   MOTION_TRANSFER_ENGINES,
   getMotionTransferModelMap,
+  getMotionTransferMaxDuration,
   estimateMotionTransferShorts,
 } from '../config/motionTransferModels.js';
 import { createMotionTransferWorker, probeVideoFile } from '../services/motionTransferWorker.js';
@@ -178,7 +181,7 @@ export default function createMotionTransferRouter(deps = {}) {
       ok: true,
       modes: MOTION_TRANSFER_MODES,
       limits: MOTION_TRANSFER_LIMITS,
-      engines: Object.values(MOTION_TRANSFER_ENGINES).map((e) => ({
+      engines: Object.values(MOTION_TRANSFER_ENGINES).filter((e) => !e.retired).map((e) => ({
         id: e.id,
         label: e.label,
         maxDurationSec: e.maxDurationSec,
@@ -195,7 +198,7 @@ export default function createMotionTransferRouter(deps = {}) {
         promptCompiler: models.promptCompiler,
         renderPro: models.renderPro,
         renderOmni: models.renderOmni,
-        renderLite: models.renderLite,
+        renderMagi2: models.renderMagi2,
         depthEnabled: Boolean(models.depthWorkerUrl),
       },
     });
@@ -247,6 +250,7 @@ export default function createMotionTransferRouter(deps = {}) {
     }
 
     const sourceFiles = req.files?.source_video || [];
+    const sourceVideoUrl = String(req.body.source_video_url || '').trim();
     const characterFiles = req.files?.character_images || [];
     const character2Files = req.files?.character_2_images || [];
     const locationFiles = req.files?.location_images || [];
@@ -258,7 +262,7 @@ export default function createMotionTransferRouter(deps = {}) {
     const locUrls = toUrlList(req.body.location_image_urls);
     const objUrls = toUrlList(req.body.object_image_urls);
 
-    if (!sourceFiles.length) {
+    if (!sourceFiles.length && !sourceVideoUrl.startsWith('https://')) {
       cleanupUploadedDiskFiles(req.files);
       return res.status(400).json({ ok: false, error: 'Source video (.mp4 or .mov) is required.' });
     }
@@ -286,6 +290,10 @@ export default function createMotionTransferRouter(deps = {}) {
 
     const engine = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : 'seedance_pro';
     const engineSpec = MOTION_TRANSFER_ENGINES[engine];
+    if (engineSpec.retired) {
+      cleanupUploadedDiskFiles(req.files);
+      return res.status(400).json({ ok: false, error: 'Seedance Fast is no longer available in Remix. Choose another model.' });
+    }
     const aspectRatio = String(req.body.aspect_ratio || 'auto').trim();
     const resolution = engineSpec.supportedResolutions.includes(req.body.resolution)
       ? req.body.resolution
@@ -324,7 +332,7 @@ export default function createMotionTransferRouter(deps = {}) {
     const isCharacterSheet = String(req.body.is_character_sheet || '').toLowerCase() === 'true';
 
     const sourceFile = sourceFiles[0];
-    if (sourceFile.size > MOTION_TRANSFER_LIMITS.MAX_VIDEO_BYTES) {
+    if (sourceFile && sourceFile.size > MOTION_TRANSFER_LIMITS.MAX_VIDEO_BYTES) {
       cleanupUploadedDiskFiles(req.files);
       return res.status(400).json({ ok: false, error: 'Source video exceeds 100 MB limit.' });
     }
@@ -337,14 +345,24 @@ export default function createMotionTransferRouter(deps = {}) {
 
     const jobId = `mt_${randomUUID().replace(/-/g, '').slice(0, 14)}`;
     const jobDir = worker.getJobDir(jobId);
-    const ext = path.extname(sourceFile.originalname || '.mp4') || '.mp4';
+    const ext = path.extname(sourceFile?.originalname || '.mp4') || '.mp4';
     const sourcePath = path.join(jobDir, `source${ext}`);
 
     let chargedShorts = 0;
 
     try {
-      // Move streamed temp file into job directory (zero memory copy)
-      fs.renameSync(sourceFile.path, sourcePath);
+      if (sourceFile) {
+        fs.renameSync(sourceFile.path, sourcePath);
+      } else {
+        const maxBytes = MOTION_TRANSFER_LIMITS.MAX_VIDEO_BYTES;
+        const response = await fetchAllowedProxyResponse(sourceVideoUrl, { maxBytes, timeoutMs: 120000 });
+        const contentType = (response.headers.get('content-type') || '').split(';')[0].trim();
+        if (!response.body || (contentType && !contentType.startsWith('video/') && contentType !== 'application/octet-stream')) {
+          response.body?.destroy();
+          throw new Error('This template did not return a video. Choose another template or upload your own video.');
+        }
+        await pipeline(response.body, createProxyByteLimit(maxBytes), fs.createWriteStream(sourcePath));
+      }
       const [meta, sourceSha256] = await Promise.all([
         probeVideoFile(sourcePath),
         computeFileSha256(sourcePath),
@@ -360,17 +378,18 @@ export default function createMotionTransferRouter(deps = {}) {
       }
 
       const requestedDuration = Math.round(Number(req.body.duration) || meta.duration);
+      const maxDuration = getMotionTransferMaxDuration(engine);
       const outputDuration = Math.max(
         MOTION_TRANSFER_LIMITS.MIN_DURATION_SEC,
-        Math.min(engineSpec.maxDurationSec, requestedDuration)
+        Math.min(maxDuration, requestedDuration)
       );
 
-      if (engine === 'seedance_lite' && requestedDuration > engineSpec.maxDurationSec) {
+      if (maxDuration < MOTION_TRANSFER_LIMITS.MAX_DURATION_SEC && meta.duration > maxDuration) {
         cleanupUploadedDiskFiles(req.files);
         worker.clearLocalJobFiles(jobId);
         return res.status(400).json({
           ok: false,
-          error: `ZeroLens Lite supports up to ${engineSpec.maxDurationSec}s. Switch to ZeroLens Pro (Seedance 2.5) or Omni 1.2 Flash for up to 30s.`,
+          error: `This model and resolution support source clips up to ${maxDuration}s. Trim the clip or switch to Seedance 2.5.`,
         });
       }
 
@@ -404,7 +423,6 @@ export default function createMotionTransferRouter(deps = {}) {
 
       const hydrateUrlItems = async (urls, prefix) => {
         const out = [];
-        const ALLOWED_HOSTS = ['cdn.zerolens.in', 'r2.dev', 'r2.cloudflarestorage.com', 'supabase.co', 'storage.googleapis.com'];
         for (let i = 0; i < urls.length; i++) {
           const rawUrl = urls[i];
           try {
@@ -418,19 +436,13 @@ export default function createMotionTransferRouter(deps = {}) {
               }
               continue;
             }
-            const parsed = new URL(rawUrl);
-            if (parsed.protocol !== 'https:' || !ALLOWED_HOSTS.some((h) => parsed.hostname === h || parsed.hostname.endsWith(`.${h}`))) {
-              continue;
-            }
-            const resp = await fetch(rawUrl);
-            if (!resp.ok) continue;
-            const arr = await resp.arrayBuffer();
-            const buf = Buffer.from(arr);
-            if (buf.length > MOTION_TRANSFER_LIMITS.MAX_IMAGE_BYTES) continue;
+            if (!rawUrl.startsWith('https://')) continue;
+            const { buffer, contentType } = await fetchAllowedProxyResource(rawUrl, { maxBytes: MOTION_TRANSFER_LIMITS.MAX_IMAGE_BYTES });
+            if (!contentType.startsWith('image/')) continue;
             out.push({
               originalname: `${prefix}_${i}.jpg`,
-              mimetype: resp.headers.get('content-type') || 'image/jpeg',
-              buffer: buf,
+              mimetype: contentType.split(';')[0],
+              buffer,
             });
           } catch (_) {}
         }
@@ -441,6 +453,12 @@ export default function createMotionTransferRouter(deps = {}) {
       const hydratedChar2 = [...hydratePhotoFiles(character2Files), ...(await hydrateUrlItems(char2Urls, 'char2'))];
       const hydratedObjs = [...hydratePhotoFiles(objectFiles), ...(await hydrateUrlItems(objUrls, 'obj'))];
       const hydratedLocationFiles = [...hydratePhotoFiles(locationFiles), ...(await hydrateUrlItems(locUrls, 'loc'))];
+      if ((charUrls.length && !hydratedChars.length) ||
+          (char2Urls.length && !hydratedChar2.length) ||
+          (objUrls.length && !hydratedObjs.length) ||
+          (locUrls.length && !hydratedLocationFiles.length)) {
+        throw new Error('Could not load an image reference. Pick another image or upload it directly.');
+      }
 
       const hydratedCharacterFiles = hydratedChars.length > 0
         ? [...hydratedChars, ...hydratedChar2, ...hydratedObjs]
@@ -494,8 +512,6 @@ export default function createMotionTransferRouter(deps = {}) {
               ? models.renderMagi2
               : engine === 'gemini_omni'
               ? models.renderOmni
-              : engine === 'seedance_lite'
-              ? models.renderLite
               : models.renderPro,
         },
         error: '',
@@ -586,12 +602,19 @@ export default function createMotionTransferRouter(deps = {}) {
 
       const engineOverride = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : job.engine;
       const spec = MOTION_TRANSFER_ENGINES[engineOverride];
+      if (spec.retired) {
+        return res.status(400).json({ ok: false, error: 'Seedance Fast is no longer available in Remix. Choose another model.' });
+      }
       const resolutionOverride = spec.supportedResolutions.includes(req.body.resolution)
         ? req.body.resolution
         : spec.defaultResolution;
       const editedPrompt = typeof req.body.prompt === 'string' && req.body.prompt.trim()
         ? req.body.prompt.trim()
         : job.compiled_prompt;
+      const maxDuration = getMotionTransferMaxDuration(engineOverride);
+      if (Number(job.source_meta?.duration || job.duration_sec) > maxDuration) {
+        return res.status(400).json({ ok: false, error: `This model and resolution support source clips up to ${maxDuration}s.` });
+      }
 
       // Render-only cost (no prep fee since sheets & plates are reused)
       const renderShorts = Math.max(
@@ -644,11 +667,18 @@ export default function createMotionTransferRouter(deps = {}) {
 
       const engineOverride = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : job.engine;
       const spec = MOTION_TRANSFER_ENGINES[engineOverride];
+      if (spec.retired) {
+        return res.status(400).json({ ok: false, error: 'Seedance Fast is no longer available in Remix. Choose another model.' });
+      }
       const resolutionOverride = spec.supportedResolutions.includes(req.body.resolution)
         ? req.body.resolution
         : spec.defaultResolution;
 
       const shotDur = Math.max(4, Math.ceil(shots[shotIndex].duration || 4));
+      const maxDuration = getMotionTransferMaxDuration(engineOverride);
+      if (shotDur > maxDuration || Number(job.source_meta?.duration || job.duration_sec) > maxDuration) {
+        return res.status(400).json({ ok: false, error: `This model supports source clips up to ${maxDuration}s.` });
+      }
       const shotShorts = Math.max(
         1,
         estimateMotionTransferShorts({ engine: engineOverride, durationSec: shotDur, resolution: resolutionOverride }) - MOTION_TRANSFER_PREP_FEE

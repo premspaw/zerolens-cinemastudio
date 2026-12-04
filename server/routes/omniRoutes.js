@@ -371,10 +371,11 @@ export default function createRouter(deps) {
 
             const targetUserId = user.id;
 
-            const validDuration = Number(duration) >= 3 && Number(duration) <= 15 ? Number(duration) : 8;
+            const isLandingQuickVideo = req.body.landingQuickVideo === true;
+            const validDuration = isLandingQuickVideo ? 10 : Number(duration) >= 3 && Number(duration) <= 15 ? Number(duration) : 8;
             const rawRes = String(resolution || '720p').toLowerCase().trim();
             const normalizedRes = rawRes === '320p' ? '360p' : rawRes;
-            const validResolution = ['360p', '720p', '1080p', '4k'].includes(normalizedRes) ? normalizedRes : '720p';
+            const validResolution = !isLandingQuickVideo && ['360p', '720p', '1080p', '4k'].includes(normalizedRes) ? normalizedRes : '720p';
             console.log(`[OMNI-I2V] Resolution: ${validResolution} (requested: ${resolution}) | Duration: ${validDuration}s | Audio: ${!!generateAudio}`);
             const hasAnyVideo = !!(
                 req.body.video ||
@@ -447,7 +448,7 @@ export default function createRouter(deps) {
 
             const taskId = nodeId ? `veo-${nodeId}` : `veo-${targetUserId}-${Date.now()}`;
             await deps.updateJobStatus?.(taskId,'processing',{userId:targetUserId});
-            const validAspectRatio = ['16:9', '9:16'].includes(aspectRatio) ? aspectRatio : '16:9';
+            const validAspectRatio = isLandingQuickVideo ? '9:16' : ['16:9', '9:16'].includes(aspectRatio) ? aspectRatio : '16:9';
 
             console.log(`[OMNI-I2V] Starting | taskId: ${taskId} | duration: ${validDuration}s | ratio: ${validAspectRatio} | model: ${model} | image: ${!!image}`);
             const isOmniFlash = modelLower.includes('flash');
@@ -1248,7 +1249,7 @@ export default function createRouter(deps) {
                 videoBuffer,
                 userId,
                 validAspectRatio,
-                'generated',
+                isLandingQuickVideo ? 'ugc' : 'generated',
                 motionPrompt || prompt || '',
                 'Omni',
                 isPipelineC ? {
@@ -1262,10 +1263,13 @@ export default function createRouter(deps) {
                     ...(req.body.finalCut === true ? { finalCut: true } : {}),
                     durationSec: validDuration,
                     nativeAudio: generateAudio !== false
-                } : {}
+                } : isLandingQuickVideo ? { projectId: 'default', durationSec: validDuration } : {}
             );
             if (isPipelineC && !/^https:\/\//i.test(publicUrl)) {
                 throw Object.assign(new Error('Omni video was generated, but could not be saved to durable user storage. Check R2 storage configuration and retry.'), { status: 503 });
+            }
+            if (isLandingQuickVideo && (!publicUrl || String(publicUrl).startsWith('data:'))) {
+                throw Object.assign(new Error('Could not save your video to the UGC Gallery. Please try again.'), { status: 503 });
             }
 
             broadcastProgress(taskId, 3, 3, 'Sequence ready!');

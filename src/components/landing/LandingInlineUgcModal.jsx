@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
@@ -129,10 +129,11 @@ const PIPELINE_STEPS = [
 export default function LandingInlineUgcModal({
   open,
   draft,
-  userProfile,
+  userId = 'local_guest',
   isAdmin = false,
   onClose,
   onOpenStudio,
+  onOpenGallery,
   onOpenPricing,
 }) {
   const [phase, setPhase] = useState('idle'); // idle | scanning | scripting | rendering | done | error | limit
@@ -147,15 +148,8 @@ export default function LandingInlineUgcModal({
   const [usedAutoProduct, setUsedAutoProduct] = useState(false);
   const [runNonce, setRunNonce] = useState(0);
 
-  const abortRef = useRef(false);
-  const runningKeyRef = useRef('');
-
-  const userId = userProfile?.id || 'local_guest';
   const languageLabel = draft?.language || 'English';
-  const aspectRatio =
-    draft?.aspectRatio === '16:9' || draft?.aspectRatio === '1:1'
-      ? draft.aspectRatio
-      : '9:16';
+  const aspectRatio = '9:16';
 
   // Elapsed timer during generation
   useEffect(() => {
@@ -172,14 +166,12 @@ export default function LandingInlineUgcModal({
   useEffect(() => {
     if (!open || !draft) return undefined;
 
-    const runKey = `${draft.savedAt || ''}_${draft.productName || ''}_${draft.language || ''}_${draft.prompt || ''}_${runNonce}`;
-    if (runningKeyRef.current === runKey) return undefined;
-    runningKeyRef.current = runKey;
-    abortRef.current = false;
+    let cancelled = false;
 
     const executePipeline = async () => {
-      const latestProfile = useAppStore.getState().userProfile || userProfile;
-      const latestUserId = latestProfile?.id || userId;
+      const profile = useAppStore.getState().userProfile;
+      const latestProfile = profile?.id === userId ? profile : null;
+      const latestUserId = userId;
       const freeEligible = hasFreeVideoAvailable(latestUserId, latestProfile);
       const isPaidUser =
         latestProfile &&
@@ -202,6 +194,7 @@ export default function LandingInlineUgcModal({
       }
 
       const headers = await getAuthHeaders();
+      if (cancelled) return;
       let consumedFreeTrial = false;
 
       try {
@@ -238,7 +231,7 @@ export default function LandingInlineUgcModal({
               : Promise.resolve(null),
           ]);
 
-        if (abortRef.current) return;
+        if (cancelled) return;
 
         let scannedProduct = {
           productName: resolvedProductName,
@@ -330,7 +323,7 @@ export default function LandingInlineUgcModal({
         }
 
         const [scanProdRes, scanLocRes] = await Promise.all(scanTasks);
-        if (abortRef.current) return;
+        if (cancelled) return;
 
         if (scanProdRes && scanProdRes.productName) {
           scannedProduct = {
@@ -407,7 +400,7 @@ Return strict JSON:
           // Fallback below
         }
 
-        if (abortRef.current) return;
+        if (cancelled) return;
 
         if (!generatedDialogue) {
           generatedDialogue = draft.prompt
@@ -473,12 +466,13 @@ Return strict JSON:
             creditReason:
               freeEligible && !isAdmin ? 'free_trial_sample_video' : 'veo_fast',
             freeTrialSample: Boolean(freeEligible && !isAdmin),
+            landingQuickVideo: true,
             ref_images: refImagesList,
           }),
         });
 
         const videoData = await videoResp.json().catch(() => ({}));
-        if (abortRef.current) return;
+        if (cancelled) return;
 
         if (!videoResp.ok || !videoData?.videoUrl) {
           throw new Error(
@@ -506,7 +500,7 @@ Return strict JSON:
         if (consumedFreeTrial) {
           resetFreeVideo(latestUserId);
         }
-        if (abortRef.current) return;
+        if (cancelled) return;
         const cleanMsg = sanitizeUserErrorMessage
           ? sanitizeUserErrorMessage(err, 'google-omni')
           : err?.message || 'Something went wrong while generating your video.';
@@ -518,20 +512,12 @@ Return strict JSON:
     void executePipeline();
 
     return () => {
-      abortRef.current = true;
+      cancelled = true;
     };
-  }, [open, draft, runNonce, isAdmin, languageLabel, aspectRatio, userId, userProfile]);
+  }, [open, draft, runNonce, isAdmin, languageLabel, userId]);
 
-  const handleClose = () => {
-    abortRef.current = true;
-    runningKeyRef.current = '';
-    onClose?.();
-  };
-
-  const handleRetry = () => {
-    runningKeyRef.current = '';
-    setRunNonce((n) => n + 1);
-  };
+  const handleClose = () => onClose?.();
+  const handleRetry = () => setRunNonce((n) => n + 1);
 
   const handleDownload = async () => {
     if (!videoUrl) return;
@@ -716,10 +702,10 @@ Return strict JSON:
                       </div>
                       <div className="space-y-1">
                         <h4 className="text-[14.5px] font-bold text-white">
-                          Awesome! Now you can go and express yourself
+                          Your Video Is Ready
                         </h4>
                         <p className="text-[12px] leading-relaxed text-white/75">
-                          Your free 10-second UGC sample is done. Ready to take full creative control? Head into the Studio to customize scenes, switch creators, edit scripts, and make longer videos.
+                          Find your 10-second video in the UGC Gallery.
                         </p>
                       </div>
                     </div>
@@ -729,11 +715,11 @@ Return strict JSON:
                         type="button"
                         onClick={() => {
                           handleClose();
-                          onOpenStudio?.();
+                          (onOpenGallery || onOpenStudio)?.();
                         }}
                         className="inline-flex flex-1 min-w-[180px] items-center justify-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-2.5 text-[13px] font-extrabold text-[#08090C] shadow-[0_10px_28px_rgba(213,255,64,0.3)] transition hover:brightness-105 cursor-pointer"
                       >
-                        <span>Explore & Express Yourself</span>
+                        <span>Open UGC Gallery</span>
                         <ArrowRight className="size-4" />
                       </button>
                       <button

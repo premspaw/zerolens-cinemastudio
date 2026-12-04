@@ -24,16 +24,22 @@ export const MOTION_TRANSFER_LIMITS = Object.freeze({
 // Flat Vertex AI pipeline prep fee (Video Vision + Forensics + 2x Nano Banana 2.1 + Prompt Compiler) at 2x wholesale
 export const MOTION_TRANSFER_PREP_FEE = 28;
 
+const SEEDANCE_PRO_30_SECOND_TOTALS = {
+  '480p': 380,
+  '720p': 855,
+  '1080p': 2090,
+};
+
 export const MOTION_TRANSFER_ENGINES = Object.freeze({
   magi_2: {
     id: 'magi_2',
-    label: 'Cinema',
-    maxDurationSec: 30, // 15s at 720p, 30s at 1080p
-    maxReferenceImages: 10, // 9 at 720p, 10 at 1080p
-    supportedResolutions: ['720p', '1080p'],
-    defaultResolution: '720p',
+    label: 'Good Quality',
+    maxDurationSec: 30,
+    maxReferenceImages: 10,
+    supportedResolutions: ['1080p'],
+    defaultResolution: '1080p',
     modelSlug: () => process.env.MT_MODEL_RENDER_MAGI2 || 'magi-2',
-    shortsPerSecond: { '720p': 12, '1080p': 51 }, // 2x wholesale with driving ref video
+    shortsPerSecond: { '1080p': (1000 - MOTION_TRANSFER_PREP_FEE) / 30 },
   },
   seedance_pro: {
     id: 'seedance_pro',
@@ -43,30 +49,40 @@ export const MOTION_TRANSFER_ENGINES = Object.freeze({
     supportedResolutions: ['480p', '720p', '1080p'],
     defaultResolution: '720p',
     modelSlug: () => process.env.MT_MODEL_RENDER_PRO || 'bytedance/seedance-2.5',
-    // Topview wholesale @ ₹96/USD (480p=25⚡/s, 720p=42⚡/s, 1080p=75⚡/s)
-    shortsPerSecond: { '480p': 25, '720p': 42, '1080p': 75 },
+    shortsPerSecond: Object.fromEntries(
+      Object.entries(SEEDANCE_PRO_30_SECOND_TOTALS).map(([resolution, total]) => [
+        resolution,
+        (total - MOTION_TRANSFER_PREP_FEE) / 30,
+      ])
+    ),
   },
   gemini_omni: {
     id: 'gemini_omni',
-    label: 'Studio',
-    maxDurationSec: 30,
+    label: 'Budget',
+    maxDurationSec: 15,
     maxReferenceImages: 8,
-    supportedResolutions: ['720p', '1080p'],
+    supportedResolutions: ['720p'],
     defaultResolution: '720p',
     modelSlug: () => process.env.MT_MODEL_RENDER_OMNI || 'gemini-omni-1.2-flash',
-    shortsPerSecond: { '720p': 24, '1080p': 36 }, // 2x wholesale
+    shortsPerSecond: { '720p': 15 },
   },
   seedance_lite: {
     id: 'seedance_lite',
+    retired: true,
     label: 'Fast',
     maxDurationSec: 15,
     maxReferenceImages: 9,
     supportedResolutions: ['480p', '720p'],
     defaultResolution: '720p',
     modelSlug: () => process.env.MT_MODEL_RENDER_LITE || 'bytedance/seedance-2.0-fast',
-    shortsPerSecond: { '480p': 12, '720p': 25 }, // 2x Topview wholesale with ref video
+    shortsPerSecond: { '480p': 8, '720p': 16 },
   },
 });
+
+export function getMotionTransferMaxDuration(engine) {
+  const spec = MOTION_TRANSFER_ENGINES[engine] || MOTION_TRANSFER_ENGINES.seedance_pro;
+  return spec.maxDurationSec;
+}
 
 /**
  * Resolves the active model map dynamically so env var updates or later

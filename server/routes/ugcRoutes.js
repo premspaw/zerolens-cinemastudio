@@ -1098,28 +1098,27 @@ Return ONLY valid JSON.`
                 user = await requireAuth(req);
             } catch (authErr) {
                 return res.status(401).json({ error: 'Authentication required to view assets.' });
-                
             }
+            if (!user?.id) return res.status(401).json({ error: 'Authentication required to view assets.' });
 
             let { userId } = req.params;
             if (!userId || userId === 'null' || userId === 'undefined' || userId === '') {
                 userId = user ? user.id : 'local_user';
             }
 
-            if (user && user.id !== userId) {
-                const adminClient = deps.supabaseAdmin || supabase;
-                if (adminClient) {
-                    const { data: profile } = await adminClient.from('profiles').select('role').eq('id', user.id).maybeSingle();
-                    if (profile?.role !== 'admin') {
-                        return res.status(403).json({ error: 'Forbidden: You can only view your own assets.' });
-                    }
+            const assetClient = deps.supabaseAdmin || supabase;
+            if (user.id !== userId) {
+                if (!assetClient) return res.status(403).json({ error: 'Forbidden: You can only view your own assets.' });
+                const { data: profile } = await assetClient.from('profiles').select('role').eq('id', user.id).maybeSingle();
+                if (profile?.role !== 'admin') {
+                    return res.status(403).json({ error: 'Forbidden: You can only view your own assets.' });
                 }
             }
 
             let dbData = [];
-            if (supabase && isValidUuid(userId)) {
+            if (assetClient && isValidUuid(userId)) {
                 try {
-                    const { data, error } = await supabase
+                    const { data, error } = await assetClient
                         .from('assets')
                         .select('*')
                         .eq('user_id', userId)

@@ -144,7 +144,10 @@ export function TemplateCard({
     <div
       ref={containerRef}
       onClick={() =>
-        triggerCardAction(() => onPreview?.(template))
+        triggerCardAction(() => {
+          if (isImageTemplate) onImageSelect?.(template);
+          else onRemix?.(template);
+        })
       }
       onMouseEnter={() => {
         if (!isImageTemplate && videoRef.current && videoRef.current.paused) {
@@ -386,7 +389,7 @@ export function TemplateCard({
             });
           }}
           className="w-full py-1.5 px-2 rounded-lg bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 shadow-[0_0_12px_rgba(213,255,64,0.25)] active:scale-95 transition-all cursor-pointer"
-          title={isImageTemplate ? 'Recreate this image template' : 'Recreate this video template in Remix Studio'}
+          title={isImageTemplate ? 'Use this template as the source image' : 'Use this template as the source video'}
         >
           {isImageTemplate ? (
             <>

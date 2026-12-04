@@ -884,6 +884,7 @@ app.get('/cinema', (req, res) => res.set('Cache-Control', 'no-cache, no-store, m
 app.get('/higgsfield-alternative', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'higgsfield-alternative', 'index.html')));
 app.get('/blog', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'blog', 'index.html')));
 app.get('/blog/zerolens-vs-higgsfield-ai-pricing-comparison', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'blog', 'zerolens-vs-higgsfield-ai-pricing-comparison', 'index.html')));
+app.get('/blog/higgsfield-genjutsu-alternative-zerolens-remix', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'blog', 'higgsfield-genjutsu-alternative-zerolens-remix', 'index.html')));
 app.get('/ai-video-generator-india', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'ai-video-generator-india', 'index.html')));
 app.get('/ai-reel-editor', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'ai-reel-editor', 'index.html')));
 app.get('/ecommerce-product-ads', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'ecommerce-product-ads', 'index.html')));

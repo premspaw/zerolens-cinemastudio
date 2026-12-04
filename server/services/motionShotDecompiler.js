@@ -151,7 +151,10 @@ export async function sliceShotClip(sourcePath, startSec, durationSec, outPath) 
       '-ss', String(Math.max(0, Number(startSec) || 0).toFixed(3)),
       '-i', sourcePath,
       '-t', String(Math.max(0.4, Number(durationSec) || 4).toFixed(3)),
-      '-an',
+      '-map', '0:v:0',
+      '-map', '0:a:0?',
+      '-c:a', 'aac',
+      '-b:a', '128k',
       ...encodeArgs,
       '-movflags', '+faststart',
       outPath,
@@ -168,11 +171,15 @@ async function probeClipDuration(clipPath) {
   try {
     const { stdout } = await execFileAsync(FFPROBE_BIN, [
       '-v', 'error',
-      '-show_entries', 'format=duration',
-      '-of', 'csv=p=0',
+      '-select_streams', 'v:0',
+      '-show_entries', 'stream=duration:format=duration',
+      '-of', 'json',
       clipPath,
     ]);
-    return Number(String(stdout || '').trim()) || 0;
+    const { streams, format } = JSON.parse(stdout);
+    return [streams?.[0]?.duration, format?.duration]
+      .map(Number)
+      .find((duration) => Number.isFinite(duration) && duration > 0) || 0;
   } catch {
     return 0;
   }

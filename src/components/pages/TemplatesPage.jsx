@@ -6,7 +6,6 @@ import { CategoryChipsBar } from '../templates/components/CategoryChipsBar';
 import { TemplateCard } from '../templates/components/TemplateCard';
 import { TemplatePreviewModal } from '../templates/components/TemplatePreviewModal';
 import { TemplateAdminUploadModal } from '../templates/components/TemplateAdminUploadModal';
-import { ImageTemplateRemixModal } from '../templates/components/ImageTemplateRemixModal';
 
 export default function TemplatesPage() {
   const {
@@ -27,10 +26,7 @@ export default function TemplatesPage() {
     scrollContainerRef,
     loadMoreRef,
     handleRemix,
-    handleOpenImageTemplate,
     handleDeleteTemplate,
-    activeImageTemplate,
-    setActiveImageTemplate,
     activePreview,
     setActivePreview,
     previewMuted,
@@ -179,7 +175,7 @@ export default function TemplatesPage() {
                   isAdmin={isAdmin}
                   onRemix={(customTemplate, e) => handleRemix(customTemplate || template, e)}
                   onPreview={() => setActivePreview(template)}
-                  onImageSelect={handleOpenImageTemplate}
+                  onImageSelect={handleRemix}
                   onDelete={handleDeleteTemplate}
                 />
               ))}
@@ -212,16 +208,8 @@ export default function TemplatesPage() {
         copiedPrompt={copiedPrompt}
         copyPromptText={copyPromptText}
         handleRemix={handleRemix}
-        onUseImageTemplate={handleOpenImageTemplate}
+        onUseImageTemplate={handleRemix}
       />
-
-      {/* 5. Mobile-Responsive Image Template Chat Remix Studio */}
-      {activeImageTemplate && (
-        <ImageTemplateRemixModal
-          template={activeImageTemplate}
-          onClose={() => setActiveImageTemplate(null)}
-        />
-      )}
 
       {/* 6. Admin Upload Modal (Video & Image) */}
       <TemplateAdminUploadModal

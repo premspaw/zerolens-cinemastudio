@@ -21,6 +21,9 @@ export const APP_ROUTES = new Set([
 ]);
 
 const STATIC_HTML_PAGES = new Map([
+    ['/blog', 'blog/index.html'],
+    ['/blog/zerolens-vs-higgsfield-ai-pricing-comparison', 'blog/zerolens-vs-higgsfield-ai-pricing-comparison/index.html'],
+    ['/blog/higgsfield-genjutsu-alternative-zerolens-remix', 'blog/higgsfield-genjutsu-alternative-zerolens-remix/index.html'],
     ['/real-estate', 'real-estate/index.html'],
     ['/real-estate/index.html', 'real-estate/index.html'],
     ['/fashion', 'fashion/index.html'],

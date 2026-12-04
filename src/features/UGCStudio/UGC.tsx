@@ -18,8 +18,11 @@ import Toast from './components/Toast';
 import { UGCChatDock } from './components/UGCChatDock';
 import { UGCOnboardingGuide } from './components/UGCOnboardingGuide';
 
-export default function UGC({ isPageVisible = true }: { isPageVisible?: boolean } = {}) {
-  const contextValue = useUGCStudio(isPageVisible);
+export default function UGC({
+  isPageVisible = true,
+  galleryRequest = 0,
+}: { isPageVisible?: boolean; galleryRequest?: number } = {}) {
+  const contextValue = useUGCStudio(isPageVisible, galleryRequest);
 
   const {
     isMobile,

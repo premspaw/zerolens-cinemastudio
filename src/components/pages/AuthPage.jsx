@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../../lib/supabase';
 import BrandLogo from '../common/BrandLogo';
 import { useAppStore } from '../../store';
-import { hasPendingLandingDraftFlag } from '../../utils/landingDraftStorage';
+import { hasPendingLandingDraftFlag, loadPendingLandingDraft } from '../../utils/landingDraftStorage';
 import { getAuthReturnTarget, clearAuthReturnTarget } from '../../utils/authRedirect';
 import { trackMetaEvent } from '../../utils/metaPixel';
 
@@ -233,6 +233,14 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                     setError('Please enter your full name.');
                     setLoading(false);
                     return;
+                }
+                const savedDraft = pendingLandingUgcDraft ||
+                    (hasPendingLandingDraftFlag() ? await loadPendingLandingDraft() : null);
+                if (savedDraft) {
+                    await useAppStore.getState().setPendingLandingUgcDraft({
+                        ...savedDraft,
+                        signupEmail: email.trim().toLowerCase(),
+                    });
                 }
                 const { data, error: authError } = await supabase.auth.signUp({
                     email,
@@ -495,14 +503,14 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                                     color: 'rgba(240,237,232,0.92)',
                                     margin: 0,
                                 }}>
-                                    Please sign in or create a free account to generate your sample video. Your uploaded assets are saved and ready!
+                                    Create an account or sign in to return to your draft and generate your video.
                                 </p>
                                 {(pendingLandingUgcDraft?.productDataUrl || pendingLandingUgcDraft?.locationDataUrl || pendingLandingUgcDraft?.selfieDataUrl) && (
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                                         {pendingLandingUgcDraft?.productDataUrl && (
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(200,241,53,0.3)', fontSize: 10, fontFamily: "'DM Mono',monospace", color: T.lime }}>
                                                 <img src={pendingLandingUgcDraft.productDataUrl} alt="" style={{ width: 14, height: 14, borderRadius: 4, objectFit: 'cover' }} />
-                                                Image ✓
+                                                Product
                                             </span>
                                         )}
                                         {pendingLandingUgcDraft?.locationDataUrl && (

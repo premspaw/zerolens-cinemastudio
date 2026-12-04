@@ -18,7 +18,6 @@ const FULL_BLEED_TABS = new Set([
     'ads-studio',
     'ugc',
     'motion-control',
-    'motion-transfer',
     'assets',
     'admin',
     'auth',

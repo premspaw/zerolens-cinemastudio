@@ -170,7 +170,6 @@ export function useTemplatesPageState() {
   const previewVideoRef = useRef(null);
 
   // Image Remix Modal
-  const [activeImageTemplate, setActiveImageTemplate] = useState(null);
 
   // Admin Upload Modal
   const [showAdminUpload, setShowAdminUpload] = useState(false);
@@ -295,30 +294,23 @@ export function useTemplatesPageState() {
     fetchTemplates();
   }, [fetchTemplates]);
 
-  // Handle direct Video Remix button click
   const handleRemix = (template, e) => {
-    if (e) e.stopPropagation();
-    if (!template?.video_url) return;
+    e?.stopPropagation();
+    if (!template) return;
+    const isImage = isImageItem(template);
+    const imageUrl = isImage ? template.image_url || template.thumbnail_url : '';
+    const videoUrl = isImage ? '' : template.video_url;
+    if (!imageUrl && !videoUrl) return;
 
     setRemixInitialData({
-      videoUrl: template.video_url,
-      prompt: (template.prompt && template.prompt.trim()) || DEFAULT_VIDEO_TEMPLATE_PROMPT,
+      imageUrl,
+      videoUrl,
+      prompt: template.prompt?.trim() || (isImage ? '' : DEFAULT_VIDEO_TEMPLATE_PROMPT),
       templateTitle: template.title || 'Template',
       templateId: template.id,
-      duration: template.duration || '5s',
     });
 
-    if (showToast) {
-      showToast(`Selected "${template.title}". Redirecting to Remix Studio...`, 'info');
-    }
-
     setActiveTabGlobal('remix');
-  };
-
-  // Handle Image Template selection -> open inline Image Chat Remix UI
-  const handleOpenImageTemplate = (template) => {
-    if (!template) return;
-    setActiveImageTemplate(template);
   };
 
   const { videoCount, imageCount, scopedTemplates } = useMemo(() => {
@@ -662,10 +654,7 @@ export function useTemplatesPageState() {
     scrollContainerRef,
     loadMoreRef,
     handleRemix,
-    handleOpenImageTemplate,
     handleDeleteTemplate,
-    activeImageTemplate,
-    setActiveImageTemplate,
     activePreview,
     setActivePreview,
     previewMuted,

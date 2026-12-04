@@ -899,7 +899,7 @@ export function createMotionTransferAdapter(deps = {}) {
     referenceImageUrls = [],
     referenceVideoPath = null,
     referenceVideoUrl = null,
-    resolution = '720p',
+    durationSec,
     aspectRatio = 'auto',
   }) {
     const { token, projectId, keyFile } = await getMotionVertexAccessToken();
@@ -913,7 +913,8 @@ export function createMotionTransferAdapter(deps = {}) {
       videoBuf = fs.readFileSync(referenceVideoPath);
     } else if (referenceVideoUrl) {
       const vResp = await fetch(referenceVideoUrl, { signal: AbortSignal.timeout(120000) });
-      if (vResp.ok) videoBuf = Buffer.from(await vResp.arrayBuffer());
+      if (!vResp.ok) throw new Error(`Omni Flash could not download the driving reference (HTTP ${vResp.status}).`);
+      videoBuf = Buffer.from(await vResp.arrayBuffer());
     }
     if (videoBuf) {
       contentParts.push({
@@ -943,7 +944,10 @@ export function createMotionTransferAdapter(deps = {}) {
 
     // 3. Attach compiled director prompt (with aspect ratio note if non-auto)
     const ratioNote = aspectRatio && aspectRatio !== 'auto' ? ` Output aspect ratio: ${aspectRatio}.` : '';
-    contentParts.push({ type: 'text', text: `${prompt}${ratioNote}` });
+    const durationNote = Number.isFinite(durationSec) && durationSec > 0
+      ? ` Generate a ${durationSec}-second clip and preserve the order and relative timing of the actions in the driving video.`
+      : '';
+    contentParts.push({ type: 'text', text: `${prompt}${ratioNote}${durationNote}` });
 
     const candidates = [...new Set([modelSlug || 'gemini-omni-1.2-flash', 'gemini-omni-1.2-flash-preview'])];
     let interaction = null;
@@ -955,7 +959,7 @@ export function createMotionTransferAdapter(deps = {}) {
         input: [{ type: 'user_input', content: contentParts }],
         response_format: {
           type: 'video',
-          resolution: resolution === '1080p' ? '1080p' : '720p',
+          resolution: '720p',
         },
       };
 

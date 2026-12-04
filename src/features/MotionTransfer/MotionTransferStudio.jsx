@@ -3,16 +3,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Video,
   Sparkles,
-  Play,
-  Pause,
   Download,
   RefreshCw,
   Check,
   AlertCircle,
   Loader2,
   Trash2,
-  Columns,
-  SplitSquareHorizontal,
   ChevronDown,
   ChevronUp,
   Shield,
@@ -25,14 +21,15 @@ import {
   Package,
   Coins,
   ArrowRight,
-  SlidersHorizontal,
   ClipboardPaste,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { estimateMotionTransferShorts, getMotionTransferMaxDuration } from '../../../server/config/motionTransferModels';
+import MotionVideoSaveButton from '../../components/common/MotionVideoSaveButton';
 import { useAppStore } from '../../store';
 import { supabase } from '../../lib/supabase';
 import { ensureSignedInOrRedirect } from '../../utils/authRedirect';
-import { getApiUrl } from '../../config/apiConfig';
+import { getApiUrl, resolveUrl } from '../../config/apiConfig';
 import { useShorts } from '../../hooks/useShorts';
 import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../config/planTiers';
 import {
@@ -244,7 +241,7 @@ function PropItemGraphic() {
   );
 }
 
-const ADMIN_ENGINE_OPTIONS = [
+const REMIX_ENGINE_OPTIONS = [
   {
     id: 'seedance_pro',
     label: 'Seedance 2.5',
@@ -254,28 +251,20 @@ const ADMIN_ENGINE_OPTIONS = [
     resolutions: ['480p', '720p', '1080p'],
   },
   {
-    id: 'seedance_lite',
-    label: 'Seedance 2.0 Fast',
-    tag: 'Fast',
-    shortDesc: 'Quick drafts & low cost',
-    subtext: 'Quick drafts & lowest Shorts cost · up to 15s',
-    resolutions: ['480p', '720p'],
-  },
-  {
     id: 'magi_2',
-    label: 'Magi 2',
-    tag: 'Cinema',
+    label: 'MAGI-2',
+    tag: 'Good Quality',
     shortDesc: 'Smooth cinematic motion',
-    subtext: 'Fluid cinematic camera & body physics · up to 30s',
-    resolutions: ['720p', '1080p'],
+    subtext: '1080p · up to 30s',
+    resolutions: ['1080p'],
   },
   {
     id: 'gemini_omni',
-    label: 'Gemini Omni 1.2',
-    tag: 'Studio',
-    shortDesc: 'Vertex balanced edit',
-    subtext: 'Vertex balanced scene & object edit · up to 30s',
-    resolutions: ['720p', '1080p'],
+    label: 'Omni Flash 1.2',
+    tag: 'Budget',
+    shortDesc: 'Affordable 720p edits',
+    subtext: '720p reference video edits · up to 15s',
+    resolutions: ['720p'],
   },
 ];
 
@@ -350,9 +339,8 @@ async function getAuthHeaders() {
   }
 }
 
-export default function MotionTransferStudio() {
+export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   const showToast = useAppStore((s) => s.showToast);
-  const setShowingAuthModal = useAppStore((s) => s.setShowingAuthModal);
   const userProfile = useAppStore((s) => s.userProfile);
   const storeIsAdmin = useAppStore((s) => s.isAdmin);
   const isAdmin = Boolean(
@@ -365,10 +353,12 @@ export default function MotionTransferStudio() {
   const { shorts, refresh: refreshShorts } = useShorts();
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const openProjectVault = useAppStore((s) => s.openProjectVault);
+  const remixInitialData = useAppStore((s) => s.remixInitialData);
+  const clearRemixInitialData = useAppStore((s) => s.clearRemixInitialData);
   const hasMotionTransferAccess = canAccessStudioFeature('motion_transfer', userProfile, isAdmin);
 
   // Studio Mode Tab (Remix-style: 'motion' | 'object') & Gallery Filter
-  const [studioTab, setStudioTab] = useState('motion');
+  const [studioTab, setStudioTab] = useState(initialMode);
   const [showObjectExtras, setShowObjectExtras] = useState(false);
   const [historyFilter, setHistoryFilter] = useState('all');
 
@@ -389,7 +379,7 @@ export default function MotionTransferStudio() {
   const [isCharacterSheet, setIsCharacterSheet] = useState(false);
   const [showSecondPerson, setShowSecondPerson] = useState(false);
 
-  // Admin-only Engine Override (Default for everyone: Seedance 2.5, 720p, source-matched ratio & duration)
+  // Default to Seedance 2.5 at 720p.
   const [engine, setEngine] = useState('seedance_pro');
   const [engineMenuOpen, setEngineMenuOpen] = useState(false);
   const [resolution, setResolution] = useState('720p');
@@ -400,17 +390,11 @@ export default function MotionTransferStudio() {
   const [recentJobs, setRecentJobs] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
-  const [isDownloading, setIsDownloading] = useState(false);
   const [editablePrompt, setEditablePrompt] = useState('');
   const [openDrawer, setOpenDrawer] = useState(null);
 
-  // Synchronized comparison player
-  const [compareMode, setCompareMode] = useState('side-by-side');
-  const [splitPercent, setSplitPercent] = useState(50);
-  const [isPlaying, setIsPlaying] = useState(false);
-
-  const srcVideoRef = useRef(null);
-  const outVideoRef = useRef(null);
+  const finishedOutputRef = useRef(null);
+  const galleryRef = useRef(null);
   const videoInputRef = useRef(null);
   const charInputRef = useRef(null);
   const char2InputRef = useRef(null);
@@ -422,6 +406,35 @@ export default function MotionTransferStudio() {
   const promptCardRef = useRef(null);
   const promptBlurTimerRef = useRef(null);
   const [isPromptFocused, setIsPromptFocused] = useState(false);
+
+  useEffect(() => {
+    if (!remixInitialData) return;
+    const { imageUrl, videoUrl, prompt, templateTitle, templateId } = remixInitialData;
+    const name = templateTitle || 'Template';
+    setStudioTab('motion');
+    setMobileView('create');
+    setCreativeBrief(prompt || '');
+    try {
+      if (videoUrl) {
+        const remoteUrl = new URL(videoUrl, window.location.origin).href;
+        setSourceVideo({ remoteUrl, previewUrl: resolveUrl(videoUrl), duration: null, name, templateId });
+        setVideoScan(null);
+        setCharacter2Photos([]);
+        setIsScanningVideo(false);
+      }
+      if (imageUrl) {
+        const remoteUrl = new URL(imageUrl, window.location.origin).href;
+        setCharacterPhotos((photos) => [
+          { id: `template-${templateId || name}`, remoteUrl, previewUrl: resolveUrl(imageUrl), name, templateId },
+          ...photos.filter((photo) => photo.remoteUrl !== remoteUrl),
+        ].slice(0, 8));
+        setIsCharacterSheet(false);
+      }
+    } catch {
+      showToast?.('Could not open this template. Choose another template or upload your own media.', 'error');
+    }
+    clearRemixInitialData();
+  }, [remixInitialData, clearRemixInitialData, showToast]);
 
   const scrollPromptIntoMobileView = () => {
     setTimeout(() => {
@@ -565,13 +578,13 @@ export default function MotionTransferStudio() {
         consecutiveErrors = 0;
         if (data?.ok && data.job) {
           setActiveJob(data.job);
+          setRecentJobs((prev) => [data.job, ...prev.filter((job) => job.id !== data.job.id)].slice(0, 15));
           if (data.job.compiled_prompt && !editablePrompt) {
             setEditablePrompt(data.job.compiled_prompt);
           }
           if (data.job.status === 'completed') {
-            showToast?.('Motion Transfer complete! Saved to your R2 gallery.', 'success');
+            showToast?.('Your video is ready in the Remix Gallery.', 'success');
             refreshShorts?.();
-            setRecentJobs((prev) => [data.job, ...prev.filter((j) => j.id !== data.job.id)].slice(0, 15));
           } else if (data.job.status === 'failed') {
             showToast?.(data.job.error || 'Render failed. Shorts refunded.', 'error');
             refreshShorts?.();
@@ -591,27 +604,26 @@ export default function MotionTransferStudio() {
     return () => clearInterval(timer);
   }, [activeJob?.id, activeJob?.status, editablePrompt, refreshShorts, showToast]);
 
-  const maxDurationForEngine =
-    engine === 'seedance_lite' || (engine === 'magi_2' && resolution === '720p') ? 15 : 30;
+  const omniMaxDuration = getMotionTransferMaxDuration('gemini_omni');
+  const omniUnavailable = sourceVideo?.duration > omniMaxDuration;
+  useEffect(() => {
+    if (engine !== 'gemini_omni' || !omniUnavailable) return;
+    setEngine('seedance_pro');
+    showToast?.('Omni Flash supports up to 15 seconds. Switched to Seedance 2.5.', 'info');
+  }, [engine, omniUnavailable, showToast]);
+
+  const maxDurationForEngine = getMotionTransferMaxDuration(engine);
+  const sourceTooLong = Boolean(sourceVideo?.duration > maxDurationForEngine);
   const matchedDuration = useMemo(() => {
     const srcDur = Math.round(Number(sourceVideo?.duration || 8));
     return Math.max(4, Math.min(maxDurationForEngine, srcDur));
   }, [sourceVideo?.duration, maxDurationForEngine]);
 
-  const estimatedShorts = useMemo(() => {
-    const activeEng = isAdmin ? engine : 'seedance_pro';
-    const activeRes = resolution;
-    const perSecMap =
-      activeEng === 'magi_2'
-        ? { '720p': 12, '1080p': 51 }
-        : activeEng === 'seedance_lite'
-        ? { '480p': 12, '720p': 25 }
-        : activeEng === 'gemini_omni'
-        ? { '720p': 24, '1080p': 36 }
-        : { '480p': 25, '720p': 42, '1080p': 75 };
-    const perSec = perSecMap[activeRes] || 42;
-    return Math.ceil(matchedDuration * perSec + 28);
-  }, [isAdmin, engine, resolution, matchedDuration]);
+  const estimatedShorts = estimateMotionTransferShorts({
+    engine,
+    resolution,
+    durationSec: matchedDuration,
+  });
 
   const handleSourceVideoPick = (file) => {
     if (!file) return;
@@ -633,7 +645,7 @@ export default function MotionTransferStudio() {
       setSourceVideo({
         file,
         previewUrl,
-        duration: Number(dur.toFixed(1)),
+        duration: dur,
         width: probeEl.videoWidth,
         height: probeEl.videoHeight,
         hasAudio: true,
@@ -780,20 +792,38 @@ export default function MotionTransferStudio() {
   };
 
   const handleGenerate = async (overrideOpts = {}) => {
-    if (!ensureSignedInOrRedirect({ returnTab: 'motion-transfer' })) {
+    const rememberTemplate = () => {
+      const templateImage = characterPhotos.find((photo) => photo.id.startsWith('template-'));
+      if (!sourceVideo?.remoteUrl && !templateImage) return;
+      useAppStore.getState().setRemixInitialData({
+        videoUrl: sourceVideo?.remoteUrl,
+        imageUrl: templateImage?.remoteUrl,
+        templateTitle: sourceVideo?.name || templateImage?.name,
+        templateId: sourceVideo?.templateId || templateImage?.templateId,
+        prompt: creativeBrief,
+      });
+    };
+    if (!ensureSignedInOrRedirect({ returnTab: 'remix' })) {
+      rememberTemplate();
       return;
     }
     if (!hasMotionTransferAccess) {
       const rule = FEATURE_MIN_TIER.motion_transfer;
       showToast?.(`${rule.label} is unlocked exclusively on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'error');
       setActiveTab?.('pricing');
+      rememberTemplate();
       return;
     }
-    const activeEngine = isAdmin ? (overrideOpts.engine || engine) : 'seedance_pro';
+    const activeEngine = overrideOpts.engine || engine;
     const activeResolution = overrideOpts.resolution || resolution || '720p';
 
-    if (!sourceVideo?.file) {
+    if (!sourceVideo?.duration || !(sourceVideo.file || sourceVideo.remoteUrl)) {
       showToast?.('Drop a 4 to 30 second source video first.', 'error');
+      return;
+    }
+    const maxSourceDuration = getMotionTransferMaxDuration(activeEngine);
+    if (sourceVideo.duration > maxSourceDuration) {
+      showToast?.(`This model and resolution support up to ${maxSourceDuration}s. Trim the clip or switch models.`, 'error');
       return;
     }
     if (!hasAnySwapInput) {
@@ -803,14 +833,16 @@ export default function MotionTransferStudio() {
 
     const headers = await getAuthHeaders();
     if (!headers.Authorization) {
-      ensureSignedInOrRedirect({ userProfile: null, isAdmin: false, returnTab: 'motion-transfer' });
+      ensureSignedInOrRedirect({ userProfile: null, isAdmin: false, returnTab: 'remix' });
+      rememberTemplate();
       return;
     }
 
     setIsSubmitting(true);
     try {
       const form = new FormData();
-      form.append('source_video', sourceVideo.file);
+      if (sourceVideo.file) form.append('source_video', sourceVideo.file);
+      else form.append('source_video_url', sourceVideo.remoteUrl);
       characterPhotos.forEach((p) => {
         if (p.file) form.append('character_images', p.file);
         else if (p.remoteUrl) form.append('character_image_urls', p.remoteUrl);
@@ -866,6 +898,7 @@ export default function MotionTransferStudio() {
       }
 
       setActiveJob(data.job);
+      setRecentJobs((previous) => [data.job, ...previous.filter((job) => job.id !== data.job.id)].slice(0, 15));
       setEditablePrompt('');
       setOpenDrawer(null);
       setMobileView('stage');
@@ -880,7 +913,7 @@ export default function MotionTransferStudio() {
 
   const handleRegenerate = async (opts = {}) => {
     if (!activeJob?.id) return;
-    const targetEngine = isAdmin ? (opts.engine || engine || activeJob.engine) : 'seedance_pro';
+    const targetEngine = opts.engine || engine || activeJob.engine;
     const targetRes = opts.resolution || resolution || activeJob.resolution || '720p';
     setIsRegenerating(true);
     try {
@@ -898,7 +931,7 @@ export default function MotionTransferStudio() {
         }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (resp.status === 404 && sourceVideo?.file && hasAnySwapInput) {
+      if (resp.status === 404 && sourceVideo?.duration && hasAnySwapInput) {
         showToast?.('Starting fresh render with your uploaded files...', 'info');
         setIsRegenerating(false);
         await handleGenerate({ engine: targetEngine, resolution: targetRes });
@@ -917,59 +950,13 @@ export default function MotionTransferStudio() {
     }
   };
 
-  const handleDownloadVideo = async (url, filename = 'zerolens-motion-transfer.mp4') => {
-    if (!url || isDownloading) return;
-    setIsDownloading(true);
-    try {
-      const resp = await fetch(url);
-      if (!resp.ok) throw new Error('Fallback to direct link');
-      const blob = await resp.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-      showToast?.('Download started!', 'success');
-    } catch {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    } finally {
-      setIsDownloading(false);
-    }
-  };
-
-  const syncPlayToggle = () => {
-    const s = srcVideoRef.current;
-    const o = outVideoRef.current;
-    if (!s && !o) return;
-    if (isPlaying) {
-      s?.pause();
-      o?.pause();
-      setIsPlaying(false);
-    } else {
-      if (s && o) o.currentTime = s.currentTime;
-      s?.play().catch(() => {});
-      o?.play().catch(() => {});
-      setIsPlaying(true);
-    }
-  };
-
-  const activeEngineSpec = ADMIN_ENGINE_OPTIONS.find((e) => e.id === engine) || ADMIN_ENGINE_OPTIONS[0];
+  const activeEngineSpec = REMIX_ENGINE_OPTIONS.find((e) => e.id === engine) || REMIX_ENGINE_OPTIONS[0];
   const isRunning = Boolean(activeJob && !['completed', 'failed', 'canceled'].includes(activeJob.status));
   const activeFiveIdx = activeJob ? mapStageToFiveNodeIndex(activeJob.stage, activeJob.status) : -1;
   const canResumeRender = Boolean(
     activeJob &&
       activeJob.status === 'failed' &&
-      ((activeJob.compiled_prompt && activeJob.source_video_url) || (sourceVideo?.file && hasAnySwapInput))
+      ((activeJob.compiled_prompt && activeJob.source_video_url) || (sourceVideo?.duration && hasAnySwapInput))
   );
 
   const hasSecondPersonSlot =
@@ -1094,12 +1081,15 @@ export default function MotionTransferStudio() {
 
             <button
               type="button"
-              onClick={() => setMobileView('stage')}
-              aria-label="Open Motion Control Stage & Gallery"
-              className="lg:hidden shrink-0 inline-flex items-center gap-1.5 h-[38px] px-3 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+              onClick={() => {
+                setMobileView('stage');
+                requestAnimationFrame(() => galleryRef.current?.scrollIntoView({ block: 'start' }));
+              }}
+              aria-label="Open Remix Gallery"
+              className="lg:hidden shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-xs font-bold text-black transition hover:bg-[#E5FF80] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
             >
               <Video className="size-3.5 stroke-[2.4]" />
-              <span>Stage</span>
+              <span>Gallery</span>
               {isRunning && <span className="size-2 rounded-full bg-emerald-700 animate-ping" />}
               {recentJobs.length > 0 && (
                 <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
@@ -1136,7 +1126,7 @@ export default function MotionTransferStudio() {
                   </span>
                 </div>
                 <span className="px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[10px] font-mono font-semibold text-zinc-400 tabular-nums shrink-0">
-                  {sourceVideo ? `${sourceVideo.duration}s` : '4–30s'}
+                  {sourceVideo?.duration ? `${Number(sourceVideo.duration.toFixed(1))}s` : '4–30s'}
                 </span>
               </div>
 
@@ -1183,7 +1173,31 @@ export default function MotionTransferStudio() {
             ) : (
               <div className="space-y-1.5">
                 <div className="relative h-28 w-full rounded-xl overflow-hidden bg-black border border-white/[0.1]">
-                  <video src={sourceVideo.previewUrl} controls muted className="w-full h-full object-contain" />
+                  <video
+                    key={sourceVideo.previewUrl}
+                    src={sourceVideo.previewUrl}
+                    controls
+                    muted
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={({ currentTarget: video }) => {
+                      if (!sourceVideo.remoteUrl) return;
+                      if (!Number.isFinite(video.duration) || video.duration < 4 || video.duration > 30) {
+                        setSourceVideo(null);
+                        showToast?.('Choose a template video between 4 and 30 seconds.', 'error');
+                        return;
+                      }
+                      setSourceVideo((previous) => previous?.remoteUrl === sourceVideo.remoteUrl
+                        ? { ...previous, duration: video.duration, width: video.videoWidth, height: video.videoHeight }
+                        : previous);
+                    }}
+                    onError={() => {
+                      if (!sourceVideo.remoteUrl) return;
+                      setSourceVideo(null);
+                      showToast?.('Could not load this template video. Choose another template or upload a video.', 'error');
+                    }}
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <div className="flex items-center justify-between gap-1.5 text-[10px]">
                   <span className="px-2 py-0.5 rounded-md bg-white/[0.05] text-zinc-400 font-mono tabular-nums">
@@ -1296,13 +1310,14 @@ export default function MotionTransferStudio() {
             </div>
           )}
 
-          {/* 2. SLOT A: PERSON (Primary in Motion tab; optional in Object Swap tab) */}
+          {/* Source image and location references */}
           {(!isObjectTab || showObjectExtras) && (
-          <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="grid grid-cols-2 items-start gap-2.5">
+          <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex items-center gap-2 min-w-0">
                 <SubjectPortrait3DIcon className="size-7" />
-                <span className="text-xs font-bold text-white">Person</span>
+                <span className="text-xs font-bold text-white">Source Image</span>
                 {characterPhotos.length > 0 && (
                   <span className="px-1.5 py-0.5 rounded-md bg-[#c8f135]/15 text-[#d9ff52] text-[10px] font-mono font-bold tabular-nums">
                     {characterPhotos.length}
@@ -1346,7 +1361,7 @@ export default function MotionTransferStudio() {
             </div>
 
             {/* Person Cards */}
-            <div className={cn('grid gap-2', hasSecondPersonSlot ? 'grid-cols-2' : 'grid-cols-1')}>
+            <div className={cn('grid gap-2', hasSecondPersonSlot ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-1' : 'grid-cols-1')}>
               <div className="rounded-xl border border-white/[0.08] bg-black/55 p-2">
                 {characterPhotos.length === 0 ? (
                   <button
@@ -1366,7 +1381,7 @@ export default function MotionTransferStudio() {
                   </button>
                 ) : (
                   <div className="space-y-1.5">
-                    <div className={cn('grid gap-1.5', hasSecondPersonSlot ? 'grid-cols-2' : 'grid-cols-4')}>
+                    <div className={cn('grid gap-1.5', hasSecondPersonSlot ? 'grid-cols-2' : 'grid-cols-2 min-[400px]:grid-cols-3')}>
                       {characterPhotos.map((p) => (
                         <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/[0.14] bg-black">
                           <img src={p.previewUrl} alt="Person 1" className="w-full h-full object-cover" />
@@ -1462,14 +1477,9 @@ export default function MotionTransferStudio() {
               )}
             </div>
           </div>
-          )}
-
-          {/* 3 & 4. SLOTS B & C: LOCATION + OBJECT SIDE BY SIDE */}
-          {(!isObjectTab || showObjectExtras) && (
-          <div className={cn('grid gap-2.5', isObjectTab ? 'grid-cols-1' : 'grid-cols-2')}>
             {/* LOCATION */}
             <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 flex flex-col justify-between gap-2 min-w-0">
-              <div className="flex items-center justify-between gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Location3DIcon className="size-6" />
                   <span className="text-[11.5px] font-bold text-white truncate">Location</span>
@@ -1532,8 +1542,9 @@ export default function MotionTransferStudio() {
                 className="w-full rounded-lg bg-black/60 border border-white/[0.08] focus:border-[#c8f135]/55 px-2 py-1 text-[11px] text-white placeholder:text-zinc-500 focus:outline-none"
               />
             </div>
+            </div>
+          )}
 
-            {/* OBJECT (shown alongside Location in Motion tab; Object Swap tab uses dedicated card above) */}
             {!isObjectTab && (
             <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 flex flex-col justify-between gap-2 min-w-0">
               <div className="flex items-center justify-between gap-1">
@@ -1592,8 +1603,6 @@ export default function MotionTransferStudio() {
               )}
             </div>
             )}
-          </div>
-          )}
 
           {/* 5. SCENE PROMPT BOX (With 3D Icon & Mode-Aware Tags) */}
           <div
@@ -1737,7 +1746,6 @@ export default function MotionTransferStudio() {
 
           {/* 2. MIDDLE ROW (Directly Above Generate Button): Model Selection + Resolution Drop-Up */}
           <div className="flex items-center gap-1.5">
-            {isAdmin ? (
               <div ref={engineDropdownRef} className="relative flex-1 min-w-0">
                 <button
                   type="button"
@@ -1764,10 +1772,11 @@ export default function MotionTransferStudio() {
                       transition={{ duration: 0.14 }}
                       className="absolute left-0 right-0 bottom-full mb-2 z-50 rounded-2xl bg-[#0E111A] border border-white/[0.15] p-1.5 shadow-2xl space-y-1"
                     >
-                      {ADMIN_ENGINE_OPTIONS.map((opt) => (
+                      {REMIX_ENGINE_OPTIONS.map((opt) => (
                         <button
                           key={opt.id}
                           type="button"
+                          disabled={opt.id === 'gemini_omni' && omniUnavailable}
                           onClick={() => {
                             setEngine(opt.id);
                             if (!opt.resolutions.includes(resolution)) {
@@ -1776,7 +1785,7 @@ export default function MotionTransferStudio() {
                             setEngineMenuOpen(false);
                           }}
                           className={cn(
-                            'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-left border transition cursor-pointer',
+                            'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-left border transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
                             engine === opt.id
                               ? 'bg-amber-500/15 border-amber-400/40 text-white'
                               : 'border-transparent hover:bg-white/[0.06] text-neutral-300'
@@ -1791,7 +1800,9 @@ export default function MotionTransferStudio() {
                                 </span>
                               )}
                             </div>
-                            <div className="text-[9.5px] text-neutral-400 truncate">{opt.subtext}</div>
+                            <div className="text-[9.5px] text-neutral-400 truncate">
+                              {opt.id === 'gemini_omni' && omniUnavailable ? 'Unavailable for videos over 15s' : opt.subtext}
+                            </div>
                           </div>
                           {engine === opt.id && <Check className="size-3.5 text-amber-300 shrink-0" />}
                         </button>
@@ -1800,12 +1811,6 @@ export default function MotionTransferStudio() {
                   )}
                 </AnimatePresence>
               </div>
-            ) : (
-              <div className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#111520]/80 border border-white/[0.08] text-[11px] font-bold text-white truncate">
-                Seedance 2.5 <span className="font-normal text-neutral-400">· Best detail &amp; identity lock</span>
-              </div>
-            )}
-
             {/* Resolution Drop-Up (720p Default) */}
             <div ref={resDropdownRef} className="relative shrink-0">
               <button
@@ -1829,7 +1834,7 @@ export default function MotionTransferStudio() {
                     transition={{ duration: 0.13 }}
                     className="absolute right-0 bottom-full mb-2 z-50 min-w-[96px] rounded-2xl bg-[#0E111A] border border-white/[0.15] p-1.5 shadow-2xl space-y-1"
                   >
-                    {(isAdmin ? activeEngineSpec.resolutions || ['480p', '720p', '1080p'] : ['480p', '720p', '1080p']).map((res) => (
+                    {activeEngineSpec.resolutions.map((res) => (
                       <button
                         key={res}
                         type="button"
@@ -1855,13 +1860,18 @@ export default function MotionTransferStudio() {
           </div>
 
           {/* Cinema Studio Sleek Primary CTA */}
+          {sourceTooLong && (
+            <p role="status" className="mb-2 text-xs text-amber-200">
+              This model supports clips up to {maxDurationForEngine}s at {resolution}. Trim the video or switch models.
+            </p>
+          )}
           <button
             type="button"
-            disabled={isSubmitting || !sourceVideo || !hasAnySwapInput}
+            disabled={isSubmitting || !sourceVideo?.duration || !hasAnySwapInput || sourceTooLong}
             onClick={() => handleGenerate()}
             className={cn(
               'w-full h-12 px-5 rounded-2xl text-sm font-bold tracking-tight flex items-center justify-center gap-2.5 transition-all active:scale-[0.99] select-none',
-              !isSubmitting && sourceVideo && hasAnySwapInput
+              !isSubmitting && sourceVideo?.duration && hasAnySwapInput && !sourceTooLong
                 ? 'bg-[#c8f135] hover:bg-[#d6f556] text-black shadow-[0_8px_24px_rgba(200,241,53,0.22)] cursor-pointer'
                 : 'bg-white/[0.08] text-neutral-500 border border-white/[0.06] cursor-not-allowed shadow-none'
             )}
@@ -1894,7 +1904,7 @@ export default function MotionTransferStudio() {
         )}
       >
         {/* Mobile Back to Controls Bar (Matches Remix Studio) */}
-        <div className="flex lg:hidden items-center justify-between gap-2 shrink-0">
+        <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-2 bg-[#07080C] pb-2 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileView('create')}
@@ -1913,7 +1923,7 @@ export default function MotionTransferStudio() {
         </div>
 
         {/* 0. BIG RIGHT-SIDE HERO BANNER WITH H1 (Full Showcase when idle; Compact H1 Banner when rendering/viewing output) */}
-        {!activeJob?.final_export_url && !activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl && !isRunning ? (
+        {!recentJobs.length && !activeJob?.final_export_url && !activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl && !isRunning ? (
           <section className="relative overflow-hidden rounded-3xl border border-white/[0.09] bg-gradient-to-b from-[#101420] via-[#0B0D14] to-[#08090E] px-5 py-8 sm:px-8 sm:py-10 lg:py-12 text-center shadow-[0_20px_50px_rgba(0,0,0,0.55)]">
             {/* Ambient Lime Glow + 3D Perspective Floor Grid (Matches ZeroLens Studio Hero Standard) */}
             <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[220px] rounded-full bg-[#D5FF40]/[0.08] blur-[90px]" />
@@ -1935,7 +1945,7 @@ export default function MotionTransferStudio() {
               <div className="inline-flex items-center gap-2 pl-2 pr-3.5 py-1 rounded-full bg-[#121622]/95 border border-[#D5FF40]/35 shadow-[0_6px_20px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.1)]">
                 {isObjectTab ? <ObjectCube3DIcon className="size-6" /> : <MotionOrb3DIcon className="size-6" />}
                 <span className="text-[11px] font-extrabold tracking-wide uppercase text-[#D5FF40]">
-                  {isObjectTab ? 'Motion & Object Control' : 'Motion Control Studio'}
+                  {isObjectTab ? 'Object Remix' : 'Remix Studio'}
                 </span>
               </div>
 
@@ -1947,7 +1957,7 @@ export default function MotionTransferStudio() {
                   </>
                 ) : (
                   <>
-                    Motion Control
+                    Remix
                     <span className="block text-[#D5FF40] mt-1">Transfer Any Move. Own Every Frame.</span>
                   </>
                 )}
@@ -2012,7 +2022,7 @@ export default function MotionTransferStudio() {
               {isObjectTab ? <ObjectCube3DIcon className="size-8" /> : <MotionOrb3DIcon className="size-8" />}
               <div className="min-w-0">
                 <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight truncate">
-                  {isObjectTab ? 'Motion & Object Control' : 'Motion Control'}
+                  {isObjectTab ? 'Object Remix' : 'Remix'}
                 </h1>
                 <p className="text-[11px] text-zinc-400 truncate">
                   {isObjectTab
@@ -2222,14 +2232,14 @@ export default function MotionTransferStudio() {
                     <RefreshCw className={cn('size-3.5', isRegenerating && 'animate-spin')} />
                     <span>Try Again</span>
                   </button>
-                  {isAdmin && (
+                  {isAdmin && Number(activeJob.source_meta?.duration || activeJob.duration_sec) <= omniMaxDuration && (
                     <button
                       type="button"
                       disabled={isRegenerating}
                       onClick={() => handleRegenerate({ engine: 'gemini_omni', resolution: '720p' })}
                       className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold border border-white/15 cursor-pointer"
                     >
-                      Try Studio
+                      Try Omni Flash
                     </button>
                   )}
                 </div>
@@ -2238,128 +2248,30 @@ export default function MotionTransferStudio() {
           )}
         </section>
 
-        {/* 2. COMPACT CINEMA VIDEO OUTPUT + LIVE SWAPPED FRAME 1 PREVIEW (Shown when rendering or completed) */}
+        {/* Finished output or rendering preview */}
         {(activeJob?.final_export_url || activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl) && (
-        <section className="rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 sm:p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-extrabold text-white">Output</h2>
+        <section ref={finishedOutputRef} className="scroll-mt-20 rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 sm:p-4 space-y-3">
+          <h2 className="text-xs font-extrabold text-white">
+            {activeJob.final_export_url ? 'Finished Video' : 'Preview'}
+          </h2>
 
-            {activeJob?.final_export_url && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCompareMode('side-by-side')}
-                  className={cn(
-                    'px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer transition',
-                    compareMode === 'side-by-side'
-                      ? 'bg-[#C8F135]/15 border-[#C8F135]/60 text-[#D5FF40]'
-                      : 'bg-white/[0.04] border-white/[0.1] text-neutral-400 hover:text-white'
-                  )}
-                >
-                  <Columns className="size-3.5" /> Side-by-Side
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompareMode('split')}
-                  className={cn(
-                    'px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer transition',
-                    compareMode === 'split'
-                      ? 'bg-[#C8F135]/15 border-[#C8F135]/60 text-[#D5FF40]'
-                      : 'bg-white/[0.04] border-white/[0.1] text-neutral-400 hover:text-white'
-                  )}
-                >
-                  <SplitSquareHorizontal className="size-3.5" /> Split Wipe
-                </button>
-                <button
-                  type="button"
-                  onClick={syncPlayToggle}
-                  className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.12] flex items-center gap-1 cursor-pointer"
-                >
-                  {isPlaying ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-                  <span>{isPlaying ? 'Pause' : 'Sync Play'}</span>
-                </button>
-                <motion.button
-                  type="button"
-                  whileHover={{ y: -1 }}
-                  whileTap={{ y: 1 }}
-                  disabled={isDownloading}
-                  onClick={() =>
-                    handleDownloadVideo(activeJob.final_export_url, `zerolens-motion-${activeJob.id}.mp4`)
-                  }
-                  className="px-3 py-1 rounded-xl border border-[#EAFF8A]/75 bg-gradient-to-b from-[#E5FF72] via-[#C8F135] to-[#94BC12] text-black text-xs font-extrabold shadow-[0_3px_0_#5C7A06] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  {isDownloading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-                  <span>Download</span>
-                </motion.button>
-              </div>
-            )}
-          </div>
-
-          {activeJob?.final_export_url ? (
-            compareMode === 'side-by-side' ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                <div className="rounded-xl overflow-hidden border border-white/[0.1] bg-black">
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase text-neutral-400 border-b border-white/[0.08]">
-                    Original
-                  </div>
-                  <video
-                    ref={srcVideoRef}
-                    src={activeJob.source_video_url || sourceVideo?.previewUrl}
-                    controls
-                    muted
-                    loop
-                    className="w-full max-h-[340px] object-contain bg-black"
-                  />
-                </div>
-                <div className="rounded-xl overflow-hidden border border-[#C8F135]/45 bg-black shadow-[0_0_24px_rgba(200,241,53,0.12)]">
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase text-[#D5FF40] border-b border-white/[0.08]">
-                    Finished
-                  </div>
-                  <video
-                    ref={outVideoRef}
-                    src={activeJob.final_export_url}
-                    controls
-                    loop
-                    className="w-full max-h-[340px] object-contain bg-black"
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <div className="relative rounded-xl overflow-hidden border border-white/[0.12] bg-black aspect-video max-h-[360px] mx-auto">
-                  <video
-                    ref={outVideoRef}
-                    src={activeJob.final_export_url}
-                    loop
-                    className="w-full h-full object-contain"
-                  />
-                  <div
-                    className="absolute inset-0 overflow-hidden"
-                    style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
-                  >
-                    <video
-                      ref={srcVideoRef}
-                      src={activeJob.source_video_url || sourceVideo?.previewUrl}
-                      muted
-                      loop
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  <div
-                    className="absolute top-0 bottom-0 w-0.5 bg-[#D5FF40] pointer-events-none"
-                    style={{ left: `${splitPercent}%` }}
-                  />
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={splitPercent}
-                  onChange={(e) => setSplitPercent(Number(e.target.value))}
-                  className="w-full accent-[#C8F135] cursor-pointer"
-                />
-              </div>
-            )
+          {activeJob.final_export_url ? (
+            <>
+              <video
+                key={activeJob.final_export_url}
+                src={activeJob.final_export_url}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full max-h-[58dvh] rounded-xl border border-white/[0.12] bg-black object-contain"
+              />
+              <MotionVideoSaveButton
+                key={activeJob.id}
+                url={activeJob.final_export_url}
+                filename={`zerolens-motion-${activeJob.id}.mp4`}
+                className="sm:w-fit"
+              />
+            </>
           ) : activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl ? (
             <div className="rounded-xl overflow-hidden border border-[#C8F135]/35 bg-black p-2 space-y-1.5">
               <div className="flex items-center justify-between text-[10.5px] px-1">
@@ -2377,13 +2289,12 @@ export default function MotionTransferStudio() {
         )}
 
         {/* 3. USER'S SAVED VIDEOS (With Remix-Style Filter Pills) */}
-        {recentJobs.length > 0 && (
-          <section className="rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 space-y-3">
+          <section ref={galleryRef} className="scroll-mt-16 rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
               <div className="flex items-center gap-2">
                 <SourceVideo3DIcon className="size-6" />
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-zinc-200">
-                  Motion Control Gallery ({filteredRecentJobs.length})
+                  Remix Gallery ({filteredRecentJobs.length})
                 </h3>
               </div>
 
@@ -2410,11 +2321,15 @@ export default function MotionTransferStudio() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
-              {filteredRecentJobs.slice(0, 10).map((j) => (
+            {filteredRecentJobs.length === 0 && (
+              <p className="rounded-xl bg-black/30 px-4 py-6 text-center text-sm text-zinc-300">
+                {recentJobs.length ? 'No videos match this filter.' : 'Your Remix videos will appear here.'}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {filteredRecentJobs.map((j) => (
                 <div
                   key={j.id}
-                  onClick={() => setActiveJob(j)}
                   className={cn(
                     'rounded-xl border p-1.5 cursor-pointer transition group',
                     activeJob?.id === j.id
@@ -2422,9 +2337,17 @@ export default function MotionTransferStudio() {
                       : 'border-white/[0.08] bg-[#07090F] hover:border-white/25'
                   )}
                 >
-                  <div className="relative aspect-video rounded-lg overflow-hidden bg-black mb-1.5">
+                  <button
+                    type="button"
+                    aria-label="View motion result"
+                    onClick={() => {
+                      setActiveJob(j);
+                      requestAnimationFrame(() => finishedOutputRef.current?.scrollIntoView({ block: 'start' }));
+                    }}
+                    className="relative mb-1.5 block aspect-[4/5] w-full cursor-pointer overflow-hidden rounded-lg bg-black focus-visible:ring-2 focus-visible:ring-[#D5FF40] sm:aspect-video"
+                  >
                     {j.final_export_url ? (
-                      <video src={j.final_export_url} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                      <video src={j.final_export_url} muted playsInline preload="metadata" className="w-full h-full object-contain" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-[10px] text-neutral-500">
                         {j.status}
@@ -2440,28 +2363,21 @@ export default function MotionTransferStudio() {
                     >
                       {j.mode === 'object_swap' ? 'Object' : 'Motion'}
                     </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-1 text-[10.5px] px-0.5">
-                    <span className="font-bold text-white tabular-nums">{j.duration_sec || 5}s</span>
+                  </button>
+                  <div className="space-y-1 px-0.5">
+                    <span className="text-[10.5px] font-bold tabular-nums text-white">{j.duration_sec || 5}s</span>
                     {j.final_export_url && (
-                      <button
-                        type="button"
-                        aria-label="Download saved video"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDownloadVideo(j.final_export_url, `zerolens-motion-${j.id}.mp4`);
-                        }}
-                        className="p-1 rounded-md bg-white/10 hover:bg-[#C8F135] hover:text-black text-neutral-200 transition cursor-pointer"
-                      >
-                        <Download className="size-3" />
-                      </button>
+                      <MotionVideoSaveButton
+                        url={j.final_export_url}
+                        filename={`zerolens-motion-${j.id}.mp4`}
+                        preload={false}
+                      />
                     )}
                   </div>
                 </div>
               ))}
             </div>
           </section>
-        )}
 
         {/* 4. ADMIN-ONLY STAGE OUTPUTS & TELEMETRY (100% Hidden From Normal Users) */}
         {isAdmin && activeJob && (
@@ -2545,17 +2461,6 @@ export default function MotionTransferStudio() {
           </section>
         )}
 
-        {/* Mobile Floating "Motion Controls" Action Button (Matches Remix Studio) */}
-        {mobileView === 'stage' && (
-          <button
-            type="button"
-            onClick={() => setMobileView('create')}
-            className="lg:hidden fixed bottom-24 right-4 z-40 px-4 py-2.5 rounded-full bg-[#D5FF40] text-black font-black text-xs uppercase tracking-wider shadow-[0_0_25px_rgba(213,255,64,0.45)] border border-[#D5FF40] flex items-center gap-2 active:scale-95 transition-all cursor-pointer"
-          >
-            <SlidersHorizontal className="size-3.5 stroke-[2.5]" />
-            <span>Motion Controls</span>
-          </button>
-        )}
       </main>
     </div>
   );

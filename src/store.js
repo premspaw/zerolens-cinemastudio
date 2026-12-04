@@ -80,12 +80,8 @@ export const useAppStore = create((set, get) => ({
     // Landing Page Quick UGC Handoff Draft (Product + Selfie + Location + Auto Language + Free Trial Sample Video)
     pendingLandingUgcDraft: null,
     setPendingLandingUgcDraft: (draft) => {
-        if (draft) {
-            void savePendingLandingDraft(draft);
-        } else {
-            void clearPendingLandingDraftStorage();
-        }
         set({ pendingLandingUgcDraft: draft });
+        return draft ? savePendingLandingDraft(draft) : clearPendingLandingDraftStorage();
     },
     clearPendingLandingUgcDraft: () => {
         void clearPendingLandingDraftStorage();

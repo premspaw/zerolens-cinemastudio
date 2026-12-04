@@ -88,7 +88,7 @@ import { createUGCImageAndTalkingHeadActions } from './ugcImageAndTalkingHead';
 import { createUGCMultiShotAndMontageActions } from './ugcMultiShotAndMontage';
 import { createUGCVideoGenerationActions } from './ugcVideoGeneration';
 
-export function useUGCStudio(isPageVisible: boolean = true) {
+export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) {
   const { spend, refund, canAfford } = useShorts();
   const userProfile = useAppStore(state => state.userProfile as { id?: string; role?: string; email?: string } | null);
   const currentUserId = userProfile?.id || 'local_user';
@@ -404,7 +404,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
     setGalleryExpandItem,
     addToGallery,
     updateGalleryItem,
-  } = useUGCGallery(currentUserId);
+  } = useUGCGallery(currentUserId, galleryRequest);
   const setIsAdmin = useAppStore(state => state.setIsAdmin);
   const showAdminLogin = useAppStore(state => state.showAdminLogin);
   const setShowAdminLogin = useAppStore(state => state.setShowAdminLogin);
@@ -499,6 +499,14 @@ export function useUGCStudio(isPageVisible: boolean = true) {
   const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4 | null>(null);
   const onboardingStartedRef = useRef<string | null>(null);
 
+  useEffect(() => {
+    if (!galleryRequest) return;
+    setActiveTab('ugc');
+    setGalleryTab('video');
+    setMobileTab('gallery');
+    setOnboardingStep(null);
+  }, [galleryRequest, setGalleryTab]);
+
   const dismissOnboardingGuide = React.useCallback(() => {
     setOnboardingStep(null);
     try {
@@ -527,7 +535,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
 
   // Auto-start subtle guided onboarding after sign-in from Landing chat bar or first visit to empty UGC Studio
   useEffect(() => {
-    if (pendingLandingUgcDraft || landingTrialStatus?.active) return;
+    if (!isPageVisible || galleryRequest || pendingLandingUgcDraft || landingTrialStatus?.active) return;
     let requestedFromLanding = false;
     let alreadyCompleted = false;
     try {
@@ -570,7 +578,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
     }, 320);
 
     return () => clearTimeout(timer);
-  }, [currentUserId, pendingLandingUgcDraft, landingTrialStatus?.active, rawGallery.length, characterImg, productImg]);
+  }, [isPageVisible, galleryRequest, currentUserId, pendingLandingUgcDraft, landingTrialStatus?.active, rawGallery.length, characterImg, productImg]);
 
   // Smooth, unhurried auto-advance as user completes each step
   useEffect(() => {
@@ -1208,7 +1216,7 @@ export function useUGCStudio(isPageVisible: boolean = true) {
       if (!draft && hasPendingLandingDraftFlag()) {
         draft = await loadPendingLandingDraft();
       }
-      if (!draft || cancelled) return;
+      if (!draft || draft.inlineDashboard || cancelled) return;
 
       const draftFingerprint = `${draft.savedAt || ''}_${draft.productName || ''}_${draft.locationName || ''}_${draft.prompt || ''}`;
       if (landingDraftHandledRef.current === draftFingerprint) return;

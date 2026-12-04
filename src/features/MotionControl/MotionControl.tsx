@@ -805,13 +805,13 @@ export default function MotionControl() {
 
           {/* Right panel: Creation Gallery */}
           <div className="flex-1 bg-black/40 flex flex-col overflow-hidden pl-6 pb-6 pt-0 pr-0">
-            <GalleryGrid />
+            <GalleryGrid motionVideoActions />
           </div>
 
         </div>
 
         {/* Gallery Expand Modal */}
-        <GalleryExpandModal />
+        <GalleryExpandModal motionVideoActions />
       </div>
     </UGCContext.Provider>
   );

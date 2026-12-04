@@ -53,7 +53,7 @@ export const FEATURE_MIN_TIER = {
     planName: 'Studio Master',
     priceInr: '₹2,499',
     priceUsd: '$27',
-    label: 'Motion Transfer Studio (Character, Scene & Prop Transfer)',
+    label: 'Remix (Character, Scene & Prop Transfer)',
   },
   object_swap: {
     minRank: 3,

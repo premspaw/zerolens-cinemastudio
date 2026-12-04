@@ -9,6 +9,7 @@ import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore } from '../../../store';
 import { hasFreeVideoAvailable } from '../../../utils/freeTierTracker';
 import { saveMediaToGallery } from '../../ZeroEdits/utils/mobileGallerySave';
+import MotionVideoSaveButton from '../../../components/common/MotionVideoSaveButton';
 import type { GalleryItem } from '../context/UGCContext';
 
 // Resolve a numeric timestamp from a gallery item
@@ -127,9 +128,10 @@ interface GalleryGridProps {
   startFrameUrl?: string;
   onSetRealtor?: (img: { url: string; file?: File } | null) => void;
   realtorUrl?: string;
+  motionVideoActions?: boolean;
 }
 
-export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealtor, realtorUrl }: GalleryGridProps) {
+export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealtor, realtorUrl, motionVideoActions = false }: GalleryGridProps) {
   const ugc = useUGC();
   const {
     gallery,
@@ -688,21 +690,24 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                   showToast('Locked as video start frame!', 'success');
                 };
 
+                const isMotionVideo = motionVideoActions && item.type === 'video';
+                const canOpenPreview = !isMobile || isMotionVideo;
+
                 return (
                 <motion.div
                   key={item.id}
                   initial={{ opacity: 0, scale: 0.97 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.25 }}
-                  className={`relative group rounded-xl border border-white/[0.07] bg-neutral-900 overflow-hidden w-full aspect-[9/16] ${!isMobile ? 'cursor-pointer' : ''}`}
+                  className={`relative group rounded-xl border border-white/[0.07] bg-neutral-900 overflow-hidden w-full aspect-[9/16] ${canOpenPreview ? 'cursor-pointer' : ''}`}
                   onClick={() => {
-                    if (!isMobile) setGalleryExpandItem(item);
+                    if (canOpenPreview) setGalleryExpandItem(item);
                   }}
                 >
                   {item.type === 'video' ? (
                     <div className="w-full h-full relative bg-black/60 flex items-center justify-center">
-                      <VideoThumbnail url={item.url} className="w-full h-full" isMobile={isMobile} />
-                      {!isMobile && (
+                      <VideoThumbnail url={item.url} className="w-full h-full" isMobile={isMobile && !isMotionVideo} />
+                      {canOpenPreview && (
                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none md:group-hover:opacity-0 transition-opacity duration-200">
                           <div className="size-10 rounded-full bg-black/70 border border-white/25 flex items-center justify-center">
                             <Play className="size-3.5 text-white fill-white ml-0.5" />
@@ -770,6 +775,13 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                           <span>Save</span>
                         </button>
                       </>
+                    ) : isMotionVideo ? (
+                      <MotionVideoSaveButton
+                        url={resolveVideoUrl(item.url)}
+                        filename={`zerolens-motion-${item.id}.mp4`}
+                        preload={false}
+                        className="w-full"
+                      />
                     ) : (
                       <button
                         type="button"
@@ -800,7 +812,7 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                           <Play className="size-3.5 fill-black ml-0.5" />
                         </button>
                       )}
-                      <button
+                      {!isMotionVideo && <button
                         type="button"
                         title="Save"
                         aria-label="Save item"
@@ -808,7 +820,7 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                         className="size-9 flex items-center justify-center bg-neutral-900 hover:bg-neutral-800 rounded-xl text-white border border-white/20 transition-colors cursor-pointer"
                       >
                         <Download className="size-3.5" />
-                      </button>
+                      </button>}
                     </div>
                     {item.type === 'image' && (
                       <div className="flex flex-col gap-1.5 w-[90%] px-1 relative z-20">
