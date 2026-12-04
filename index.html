@@ -170,7 +170,7 @@
     ]
   }
   </script>
-  <!-- Deferred Meta Pixel + Studio Fonts Loader (queues fbq immediately, loads third-party scripts after load/interaction so LCP & TBT stay fast) -->
+  <!-- Deferred Meta Pixel Loader (queues fbq immediately, loads fbevents.js on real user interaction or 15s idle so mobile LCP & TBT stay fast) -->
   <script>
   !function(f,b){
     if(!f.fbq){
@@ -180,23 +180,21 @@
     f.fbq('init','937740248650918');
     f.fbq('track','PageView');
     var loaded=false;
-    function loadDeferred(){
+    function loadPixel(){
       if(loaded)return;
       loaded=true;
       var s=b.createElement('script');s.async=true;s.src='https://connect.facebook.net/en_US/fbevents.js';
       b.head.appendChild(s);
-      var l=b.createElement('link');l.rel='stylesheet';
-      l.href='https://fonts.googleapis.com/css2?family=Bebas+Neue&family=JetBrains+Mono:wght@400;700&family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&family=Anton&family=Caveat:wght@600;700&family=Gochi+Hand&family=Montserrat:ital,wght@0,700;0,800;0,900;1,700&family=Noto+Sans+Kannada:wght@500;700;800&family=Poppins:wght@600;700;800&display=swap';
-      b.head.appendChild(l);
     }
     function schedule(){
-      f.setTimeout(loadDeferred,7000);
+      f.setTimeout(function(){f.addEventListener('scroll',loadPixel,{once:true,passive:true});},1500);
+      f.setTimeout(loadPixel,15000);
     }
     if(b.readyState==='complete'){schedule();}else{f.addEventListener('load',schedule,{once:true});}
-    ['pointerdown','keydown','touchstart','scroll','mousemove'].forEach(function(ev){f.addEventListener(ev,loadDeferred,{once:true,passive:true});});
+    ['pointerdown','keydown','touchstart','click'].forEach(function(ev){f.addEventListener(ev,loadPixel,{once:true,passive:true});});
   }(window,document);
   </script>
-  <!-- End Deferred Meta Pixel & Studio Fonts -->
+  <!-- End Deferred Meta Pixel -->
 </head>
 
 <body>

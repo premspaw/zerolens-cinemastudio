@@ -1,5 +1,4 @@
 import { createPortal } from 'react-dom'
-import { motion, AnimatePresence } from 'framer-motion'
 import { AlertCircle, AlertTriangle, CheckCircle, Info, X } from 'lucide-react'
 import { useAppStore } from '../../store'
 
@@ -42,19 +41,15 @@ export function Toast() {
 
     const content = (
         <div className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] inset-x-0 z-[100020] flex justify-center px-3 pointer-events-none">
-            <AnimatePresence>
-                {toast && (
-                    <motion.div
-                        role={isError ? 'alert' : 'status'}
-                        aria-live="polite"
-                        initial={{ opacity: 0, y: -18, scale: 0.96 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -12, scale: 0.96, transition: { duration: 0.16 } }}
-                        className={`pointer-events-auto relative flex w-auto max-w-[min(92vw,360px)] items-center gap-2 border bg-[#0D1018]/95 px-2.5 py-1.5 text-white shadow-[0_10px_30px_rgba(0,0,0,0.75)] backdrop-blur-xl ${
-                            isCompactPill ? 'rounded-full' : 'rounded-2xl flex-wrap sm:flex-nowrap py-2 px-3'
-                        }`}
-                        style={{ borderColor: borderStyle }}
-                    >
+            {toast && (
+                <div
+                    role={isError ? 'alert' : 'status'}
+                    aria-live="polite"
+                    className={`pointer-events-auto relative flex w-auto max-w-[min(92vw,360px)] items-center gap-2 border bg-[#0D1018]/95 px-2.5 py-1.5 text-white shadow-[0_10px_30px_rgba(0,0,0,0.75)] backdrop-blur-xl animate-[fadeIn_0.18s_ease-out] ${
+                        isCompactPill ? 'rounded-full' : 'rounded-2xl flex-wrap sm:flex-nowrap py-2 px-3'
+                    }`}
+                    style={{ borderColor: borderStyle }}
+                >
                         {isError && <AlertCircle className="h-3.5 w-3.5 text-rose-400 shrink-0" />}
                         {isPolicyOrWarning && <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />}
                         {isSuccess && <CheckCircle className="h-3.5 w-3.5 text-[#00FF87] shrink-0" />}
@@ -103,9 +98,8 @@ export function Toast() {
                         >
                             <X className="h-3 w-3" />
                         </button>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+                </div>
+            )}
         </div>
     );
 

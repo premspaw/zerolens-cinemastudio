@@ -17,7 +17,7 @@ const galleryPosters = new Map([
     ["https://cdn.zerolens.in/landing/assets/uploaded_1783860835485.mp4", "/media/landing/gallery-5-poster.webp"],
     ["https://cdn.zerolens.in/landing/assets/uploaded_1783876275036.mp4", "/media/landing/gallery-6-poster.webp"],
     ["https://cdn.zerolens.in/landing/assets/uploaded_1783879817633.mp4", "/media/landing/gallery-7-poster.webp"],
-    ["https://cdn.zerolens.in/landing-assets/lunar_flare_asset_1773998910243.mp4_", "/media/landing/features/ugc-ads.jpg"],
+    ["https://cdn.zerolens.in/landing-assets/lunar_flare_asset_1773998910243.mp4_", "/media/landing/features/ugc-ads.webp"],
 ]);
 
 export function landingVideoPoster(url) {

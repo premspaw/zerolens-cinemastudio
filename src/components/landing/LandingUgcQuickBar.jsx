@@ -1,5 +1,4 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Check, ChevronDown, ChevronUp, Globe, Lock, Sparkles, Wand2, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -332,30 +331,21 @@ export default function LandingUgcQuickBar({
   const attachedThumbs = [productImg, locationImg, selfieImg].filter(Boolean);
   const shouldShow = visible || inputFocused || langMenuOpen;
 
-  return (
-    <AnimatePresence>
-      {shouldShow && (
-        <>
-          {/* Non-blocking soft bottom dark gradient mask so background cards don't create visual clutter */}
-          {!minimized && (
-            <motion.div
-              key="quickbar-bottom-fade"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              aria-hidden="true"
-              className="pointer-events-none fixed inset-x-0 bottom-0 z-[78] h-52 sm:h-56 bg-gradient-to-t from-[#050609] via-[#07080B]/92 to-transparent"
-            />
-          )}
+  if (!shouldShow) return null;
 
-          <motion.div
-            initial={{ opacity: 0, y: 38, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 38, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 340, damping: 30, mass: 0.78 }}
-            className="pointer-events-none fixed inset-x-0 bottom-[66px] z-[80] px-2.5 sm:px-4 md:bottom-5"
-          >
+  return (
+    <>
+      {/* Non-blocking soft bottom dark gradient mask so background cards don't create visual clutter */}
+      {!minimized && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-[78] h-52 sm:h-56 bg-gradient-to-t from-[#050609] via-[#07080B]/92 to-transparent animate-[fadeIn_0.2s_ease-out]"
+        />
+      )}
+
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-[66px] z-[80] px-2.5 sm:px-4 md:bottom-5 animate-[slideUp_0.24s_ease-out]"
+      >
             <input
               ref={productInputRef}
               type="file"
@@ -387,25 +377,18 @@ export default function LandingUgcQuickBar({
               }}
             />
 
-            <AnimatePresence mode="wait" initial={false}>
               {minimized ? (
-                <motion.div
+                <div
                   key="free-tag-pill"
-                  initial={{ opacity: 0, y: 16, scale: 0.94 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 12, scale: 0.95 }}
-                  transition={{ type: 'spring', stiffness: 400, damping: 28 }}
-                  className="mx-auto flex w-fit justify-center"
+                  className="mx-auto flex w-fit justify-center animate-[fadeIn_0.18s_ease-out]"
                 >
-                  <motion.button
+                  <button
                     type="button"
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.97 }}
                     onClick={() => {
                       manualOpenAtRef.current = Date.now();
                       setMinimized(false);
                     }}
-                    className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/50 bg-[#0D1017]/95 px-3.5 py-2 sm:px-4 sm:py-2 text-xs font-bold text-white shadow-[0_14px_38px_rgba(0,0,0,0.9),0_0_22px_rgba(213,255,64,0.22)] backdrop-blur-xl transition hover:border-[#D5FF40] cursor-pointer"
+                    className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/50 bg-[#0D1017]/95 px-3.5 py-2 sm:px-4 sm:py-2 text-xs font-bold text-white shadow-[0_14px_38px_rgba(0,0,0,0.9),0_0_22px_rgba(213,255,64,0.22)] backdrop-blur-xl transition-transform duration-150 hover:scale-[1.03] active:scale-[0.97] hover:border-[#D5FF40] cursor-pointer"
                     style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
                   >
                     <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#D5FF40]/15 text-[#D5FF40]">
@@ -436,16 +419,12 @@ export default function LandingUgcQuickBar({
                       {!isSignedIn || hasFreeTrial ? 'FREE' : 'OPEN'}
                     </span>
                     <ChevronUp className="size-3.5 text-white/70" />
-                  </motion.button>
-                </motion.div>
+                  </button>
+                </div>
               ) : (
-                <motion.div
+                <div
                   key="expanded-chat-bar"
-                  initial={{ opacity: 0, y: 26, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 22, scale: 0.97 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-                  className="pointer-events-auto relative mx-auto w-full max-w-[900px]"
+                  className="pointer-events-auto relative mx-auto w-full max-w-[900px] animate-[slideUp_0.22s_ease-out]"
                 >
                   {/* Floating Top Status + Step-by-Step Guide Strip */}
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 px-1.5">
@@ -473,35 +452,30 @@ export default function LandingUgcQuickBar({
                   </div>
 
               {/* Validation / Step Nudge Banner */}
-              <AnimatePresence>
-                {stepHint && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 6 }}
-                    className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-[#D5FF40]/45 bg-[#19200E]/95 px-3 py-1.5 text-[11.5px] font-medium text-[#EAFF8A] shadow-lg backdrop-blur-md"
-                  >
-                    <span>{stepHint}</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handleLoadSamplePreset}
-                        className="rounded-lg bg-[#D5FF40] px-2 py-0.5 text-[10.5px] font-bold text-[#08090C] hover:brightness-105 cursor-pointer"
-                      >
-                        Try Sample
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStepHint('')}
-                        aria-label="Dismiss hint"
-                        className="text-white/60 hover:text-white cursor-pointer"
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {stepHint && (
+                <div
+                  className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-[#D5FF40]/45 bg-[#19200E]/95 px-3 py-1.5 text-[11.5px] font-medium text-[#EAFF8A] shadow-lg backdrop-blur-md animate-[fadeIn_0.16s_ease-out]"
+                >
+                  <span>{stepHint}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleLoadSamplePreset}
+                      className="rounded-lg bg-[#D5FF40] px-2 py-0.5 text-[10.5px] font-bold text-[#08090C] hover:brightness-105 cursor-pointer"
+                    >
+                      Try Sample
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStepHint('')}
+                      aria-label="Dismiss hint"
+                      className="text-white/60 hover:text-white cursor-pointer"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Compact 3D Beveled Obsidian Chat Box: Left 2-Row Guided Composer + Right Full-Height Generate Button */}
               <div className="relative rounded-2xl border border-white/[0.15] border-b-white/[0.06] bg-gradient-to-b from-[#1B202C] via-[#12151E] to-[#0A0C12] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),inset_0_-2px_0_rgba(0,0,0,0.65),0_24px_64px_rgba(0,0,0,0.9),0_0_28px_rgba(213,255,64,0.12)] backdrop-blur-2xl">
@@ -696,27 +670,20 @@ export default function LandingUgcQuickBar({
                       </div>
 
                       {/* 5. Aspect Ratio Symbol-Only Click-to-Cycle Button (Default 9:16) */}
-                      <motion.button
+                      <button
                         type="button"
                         onClick={handleCycleRatio}
-                        whileTap={{ scale: 0.86 }}
                         aria-label={`Aspect ratio: ${activeRatio.title}. Click to switch ratio`}
                         title={`${activeRatio.title} — click to switch`}
-                        className="relative grid size-7 place-items-center overflow-hidden rounded-lg border border-white/[0.12] bg-[#161A25] text-white/90 transition hover:border-[#D5FF40]/55 hover:text-[#D5FF40] cursor-pointer"
+                        className="relative grid size-7 place-items-center overflow-hidden rounded-lg border border-white/[0.12] bg-[#161A25] text-white/90 transition-transform duration-150 active:scale-90 hover:border-[#D5FF40]/55 hover:text-[#D5FF40] cursor-pointer"
                       >
-                        <AnimatePresence mode="wait" initial={false}>
-                          <motion.span
-                            key={activeRatio.id}
-                            initial={{ opacity: 0, scale: 0.55, rotate: -35 }}
-                            animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                            exit={{ opacity: 0, scale: 0.55, rotate: 35 }}
-                            transition={{ type: 'spring', stiffness: 520, damping: 26 }}
-                            className="grid place-items-center"
-                          >
-                            <RatioFrameSymbol ratio={activeRatio.id} />
-                          </motion.span>
-                        </AnimatePresence>
-                      </motion.button>
+                        <span
+                          key={activeRatio.id}
+                          className="grid place-items-center animate-[fadeIn_0.15s_ease-out]"
+                        >
+                          <RatioFrameSymbol ratio={activeRatio.id} />
+                        </span>
+                      </button>
 
                       {/* Quick 1-Click Sample Preset for instant testing */}
                       {!productImg && (
@@ -795,12 +762,9 @@ export default function LandingUgcQuickBar({
                   </button>
                 </div>
               </div>
-                </motion.div>
+                </div>
               )}
-            </AnimatePresence>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+      </div>
+    </>
   );
 }

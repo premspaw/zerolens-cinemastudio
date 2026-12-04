@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -20,11 +19,11 @@ import ViewportVideo from '../common/ViewportVideo';
 import { useAppStore } from '../../store';
 import { cn } from '../../lib/utils';
 import LandingShowcaseCard from '../landing/LandingShowcaseCard';
-import LandingVideoModal from '../landing/LandingVideoModal';
 import LiveShowcaseMarquee from '../landing/LiveShowcaseMarquee';
 import ZeroLensFocusDial from '../landing/ZeroLensFocusDial';
 import LandingUgcQuickBar from '../landing/LandingUgcQuickBar';
-import LandingInlineUgcModal from '../landing/LandingInlineUgcModal';
+const LandingVideoModal = lazy(() => import('../landing/LandingVideoModal'));
+const LandingInlineUgcModal = lazy(() => import('../landing/LandingInlineUgcModal'));
 import { hasFreeVideoAvailable } from '../../utils/freeTierTracker';
 import {
   DIFFERENTIATORS,
@@ -444,20 +443,14 @@ export default function LandingPage({
               <div className="mb-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="size-1.5 shrink-0 rounded-full bg-[#D5FF40] shadow-[0_0_8px_#D5FF40]" aria-hidden="true" />
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span
-                      key={activeLens.id}
-                      initial={{ opacity: 0, y: 5 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -5 }}
-                      transition={{ duration: 0.2 }}
-                      className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#C8CEDE] tabular-nums"
-                    >
-                      <span className="text-[#D5FF40]">{activeLens.focal}</span>
-                      <span className="mx-1.5 text-white/30">·</span>
-                      <span>{activeLens.label}</span>
-                    </motion.span>
-                  </AnimatePresence>
+                  <span
+                    key={activeLens.id}
+                    className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#C8CEDE] tabular-nums animate-[fadeIn_0.2s_ease-out]"
+                  >
+                    <span className="text-[#D5FF40]">{activeLens.focal}</span>
+                    <span className="mx-1.5 text-white/30">·</span>
+                    <span>{activeLens.label}</span>
+                  </span>
                 </div>
 
                 <div className="flex items-center gap-1.5">
@@ -1005,36 +998,44 @@ export default function LandingPage({
         }}
       />
 
-      {/* Inline 10-Second Free UGC Generation Modal (Product Scan -> 10s Script -> 10s Video -> Express Yourself) */}
-      <LandingInlineUgcModal
-        open={Boolean(inlineUgcDraft)}
-        draft={inlineUgcDraft}
-        userProfile={userProfile}
-        isAdmin={isAdmin}
-        onClose={() => setInlineUgcDraft(null)}
-        onOpenStudio={() => {
-          if (typeof onOpenUgcStudio === 'function') {
-            onOpenUgcStudio();
-          } else {
-            setActiveTab('ugc');
-          }
-        }}
-        onOpenPricing={() => {
-          if (typeof onPricing === 'function') {
-            onPricing();
-          } else {
-            setActiveTab('pricing');
-          }
-        }}
-      />
+      {/* Inline 10-Second Free UGC Generation Modal (lazy-loaded only when opened) */}
+      {Boolean(inlineUgcDraft) && (
+        <Suspense fallback={null}>
+          <LandingInlineUgcModal
+            open={Boolean(inlineUgcDraft)}
+            draft={inlineUgcDraft}
+            userProfile={userProfile}
+            isAdmin={isAdmin}
+            onClose={() => setInlineUgcDraft(null)}
+            onOpenStudio={() => {
+              if (typeof onOpenUgcStudio === 'function') {
+                onOpenUgcStudio();
+              } else {
+                setActiveTab('ugc');
+              }
+            }}
+            onOpenPricing={() => {
+              if (typeof onPricing === 'function') {
+                onPricing();
+              } else {
+                setActiveTab('pricing');
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
-      {/* Video / Creative Lightbox Modal */}
-      <LandingVideoModal
-        video={playingVideo}
-        onClose={() => setPlayingVideo(null)}
-        onEnter={onEnter}
-        onOpenFeature={handleFeatureClick}
-      />
+      {/* Video / Creative Lightbox Modal (lazy-loaded only when opened) */}
+      {Boolean(playingVideo) && (
+        <Suspense fallback={null}>
+          <LandingVideoModal
+            video={playingVideo}
+            onClose={() => setPlayingVideo(null)}
+            onEnter={onEnter}
+            onOpenFeature={handleFeatureClick}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

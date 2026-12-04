@@ -1,5 +1,4 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
-import { motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { Layout } from './components/pages/Layout';
 import { supabase } from './lib/supabase';
@@ -338,6 +337,16 @@ function App() {
       setHasVisitedUgc(true);
     } else if (activeTab === 'studio') {
       setHasVisitedStudio(true);
+    }
+    // Load heavy studio/caption Google Fonts only when entering a non-landing studio route
+    if (activeTab && activeTab !== 'home' && typeof document !== 'undefined') {
+      if (!document.getElementById('zerolens-studio-fonts')) {
+        const link = document.createElement('link');
+        link.id = 'zerolens-studio-fonts';
+        link.rel = 'stylesheet';
+        link.href = 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=JetBrains+Mono:wght@400;700&family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&family=Anton&family=Caveat:wght@600;700&family=Gochi+Hand&family=Montserrat:ital,wght@0,700;0,800;0,900;1,700&family=Noto+Sans+Kannada:wght@500;700;800&family=Poppins:wght@600;700;800&display=swap';
+        document.head.appendChild(link);
+      }
     }
   }, [activeTab]);
 
@@ -768,19 +777,16 @@ function App() {
           </div>
         )}
         {activeTab !== 'edits' && activeTab !== 'ugc' && activeTab !== 'studio' && (
-          <motion.div
+          <div
             key={activeTab}
-            initial={activeTab === 'home' ? false : { opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
-            className="h-full w-full"
+            className={activeTab === 'home' ? 'h-full w-full' : 'h-full w-full animate-[fadeIn_0.22s_ease-out]'}
           >
             <StudioErrorBoundary key={activeTab}>
               <Suspense fallback={<StudioLoader />}>
                 {renderTabContent()}
               </Suspense>
             </StudioErrorBoundary>
-          </motion.div>
+          </div>
         )}
       </div>
 

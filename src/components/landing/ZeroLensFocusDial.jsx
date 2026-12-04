@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import { ArrowUpRight, ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -208,9 +207,9 @@ export default function ZeroLensFocusDial({
     (_, i) => mobileCenterTick - MOBILE_TICK_HALF_SPAN + i
   );
 
-  const mobileSpring = isMobileDragging
-    ? { duration: 0 }
-    : { type: 'spring', stiffness: 280, damping: 28, mass: 0.68 };
+  const mobileTransition = isMobileDragging
+    ? 'none'
+    : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease';
 
   return (
     <>
@@ -243,12 +242,15 @@ export default function ZeroLensFocusDial({
             const isSub = phase % 2 === 0 && !isMajor && !isHalf;
 
             return (
-              <motion.span
+              <span
                 key={tickId}
-                initial={false}
-                animate={{ x: xPos }}
-                transition={mobileSpring}
-                style={{ position: 'absolute', left: '50%', bottom: 0 }}
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  bottom: 0,
+                  transform: `translate3d(${xPos}px, 0, 0)`,
+                  transition: mobileTransition,
+                }}
                 className={cn(
                   'block w-px -ml-[0.5px] rounded-full',
                   isMajor
@@ -279,17 +281,11 @@ export default function ZeroLensFocusDial({
             const isActive = Math.abs(xPos) < MOBILE_STOP_PITCH * 0.4;
 
             return (
-              <motion.button
+              <button
                 key={slotStep}
                 type="button"
                 role="option"
                 aria-selected={offset === 0}
-                initial={false}
-                animate={{
-                  x: xPos,
-                  opacity: isActive ? 1 : 0.78,
-                }}
-                transition={mobileSpring}
                 onClick={() => {
                   if (suppressMobileTapRef.current) return;
                   if (offset !== 0) {
@@ -302,6 +298,9 @@ export default function ZeroLensFocusDial({
                   top: 0,
                   width: '128px',
                   marginLeft: '-64px',
+                  transform: `translate3d(${xPos}px, 0, 0)`,
+                  opacity: isActive ? 1 : 0.78,
+                  transition: mobileTransition,
                 }}
                 className="group pb-1.5 text-center cursor-pointer focus-visible:outline-none"
               >
@@ -320,7 +319,7 @@ export default function ZeroLensFocusDial({
                 {offset === 0 && (
                   <span className="mx-auto mt-1 block h-[2px] w-14 rounded-full bg-[#D5FF40] shadow-[0_0_8px_rgba(213,255,64,0.85)]" />
                 )}
-              </motion.button>
+              </button>
             );
           })}
         </div>
@@ -397,21 +396,17 @@ export default function ZeroLensFocusDial({
               const curveScale = 1 - distNorm * 0.22;
 
               return (
-                <motion.span
+                <span
                   key={tickId}
                   aria-hidden="true"
-                  initial={false}
-                  animate={{
-                    y: yPos,
-                    scaleX: curveScale,
-                    opacity: isCenterLocked ? 1 : Math.max(0.08, 1 - distNorm * 0.86),
-                  }}
-                  transition={{ type: 'spring', stiffness: 260, damping: 28, mass: 0.7 }}
                   style={{
                     position: 'absolute',
                     top: '50%',
                     right: '14px',
                     transformOrigin: 'right center',
+                    transform: `translate3d(0, ${yPos}px, 0) scaleX(${curveScale})`,
+                    opacity: isCenterLocked ? 1 : Math.max(0.08, 1 - distNorm * 0.86),
+                    transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
                   }}
                   className={cn(
                     'block rounded-full',
@@ -462,22 +457,13 @@ export default function ZeroLensFocusDial({
               const xShift = isActive ? 3 : absOff === 1 ? 0 : -4;
 
               return (
-                <motion.button
+                <button
                   key={slotStep}
                   type="button"
                   role={isPeripheral ? undefined : 'option'}
                   aria-selected={isPeripheral ? undefined : isActive}
                   aria-hidden={isPeripheral ? true : undefined}
                   tabIndex={isPeripheral ? -1 : 0}
-                  initial={false}
-                  animate={{
-                    y: yPos,
-                    x: xShift,
-                    scale,
-                    opacity,
-                    rotateX,
-                  }}
-                  transition={{ type: 'spring', stiffness: 250, damping: 27, mass: 0.72 }}
                   onClick={() => {
                     if (offset === 0) {
                       onOpenFeature?.(cat.featureId);
@@ -494,6 +480,9 @@ export default function ZeroLensFocusDial({
                     marginTop: '-36px',
                     transformOrigin: 'left center',
                     transformStyle: 'preserve-3d',
+                    transform: `translate3d(${xShift}px, ${yPos}px, 0) scale(${scale}) rotateX(${rotateX}deg)`,
+                    opacity,
+                    transition: 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
                   }}
                   className={cn(
                     'group grid grid-rows-[22px_26px_22px] items-center text-left focus-visible:outline-none',
@@ -550,7 +539,7 @@ export default function ZeroLensFocusDial({
                   >
                     {cat.shortDesc}
                   </span>
-                </motion.button>
+                </button>
               );
             })}
           </div>

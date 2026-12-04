@@ -1,8 +1,8 @@
 import { useState, useEffect, Suspense, lazy } from 'react'
-import { Sidebar } from '../panels/Sidebar'
 import { MobileNav } from '../panels/MobileNav'
 import { useAppStore } from '../../store'
 
+const Sidebar = lazy(() => import('../panels/Sidebar').then(m => ({ default: m.Sidebar })))
 const AdminLoginModal = lazy(() => import('../../features/UGCStudio/components/modals/AdminLoginModal'))
 const ProjectVaultModal = lazy(() => import('../common/ProjectVaultModal'))
 
@@ -45,6 +45,9 @@ const FULL_BLEED_TABS = new Set([
 
 export function Layout({ children, activeTab, setActiveTab }) {
     const [isCollapsed, setIsCollapsed] = useState(false)
+    const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
+        typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+    )
     const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false)
     const [isMobileInputFocused, setIsMobileInputFocused] = useState(false)
     const [mobileViewportRect, setMobileViewportRect] = useState(null)
@@ -264,6 +267,15 @@ export function Layout({ children, activeTab, setActiveTab }) {
         return () => window.removeEventListener('keydown', handler);
     }, [isAdmin, setIsAdmin, setShowAdminLogin]);
 
+    useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        const mq = window.matchMedia('(min-width: 768px)');
+        const sync = () => setIsDesktopViewport(mq.matches);
+        sync();
+        mq.addEventListener('change', sync);
+        return () => mq.removeEventListener('change', sync);
+    }, []);
+
     const hideMobileNav = isMobileKeyboardOpen || isMobileInputFocused;
 
     return (
@@ -281,16 +293,20 @@ export function Layout({ children, activeTab, setActiveTab }) {
             }
             className="flex flex-col md:flex-row h-[100dvh] bg-black text-white overflow-hidden relative"
         >
-            {/* Desktop Sidebar */}
-            <div className="hidden md:block">
-                <Sidebar
-                    activeTab={activeTab}
-                    setActiveTab={setActiveTab}
-                    isCollapsed={isCollapsed}
-                    setIsCollapsed={setIsCollapsed}
-                    toggleCollapse={() => setIsCollapsed(prev => !prev)}
-                />
-            </div>
+            {/* Desktop Sidebar (lazy-loaded & mounted only on md+ viewports so mobile never downloads Sidebar/Phosphor/motion) */}
+            {isDesktopViewport && (
+                <div className="hidden md:block">
+                    <Suspense fallback={<div className={isCollapsed ? 'w-[72px] shrink-0 bg-[#08090C]' : 'w-[220px] shrink-0 bg-[#08090C]'} />}>
+                        <Sidebar
+                            activeTab={activeTab}
+                            setActiveTab={setActiveTab}
+                            isCollapsed={isCollapsed}
+                            setIsCollapsed={setIsCollapsed}
+                            toggleCollapse={() => setIsCollapsed(prev => !prev)}
+                        />
+                    </Suspense>
+                </div>
+            )}
 
             <main className={`flex-1 min-h-0 relative transition-all duration-300 ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} ${hideMobileNav ? 'pb-0' : 'pb-[58px] md:pb-0'}`}>
                 <div className="absolute inset-0 bg-black -z-10 pointer-events-none" />

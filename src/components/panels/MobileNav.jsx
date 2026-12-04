@@ -15,7 +15,6 @@ import {
   Icon3DSettings,
 } from './Sidebar3DIcons';
 import { cn } from '../../lib/utils';
-import { motion } from 'framer-motion';
 import { useAppStore } from '../../store';
 
 export function MobileNav({ activeTab, setActiveTab }) {
@@ -147,8 +146,7 @@ export function MobileNav({ activeTab, setActiveTab }) {
                 {item.label}
               </span>
               {isActive && (
-                <motion.div
-                  layoutId="mobileNavActiveDot"
+                <div
                   className="absolute bottom-0 w-1 h-1 bg-[#D4FF00] rounded-full shadow-[0_0_8px_#D4FF00]"
                 />
               )}

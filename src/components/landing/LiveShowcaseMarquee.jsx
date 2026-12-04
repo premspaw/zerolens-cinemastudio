@@ -125,7 +125,7 @@ export default function LiveShowcaseMarquee({
                   onPlay={onPlay}
                   playbackGroup="landing-hero"
                   previewPaused={previewPaused}
-                  priority={idx < 2}
+                  priority={idx === 0}
                   aspectClass="aspect-[9/14]"
                 />
               </div>

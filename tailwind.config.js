@@ -65,8 +65,8 @@ export default {
                 sm: "calc(var(--radius) - 4px)",
             },
             fontFamily: {
-                mono: ["'JetBrains Mono'", "monospace"],
-                terminal: ["'Space Mono'", "monospace"],
+                mono: ["'DM Mono'", "'JetBrains Mono'", "monospace"],
+                terminal: ["'DM Mono'", "'Space Mono'", "monospace"],
                 serif: ["'Instrument Serif'", "Georgia", "serif"],
                 caveat: ["'Caveat'", "cursive"],
             },

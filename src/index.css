@@ -14,7 +14,7 @@
 
 @layer base {
   body {
-    @apply bg-terminal-background text-terminal-primary font-terminal overflow-x-hidden;
+    @apply bg-terminal-background text-terminal-primary font-sans overflow-x-hidden;
     margin: 0;
     padding: 0;
     background-image:

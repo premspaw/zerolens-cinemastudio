@@ -1,11 +1,32 @@
 import React from 'react';
-import { motion } from 'framer-motion';
 
 const BrandLogo = ({ className = 'w-8 h-8', size = 32 }) => {
     const lime = '#AADD00';
 
     return (
         <div className={`relative flex items-center justify-center ${className}`} style={{ width: size, height: size }}>
+            <style>{`
+                @keyframes zl-logo-spin {
+                    from { transform: rotate(0deg); }
+                    to { transform: rotate(360deg); }
+                }
+                @keyframes zl-logo-wobble {
+                    0%, 50%, 100% { transform: rotate(0deg); }
+                    25% { transform: rotate(5deg); }
+                    75% { transform: rotate(-5deg); }
+                }
+                .zl-logo-blades {
+                    transform-origin: 80px 80px;
+                    animation: zl-logo-spin 15s linear infinite;
+                }
+                .zl-logo-z {
+                    transform-origin: 80px 80px;
+                    animation: zl-logo-wobble 6s linear infinite;
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    .zl-logo-blades, .zl-logo-z { animation: none; }
+                }
+            `}</style>
             <svg
                 width="160"
                 height="160"
@@ -44,18 +65,12 @@ const BrandLogo = ({ className = 'w-8 h-8', size = 32 }) => {
                 <circle cx="80" cy="80" r="56" fill="none" stroke={lime} strokeWidth="1" opacity="0.2"/>
 
                 {/* Aperture blade arcs — 6 blades creating hexagonal opening spinning perpetually */}
-                <motion.g 
-                    fill="none" 
-                    stroke={lime} 
-                    strokeWidth="1" 
+                <g
+                    fill="none"
+                    stroke={lime}
+                    strokeWidth="1"
                     opacity="0.18"
-                    animate={{ rotate: [0, 360] }}
-                    transition={{
-                        duration: 15,
-                        repeat: Infinity,
-                        ease: "linear"
-                    }}
-                    style={{ transformOrigin: '80px 80px' }}
+                    className="zl-logo-blades"
                 >
                     <path d="M80 24 A56 56 0 0 1 128.5 52"/>
                     <path d="M128.5 52 A56 56 0 0 1 128.5 108"/>
@@ -63,26 +78,17 @@ const BrandLogo = ({ className = 'w-8 h-8', size = 32 }) => {
                     <path d="M80 136 A56 56 0 0 1 31.5 108"/>
                     <path d="M31.5 108 A56 56 0 0 1 31.5 52"/>
                     <path d="M31.5 52 A56 56 0 0 1 80 24"/>
-                </motion.g>
+                </g>
 
                 {/* Z letterform — bold, centered, inscribed with rotation for animation */}
-                <motion.g
-                    initial={{ rotate: 0 }}
-                    animate={{ rotate: [0, 5, 0, -5, 0] }}
-                    transition={{
-                        duration: 6,
-                        repeat: Infinity,
-                        ease: "linear",
-                    }}
-                    style={{ transformOrigin: '80px 80px' }}
-                >
+                <g className="zl-logo-z">
                     {/* Top bar */}
                     <line x1="50" y1="56" x2="110" y2="56" stroke={lime} strokeWidth="8" strokeLinecap="round"/>
                     {/* Diagonal */}
                     <line x1="110" y1="56" x2="50" y2="104" stroke={lime} strokeWidth="8" strokeLinecap="round"/>
                     {/* Bottom bar */}
                     <line x1="50" y1="104" x2="110" y2="104" stroke={lime} strokeWidth="8" strokeLinecap="round"/>
-                </motion.g>
+                </g>
 
                 {/* Lens recording glint dot top-right */}
                 <circle cx="116" cy="54" r="4.5" fill="#FF3333" opacity="0.9"/>
