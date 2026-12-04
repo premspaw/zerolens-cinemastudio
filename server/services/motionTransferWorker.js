@@ -456,35 +456,52 @@ export function createMotionTransferWorker(deps = {}) {
     maxBytes = 18 * 1024 * 1024,
   }) {
     if (!referenceVideoUrl) return referenceVideoUrl;
+    const validatePublicHttpsUrl = (url, label) => {
+      if (typeof url !== 'string' || !url.trim()) {
+        throw new Error(`${label} did not return a URL.`);
+      }
+      let parsed;
+      try {
+        parsed = new URL(url.trim());
+      } catch {
+        throw new Error(`${label} returned an invalid media URL.`);
+      }
+      if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) {
+        throw new Error(`${label} must be a public HTTPS URL.`);
+      }
+      return url.trim();
+    };
+    const validatedReferenceUrl = validatePublicHttpsUrl(referenceVideoUrl, 'Reference video');
     const jobDir = getJobDir(job.id);
     let srcPath = localVideoPath && fs.existsSync(localVideoPath) ? localVideoPath : null;
     let fileBytes = srcPath ? fs.statSync(srcPath).size : 0;
+    let downloadedPath = null;
 
-    if (!fileBytes && referenceVideoUrl) {
+    if (!fileBytes) {
       try {
-        const headRes = await fetch(referenceVideoUrl, { method: 'HEAD', signal: AbortSignal.timeout(15000) });
+        const headRes = await fetch(validatedReferenceUrl, { method: 'HEAD', signal: AbortSignal.timeout(15000) });
         const len = Number(headRes.headers.get('content-length') || 0);
         if (Number.isFinite(len) && len > 0) fileBytes = len;
       } catch (_) {}
     }
 
     if (fileBytes > 0 && fileBytes <= maxBytes) {
-      return referenceVideoUrl;
+      return validatedReferenceUrl;
     }
 
     if (!srcPath) {
       const dlPath = path.join(jobDir, `ref_dl_${Date.now()}.mp4`);
       try {
-        const dlRes = await fetch(referenceVideoUrl, { signal: AbortSignal.timeout(120000) });
-        if (!dlRes.ok) return referenceVideoUrl;
+        const dlRes = await fetch(validatedReferenceUrl, { signal: AbortSignal.timeout(120000) });
+        if (!dlRes.ok) throw new Error(`HTTP ${dlRes.status}`);
         const buf = Buffer.from(await dlRes.arrayBuffer());
-        if (buf.length <= maxBytes) return referenceVideoUrl;
+        if (buf.length <= maxBytes) return validatedReferenceUrl;
         fs.writeFileSync(dlPath, buf);
         srcPath = dlPath;
+        downloadedPath = dlPath;
         fileBytes = buf.length;
       } catch (err) {
-        console.warn('[MOTION-TRANSFER] Could not inspect oversized ref video, using original URL:', err?.message || err);
-        return referenceVideoUrl;
+        throw new Error(`Could not verify or download the reference video before provider submission: ${err?.message || err}`);
       }
     }
 
@@ -521,20 +538,24 @@ export function createMotionTransferWorker(deps = {}) {
       });
 
       const compressedBuf = fs.readFileSync(compressedPath);
+      if (compressedBuf.length > maxBytes) {
+        throw new Error(`Compressed reference video is still too large (${(compressedBuf.length / 1024 / 1024).toFixed(2)} MB; limit ${(maxBytes / 1024 / 1024).toFixed(0)} MB).`);
+      }
       const uploadedProxyUrl = await uploadToR2OrGcs(
         compressedBuf,
         `motion-transfer/temp/${job.id}/driving_ref_under20mb_${Date.now()}.mp4`,
         'video/mp4'
       );
+      const safeProxyUrl = validatePublicHttpsUrl(uploadedProxyUrl, 'Uploaded reference proxy');
       console.log(
         `[MOTION-TRANSFER] Compressed oversized reference video (${(fileBytes / 1024 / 1024).toFixed(2)} MB -> ${(compressedBuf.length / 1024 / 1024).toFixed(2)} MB) for provider 20 MB limit.`
       );
-      return uploadedProxyUrl;
+      return safeProxyUrl;
     } catch (compErr) {
-      console.warn('[MOTION-TRANSFER] Reference video compression failed, falling back to original URL:', compErr?.message || compErr);
-      return referenceVideoUrl;
+      throw new Error(`Could not prepare a provider-safe reference video: ${compErr?.message || compErr}`);
     } finally {
       try { if (fs.existsSync(compressedPath)) fs.unlinkSync(compressedPath); } catch (_) {}
+      try { if (downloadedPath && fs.existsSync(downloadedPath)) fs.unlinkSync(downloadedPath); } catch (_) {}
     }
   }
 
