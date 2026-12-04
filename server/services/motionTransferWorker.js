@@ -147,28 +147,6 @@ function buildShotScopedPrompt(job, shot, shotIdx, totalShots) {
   return `${modeLead} ${beatLines}${lightingNote}${briefNote}`.trim();
 }
 
-function runWithConcurrency(fn) {
-  return new Promise((resolve, reject) => {
-    const task = async () => {
-      activeJobCount += 1;
-      try {
-        resolve(await fn());
-      } catch (err) {
-        reject(err);
-      } finally {
-        activeJobCount = Math.max(0, activeJobCount - 1);
-        const next = pendingQueue.shift();
-        if (next) next();
-      }
-    };
-    if (activeJobCount < MAX_CONCURRENT_JOBS) {
-      task();
-    } else {
-      pendingQueue.push(task);
-    }
-  });
-}
-
 /**
  * Probe video duration, dimensions, fps, and audio presence using ffprobe.
  */
@@ -462,6 +440,104 @@ export function createMotionTransferWorker(deps = {}) {
     return dir;
   }
 
+  /**
+   * Topview / Seedance enforces a strict 20 MB per-media-URL fetch limit
+   * ("Unable to fetch media: use a public HTTPS URL without redirects, up to 20 MB").
+   * If a driving reference video exceeds 18 MB, transcode a crisp 720p H.264 proxy
+   * sized safely under ~15 MB and upload it to R2, while keeping the untouched
+   * original `localSource` for lossless audio restoration in Stage 6.
+   */
+  async function ensureProviderSafeVideoUrl({
+    job,
+    localVideoPath,
+    referenceVideoUrl,
+    durationSec,
+    keepAudio = false,
+    maxBytes = 18 * 1024 * 1024,
+  }) {
+    if (!referenceVideoUrl) return referenceVideoUrl;
+    const jobDir = getJobDir(job.id);
+    let srcPath = localVideoPath && fs.existsSync(localVideoPath) ? localVideoPath : null;
+    let fileBytes = srcPath ? fs.statSync(srcPath).size : 0;
+
+    if (!fileBytes && referenceVideoUrl) {
+      try {
+        const headRes = await fetch(referenceVideoUrl, { method: 'HEAD', signal: AbortSignal.timeout(15000) });
+        const len = Number(headRes.headers.get('content-length') || 0);
+        if (Number.isFinite(len) && len > 0) fileBytes = len;
+      } catch (_) {}
+    }
+
+    if (fileBytes > 0 && fileBytes <= maxBytes) {
+      return referenceVideoUrl;
+    }
+
+    if (!srcPath) {
+      const dlPath = path.join(jobDir, `ref_dl_${Date.now()}.mp4`);
+      try {
+        const dlRes = await fetch(referenceVideoUrl, { signal: AbortSignal.timeout(120000) });
+        if (!dlRes.ok) return referenceVideoUrl;
+        const buf = Buffer.from(await dlRes.arrayBuffer());
+        if (buf.length <= maxBytes) return referenceVideoUrl;
+        fs.writeFileSync(dlPath, buf);
+        srcPath = dlPath;
+        fileBytes = buf.length;
+      } catch (err) {
+        console.warn('[MOTION-TRANSFER] Could not inspect oversized ref video, using original URL:', err?.message || err);
+        return referenceVideoUrl;
+      }
+    }
+
+    const safeDur = Math.max(4, Math.min(35, Number(durationSec) || Number(job?.source_meta?.duration) || 10));
+    // Target ~14.5 MB total so even VBR peaks + MP4 atoms stay well below Topview's 20 MB ceiling
+    const targetBytes = 14.5 * 1024 * 1024;
+    const audioKbps = keepAudio ? 96 : 0;
+    const targetVideoKbps = Math.max(700, Math.min(5500, Math.floor((targetBytes * 8) / safeDur / 1000) - audioKbps));
+    const compressedPath = path.join(jobDir, `driving_ref_under20mb_${Date.now()}.mp4`);
+
+    try {
+      await new Promise((resolve, reject) => {
+        const cmd = ffmpeg(srcPath)
+          .outputOptions([
+            "-vf scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            '-c:v libx264',
+            '-preset fast',
+            '-pix_fmt yuv420p',
+            `-b:v ${targetVideoKbps}k`,
+            `-maxrate ${Math.round(targetVideoKbps * 1.15)}k`,
+            `-bufsize ${Math.round(targetVideoKbps * 2)}k`,
+            '-movflags +faststart',
+          ]);
+        if (keepAudio) {
+          cmd.outputOptions(['-c:a aac', `-b:a ${audioKbps}k`]);
+        } else {
+          cmd.outputOptions(['-an']);
+        }
+        cmd
+          .output(compressedPath)
+          .on('end', resolve)
+          .on('error', reject)
+          .run();
+      });
+
+      const compressedBuf = fs.readFileSync(compressedPath);
+      const uploadedProxyUrl = await uploadToR2OrGcs(
+        compressedBuf,
+        `motion-transfer/temp/${job.id}/driving_ref_under20mb_${Date.now()}.mp4`,
+        'video/mp4'
+      );
+      console.log(
+        `[MOTION-TRANSFER] Compressed oversized reference video (${(fileBytes / 1024 / 1024).toFixed(2)} MB -> ${(compressedBuf.length / 1024 / 1024).toFixed(2)} MB) for provider 20 MB limit.`
+      );
+      return uploadedProxyUrl;
+    } catch (compErr) {
+      console.warn('[MOTION-TRANSFER] Reference video compression failed, falling back to original URL:', compErr?.message || compErr);
+      return referenceVideoUrl;
+    } finally {
+      try { if (fs.existsSync(compressedPath)) fs.unlinkSync(compressedPath); } catch (_) {}
+    }
+  }
+
   async function renderOneClipToFile({
     job,
     engine,
@@ -480,11 +556,18 @@ export function createMotionTransferWorker(deps = {}) {
     const clampedImages = referenceImageUrls.filter(Boolean).slice(0, engineSpec.maxReferenceImages);
 
     if (engine === 'magi_2') {
+      const safeRefVideoUrl = await ensureProviderSafeVideoUrl({
+        job,
+        localVideoPath: referenceVideoPath,
+        referenceVideoUrl,
+        durationSec,
+        keepAudio: true,
+      });
       const { videoBuffer, rawRenderUrl, taskId } = await adapter.renderWithMagi2({
         modelSlug: models.renderMagi2,
         prompt,
         referenceImageUrls: clampedImages,
-        referenceVideoUrl,
+        referenceVideoUrl: safeRefVideoUrl,
         durationSec: Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Math.round(durationSec || 5))),
         resolution,
         aspectRatio: job.aspect_ratio,
@@ -513,12 +596,20 @@ export function createMotionTransferWorker(deps = {}) {
     let taskId = existingTaskId;
 
     if (!taskId) {
+      // Seedance / Topview strictly rejects any media URL > 20 MB with HTTP 400.
+      const safeRefVideoUrl = await ensureProviderSafeVideoUrl({
+        job,
+        localVideoPath: referenceVideoPath,
+        referenceVideoUrl,
+        durationSec,
+        keepAudio: false,
+      });
       const idempKey = randomUUID();
       const submitted = await adapter.submitTopviewOmniRender({
         modelSlug,
         prompt,
         referenceImageUrls: clampedImages,
-        referenceVideoUrl,
+        referenceVideoUrl: safeRefVideoUrl,
         durationSec: Math.max(4, Math.min(engineSpec.maxDurationSec, Math.round(durationSec || 5))),
         resolution,
         aspectRatio: job.aspect_ratio,

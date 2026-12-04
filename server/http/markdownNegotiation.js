@@ -3,20 +3,20 @@ import path from 'node:path';
 
 export const APP_ROUTES = new Set([
     '/', '/home',
-    '/edits', '/reels', '/ai-reel-editor', '/mobile-record',
-    '/ai', '/ai-studio', '/aistudio', '/ai-create', '/pipeline-c', '/styles',
+    '/edits', '/z-editor', '/zeditor', '/reels', '/ai-reel-editor', '/mobile-record',
+    '/ai', '/ai-studio', '/aistudio', '/ai-create', '/pipeline-c', '/styles', '/z-animator', '/zanimator',
     '/image', '/images', '/ai/image', '/ai/images', '/image-studio',
     '/ugc', '/ugc-engine', '/ugc-studio',
-    '/avatar', '/avatar-studio', '/avatarstudio', '/living-avatar',
+    '/avatar', '/avatar-studio', '/avatarstudio', '/avatar-character', '/character-sheet', '/living-avatar',
     '/cinematic-studio', '/cinema-studio',
     '/studio', '/studio-generator',
-    '/marketing', '/ads-studio', '/carousel',
-    '/templates', '/design',
+    '/marketing', '/marketing-templates', '/ads-studio', '/carousel',
+    '/template', '/templates', '/design',
     '/remix', '/remix-studio', '/object-swap', '/ai-influencer', '/creator-influencer', '/remixnfluencer',
     '/mcp-connection', '/brand-voice', '/yourvoice',
     '/assets', '/assets-library',
     '/script-writer', '/scriptwriter',
-    '/playground', '/directors-cut', '/motion-control', '/storyboard', '/agent', '/prism-lab',
+    '/playground', '/directors-cut', '/motion-control', '/motion-transfer', '/motiontransfer', '/storyboard', '/agent', '/prism-lab',
     '/admin', '/auth', '/settings', '/pricing'
 ]);
 
