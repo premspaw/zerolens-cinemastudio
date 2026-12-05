@@ -2,6 +2,9 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Zap, Ratio, Tv, Clock, Eye, Sparkles, Loader2 } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
+import { FILM_ASPECT_RATIOS, FILM_DURATIONS, isCinemaVideoEngine, MAGIC_VIDEO_MODEL } from '../../../../config/cinemaVideoEngines';
+import { isVivixVideoModel, VIVIX_AUTO_MODEL_ID, VIVIX_VIDEO_QUALITIES } from '../../../../config/vivixVideo';
+import { CinemaEngineIcon } from '../CinemaEngineIcon';
 import { UpwardDropdown } from '../UpwardDropdown';
 import {
   ENGINES,
@@ -34,19 +37,38 @@ export default function PromptBottomBarControls({
   requiredCredits,
   getRequiredCredits,
 }) {
+  const isFilm = activeTab === 'video' && isVivixVideoModel(activeEngine);
+  const isMagic = activeTab === 'video' && activeEngine === MAGIC_VIDEO_MODEL;
+  const isCinemaPrompt = isFilm || isMagic;
+  const videoEngines = [
+    { id: MAGIC_VIDEO_MODEL, label: 'Magic', icon: <CinemaEngineIcon engine={MAGIC_VIDEO_MODEL} />, desc: 'Magic 2 · Text to video' },
+    { id: VIVIX_AUTO_MODEL_ID, label: 'Film', icon: <CinemaEngineIcon engine={VIVIX_AUTO_MODEL_ID} />, desc: 'Vivix · Text to video up to 2K' },
+    ...ENGINES,
+  ];
+  const engines = activeTab === 'image' ? IMAGE_ENGINES : videoEngines;
+  const selectedEngine = engines.find(item => item.id === activeEngine) || (isFilm ? videoEngines[1] : null);
+  const aspectOptions = isFilm ? FILM_ASPECT_RATIOS.map(value => ({ value, label: value })) : ASPECT_OPTIONS;
+  const resolutionOptions = isFilm ? VIVIX_VIDEO_QUALITIES.map(({ resolution: value, label }) => ({ value, label: value, desc: label }))
+    : isMagic ? RESOLUTION_OPTIONS.filter(option => ['720p', '1080p'].includes(option.value)) : RESOLUTION_OPTIONS;
+  const normalizedResolution = isMagic && resolution !== '1080p' ? '720p' : resolution;
+  const durationOptions = isFilm ? FILM_DURATIONS.map(value => ({ value, label: `${value} Seconds` }))
+    : isMagic && normalizedResolution === '1080p' ? [...DURATION_OPTIONS, { value: 20, label: '20 Seconds' }, { value: 30, label: '30 Seconds' }]
+    : DURATION_OPTIONS;
+  const normalizedDuration = isMagic ? Math.max(4, Math.min(normalizedResolution === '1080p' ? 30 : 15, Number(duration) || 5)) : duration;
   return (
     <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2 mt-0.5 w-full font-['Poppins',sans-serif]">
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar select-none flex-1 py-0.5" style={{ scrollbarWidth: 'none' }}>
         {/* Engine Dropdown */}
         <UpwardDropdown
-          icon={<Zap size={9} />}
-          label={(activeTab === 'image' ? IMAGE_ENGINES : ENGINES).find(e => e.id === activeEngine)?.label || 'Engine'}
+          icon={isCinemaVideoEngine(activeEngine) && activeTab === 'video' ? selectedEngine?.icon : <Zap size={9} />}
+          label={selectedEngine?.label || 'Engine'}
+          ariaLabel="Quick prompt engine"
           badge={`${getRequiredCredits(activeEngine)} ⚡`}
           accentColor="fuchsia"
         >
           {(close) => (
             <div className="space-y-0.5">
-              {(activeTab === 'image' ? IMAGE_ENGINES : ENGINES).map((eng, i) => (
+              {engines.map((eng, i) => (
                 <motion.button
                   key={eng.id}
                   initial={{ opacity: 0, x: -10 }}
@@ -90,10 +112,10 @@ export default function PromptBottomBarControls({
         </UpwardDropdown>
 
         {/* Aspect Ratio */}
-        <UpwardDropdown icon={<Ratio size={9} />} label={aspectRatio} accentColor="lime">
+          <UpwardDropdown icon={<Ratio size={9} />} label={aspectRatio} ariaLabel="Quick prompt aspect ratio" accentColor="lime">
           {(close) => (
             <div className="space-y-0.5">
-              {ASPECT_OPTIONS.map((opt) => (
+              {aspectOptions.map((opt) => (
                 <motion.button
                   key={opt.value}
                   onClick={() => { setAspectRatio(opt.value); close(); }}
@@ -115,22 +137,26 @@ export default function PromptBottomBarControls({
         </UpwardDropdown>
 
         {/* Resolution */}
-        <UpwardDropdown icon={<Tv size={9} />} label={resolution} accentColor="lime">
+        <UpwardDropdown icon={<Tv size={9} />} label={normalizedResolution} ariaLabel="Quick prompt resolution" accentColor="lime">
           {(close) => (
             <div className="space-y-0.5 w-48">
-              {RESOLUTION_OPTIONS.map((opt) => (
+              {resolutionOptions.map((opt) => (
                 <motion.button
                   key={opt.value}
-                  onClick={() => { setResolution(opt.value); close(); }}
+                  onClick={() => {
+                    setResolution(opt.value);
+                    if (isMagic && opt.value === '720p' && duration > 15) setDuration(15);
+                    close();
+                  }}
                   className={cn(
                     "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer",
-                    resolution === opt.value
+                    normalizedResolution === opt.value
                       ? "bg-[#D5FF40]/10 border border-[#D5FF40]/25"
                       : "border border-transparent hover:bg-white/[0.04]"
                   )}
                 >
                   <div className="flex-1">
-                    <p className={cn("text-[10px] font-black uppercase tracking-wider", resolution === opt.value ? "text-[#D5FF40]" : "text-white/70")}>{opt.label}</p>
+                    <p className={cn("text-[10px] font-black uppercase tracking-wider", normalizedResolution === opt.value ? "text-[#D5FF40]" : "text-white/70")}>{opt.label}</p>
                     <p className="text-[7.5px] text-gray-600">{opt.desc}</p>
                   </div>
                 </motion.button>
@@ -141,10 +167,10 @@ export default function PromptBottomBarControls({
 
         {/* Duration (video only) */}
         {activeTab === 'video' && (
-          <UpwardDropdown icon={<Clock size={9} />} label={`${duration}s`} accentColor="cyan">
+          <UpwardDropdown icon={<Clock size={9} />} label={`${normalizedDuration}s`} ariaLabel="Quick prompt duration" accentColor="cyan">
             {(close) => (
               <div className="space-y-0.5">
-                {DURATION_OPTIONS.map((opt) => (
+                {durationOptions.map((opt) => (
                   <motion.button
                     key={opt.value}
                     onClick={() => { setDuration(opt.value); close(); }}
@@ -165,7 +191,7 @@ export default function PromptBottomBarControls({
         )}
 
         {/* Audio SFX Toggle */}
-        {activeTab === 'video' && (
+        {activeTab === 'video' && !isFilm && (
           <button
             type="button"
             onClick={() => setGenerateAudio(!generateAudio)}
@@ -201,7 +227,7 @@ export default function PromptBottomBarControls({
       <motion.button
         type="button"
         onClick={() => handleGenerate(textareaRef?.current?.value?.trim())}
-        disabled={isBusy}
+        disabled={isBusy || (isCinemaPrompt && !canGenerate)}
         whileHover={canGenerate ? { scale: 1.02, backgroundColor: '#c2ed33' } : {}}
         whileTap={canGenerate ? { scale: 0.97 } : {}}
         className={cn(

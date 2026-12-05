@@ -2,6 +2,9 @@ import React from 'react';
 import { Sparkles, Volume2, VolumeX, Cpu, Clock, Monitor, Compass, Image as ImageIcon } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { DropUpSelect } from '../../marketing/components/DropUpSelect';
+import { VIVIX_AUTO_MODEL_ID, VIVIX_VIDEO_QUALITIES } from '../../../config/vivixVideo';
+import { FILM_DURATIONS, MAGIC_VIDEO_MODEL } from '../../../config/cinemaVideoEngines';
+import { CinemaEngineIcon } from '../components/CinemaEngineIcon';
 
 const RATIO_BOX_MAP = {
   'adaptive': 'w-3 h-3 border-dashed',
@@ -59,6 +62,9 @@ const shortProvider = (opt) => {
 
 export function ParametersSection({
   panelTab,
+  cinemaEngine = 'magi-2',
+  setCinemaEngine,
+  vivixSelected = false,
   transitionSubTab,
   aspectRatio,
   setAspectRatio,
@@ -227,12 +233,37 @@ export function ParametersSection({
         <>
           <DropUpSelect
             compact
-            value={resolution === '720p' ? '720p' : '1080p'}
+            value={cinemaEngine || MAGIC_VIDEO_MODEL}
+            onChange={(val) => setCinemaEngine?.(val)}
+            options={[
+              {
+                value: MAGIC_VIDEO_MODEL,
+                label: 'Magic',
+                icon: <CinemaEngineIcon engine={MAGIC_VIDEO_MODEL} />,
+                desc: 'Flagship high-quality cinema & native audio (up to 30s)',
+              },
+              {
+                value: VIVIX_AUTO_MODEL_ID,
+                label: 'Film',
+                icon: <CinemaEngineIcon engine={VIVIX_AUTO_MODEL_ID} />,
+                desc: 'Film up to 2K · 5s, 10s, or 15s',
+              },
+            ]}
+            accentColor="lime"
+            menuTitle="Cinema Engine"
+            ariaLabel="Cinema Engine"
+            minMenuWidth={230}
+          />
+          <DropUpSelect
+            compact
+            value={vivixSelected ? resolution : resolution === '720p' ? '720p' : '1080p'}
             onChange={(val) => {
               setResolution(val);
-              if (val === '720p' && Number(duration) > 15) setDuration(15);
+              if (!vivixSelected && val === '720p' && Number(duration) > 15) setDuration(15);
             }}
-            options={[
+            options={vivixSelected ? VIVIX_VIDEO_QUALITIES.map(({ resolution: value, label, filmCreditsPer15Seconds }) => (
+              { value, label: `${value} ${label}`, shortLabel: value, desc: `${filmCreditsPer15Seconds} Shorts for 15 seconds` }
+            )) : [
               { value: '1080p', label: '1080p Full HD (4–30s)', shortLabel: '1080p' },
               { value: '720p', label: '720p Fast HD (4–15s)', shortLabel: '720p' },
             ]}
@@ -243,7 +274,7 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'].includes(aspectRatio) ? aspectRatio : '16:9'}
+            value={vivixSelected ? aspectRatio : ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'].includes(aspectRatio) ? aspectRatio : '16:9'}
             onChange={setAspectRatio}
             options={[
               { value: '16:9', label: '16:9 Wide', shortLabel: '16:9' },
@@ -252,7 +283,7 @@ export function ParametersSection({
               { value: '21:9', label: '21:9 Cinema', shortLabel: '21:9' },
               { value: '4:3', label: '4:3 Classic', shortLabel: '4:3' },
               { value: '3:4', label: '3:4 Portrait', shortLabel: '3:4' },
-            ]}
+            ].filter((option) => !vivixSelected || option.value !== '21:9')}
             accentColor="lime"
             menuTitle="Aspect Ratio"
             triggerIcon={ratioIcon(aspectRatio || '16:9')}
@@ -260,19 +291,20 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Number(duration) || 5))}
+            value={vivixSelected ? duration : Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Number(duration) || 5))}
             onChange={(val) => setDuration(Number(val))}
-            options={(resolution === '720p' ? [4, 5, 8, 10, 15] : [4, 5, 8, 10, 15, 20, 30]).map((s) => ({
+            options={(vivixSelected ? FILM_DURATIONS
+              : resolution === '720p' ? [4, 5, 8, 10, 15] : [4, 5, 8, 10, 15, 20, 30]).map((s) => ({
               value: s,
               label: `${s} seconds`,
               shortLabel: `${s}s`,
             }))}
             accentColor="cyan"
-            menuTitle={resolution === '720p' ? 'Clip Duration (4–15s)' : 'Clip Duration (4–30s)'}
+            menuTitle={vivixSelected ? 'Clip Duration' : resolution === '720p' ? 'Clip Duration (4–15s)' : 'Clip Duration (4–30s)'}
             triggerIcon={<Clock className="size-3 text-cyan-400" />}
             minMenuWidth={190}
           />
-          {sfxPill}
+          {!vivixSelected && sfxPill}
         </>
       ) : panelTab === 'seedance-2.5' ? (
         <>

@@ -13,8 +13,11 @@ import path from 'path';
 import { Storage } from '@google-cloud/storage';
 import { GoogleGenAI } from '@google/genai';
 import { GoogleAuth } from 'google-auth-library';
+import { setTimeout as delay } from 'node:timers/promises';
 import { callVertexGenerateContent, getVertexGenAIClient, getVertexAccessToken, getFallbackVertexGenAIClient } from '../lib/vertexClient.js';
 import { isTopviewMagi2Configured, runTopviewMagi2AndPoll } from './topviewMagi2Fallback.js';
+import { createVivixVideoService, vivixCdnUrl } from './vivixVideoService.js';
+import { VIVIX_AUTO_MODEL_ID } from '../../src/config/vivixVideo.js';
 import {
   VIDEO_VISION_SYSTEM_PROMPT,
   SUBMIT_MOTION_ANALYSIS_TOOL,
@@ -172,6 +175,42 @@ function getMotionAiStudioClient({ timeoutMs = 180000 } = {}) {
 
 export function createMotionTransferAdapter(deps = {}) {
   const { uploadToR2OrGcs } = deps;
+
+  async function renderWithVivix({
+    prompt, referenceImageUrls, referenceVideoUrl, durationSec, resolution, aspectRatio,
+    existingTaskId, onTaskId,
+  }) {
+    const apiKey = process.env.VIVIX_API_KEY?.trim();
+    if (!deps.vivixService && !apiKey) throw new Error('Film is unavailable because Vivix is not configured.');
+    const service = deps.vivixService || createVivixVideoService({ apiKey });
+    let taskId = existingTaskId;
+    if (!taskId) {
+      const video = await service.uploadMotionReference(referenceVideoUrl);
+      const direction = prompt.replace(/@Video(\d*)\b/gi, (_, index) => 'video ' + (index || 1))
+        .replace(/@Image(\d+)\b/gi, 'image $1');
+      const shot = await service.prepareShot({
+        prompt: 'Use reference video 1 for the motion, camera movement, and timing.\n' + direction,
+        duration: durationSec,
+        resolution,
+        aspectRatio: aspectRatio === '4:5' ? '3:4' : aspectRatio,
+        referenceImages: referenceImageUrls,
+        videos: [video],
+      });
+      taskId = await service.submitShot(shot, VIVIX_AUTO_MODEL_ID);
+      await onTaskId?.(taskId, '');
+    }
+
+    const deadline = Date.now() + 12 * 60 * 1000;
+    while (Date.now() < deadline) {
+      const shot = await service.checkShot(taskId);
+      if (shot.status === 'succeeded') return { taskId, videoUrl: vivixCdnUrl(shot.video_url) };
+      if (['failed', 'canceled', 'cancelled', 'expired'].includes(shot.status)) {
+        throw new Error('Vivix could not complete the Film motion transfer.');
+      }
+      await delay(5000);
+    }
+    throw new Error('Vivix timed out while rendering the Film motion transfer.');
+  }
 
   function isRateLimitError(err) {
     const msg = String(err?.message || err || '');
@@ -1306,5 +1345,6 @@ export function createMotionTransferAdapter(deps = {}) {
     pollTopviewPrediction,
     renderWithGeminiOmni,
     renderWithMagi2,
+    renderWithVivix,
   };
 }

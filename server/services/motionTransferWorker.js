@@ -21,6 +21,7 @@ import { Jimp } from 'jimp';
 import {
   MOTION_TRANSFER_ENGINES,
   getMotionTransferModelMap,
+  getMotionTransferOutputDuration,
   getKeyframeTimestampsForDuration,
 } from '../config/motionTransferModels.js';
 import { createMotionTransferAdapter } from './motionTransferAdapter.js';
@@ -220,23 +221,25 @@ function createVisionProxyVideo(videoPath, outPath) {
 }
 
 /**
- * Lossless source soundtrack restoration: copies rendered video and untouched source audio.
+ * Restore the source soundtrack. Film exports trim the encoded video to the requested duration.
  */
-function restoreSourceAudioLossless(generatedMp4, sourceMp4, outMp4, hasAudio) {
-  if (!hasAudio) {
+function restoreSourceAudioLossless(generatedMp4, sourceMp4, outMp4, hasAudio, durationSec) {
+  if (!hasAudio && !durationSec) {
     fs.copyFileSync(generatedMp4, outMp4);
     return Promise.resolve(outMp4);
   }
   return new Promise((resolve, reject) => {
-    ffmpeg()
-      .input(generatedMp4)
-      .input(sourceMp4)
-      .outputOptions([
+    const command = ffmpeg().input(generatedMp4);
+    if (hasAudio) command.input(sourceMp4);
+    command.outputOptions([
         '-map', '0:v:0',
-        '-map', '1:a:0?',
-        '-c:v', 'copy',
+        '-map', hasAudio ? '1:a:0?' : '0:a:0?',
+        ...(durationSec
+          ? ['-c:v', 'libx264', '-preset', 'fast', '-crf', '19', '-pix_fmt', 'yuv420p']
+          : ['-c:v', 'copy']),
         '-c:a', 'copy',
-        '-shortest',
+        ...(hasAudio ? ['-shortest'] : []),
+        ...(durationSec ? ['-t', String(durationSec)] : []),
         '-movflags', '+faststart',
       ])
       .output(outMp4)
@@ -475,6 +478,7 @@ export function createMotionTransferWorker(deps = {}) {
     referenceVideoUrl,
     durationSec,
     maxBytes = 18 * 1024 * 1024,
+    maxDurationSec,
   }) {
     if (!referenceVideoUrl) return referenceVideoUrl;
     const validatePublicHttpsUrl = (url, label) => {
@@ -507,7 +511,7 @@ export function createMotionTransferWorker(deps = {}) {
       } catch (_) {}
     }
 
-    if (fileBytes > 0 && fileBytes <= maxBytes) {
+    if (!maxDurationSec && fileBytes > 0 && fileBytes <= maxBytes) {
       return validatedReferenceUrl;
     }
 
@@ -517,7 +521,7 @@ export function createMotionTransferWorker(deps = {}) {
         const dlRes = await fetch(validatedReferenceUrl, { signal: AbortSignal.timeout(120000) });
         if (!dlRes.ok) throw new Error(`HTTP ${dlRes.status}`);
         const buf = Buffer.from(await dlRes.arrayBuffer());
-        if (buf.length <= maxBytes) return validatedReferenceUrl;
+        if (!maxDurationSec && buf.length <= maxBytes) return validatedReferenceUrl;
         fs.writeFileSync(dlPath, buf);
         srcPath = dlPath;
         downloadedPath = dlPath;
@@ -547,9 +551,9 @@ export function createMotionTransferWorker(deps = {}) {
             `-maxrate ${Math.round(targetVideoKbps * 1.15)}k`,
             `-bufsize ${Math.round(targetVideoKbps * 2)}k`,
             '-map 0:v:0',
-            '-map 0:a:0?',
-            '-c:a aac',
-            `-b:a ${audioKbps}k`,
+            ...(maxDurationSec
+              ? ['-an', '-r 30', `-t ${maxDurationSec}`]
+              : ['-map 0:a:0?', '-c:a aac', `-b:a ${audioKbps}k`]),
             '-movflags +faststart',
           ]);
         cmd
@@ -570,7 +574,7 @@ export function createMotionTransferWorker(deps = {}) {
       );
       const safeProxyUrl = validatePublicHttpsUrl(uploadedProxyUrl, 'Uploaded reference proxy');
       console.log(
-        `[MOTION-TRANSFER] Compressed oversized reference video (${(fileBytes / 1024 / 1024).toFixed(2)} MB -> ${(compressedBuf.length / 1024 / 1024).toFixed(2)} MB) for provider 20 MB limit.`
+        `[MOTION-TRANSFER] Prepared reference video (${(fileBytes / 1024 / 1024).toFixed(2)} MB -> ${(compressedBuf.length / 1024 / 1024).toFixed(2)} MB) for provider upload.`
       );
       return safeProxyUrl;
     } catch (compErr) {
@@ -634,6 +638,32 @@ export function createMotionTransferWorker(deps = {}) {
       return { rawRenderUrl: '', taskId: '' };
     }
 
+    if (engine === 'vivix_film') {
+      const safeRefVideoUrl = existingTaskId ? undefined : await ensureProviderSafeVideoUrl({
+        job,
+        localVideoPath: referenceVideoPath,
+        referenceVideoUrl,
+        durationSec,
+        maxDurationSec: engineSpec.maxDurationSec,
+      });
+      const { taskId, videoUrl } = await adapter.renderWithVivix({
+        prompt,
+        referenceImageUrls: clampedImages,
+        referenceVideoUrl: safeRefVideoUrl,
+        durationSec: getMotionTransferOutputDuration(engine, durationSec),
+        resolution,
+        aspectRatio: job.aspect_ratio === 'auto' ? job.source_meta?.aspectRatio : job.aspect_ratio,
+        existingTaskId,
+        onTaskId,
+      });
+      const response = await fetch(videoUrl, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+      if (!response.ok) throw new Error(`Could not download Film output (HTTP ${response.status}).`);
+      const video = Buffer.from(await response.arrayBuffer());
+      if (!video.length) throw new Error('Vivix returned an empty Film output.');
+      fs.writeFileSync(outMp4Path, video);
+      return { rawRenderUrl: videoUrl, taskId };
+    }
+
     const modelSlug = engine === 'seedance_lite' ? models.renderLite : models.renderPro;
     let taskId = existingTaskId;
 
@@ -682,7 +712,8 @@ export function createMotionTransferWorker(deps = {}) {
     }
 
     const shots = Array.isArray(job.source_meta?.shots) ? job.source_meta.shots : [];
-    const isMultiShot = shots.length > 1;
+    const isFilm = job.engine === 'vivix_film';
+    const isMultiShot = shots.length > 1 && !isFilm;
 
     // Stage 5: Render (single-shot fast path OR multi-shot exact-cut pipeline)
     job.stage = 'rendering';
@@ -690,7 +721,7 @@ export function createMotionTransferWorker(deps = {}) {
     await persistJob(job);
 
     if (!isMultiShot) {
-      const drivingVideoUrl = job.depth_video_url || job.source_video_url;
+      const drivingVideoUrl = isFilm ? job.source_video_url : job.depth_video_url || job.source_video_url;
       const firstLock = shots[0]?.swappedFirstFrameUrl ? [shots[0].swappedFirstFrameUrl] : [];
       const allImages = [
         ...firstLock,
@@ -716,8 +747,8 @@ export function createMotionTransferWorker(deps = {}) {
         },
       });
       if (rawRenderUrl) job.raw_render_url = rawRenderUrl;
-      if (shots[0]) {
-        shots[0].status = 'completed';
+      for (const shot of shots) shot.status = 'completed';
+      if (shots.length === 1) {
         shots[0].renderedUrl = rawRenderUrl || '';
       }
       await persistJob(job);
@@ -727,7 +758,9 @@ export function createMotionTransferWorker(deps = {}) {
       await persistJob(job);
 
       const hasAudio = Boolean(job.source_meta?.hasAudio);
-      await restoreSourceAudioLossless(rawMp4Path, localSource, finalMp4Path, hasAudio);
+      await restoreSourceAudioLossless(rawMp4Path, localSource, finalMp4Path, hasAudio, isFilm
+        ? getMotionTransferOutputDuration(job.engine, job.duration_sec)
+        : undefined);
     } else {
       // Multi-shot exact-cut remake: parallel shot rendering (up to 3 shots concurrently) + shot-scoped beat slicing
       const shotEntries = await mapWithConcurrency(shots, CONCURRENT_SHOT_RENDERS, async (shot, i) => {
@@ -925,7 +958,7 @@ export function createMotionTransferWorker(deps = {}) {
           adapter.extractMotionGuideVideo({
             sourceVideoUrl: job.source_video_url,
             mode: job.mode,
-            depthWorkerUrl: models.depthWorkerUrl,
+            depthWorkerUrl: job.engine === 'vivix_film' ? '' : models.depthWorkerUrl,
             jobId: job.id,
           }),
           adapter.analyzeSourceVideo({
@@ -1164,6 +1197,7 @@ export function createMotionTransferWorker(deps = {}) {
     job.compiled_prompt = editedPrompt || job.compiled_prompt;
     if (engineOverride && MOTION_TRANSFER_ENGINES[engineOverride]) {
       job.engine = engineOverride;
+      job.model_snapshot = { ...job.model_snapshot, renderModel: MOTION_TRANSFER_ENGINES[engineOverride].modelSlug() };
     }
     if (resolutionOverride) {
       job.resolution = resolutionOverride;

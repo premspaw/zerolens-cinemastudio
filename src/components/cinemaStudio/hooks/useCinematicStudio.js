@@ -4,6 +4,8 @@ import { SHORTS_COST, calculateEngineCredits, getOmniFlashRatePerSec } from '../
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { filmCredits, isVivixVideoModel } from '../../../config/vivixVideo';
+import { buildCinemaVideoRequest, getFilmSettings, isCinemaVideoEngine, MAGIC_VIDEO_MODEL } from '../../../config/cinemaVideoEngines';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { compressImageToMax1024 } from '../../../services/geminiService';
 import { buildSeedanceContentArray, isVideo, isAudio, resolveBlobToBase64 } from '../SeedanceEngine';
@@ -33,6 +35,7 @@ import { createCinemaGalleryActions } from './cinemaGalleryAndPoll';
 import { createCinemaRefBoardActions } from './cinemaRefBoardActions';
 import { createCinemaPromptAndExtensionActions } from './cinemaPromptAndExtension';
 import { createCinemaMainGenerator } from './cinemaMainGenerate';
+import { useCinemaJobs } from './useCinemaJobs';
 
 export function useCinematicStudio() {
   const userProfile = useAppStore(state => state.userProfile);
@@ -107,7 +110,7 @@ export function useCinematicStudio() {
   // Settings
   const [activeTab, setActiveTab] = useState(() => localStorage.getItem('cs_activeTab') || 'image'); // 'video' | 'image'
   const [imageStyle, setImageStyle] = useState(() => localStorage.getItem('cs_imageStyle') || 'cinematic');
-  const [activeEngine, setActiveEngine] = useState(() => {
+  const [activeEngine, setSelectedEngine] = useState(() => {
     const savedEngine = localStorage.getItem('cs_activeEngine');
     if (savedEngine && !savedEngine.startsWith('veo-3.1') && savedEngine !== 'veo3') return savedEngine;
     const tab = localStorage.getItem('cs_activeTab') || 'image';
@@ -137,6 +140,29 @@ export function useCinematicStudio() {
   const [omniTask, setOmniTask] = useState(() => localStorage.getItem('cs_omniTask') || 'auto');
   const [showSidePanel, setShowSidePanel] = useState(false);
   const [panelTab, setPanelTab] = useState('magi-2'); // 'magi-2' | 'omni-multi' | 'seedance' | 'seedance-2.5' | 'transition' | 'remix' | 'motion'
+  const [cinemaEngine, setCinemaEngine] = useState(() => {
+    if (isCinemaVideoEngine(activeEngine)) return activeEngine;
+    const saved = localStorage.getItem('cs_cinemaEngine');
+    return isCinemaVideoEngine(saved) ? saved : MAGIC_VIDEO_MODEL;
+  });
+  const [filmSettings, setFilmSettings] = useState(() => {
+    try { return getFilmSettings(JSON.parse(localStorage.getItem('cs_filmSettings') || '{}') || {}); }
+    catch { return getFilmSettings(); }
+  });
+  const setActiveEngine = useCallback((engine) => {
+    setSelectedEngine(engine);
+    if (isCinemaVideoEngine(engine)) setCinemaEngine(engine);
+  }, []);
+  const selectCinemaEngine = useCallback((engine) => {
+    if (!isCinemaVideoEngine(engine)) return;
+    setPanelTab('magi-2');
+    setActiveTab('video');
+    setActiveEngine(engine);
+  }, [setActiveEngine]);
+  const setStudioVideoEngine = useCallback((engine) => {
+    if (isCinemaVideoEngine(engine)) selectCinemaEngine(engine);
+    else setActiveEngine(engine);
+  }, [selectCinemaEngine, setActiveEngine]);
   const galleryContainerRef = useRef(null);
 
   const isSeed = useMemo(() => activeEngine === 'seedance-fast' || activeEngine === 'seedace' || activeEngine === 'seedance-mini' || activeEngine === 'seedance-2.5', [activeEngine]);
@@ -171,6 +197,11 @@ export function useCinematicStudio() {
     activeTab, imageStyle, activeEngine, aspectRatio, resolution,
     variationCount, duration, camera, omniTask, lens, angle, lensModel, cameraMovement, generateAudio, useCameraSettings
   ]);
+
+  useEffect(() => {
+    localStorage.setItem('cs_cinemaEngine', cinemaEngine);
+    localStorage.setItem('cs_filmSettings', JSON.stringify(filmSettings));
+  }, [cinemaEngine, filmSettings]);
 
   // Automatically take default lens for selected Camera + Angle (framing & perspective)
   useEffect(() => {
@@ -313,6 +344,7 @@ export function useCinematicStudio() {
       return [];
     }
   });
+  const { cinemaJobs, recordCinemaJob } = useCinemaJobs({ userId, setGallery, refreshShorts });
 
   // Instant local cache hydration when userId is resolved
   useEffect(() => {
@@ -518,7 +550,7 @@ export function useCinematicStudio() {
     getTaggedRefItems, handleRemoveTag, selectMention, compressImage,
     handleRefUpload, processPendingRefUpload, handleSeedanceRefUpload,
     handleRemoveSeedanceRef, handleClearRef, handleFileUpload,
-    getCompiledPrompt, getCompiledPayload, handleCopyText,
+    getCompiledPrompt: getGenericCompiledPrompt, getCompiledPayload: getGenericCompiledPayload, handleCopyText,
     handleExtendVideo, handleExtensionGenerate, handleOmniEditGenerate,
     handleGenerate,
   } = actionsRef.current;
@@ -700,13 +732,17 @@ export function useCinematicStudio() {
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
   const getRequiredCredits = (engineId, opts = {}) => {
+    if (isVivixVideoModel(engineId)) {
+      const film = getFilmSettings({ ...filmSettings, ...opts });
+      return filmCredits(film.resolution, film.duration);
+    }
     const storeRemixEngine = typeof useAppStore !== 'undefined' ? useAppStore.getState?.().remixEngine : null;
     return calculateEngineCredits(engineId, {
       duration: opts.duration !== undefined ? opts.duration : duration,
       resolution: opts.resolution || resolution,
       generateAudio: opts.generateAudio !== undefined ? opts.generateAudio : generateAudio,
-      activeTab,
-      panelTab,
+      activeTab: isCinemaVideoEngine(engineId) ? 'video' : activeTab,
+      panelTab: panelTab === 'magi-2' && engineId !== MAGIC_VIDEO_MODEL ? undefined : panelTab,
       transitionSubTab: opts.transitionSubTab || 'sequence',
       remixEngine: opts.remixEngine || storeRemixEngine || 'omni',
       motionMode,
@@ -731,10 +767,23 @@ export function useCinematicStudio() {
 
   const isMaxConcurrentReached = activeJobsCount >= maxConcurrent;
   const isBusy = isSubmitting || isMaxConcurrentReached;
-  const requiredCredits = getRequiredCredits(activeEngine) * variationCount;
+  const isCinemaPrompt = activeTab === 'video' && isCinemaVideoEngine(activeEngine);
+  const requiredCredits = getRequiredCredits(activeEngine) * (isCinemaPrompt ? 1 : variationCount);
 
   // Evaluate active prompt and inputs across all video engines (Seedance 2.0, Seedance Fast, Veo 3.1, Omni)
   const activePromptText = (promptText || omniPromptText || '').trim();
+  const getCompiledPrompt = () => isCinemaPrompt
+    ? (textareaRef.current?.value ?? promptText ?? '').trim()
+    : getGenericCompiledPrompt();
+  const getCompiledPayload = () => {
+    if (!isCinemaPrompt) return getGenericCompiledPayload();
+    const settings = isVivixVideoModel(activeEngine) ? getFilmSettings(filmSettings)
+      : { duration, resolution: resolution === '1080p' ? '1080p' : '720p', aspectRatio, generateAudio };
+    const { path, body } = buildCinemaVideoRequest(activeEngine, getCompiledPrompt(), {
+      ...settings, sceneId: 'generated-at-submit', projectId: activeProjectId === 'all' ? 'default' : activeProjectId || 'default',
+    });
+    return { method: 'POST', endpoint: path, body };
+  };
   const activeFirstFramePreview = omniFirstFramePreview || firstFramePreview || (omniRefPreviews && omniRefPreviews.find(Boolean));
 
   // Memoize so getTaggedRefItems regex only runs when activePromptText actually changes
@@ -750,7 +799,8 @@ export function useCinematicStudio() {
     (omniMultiVideos && omniMultiVideos.some(Boolean))
   );
 
-  const hasInput = Boolean(activePromptText || hasDraftText || (textareaRef?.current?.value?.trim()) || activeFirstFramePreview || taggedItemsCount > 0 || hasRefBoardMedia);
+  const hasText = Boolean(activePromptText || hasDraftText || textareaRef?.current?.value?.trim());
+  const hasInput = hasText || (!isCinemaPrompt && Boolean(activeFirstFramePreview || taggedItemsCount > 0 || hasRefBoardMedia));
   const canGenerate = hasInput && userCredits >= requiredCredits && !isMaxConcurrentReached;
 
   const triggerRefund = async (reason) => {
@@ -767,6 +817,8 @@ export function useCinematicStudio() {
   /* ─── UPLOAD ─────────────────────────────────────────────── */
 
   cinemaCtxRef.current = {
+    filmSettings,
+    recordCinemaJob,
     userProfile, userShorts, userCredits, userId, refreshShorts, spendShorts, refundShorts, projects, setProjects, activeProjectId, setActiveProjectId, projectAssets, setRefBoard, refBoard, promptText, setPromptText, hasDraftText, setHasDraftText, firstFrameImage, setFirstFrameImage, firstFramePreview, setFirstFramePreview, lastFrameImage, setLastFrameImage, lastFramePreview, setLastFramePreview, omniRefImages, setOmniRefImages, omniRefPreviews, setOmniRefPreviews, omniMultiImages, setOmniMultiImages, omniMultiVideos, setOmniMultiVideos, omniPromptText, setOmniPromptText, omniFirstFrameImage, setOmniFirstFrameImage, omniFirstFramePreview, setOmniFirstFramePreview, omniLastFrameImage, setOmniLastFrameImage, omniLastFramePreview, setOmniLastFramePreview, omniRefVideoPreview, setOmniRefVideoPreview, omniRefVideoDuration, setOmniRefVideoDuration, motionSubjectImage, setMotionSubjectImage, motionSubjectPreview, setMotionSubjectPreview, motionRefVideo, setMotionRefVideo, motionRefVideoPreview, setMotionRefVideoPreview, motionRefVideoDuration, setMotionRefVideoDuration, motionMode, setMotionMode, characterOrientation, setCharacterOrientation, backgroundSource, setBackgroundSource, extensionSourceVideo, setExtensionSourceVideo, setLocalExtensionSourceVideo, extensionDuration, setExtensionDuration, extensionPrompt, setExtensionPrompt, uploadTarget, setUploadTarget, uploadTargetRef, isUploading, setIsUploading, isUploadingRef, activeTab, setActiveTab, imageStyle, setImageStyle, activeEngine, setActiveEngine, activeEngineRef, aspectRatio, setAspectRatio, resolution, setResolution, variationCount, setVariationCount, duration, setDuration, camera, setCamera, lens, setLens, angle, setAngle, lensModel, setLensModel, cameraMovement, setCameraMovement, showAnglesModal, setShowAnglesModal, isSubmitting, setIsSubmitting, isSubmittingRef, generateAudio, useCameraSettings, omniTask, setPanelTab, setShowSidePanel, panelTab, status, setStatus, pollMsg, setPollMsg, errorMsg, setErrorMsg, gallery, setGallery, galleryContainerRef, lightboxItem, setLightboxItem, setShowInpaint, upscalingItems, setUpscalingItems, videoRefBoard, setVideoRefBoard, stagedRefBoard, setStagedRefBoard, defaultRefBoard, setShowRefBoard, activeRefUploadCategory, setActiveRefUploadCategory, pendingRefUpload, setPendingRefUpload, setIsUploadingRef, mentionSearch, setMentionSearch, mentionField, setMentionField, mentionCursorPos, setMentionCursorPos, refUploadInputRef, fileInputRef, textareaRef, seedanceRefs, refBoardItems, allRefItems, activeJobsCount, maxConcurrent, isMaxConcurrentReached, setCopiedPrompt, setCopiedPayload, promptDebounceRef, isOmni, isConsumerCam, hasInput, activeFirstFramePreview, hasRefBoardMedia, requiredCredits, handleOmniEditGenerate, handleExtensionGenerate, getRequiredCredits, triggerRefund, addRefItem, removeRefItem, getTaggedRefItems, compressImage, pollSeedanceTask, pollKlingTask, getCompiledPrompt, getCompiledPayload,
   };
 
@@ -805,6 +857,8 @@ export function useCinematicStudio() {
     camera,
     cameraMovement,
     canGenerate,
+    cinemaEngine,
+    cinemaJobs,
     characterOrientation,
     compressImage,
     copiedPayload,
@@ -820,6 +874,7 @@ export function useCinematicStudio() {
     filteredGallery,
     firstFrameImage,
     firstFramePreview,
+    filmSettings,
     gallery,
     galleryContainerRef,
     galleryLSKey,
@@ -935,6 +990,7 @@ export function useCinematicStudio() {
     setExtensionSourceVideo,
     setFirstFrameImage,
     setFirstFramePreview,
+    setFilmSettings,
     setGallery,
     setGenerateAudio,
     setHasDraftText,
@@ -980,6 +1036,8 @@ export function useCinematicStudio() {
     setResolution,
     setSettingsOpen,
     setShowAnglesModal,
+    selectCinemaEngine,
+    setStudioVideoEngine,
     setShowInpaint,
     setShowLibPicker,
     setShowNewProjectModal,

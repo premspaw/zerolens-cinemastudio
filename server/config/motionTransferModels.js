@@ -1,3 +1,5 @@
+import { filmCredits, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_SECONDS, VIVIX_REFERENCE_LIMITS, VIVIX_VIDEO_QUALITIES } from '../../src/config/vivixVideo.js';
+
 /**
  * ZeroLens Motion Transfer Studio — Central Model Registry & Pipeline Limits.
  *
@@ -40,6 +42,16 @@ export const MOTION_TRANSFER_ENGINES = Object.freeze({
     defaultResolution: '1080p',
     modelSlug: () => process.env.MT_MODEL_RENDER_MAGI2 || 'magi-2',
     shortsPerSecond: { '1080p': (1000 - MOTION_TRANSFER_PREP_FEE) / 30 },
+  },
+  vivix_film: {
+    id: 'vivix_film',
+    label: 'Film',
+    minDurationSec: 5,
+    maxDurationSec: VIVIX_MAX_MOTION_SECONDS,
+    maxReferenceImages: VIVIX_REFERENCE_LIMITS.images,
+    supportedResolutions: VIVIX_VIDEO_QUALITIES.map(({ resolution }) => resolution),
+    defaultResolution: '720p',
+    modelSlug: () => VIVIX_AUTO_MODEL_ID,
   },
   seedance_pro: {
     id: 'seedance_pro',
@@ -84,6 +96,14 @@ export function getMotionTransferMaxDuration(engine) {
   return spec.maxDurationSec;
 }
 
+export function getMotionTransferMinDuration(engine) {
+  return MOTION_TRANSFER_ENGINES[engine]?.minDurationSec ?? MOTION_TRANSFER_LIMITS.MIN_DURATION_SEC;
+}
+
+export function getMotionTransferOutputDuration(engine, seconds) {
+  return Math.max(getMotionTransferMinDuration(engine), Math.min(getMotionTransferMaxDuration(engine), Math.round(Number(seconds) || 8)));
+}
+
 /**
  * Resolves the active model map dynamically so env var updates or later
  * model mappings take effect in one place.
@@ -107,6 +127,7 @@ export function getMotionTransferModelMap() {
 
     // Slot 6: Video renderers (Tein Magic 2 / Topview Seedance 2.5 / Vertex Gemini Omni 1.2 / Seedance Fast)
     renderMagi2: MOTION_TRANSFER_ENGINES.magi_2.modelSlug(),
+    renderFilm: MOTION_TRANSFER_ENGINES.vivix_film.modelSlug(),
     renderPro: MOTION_TRANSFER_ENGINES.seedance_pro.modelSlug(),
     renderOmni: MOTION_TRANSFER_ENGINES.gemini_omni.modelSlug(),
     renderLite: MOTION_TRANSFER_ENGINES.seedance_lite.modelSlug(),
@@ -120,13 +141,14 @@ export function getMotionTransferModelMap() {
  * Calculates estimated Shorts credits for a Motion Transfer job.
  * Includes a small flat prep fee for Vertex AI Vision + Plates + Sheet.
  */
-export function estimateMotionTransferShorts({ engine = 'seedance_pro', durationSec = 8, resolution = '1080p' } = {}) {
+export function estimateMotionTransferShorts({ engine = 'seedance_pro', durationSec = 8, resolution = '1080p', motionSeconds = durationSec } = {}) {
   const spec = MOTION_TRANSFER_ENGINES[engine] || MOTION_TRANSFER_ENGINES.seedance_pro;
-  const clampedDur = Math.max(
-    MOTION_TRANSFER_LIMITS.MIN_DURATION_SEC,
-    Math.min(spec.maxDurationSec, Math.round(Number(durationSec) || 8))
-  );
+  const clampedDur = getMotionTransferOutputDuration(engine, durationSec);
   const resKey = spec.supportedResolutions.includes(resolution) ? resolution : spec.defaultResolution;
+  if (engine === 'vivix_film') {
+    const referenceDuration = Math.max(0, Math.min(spec.maxDurationSec, Number(motionSeconds) || 0));
+    return filmCredits(resKey, clampedDur, 0, referenceDuration) + MOTION_TRANSFER_PREP_FEE;
+  }
   const perSec = spec.shortsPerSecond[resKey] || Object.values(spec.shortsPerSecond)[0];
   return Math.ceil(clampedDur * perSec + MOTION_TRANSFER_PREP_FEE);
 }

@@ -11,6 +11,7 @@ import * as storageService from './storageService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const EXPORT_SHORT_EDGES = new Map([['320p', 360], ['360p', 360], ['1080p', 1080], ['1440p', 1440]]);
 
 // Set ffmpeg & ffprobe binary paths so duration/audio stream probing works on Windows & Cloud Run
 if (ffmpegStatic) ffmpeg.setFfmpegPath(ffmpegStatic);
@@ -37,7 +38,7 @@ function probeClipMediaInfo(filePath, fallbackSec = 15) {
  * Two-pass EBU R128 loudness normalization (I=-14 LUFS, linear=true, resampled to 48kHz)
  * run ONCE on the joined master output with -c:v copy so speech never pumps and seams never jump.
  */
-async function applyTwoPassLinearLoudnorm(inputPath, outputPath) {
+async function applyTwoPassLinearLoudnorm(inputPath, outputPath, outputDuration) {
     let stderrLog = '';
     await new Promise((resolve, reject) => {
         ffmpeg(inputPath)
@@ -70,6 +71,7 @@ async function applyTwoPassLinearLoudnorm(inputPath, outputPath) {
                 '-ar', '48000',
                 '-ac', '2',
                 '-movflags', '+faststart',
+                ...(outputDuration ? ['-t', String(outputDuration)] : []),
             ])
             .on('error', reject)
             .on('end', resolve)
@@ -155,10 +157,14 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
         const videoPaths = [];
         for (let i = 0; i < sceneVideos.length; i++) {
             const url = sceneVideos[i];
-            const localPath = path.join(tempDir, `scene_${i}.mp4`);
+            const still = sceneTrims[i]?.still === true;
+            const localPath = path.join(tempDir, `scene_${i}${still ? '' : '.mp4'}`);
 
             console.log(`[EXPORT] Downloading scene ${i}: ${url}`);
-            const { buffer } = await fetchAllowedProxyResource(url, { maxBytes: 100 * 1024 * 1024 });
+            const { buffer, contentType } = await fetchAllowedProxyResource(url, { maxBytes: (still ? 10 : 100) * 1024 * 1024 });
+            if (still && !/^image\/(?:png|jpeg|webp)(?:;|$)/i.test(contentType || '')) {
+                throw new Error('A still scene must be a saved PNG, JPEG, or WebP image.');
+            }
             fs.writeFileSync(localPath, buffer);
             videoPaths.push(localPath);
         }
@@ -170,8 +176,9 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
         const finalOutputPath = path.resolve(tempDir, 'final_ugc_ad.mp4');
         const probedMediaInfo = await Promise.all(
             videoPaths.map(async (vp, idx) => {
-                const info = await probeClipMediaInfo(vp, 15);
                 const trim = sceneTrims[idx];
+                if (trim?.still === true) return { duration: Number(trim.end), hasAudio: false };
+                const info = await probeClipMediaInfo(vp, 15);
                 if (trim && Number(trim.end) > Number(trim.start)) {
                     return { duration: Number(trim.end) - Number(trim.start), hasAudio: info.hasAudio };
                 }
@@ -179,6 +186,20 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             })
         );
         const probedClipDurations = probedMediaInfo.map((m) => m.duration);
+        const exactDuration = nativeAudio && storageOptions.hardCuts && sceneTrims.length
+            ? probedClipDurations.reduce((sum, seconds) => sum + seconds, 0)
+            : 0;
+        let closingLogoPath = '';
+        if (nativeAudio && storageOptions.closingLogoUrl) {
+            const { buffer } = await fetchAllowedProxyResource(storageOptions.closingLogoUrl, { maxBytes: 4 * 1024 * 1024 });
+            const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+            if (buffer.length < 24 || !buffer.subarray(0, 8).equals(pngSignature)
+                || buffer.readUInt32BE(16) > 2048 || buffer.readUInt32BE(20) > 2048) {
+                throw new Error('The closing logo must be a PNG image up to 2048 pixels wide or tall.');
+            }
+            closingLogoPath = path.resolve(tempDir, 'closing-logo.png');
+            fs.writeFileSync(closingLogoPath, buffer);
+        }
         let resolvedMusicPath = bgMusicPath && fs.existsSync(bgMusicPath) ? bgMusicPath : '';
         if (!resolvedMusicPath && storageOptions?.bgMusicUrl && /^https:\/\//i.test(storageOptions.bgMusicUrl)) {
             const musicTarget = path.resolve(tempDir, 'post_mix_music.mp3');
@@ -241,20 +262,23 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             }
 
             if (soundEffectsPath) command = command.input(soundEffectsPath);
+            if (closingLogoPath) command = command.input(closingLogoPath);
 
             // Complex Filter for Concatenation + Audio Mixing
             // Normalize every clip to the target aspectRatio & resolution so FFmpeg concat succeeds for both 9:16 and 16:9
             const isLandscape = storageOptions?.aspectRatio === '16:9';
             const normRes = String(storageOptions?.resolution || '720p').toLowerCase().trim();
-            const is1080p = normRes === '1080p';
-            const is360p = normRes === '360p' || normRes === '320p';
-            const targetW = isLandscape ? (is1080p ? 1920 : is360p ? 640 : 1280) : (is1080p ? 1080 : is360p ? 360 : 720);
-            const targetH = isLandscape ? (is1080p ? 1080 : is360p ? 360 : 720) : (is1080p ? 1920 : is360p ? 640 : 1280);
+            const shortEdge = EXPORT_SHORT_EDGES.get(normRes) || 720;
+            const longEdge = shortEdge * 16 / 9;
+            const targetW = isLandscape ? longEdge : shortEdge;
+            const targetH = isLandscape || storageOptions?.aspectRatio === '1:1' ? shortEdge : longEdge;
             const scalePadFilter = `fps=30,scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p`;
             const audioNormFilter = 'aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo';
             const XFADE_SEC = 0.12;
             const filters = [];
             if (nativeAudio) {
+                const hardCuts = storageOptions.hardCuts === true;
+                const joinedVideoLabel = closingLogoPath ? '[v_joined]' : '[v_out]';
                 const videoLabels = [];
                 const audioLabels = [];
                 videoPaths.forEach((_, i) => {
@@ -273,9 +297,12 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     } else {
                         const start = Number(trim.start).toFixed(3);
                         const end = Number(trim.end).toFixed(3);
-                        filters.push(`[${i}:v]trim=start=${start}:end=${end},setpts=PTS-STARTPTS,${scalePadFilter}[v_trim_${i}]`);
+                        const padVideo = hardCuts ? `,tpad=stop_mode=clone:stop_duration=${clipDur},trim=duration=${clipDur}` : '';
+                        const padAudio = hardCuts ? `,apad,atrim=duration=${clipDur}` : '';
+                        const source = trim.still === true ? 'trim=end_frame=1,setpts=PTS-STARTPTS' : `trim=start=${start}:end=${end},setpts=PTS-STARTPTS`;
+                        filters.push(`[${i}:v]${source},${scalePadFilter}${padVideo}[v_trim_${i}]`);
                         if (clipHasAudio) {
-                            filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS,${audioNormFilter}[a_trim_${i}]`);
+                            filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS,${audioNormFilter}${padAudio}[a_trim_${i}]`);
                         } else {
                             filters.push(`anullsrc=channel_layout=stereo:sample_rate=48000:d=${clipDur.toFixed(3)}[a_trim_${i}]`);
                         }
@@ -285,14 +312,17 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                 });
 
                 // Matched video xfade + audio acrossfade (both overlap by exact 0.12s -> ZERO A/V lip-sync drift!)
-                let joinedNativeLabel = '[a_native]';
-                if (videoLabels.length > 1) {
+                const joinedNativeLabel = '[a_native]';
+                if (hardCuts && videoLabels.length > 1) {
+                    const interleaved = videoLabels.map((label, i) => label + audioLabels[i]).join('');
+                    filters.push(`${interleaved}concat=n=${videoLabels.length}:v=1:a=1${joinedVideoLabel}${joinedNativeLabel}`);
+                } else if (videoLabels.length > 1) {
                     let prevV = videoLabels[0];
                     let prevA = audioLabels[0];
                     let cumulativeDur = probedClipDurations[0];
                     for (let i = 1; i < videoLabels.length; i += 1) {
                         const isLast = i === videoLabels.length - 1;
-                        const nextV = isLast ? '[v_out]' : `[v_xf_${i}]`;
+                        const nextV = isLast ? joinedVideoLabel : `[v_xf_${i}]`;
                         const nextA = isLast ? '[a_native]' : `[a_xf_${i}]`;
                         const offset = Math.max(0.1, +(cumulativeDur - XFADE_SEC).toFixed(3));
                         filters.push(`${prevV}${videoLabels[i]} xfade=transition=fade:duration=${XFADE_SEC}:offset=${offset} ${nextV}`);
@@ -302,8 +332,19 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                         prevA = nextA;
                     }
                 } else {
-                    filters.push(`${videoLabels[0]} copy [v_out]`);
+                    filters.push(`${videoLabels[0]} copy ${joinedVideoLabel}`);
                     filters.push(`${audioLabels[0]} acopy [a_native]`);
+                }
+
+                if (closingLogoPath) {
+                    const logoIdx = videoPaths.length + Number(hasMusic) + Number(hasExternalVoiceTrack) + Number(Boolean(soundEffectsPath));
+                    const joinedDuration = probedClipDurations.reduce((sum, seconds) => sum + seconds, 0)
+                        - (hardCuts ? 0 : XFADE_SEC * (videoLabels.length - 1));
+                    const logoSize = Math.round(shortEdge * 0.2);
+                    const margin = Math.round(shortEdge * 0.05);
+                    const showFrom = Math.max(0, joinedDuration - 2).toFixed(3);
+                    filters.push(`[${logoIdx}:v]format=rgba,scale=${logoSize}:${logoSize}:force_original_aspect_ratio=decrease[v_logo]`);
+                    filters.push(`${joinedVideoLabel}[v_logo]overlay=x=W-w-${margin}:y=H-h-${margin}:enable='gte(t,${showFrom})'[v_out]`);
                 }
 
                 if (hasMusic || hasExternalVoiceTrack) {
@@ -383,6 +424,7 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     '-ac', '2',
                     '-pix_fmt', 'yuv420p',
                     '-movflags', '+faststart',
+                    ...(exactDuration ? ['-t', String(exactDuration)] : []),
                     ...(!nativeAudio && Number.isFinite(Number(targetDuration)) && Number(targetDuration) > 0
                         ? ['-t', String(Math.min(90, Math.max(2, Number(targetDuration))))]
                         : [])
@@ -403,7 +445,7 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
         // Two-pass linear loudnorm (-14 LUFS + aresample=48000) run ONCE on the joined master audio
         try {
             if (progressCallback) progressCallback(3, 5, 'Applying two-pass linear loudness normalization (-14 LUFS)...');
-            await applyTwoPassLinearLoudnorm(joinedRawPath, finalOutputPath);
+            await applyTwoPassLinearLoudnorm(joinedRawPath, finalOutputPath, exactDuration);
         } catch (lnErr) {
             console.warn('[FFMPEG] Two-pass loudnorm skipped; using joined master:', lnErr?.message || lnErr);
             fs.copyFileSync(joinedRawPath, finalOutputPath);

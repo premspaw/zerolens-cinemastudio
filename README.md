@@ -1,5 +1,13 @@
 # CINEMAAI-STUDIO
 
+## Real Estate Studio video
+
+Real Estate Studio uses standard Vivix W1.2 (`vivix-w1.2`) by default. Set `VIVIX_API_KEY` in the backend environment and restart the API server. The Vivix workspace needs a W credit balance and access to the selected model. W1.2 Auto requires access to `vivix-w1.2-auto`. Keep the key out of the browser and `VITE_*` variables.
+
+## Cinema Studio video generation
+
+Set `VIVIX_API_KEY` with Vivix W1.2 Auto access for Film, and `TEIN_API_KEY` or `TOPVIEW_API_PLATFORM_KEY` for Magic 2. Set these server-side and keep them out of `VITE_*` variables. Deploy frontend and API together so the Film client can reach `/api/cinema/vivix/jobs`. The Cinema Jobs view saves accepted job IDs in the signed-in user's browser and resumes polling after a refresh. Configure Redis in production so the API can look up accepted jobs across server restarts.
+
 # React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.

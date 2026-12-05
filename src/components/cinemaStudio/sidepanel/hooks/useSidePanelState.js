@@ -4,6 +4,11 @@ import { supabase } from '../../../../lib/supabase';
 import { useAppStore } from '../../../../store';
 import { resolveBlobToBase64 } from '../../SeedanceEngine';
 import { calculateEngineCredits } from '../../../../config/shortsConfig';
+import { filmCredits, isVivixVideoModel, VIVIX_MAX_MOTION_BYTES, VIVIX_MAX_MOTION_SECONDS, VIVIX_MAX_REFERENCE_SECONDS, VIVIX_MAX_SEED, VIVIX_REFERENCE_LIMITS } from '../../../../config/vivixVideo';
+import { cinemaVideoEngineLabel, getFilmSettings, isCinemaVideoEngine, MAGIC_VIDEO_MODEL } from '../../../../config/cinemaVideoEngines';
+
+const MAGIC_REFERENCE_LIMITS = { images: 10, videos: 5, audios: 5 };
+const sumTrackDuration = (tracks) => tracks.reduce((sum, track) => sum + (Number(track?.duration) || 0), 0);
 
 export function useSidePanelState(props) {
   const {
@@ -220,6 +225,26 @@ export function useSidePanelState(props) {
   const [magi2Videos, setMagi2Videos] = useState([]);
   const [magi2Audios, setMagi2Audios] = useState([]);
   const [magi2Seed, setMagi2Seed] = useState('');
+  const [localCinemaEngine, setLocalCinemaEngine] = useState(MAGIC_VIDEO_MODEL);
+  const [localFilmSettings, setLocalFilmSettings] = useState(getFilmSettings);
+  const cinemaEngine = props.cinemaEngine || (isCinemaVideoEngine(activeEngine) ? activeEngine : localCinemaEngine);
+  const setCinemaEngine = props.onSelectCinemaEngine || ((engine) => {
+    setLocalCinemaEngine(engine);
+    setActiveTab('video');
+    setActiveEngine(engine);
+  });
+  const filmSettings = props.filmSettings || localFilmSettings;
+  const setFilmSettings = props.setFilmSettings || setLocalFilmSettings;
+  const { resolution: vivixResolution, duration: vivixDuration, aspectRatio: vivixAspectRatio } = filmSettings;
+  const setVivixResolution = (resolution) => setFilmSettings(settings => ({ ...settings, resolution }));
+  const setVivixDuration = (duration) => setFilmSettings(settings => ({ ...settings, duration }));
+  const setVivixAspectRatio = (aspectRatio) => setFilmSettings(settings => ({ ...settings, aspectRatio }));
+  const usesVivix = isVivixVideoModel(cinemaEngine);
+  const cinemaReferenceLimits = usesVivix ? VIVIX_REFERENCE_LIMITS : MAGIC_REFERENCE_LIMITS;
+  const minTrackDuration = usesVivix ? 0 : 2;
+  const maxTrackDuration = usesVivix ? VIVIX_MAX_MOTION_SECONDS : 30;
+  const maxTrackTotal = usesVivix ? VIVIX_MAX_REFERENCE_SECONDS : 30.5;
+  const cinemaEngineName = cinemaVideoEngineLabel(cinemaEngine);
   const magi2ImageInputRef = useRef(null);
   const magi2VideoInputRef = useRef(null);
   const magi2AudioInputRef = useRef(null);
@@ -229,21 +254,22 @@ export function useSidePanelState(props) {
     e.target.value = '';
     if (!files.length) return;
     const showToast = useAppStore.getState().showToast;
-    const remaining = Math.max(0, 10 - magi2Images.length);
+    const remaining = Math.max(0, cinemaReferenceLimits.images - magi2Images.length);
     const toAdd = files.slice(0, remaining);
     const urls = [];
     for (const file of toAdd) {
-      if (file.size > 30 * 1024 * 1024) {
-        showToast?.(`"${file.name}" exceeds 30 MB image limit.`, 'error');
+      const maxMb = usesVivix ? 10 : 30;
+      if (file.size > maxMb * 1024 * 1024) {
+        showToast?.(`"${file.name}" exceeds the ${maxMb} MB image limit.`, 'error');
         continue;
       }
       urls.push(URL.createObjectURL(file));
     }
     if (urls.length > 0) {
       const startIdx = magi2Images.length;
-      setMagi2Images((prev) => [...prev, ...urls].slice(0, 10));
+      setMagi2Images((prev) => [...prev, ...urls].slice(0, cinemaReferenceLimits.images));
       urls.forEach((_, offset) => autoTagIfMissing(`@image${startIdx + offset + 1}`));
-      showToast?.(`Added ${urls.length} MAGI-2 image reference${urls.length > 1 ? 's' : ''}.`, 'success');
+      showToast?.(`Added ${urls.length} ${cinemaEngineName} image reference${urls.length > 1 ? 's' : ''}.`, 'success');
     }
   };
 
@@ -252,12 +278,13 @@ export function useSidePanelState(props) {
     e.target.value = '';
     if (!file) return;
     const showToast = useAppStore.getState().showToast;
-    if (magi2Videos.length >= 5) {
-      showToast?.('MAGI-2 supports up to 5 reference videos.', 'error');
+    if (magi2Videos.length >= cinemaReferenceLimits.videos) {
+      showToast?.(`${cinemaEngineName} supports up to ${cinemaReferenceLimits.videos} reference videos.`, 'error');
       return;
     }
-    if (file.size > 200 * 1024 * 1024) {
-      showToast?.('Reference video must be 200 MB or smaller.', 'error');
+    const maxBytes = usesVivix ? VIVIX_MAX_MOTION_BYTES : 200 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      showToast?.(`Reference video must be ${maxBytes / 1024 / 1024} MB or smaller.`, 'error');
       return;
     }
     const objUrl = URL.createObjectURL(file);
@@ -265,26 +292,26 @@ export function useSidePanelState(props) {
     probe.preload = 'metadata';
     probe.src = objUrl;
     probe.onloadedmetadata = () => {
-      const dur = Math.round((probe.duration || 0) * 10) / 10;
-      const existingTotal = magi2Videos.reduce((acc, v) => acc + (Number(v.duration) || 0), 0);
-      if (dur > 0 && (dur < 2 || dur > 30)) {
+      const dur = usesVivix ? Number(probe.duration) : Math.round((probe.duration || 0) * 10) / 10;
+      const existingTotal = sumTrackDuration(magi2Videos);
+      if (dur > maxTrackDuration || (dur > 0 && dur < minTrackDuration)) {
         URL.revokeObjectURL(objUrl);
-        showToast?.(`MAGI-2 reference videos must be 2–30s (${dur}s detected).`, 'error');
+        showToast?.(`${cinemaEngineName} reference videos must be ${usesVivix ? '15s or shorter' : '2–30s'}.`, 'error');
         return;
       }
-      if (existingTotal + dur > 30.5) {
+      if (existingTotal + dur > maxTrackTotal) {
         URL.revokeObjectURL(objUrl);
-        showToast?.(`Total reference video duration cannot exceed 30s (${Math.round((existingTotal + dur) * 10) / 10}s).`, 'error');
+        showToast?.(`Total reference video duration cannot exceed ${usesVivix ? 20 : 30}s.`, 'error');
         return;
       }
       const nextIdx = magi2Videos.length + 1;
-      setMagi2Videos((prev) => [...prev, { url: objUrl, duration: dur || 5, name: file.name }].slice(0, 5));
+      setMagi2Videos((prev) => [...prev, { url: objUrl, duration: dur || 5, name: file.name }].slice(0, cinemaReferenceLimits.videos));
       autoTagIfMissing(`@video${nextIdx}`);
-      showToast?.(`Added MAGI-2 reference video (${dur || '?'}s).`, 'success');
+      showToast?.(`Added ${cinemaEngineName} reference video (${dur ? dur.toFixed(1) : '?'}s).`, 'success');
     };
     probe.onerror = () => {
       const nextIdx = magi2Videos.length + 1;
-      setMagi2Videos((prev) => [...prev, { url: objUrl, duration: 5, name: file.name }].slice(0, 5));
+      setMagi2Videos((prev) => [...prev, { url: objUrl, duration: 5, name: file.name }].slice(0, cinemaReferenceLimits.videos));
       autoTagIfMissing(`@video${nextIdx}`);
     };
   };
@@ -294,12 +321,13 @@ export function useSidePanelState(props) {
     e.target.value = '';
     if (!file) return;
     const showToast = useAppStore.getState().showToast;
-    if (magi2Audios.length >= 5) {
-      showToast?.('MAGI-2 supports up to 5 reference audio clips.', 'error');
+    if (magi2Audios.length >= cinemaReferenceLimits.audios) {
+      showToast?.(`${cinemaEngineName} supports up to ${cinemaReferenceLimits.audios} reference audio clips.`, 'error');
       return;
     }
-    if (file.size > 15 * 1024 * 1024) {
-      showToast?.('Reference audio must be 15 MB or smaller (MP3/WAV).', 'error');
+    const maxMb = usesVivix ? 10 : 15;
+    if (file.size > maxMb * 1024 * 1024) {
+      showToast?.(`Reference audio must be ${maxMb} MB or smaller.`, 'error');
       return;
     }
     const objUrl = URL.createObjectURL(file);
@@ -307,26 +335,26 @@ export function useSidePanelState(props) {
     probe.preload = 'metadata';
     probe.src = objUrl;
     probe.onloadedmetadata = () => {
-      const dur = Math.round((probe.duration || 0) * 10) / 10;
-      const existingTotal = magi2Audios.reduce((acc, a) => acc + (Number(a.duration) || 0), 0);
-      if (dur > 0 && (dur < 2 || dur > 30)) {
+      const dur = usesVivix ? Number(probe.duration) : Math.round((probe.duration || 0) * 10) / 10;
+      const existingTotal = sumTrackDuration(magi2Audios);
+      if (dur > maxTrackDuration || (dur > 0 && dur < minTrackDuration)) {
         URL.revokeObjectURL(objUrl);
-        showToast?.(`MAGI-2 audio clips must be 2–30s (${dur}s detected).`, 'error');
+        showToast?.(`${cinemaEngineName} audio clips must be ${usesVivix ? '15s or shorter' : '2–30s'}.`, 'error');
         return;
       }
-      if (existingTotal + dur > 30.5) {
+      if (existingTotal + dur > maxTrackTotal) {
         URL.revokeObjectURL(objUrl);
-        showToast?.(`Total reference audio duration cannot exceed 30s (${Math.round((existingTotal + dur) * 10) / 10}s).`, 'error');
+        showToast?.(`Total reference audio duration cannot exceed ${usesVivix ? 20 : 30}s.`, 'error');
         return;
       }
       const nextIdx = magi2Audios.length + 1;
-      setMagi2Audios((prev) => [...prev, { url: objUrl, duration: dur || 5, name: file.name }].slice(0, 5));
+      setMagi2Audios((prev) => [...prev, { url: objUrl, duration: dur || 5, name: file.name }].slice(0, cinemaReferenceLimits.audios));
       autoTagIfMissing(`@audio${nextIdx}`);
-      showToast?.(`Added MAGI-2 audio clip (${dur || '?'}s).`, 'success');
+      showToast?.(`Added ${cinemaEngineName} audio clip (${dur ? dur.toFixed(1) : '?'}s).`, 'success');
     };
     probe.onerror = () => {
       const nextIdx = magi2Audios.length + 1;
-      setMagi2Audios((prev) => [...prev, { url: objUrl, duration: 5, name: file.name }].slice(0, 5));
+      setMagi2Audios((prev) => [...prev, { url: objUrl, duration: 5, name: file.name }].slice(0, cinemaReferenceLimits.audios));
       autoTagIfMissing(`@audio${nextIdx}`);
     };
   };
@@ -336,26 +364,26 @@ export function useSidePanelState(props) {
   const handleRemoveMagi2Audio = (idx) => setMagi2Audios((prev) => prev.filter((_, i) => i !== idx));
 
   const handlePickMagi2Image = (item) => {
-    if (!item?.url) return;
+    if (!item?.url || magi2Images.length >= cinemaReferenceLimits.images) return;
     const nextIdx = magi2Images.length + 1;
-    setMagi2Images((prev) => (prev.length < 10 ? [...prev, item.url] : prev));
-    if (nextIdx <= 10) autoTagIfMissing(`@image${nextIdx}`);
+    setMagi2Images((prev) => (prev.length < cinemaReferenceLimits.images ? [...prev, item.url] : prev));
+    autoTagIfMissing(`@image${nextIdx}`);
     setGalleryPickerSlot(null);
-    useAppStore.getState().showToast?.(`Added @image${nextIdx} to MAGI-2!`, 'success');
+    useAppStore.getState().showToast?.(`Added @image${nextIdx} to ${cinemaEngineName}.`, 'success');
   };
 
   const handlePickMagi2Video = (item) => {
-    if (!item?.url) return;
+    if (!item?.url || magi2Videos.length >= cinemaReferenceLimits.videos) return;
     const dur = Number(item.duration) || 5;
-    if (dur > 30.5) {
-      useAppStore.getState().showToast?.(`MAGI-2 reference videos must be 30s or shorter (${dur}s).`, 'error');
+    if (dur > (usesVivix ? maxTrackDuration : 30.5)) {
+      useAppStore.getState().showToast?.(`${cinemaEngineName} reference videos must be ${maxTrackDuration}s or shorter.`, 'error');
       return;
     }
     const nextIdx = magi2Videos.length + 1;
-    setMagi2Videos((prev) => (prev.length < 5 ? [...prev, { url: item.url, duration: dur, name: item.name || 'Video' }] : prev));
-    if (nextIdx <= 5) autoTagIfMissing(`@video${nextIdx}`);
+    setMagi2Videos((prev) => (prev.length < cinemaReferenceLimits.videos ? [...prev, { url: item.url, duration: dur, name: item.name || 'Video' }] : prev));
+    autoTagIfMissing(`@video${nextIdx}`);
     setGalleryPickerSlot(null);
-    useAppStore.getState().showToast?.(`Added @video${nextIdx} to MAGI-2!`, 'success');
+    useAppStore.getState().showToast?.(`Added @video${nextIdx} to ${cinemaEngineName}.`, 'success');
   };
 
   // ── SEEDANCE MULTIMODAL STATES (Supports up to 30 Images, 3 Videos, 3 Audios, First/Last Frame) ──
@@ -1369,7 +1397,7 @@ export function useSidePanelState(props) {
       const url = e?.detail?.url;
       if (!url) return;
       if (panelTab === 'magi-2') {
-        if (magi2Images.length >= 10 || magi2Images.includes(url)) return;
+        if (magi2Images.length >= cinemaReferenceLimits.images || magi2Images.includes(url)) return;
         const next = [...magi2Images, url];
         setMagi2Images(next);
         autoTagIfMissing(`@image${next.length}`);
@@ -1403,6 +1431,7 @@ export function useSidePanelState(props) {
   }, [
     panelTab,
     magi2Images,
+    cinemaReferenceLimits.images,
     seedanceImages,
     omniMultiImages,
     autoTagIfMissing,
@@ -1549,11 +1578,14 @@ export function useSidePanelState(props) {
 
   // Dynamic Credits calculation aligned with Vertex AI / Omni backend, Seedance 2.0, and Kling Motion Control
   const calculatedCredits = useMemo(() => {
-    return calculateEngineCredits(activeEngine, {
+    if (panelTab === 'magi-2' && usesVivix) {
+      return filmCredits(vivixResolution, vivixDuration, magi2Images.length, sumTrackDuration(magi2Videos), sumTrackDuration(magi2Audios));
+    }
+    return calculateEngineCredits(panelTab === 'magi-2' ? MAGIC_VIDEO_MODEL : activeEngine, {
       duration,
       resolution,
       generateAudio,
-      activeTab,
+      activeTab: panelTab === 'magi-2' ? 'video' : activeTab,
       panelTab,
       transitionSubTab,
       remixEngine,
@@ -1571,7 +1603,7 @@ export function useSidePanelState(props) {
       firstFrameImage: seedanceFirstFrame || firstFrameImage || omniFirstFrameImage,
       lastFrameImage: seedanceLastFrame || lastFrameImage || omniLastFrameImage
     });
-  }, [activeEngine, duration, resolution, generateAudio, activeTab, panelTab, transitionSubTab, remixEngine, motionEngine, motionMode, motionRefVideoDuration, extensionSourceVideo, extensionDuration, seedanceSubModel, multiRefEngine, seedanceImages, seedanceVideos, seedanceVideoDurations, magi2Videos, seedanceFirstFrame, seedanceLastFrame, firstFrameImage, lastFrameImage, omniFirstFrameImage, omniLastFrameImage]);
+  }, [activeEngine, duration, resolution, generateAudio, activeTab, panelTab, transitionSubTab, remixEngine, motionEngine, motionMode, motionRefVideoDuration, extensionSourceVideo, extensionDuration, seedanceSubModel, multiRefEngine, seedanceImages, seedanceVideos, seedanceVideoDurations, magi2Videos, seedanceFirstFrame, seedanceLastFrame, firstFrameImage, lastFrameImage, omniFirstFrameImage, omniLastFrameImage, usesVivix, vivixResolution, vivixDuration, magi2Images.length, magi2Audios]);
 
   const triggerGenerateVeo = async () => {
     if (isCooldown || isBusy) return;
@@ -1827,7 +1859,7 @@ export function useSidePanelState(props) {
     });
   };
 
-  const triggerGenerateMagi2 = async () => {
+  const triggerGenerateMagi2 = () => {
     if (isCooldown || isBusy) return;
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     const showToast = useAppStore.getState().showToast;
@@ -1836,28 +1868,34 @@ export function useSidePanelState(props) {
     const hasPrompt = Boolean(localPrompt && localPrompt.trim());
 
     if (!hasRefs && !hasPrompt) {
-      showToast?.('Enter a scene prompt or attach a reference image/video for Magic 2.', 'error');
+      showToast?.(`Enter a scene prompt or attach a reference for ${cinemaEngineName}.`, 'error');
       return;
     }
 
-    if (magi2Audios.length > 0 && magi2Images.length === 0 && magi2Videos.length === 0) {
-      showToast?.('Magic 2 reference audio must be paired with at least one image or video.', 'error');
+    if (!usesVivix && magi2Audios.length > 0 && magi2Images.length === 0 && magi2Videos.length === 0) {
+      showToast?.('Magic reference audio must be paired with at least one image or video.', 'error');
       return;
     }
 
-    const resolvedImages = (await Promise.all(
-      magi2Images.map((img) => resolveBlobToBase64(img))
-    )).filter(Boolean);
+    const seed = magi2Seed.trim() === '' ? undefined : Number(magi2Seed);
+    if (usesVivix) {
+      if (magi2Images.length > cinemaReferenceLimits.images || magi2Videos.length > cinemaReferenceLimits.videos || magi2Audios.length > cinemaReferenceLimits.audios) {
+        showToast?.('Film supports up to 8 images, 4 videos, and 4 audio references.', 'error');
+        return;
+      }
+      if ([magi2Videos, magi2Audios].some((tracks) => (
+        sumTrackDuration(tracks) > maxTrackTotal || tracks.some((track) => track?.duration > maxTrackDuration)
+      ))) {
+        showToast?.('Film references must be 15s or shorter per clip, with up to 20s total each for video and audio.', 'error');
+        return;
+      }
+      if (seed !== undefined && (!Number.isInteger(seed) || seed < 0 || seed > VIVIX_MAX_SEED)) {
+        showToast?.(`Film seed must be a whole number from 0 to ${VIVIX_MAX_SEED}.`, 'error');
+        return;
+      }
+    }
 
-    const resolvedVideos = (await Promise.all(
-      magi2Videos.map((v) => resolveBlobToBase64(typeof v === 'string' ? v : v.url))
-    )).filter(Boolean);
-
-    const resolvedAudios = (await Promise.all(
-      magi2Audios.map((a) => resolveBlobToBase64(typeof a === 'string' ? a : a.url))
-    )).filter(Boolean);
-
-    const resolvedRes = resolution === '1080p' ? '1080p' : '720p';
+    const resolvedRes = usesVivix ? vivixResolution : resolution === '1080p' ? '1080p' : '720p';
     const maxDur = resolvedRes === '720p' ? 15 : 30;
     const totalRefVideoDuration = magi2Videos.reduce(
       (acc, v) => acc + (Number(typeof v === 'object' ? v.duration : 5) || 5),
@@ -1867,16 +1905,17 @@ export function useSidePanelState(props) {
     startCooldown(8);
     setPromptText(localPrompt);
     setActiveTab('video');
-    setActiveEngine('magi-2');
+    setActiveEngine(cinemaEngine);
 
-    handleGenerate(localPrompt, 'magi-2', {
-      image_urls: resolvedImages,
-      video_urls: resolvedVideos,
-      audio_urls: resolvedAudios,
+    void handleGenerate(localPrompt, cinemaEngine, {
+      image_urls: magi2Images,
+      video_urls: magi2Videos,
+      audio_urls: magi2Audios,
       inputVideoDuration: totalRefVideoDuration,
-      duration: Math.max(4, Math.min(maxDur, Number(duration) || 5)),
+      duration: usesVivix ? vivixDuration : Math.max(4, Math.min(maxDur, Number(duration) || 5)),
       resolution: resolvedRes,
-      aspectRatio: aspectRatio || '16:9',
+      aspectRatio: usesVivix ? vivixAspectRatio : aspectRatio || '16:9',
+      seed: usesVivix ? seed : undefined,
       generateAudio,
       creditCost: calculatedCredits,
     });
@@ -2847,6 +2886,16 @@ export function useSidePanelState(props) {
     transitionSubTab,
     triggerGenerateMotion,
     triggerGenerateMagi2,
+    cinemaEngine,
+    setCinemaEngine,
+    usesVivix,
+    cinemaReferenceLimits,
+    vivixResolution,
+    setVivixResolution,
+    vivixDuration,
+    setVivixDuration,
+    vivixAspectRatio,
+    setVivixAspectRatio,
     triggerGenerateOmni,
     magi2Images,
     magi2Videos,

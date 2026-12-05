@@ -919,10 +919,12 @@ Return ONLY valid JSON.`
     router.post('/compile-ad', async (req, res) => {
         try {
             const user=await requireAuth(req);
-            const { script, sceneVideos, bgMusicPath, bgMusicUrl, voiceTrackUrl, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p' } = req.body;
-            const validAspectRatio = aspectRatio === '16:9' ? '16:9' : '9:16';
+            const { script, sceneVideos, bgMusicPath, bgMusicUrl, voiceTrackUrl, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p', hardCuts, closingLogoUrl } = req.body;
+            const validAspectRatio = ['16:9', '1:1'].includes(aspectRatio) ? aspectRatio : '9:16';
             const rawExportRes = String(resolution || '720p').toLowerCase().trim();
-            const validResolution = rawExportRes === '1080p' ? '1080p' : (rawExportRes === '360p' || rawExportRes === '320p') ? '360p' : '720p';
+            const validResolution = ['720p', '1080p', '1440p'].includes(rawExportRes)
+                ? rawExportRes
+                : ['320p', '360p'].includes(rawExportRes) ? '360p' : '720p';
             validateExportInput({ script, sceneVideos, bgMusicPath, nodeId });
             if (!script || !sceneVideos || !sceneVideos.length) {
                 throw new Error("Missing script or scene videos for compilation");
@@ -935,6 +937,14 @@ Return ONLY valid JSON.`
             }
             if (sceneTrims.length && nativeAudio !== true) {
                 return res.status(400).json({ error: 'Scene trimming requires generated clips with native synchronized audio.' });
+            }
+            if (sceneTrims.some((trim) => trim.still !== undefined && (
+                trim.still !== true || hardCuts !== true || Number(trim.start) !== 0 || Number(trim.end) > 15
+            ))) {
+                return res.status(400).json({ error: 'A still scene needs a hard cut and a duration of up to 15 seconds.' });
+            }
+            if (closingLogoUrl !== undefined && (!nativeAudio || typeof closingLogoUrl !== 'string' || closingLogoUrl.length > 2048 || !/^https:\/\//i.test(closingLogoUrl))) {
+                return res.status(400).json({ error: 'A closing logo requires a saved PNG and native audio.' });
             }
             if (voiceoverAudio !== undefined && (typeof voiceoverAudio !== 'string' || voiceoverAudio.length > 28_000_000 || !/^data:audio\/[a-z0-9.+-]+;base64,/i.test(voiceoverAudio))) {
                 return res.status(400).json({ error: 'Narration audio must be a valid audio file smaller than 20 MB.' });
@@ -962,7 +972,15 @@ Return ONLY valid JSON.`
                     nativeAudio === true,
                     sceneTrims,
                     user.id,
-                    { pipelineC: String(nodeId || '').startsWith('pipeline_c_'), aspectRatio: validAspectRatio, resolution: validResolution, bgMusicUrl: typeof bgMusicUrl === 'string' ? bgMusicUrl.trim() : '', voiceTrackUrl: typeof voiceTrackUrl === 'string' ? voiceTrackUrl.trim() : '' }
+                    {
+                        pipelineC: String(nodeId || '').startsWith('pipeline_c_'),
+                        aspectRatio: validAspectRatio,
+                        resolution: validResolution,
+                        bgMusicUrl: typeof bgMusicUrl === 'string' ? bgMusicUrl.trim() : '',
+                        voiceTrackUrl: typeof voiceTrackUrl === 'string' ? voiceTrackUrl.trim() : '',
+                        hardCuts: hardCuts === true,
+                        closingLogoUrl,
+                    }
                 ),
                 {
                     waitTimeoutMs: 300000,
@@ -2743,8 +2761,11 @@ Return ONLY valid JSON.`
     // ── Generic Text Generation (server-side, uses SDK/Service Account) ──
     router.post('/generate-text', utilityAuth, async (req, res) => {
         try {
-            const { prompt, model, responseSchema, userId, parts } = req.body;
+            const { prompt, model, responseSchema, userId, parts, systemInstruction } = req.body;
             if (!prompt && !parts) return res.status(400).json({ error: 'prompt or parts is required' });
+            if (systemInstruction !== undefined && (typeof systemInstruction !== 'string' || systemInstruction.length > 6000)) {
+                return res.status(400).json({ error: 'System instruction must be a string of at most 6000 characters.' });
+            }
 
             const selectedModel = model || 'gemini-4-hydrogen';
             console.log(`[UGC-TEXT] Server-side text generation — requested model: ${selectedModel}`);
@@ -2753,6 +2774,7 @@ Return ONLY valid JSON.`
             const studioApiKey = resolveStudioApiKey(apiKey);
             
             const config = {};
+            if (systemInstruction) config.systemInstruction = systemInstruction;
             if (responseSchema) {
                 config.responseMimeType = 'application/json';
                 config.responseSchema = responseSchema;
@@ -2839,7 +2861,7 @@ Return ONLY valid JSON.`
                 for (const candidateModel of candidateModels) {
                     try {
                         const genAI = new GoogleGenerativeAI(studioApiKey);
-                        const modelInstance = genAI.getGenerativeModel({ model: candidateModel });
+                        const modelInstance = genAI.getGenerativeModel({ model: candidateModel, ...(systemInstruction ? { systemInstruction } : {}) });
                         const promptPayload = parts && Array.isArray(parts) ? parts : (prompt || '');
                         const result = await modelInstance.generateContent(promptPayload);
                         const resText = result.response.text();
@@ -2860,7 +2882,10 @@ Return ONLY valid JSON.`
                     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY });
                     const completion = await openai.chat.completions.create({
                         model: 'gpt-4o-mini',
-                        messages: [{ role: 'user', content: prompt || (parts && parts.map(p => p.text || '').join('\n')) || '' }],
+                        messages: [
+                            ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+                            { role: 'user', content: prompt || (parts && parts.map(p => p.text || '').join('\n')) || '' },
+                        ],
                         ...(responseSchema ? { response_format: { type: 'json_object' } } : {})
                     });
                     const fbText = completion.choices?.[0]?.message?.content;

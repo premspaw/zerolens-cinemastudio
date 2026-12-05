@@ -25,6 +25,7 @@ const FULL_BLEED_TABS = new Set([
     'pricing',
     'brand-voice',
     'cinematic-studio',
+    'real-estate-studio',
     'studio',
     'yourvoice',
     'mcp-connection',
@@ -307,7 +308,7 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 </div>
             )}
 
-            <main className={`flex-1 min-h-0 relative transition-all duration-300 ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} ${hideMobileNav ? 'pb-0' : 'pb-[58px] md:pb-0'}`}>
+            <main className={`flex-1 min-h-0 relative ${activeTab === 'real-estate-studio' ? '' : 'transition-all duration-300'} ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} ${hideMobileNav ? 'pb-0' : 'pb-[58px] md:pb-0'}`}>
                 <div className="absolute inset-0 bg-black -z-10 pointer-events-none" />
                 <div
                     className={

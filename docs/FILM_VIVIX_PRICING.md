@@ -1,0 +1,40 @@
+# Film pricing for Cinema Studio
+
+Published December 5, 2026. Film uses Vivix W1.2 Auto (`vivix-w1.2-auto`). The rates on this sheet apply to Cinema Studio.
+
+## ZeroLens Shorts per clip
+
+| Resolution | 5 seconds | 10 seconds | 15 seconds |
+| --- | ---: | ---: | ---: |
+| 720p HD | 17 | 34 | 50 |
+| 1080p Full HD | 34 | 67 | 100 |
+| 1440p (2K) | 50 | 100 | 150 |
+
+Film offers 5-, 10-, and 15-second clips. The 5- and 10-second prices are prorated from the 15-second price and rounded up to a whole Short. Reference fees are added separately.
+
+## Reference fees
+
+| Input | ZeroLens charge | Vivix API cost |
+| --- | --- | --- |
+| Reference images | First 4 included. Images 5–8 add 1 Short each. | $0.015 total for 1–5 images, then $0.015 for each image after the fifth. |
+| Reference audio | 1 Short per started 5 seconds of combined audio. | $0.003 per started 5 seconds of combined audio. |
+| Reference video | 20 / 30 / 40 Shorts per combined reference second at 720p / 1080p / 1440p output. Round the video fee up to a whole Short. | $0.060 / $0.090 / $0.120 per combined reference second at the same output tiers. |
+
+Vivix accepts up to 8 images, 4 audio files and 4 video files. Each audio or video reference can be up to 15 seconds, with separate 20-second totals for audio and video. Generated audio is part of the base rate. The audio fee applies to uploaded reference audio.
+
+## Vendor cost and gross margin per 15-second clip
+
+| Resolution | Vivix Auto per second | Vivix Auto per clip | Vendor cost in INR | Margin at ₹1 per Short | Margin at Agency Max rate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 720p | $0.0090 | $0.1350 | ₹12.96 | 74.08% | 70.19% |
+| 1080p | $0.0190 | $0.2850 | ₹27.36 | 72.64% | 68.53% |
+| 1440p (2K) | $0.0285 | $0.4275 | ₹41.04 | 72.64% | 68.53% |
+
+Margins use (Shorts revenue − vendor cost) ÷ Shorts revenue, before taxes, payment fees, storage and other operating costs. Vendor costs use ZeroLens’s planning rate of ₹96 per USD. Agency Max uses ₹9,999 for 11,500 Shorts, about ₹0.8695 per Short. Estimates use Vivix’s published limited-time Black Friday API rates and exclude references unless listed.
+
+**Example with references.** A 15-second 720p clip with 8 images and 20 seconds of reference audio costs 58 Shorts (50 base + 4 images + 4 audio). Vivix costs $0.2070, or about ₹19.87. Gross margin is 65.74% at ₹1 per Short. ZeroLens absorbs the first image bundle, and the ₹1 charge per extra image covers part of the ₹1.44 vendor surcharge starting with image 6.
+
+## Sources
+
+- [Vivix W1.2 API pricing and reference fees](https://docs.vivix.ai/video-generation/w-video-generation.md#pricing), checked December 5, 2026.
+- [ZeroLens FX baseline](../server/config/pricing.json) and [Agency Max pack](../src/components/pages/PricingPage.jsx).

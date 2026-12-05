@@ -7,6 +7,7 @@ import { SidePanelTabs } from './sidepanel/SidePanelTabs';
 import { PromptStudio } from './sidepanel/PromptStudio';
 import { SeedanceTab } from './sidepanel/SeedanceTab';
 import { Magi2Tab } from './sidepanel/Magi2Tab';
+import { CinemaBanner } from './sidepanel/CinemaBanner';
 import { OmniMultiTab } from './sidepanel/OmniMultiTab';
 import { RemixTab } from './sidepanel/RemixTab';
 import { MotionControlTab } from './sidepanel/MotionControlTab';
@@ -15,6 +16,7 @@ import { ParametersSection } from './sidepanel/ParametersSection';
 import { SidePanelFooter } from './sidepanel/SidePanelFooter';
 import { GalleryPickerModal } from './sidepanel/GalleryPickerModal';
 import { SegmentedControl, GlassSelect } from './sidepanel/SidePanelControls';
+import { VIVIX_MAX_SEED } from '../../config/vivixVideo';
 
 export { SegmentedControl, GlassSelect };
 
@@ -53,6 +55,8 @@ export const SidePanel = React.memo((props) => {
   } = props;
 
   const state = useSidePanelState(props);
+  const isCinema = panelTab === 'magi-2';
+  const vivixSelected = isCinema && state.usesVivix;
   const isMobileKeyboardOpen = useAppStore(s => s.isMobileKeyboardOpen);
 
   const renderPromptStudioWrapper = (placeholder) => (
@@ -77,6 +81,33 @@ export const SidePanel = React.memo((props) => {
     />
   );
 
+  const renderModeTabs = (overlay = false) => (
+    <SidePanelTabs
+      overlay={overlay}
+      showDocs={state.showDocs}
+      setShowDocs={state.setShowDocs}
+      onClose={onClose}
+      panelTab={panelTab}
+      setPanelTab={setPanelTab}
+      setActiveTab={setActiveTab}
+      setActiveEngine={setActiveEngine}
+      cinemaEngine={state.cinemaEngine}
+      multiRefEngine={state.multiRefEngine}
+      seedanceSubModel={state.seedanceSubModel}
+      resolution={resolution}
+      setResolution={setResolution}
+      duration={duration}
+      setDuration={setDuration}
+      transitionSubTab={state.transitionSubTab}
+      remixEngine={state.remixEngine}
+      setRemixEngine={state.setRemixEngine}
+      motionEngine={state.motionEngine}
+      userCredits={state.userCredits}
+      galleryCount={gallery?.length || 0}
+      isBusy={isBusy}
+    />
+  );
+
   const panelContent = (
     <div className={cn(
       "h-full bg-[#07070b] flex flex-col z-10 overflow-hidden relative",
@@ -84,29 +115,11 @@ export const SidePanel = React.memo((props) => {
         ? "w-full border-r border-white/[0.08]"
         : "w-full md:w-[350px] lg:w-[370px] border-r border-white/[0.08] shadow-[20px_0_60px_rgba(0,0,0,0.8)]"
     )}>
-      {/* 1. Header & Switcher Tabs */}
-      <SidePanelTabs
-        showDocs={state.showDocs}
-        setShowDocs={state.setShowDocs}
-        onClose={onClose}
-        panelTab={panelTab}
-        setPanelTab={setPanelTab}
-        setActiveTab={setActiveTab}
-        setActiveEngine={setActiveEngine}
-        multiRefEngine={state.multiRefEngine}
-        seedanceSubModel={state.seedanceSubModel}
-        resolution={resolution}
-        setResolution={setResolution}
-        duration={duration}
-        setDuration={setDuration}
-        transitionSubTab={state.transitionSubTab}
-        remixEngine={state.remixEngine}
-        setRemixEngine={state.setRemixEngine}
-        motionEngine={state.motionEngine}
-        userCredits={state.userCredits}
-        galleryCount={gallery?.length || 0}
-        isBusy={isBusy}
-      />
+      {!isMobileKeyboardOpen ? (
+        <CinemaBanner modeKey={panelTab}>
+          {renderModeTabs(true)}
+        </CinemaBanner>
+      ) : renderModeTabs()}
 
       {/* Hidden File Inputs */}
       <input type="file" ref={state.startFrameInputRef} accept="image/*" className="hidden" onChange={state.handleStartFrameSelect} />
@@ -131,13 +144,17 @@ export const SidePanel = React.memo((props) => {
 
       {/* Hidden Inputs for MAGI-2 Reference Images, Videos, Audio */}
       <input type="file" ref={state.magi2ImageInputRef} accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={state.handleMagi2ImageSelect} />
-      <input type="file" ref={state.magi2VideoInputRef} accept="video/mp4,video/quicktime" className="hidden" onChange={state.handleMagi2VideoSelect} />
-      <input type="file" ref={state.magi2AudioInputRef} accept="audio/mpeg,audio/mp3,audio/wav" className="hidden" onChange={state.handleMagi2AudioSelect} />
+      <input type="file" ref={state.magi2VideoInputRef} accept={vivixSelected ? 'video/mp4,video/quicktime,video/webm' : 'video/mp4,video/quicktime'} className="hidden" onChange={state.handleMagi2VideoSelect} />
+      <input type="file" ref={state.magi2AudioInputRef} accept={vivixSelected ? 'audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/ogg,audio/webm' : 'audio/mpeg,audio/mp3,audio/wav'} className="hidden" onChange={state.handleMagi2AudioSelect} />
 
       {/* 2. Scrollable Body Controls */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-2 flex flex-col gap-2.5 custom-scrollbar">
-        {panelTab === 'magi-2' ? (
+        {isCinema ? (
           <Magi2Tab
+            filmSelected={vivixSelected}
+            referenceLimits={state.cinemaReferenceLimits}
+            videoRange={vivixSelected ? 'Up to 15s' : undefined}
+            maxSeed={vivixSelected ? VIVIX_MAX_SEED : undefined}
             magi2Images={state.magi2Images}
             magi2Videos={state.magi2Videos}
             magi2Audios={state.magi2Audios}
@@ -293,14 +310,17 @@ export const SidePanel = React.memo((props) => {
       )}>
         <ParametersSection
           panelTab={panelTab}
+          cinemaEngine={state.cinemaEngine}
+          setCinemaEngine={state.setCinemaEngine}
+          vivixSelected={vivixSelected}
           transitionSubTab={state.transitionSubTab}
-          aspectRatio={aspectRatio}
-          setAspectRatio={setAspectRatio}
+          aspectRatio={vivixSelected ? state.vivixAspectRatio : aspectRatio}
+          setAspectRatio={vivixSelected ? state.setVivixAspectRatio : setAspectRatio}
           aspectOptions={state.aspectOptions}
-          duration={duration}
-          setDuration={setDuration}
-          resolution={resolution}
-          setResolution={setResolution}
+          duration={vivixSelected ? state.vivixDuration : duration}
+          setDuration={vivixSelected ? state.setVivixDuration : setDuration}
+          resolution={vivixSelected ? state.vivixResolution : resolution}
+          setResolution={vivixSelected ? state.setVivixResolution : setResolution}
           resolutionOptions={state.resolutionOptions}
           generateAudio={generateAudio}
           setGenerateAudio={setGenerateAudio}
@@ -400,7 +420,10 @@ export const SidePanel = React.memo((props) => {
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 pointer-events-none flex justify-start">
+        <div className={cn(
+          "fixed inset-0 pointer-events-none flex justify-start",
+          panelTab === 'magi-2' ? "z-[110] md:z-50" : "z-50"
+        )}>
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

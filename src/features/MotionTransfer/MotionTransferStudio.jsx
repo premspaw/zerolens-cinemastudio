@@ -24,7 +24,13 @@ import {
   ClipboardPaste,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { estimateMotionTransferShorts, getMotionTransferMaxDuration } from '../../../server/config/motionTransferModels';
+import {
+  MOTION_TRANSFER_ENGINES,
+  estimateMotionTransferShorts,
+  getMotionTransferMaxDuration,
+  getMotionTransferMinDuration,
+  getMotionTransferOutputDuration,
+} from '../../../server/config/motionTransferModels';
 import MotionVideoSaveButton from '../../components/common/MotionVideoSaveButton';
 import { useAppStore } from '../../store';
 import { supabase } from '../../lib/supabase';
@@ -265,6 +271,14 @@ const REMIX_ENGINE_OPTIONS = [
     shortDesc: 'Affordable 720p edits',
     subtext: '720p reference video edits · up to 15s',
     resolutions: ['720p'],
+  },
+  {
+    id: 'vivix_film',
+    label: MOTION_TRANSFER_ENGINES.vivix_film.label,
+    tag: 'Fast',
+    shortDesc: 'Automatic speed · 5–15s',
+    subtext: 'Motion from a reference video · 720p, 1080p or 1440p',
+    resolutions: MOTION_TRANSFER_ENGINES.vivix_film.supportedResolutions,
   },
 ];
 
@@ -613,16 +627,16 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   }, [engine, omniUnavailable, showToast]);
 
   const maxDurationForEngine = getMotionTransferMaxDuration(engine);
-  const sourceTooLong = Boolean(sourceVideo?.duration > maxDurationForEngine);
-  const matchedDuration = useMemo(() => {
-    const srcDur = Math.round(Number(sourceVideo?.duration || 8));
-    return Math.max(4, Math.min(maxDurationForEngine, srcDur));
-  }, [sourceVideo?.duration, maxDurationForEngine]);
+  const minDurationForEngine = getMotionTransferMinDuration(engine);
+  const sourceDuration = Number(sourceVideo?.duration?.toFixed(2));
+  const sourceOutOfRange = sourceDuration < minDurationForEngine || sourceDuration > maxDurationForEngine;
+  const matchedDuration = getMotionTransferOutputDuration(engine, sourceDuration);
 
   const estimatedShorts = estimateMotionTransferShorts({
     engine,
     resolution,
     durationSec: matchedDuration,
+    motionSeconds: Number.isFinite(sourceDuration) ? sourceDuration : matchedDuration,
   });
 
   const handleSourceVideoPick = (file) => {
@@ -821,9 +835,10 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
       showToast?.('Drop a 4 to 30 second source video first.', 'error');
       return;
     }
+    const minSourceDuration = getMotionTransferMinDuration(activeEngine);
     const maxSourceDuration = getMotionTransferMaxDuration(activeEngine);
-    if (sourceVideo.duration > maxSourceDuration) {
-      showToast?.(`This model and resolution support up to ${maxSourceDuration}s. Trim the clip or switch models.`, 'error');
+    if (sourceDuration < minSourceDuration || sourceDuration > maxSourceDuration) {
+      showToast?.(`This model supports source clips from ${minSourceDuration} to ${maxSourceDuration} seconds.`, 'error');
       return;
     }
     if (!hasAnySwapInput) {
@@ -883,7 +898,7 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
       form.append('engine', activeEngine);
       form.append('aspect_ratio', 'auto');
       form.append('resolution', activeResolution);
-      form.append('duration', String(matchedDuration));
+      form.append('duration', String(getMotionTransferOutputDuration(activeEngine, sourceDuration)));
       form.append('is_character_sheet', String(isCharacterSheet));
       if (creativeBrief.trim()) form.append('creative_brief', creativeBrief.trim());
 
@@ -1749,6 +1764,7 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
               <div ref={engineDropdownRef} className="relative flex-1 min-w-0">
                 <button
                   type="button"
+                  aria-expanded={engineMenuOpen}
                   onClick={() => {
                     setResMenuOpen(false);
                     setEngineMenuOpen((v) => !v);
@@ -1815,6 +1831,8 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
             <div ref={resDropdownRef} className="relative shrink-0">
               <button
                 type="button"
+                aria-label={`Resolution: ${resolution}`}
+                aria-expanded={resMenuOpen}
                 onClick={() => {
                   setEngineMenuOpen(false);
                   setResMenuOpen((v) => !v);
@@ -1860,18 +1878,18 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
           </div>
 
           {/* Cinema Studio Sleek Primary CTA */}
-          {sourceTooLong && (
+          {sourceOutOfRange && (
             <p role="status" className="mb-2 text-xs text-amber-200">
-              This model supports clips up to {maxDurationForEngine}s at {resolution}. Trim the video or switch models.
+              Choose a {minDurationForEngine}–{maxDurationForEngine}s clip or switch models.
             </p>
           )}
           <button
             type="button"
-            disabled={isSubmitting || !sourceVideo?.duration || !hasAnySwapInput || sourceTooLong}
+            disabled={isSubmitting || !sourceVideo?.duration || !hasAnySwapInput || sourceOutOfRange}
             onClick={() => handleGenerate()}
             className={cn(
               'w-full h-12 px-5 rounded-2xl text-sm font-bold tracking-tight flex items-center justify-center gap-2.5 transition-all active:scale-[0.99] select-none',
-              !isSubmitting && sourceVideo?.duration && hasAnySwapInput && !sourceTooLong
+              !isSubmitting && sourceVideo?.duration && hasAnySwapInput && !sourceOutOfRange
                 ? 'bg-[#c8f135] hover:bg-[#d6f556] text-black shadow-[0_8px_24px_rgba(200,241,53,0.22)] cursor-pointer'
                 : 'bg-white/[0.08] text-neutral-500 border border-white/[0.06] cursor-not-allowed shadow-none'
             )}

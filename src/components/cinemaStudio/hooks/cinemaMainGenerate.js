@@ -1,4 +1,6 @@
 import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
+import { isVivixVideoModel } from '../../../config/vivixVideo';
+import { getFilmSettings, isCinemaVideoEngine } from '../../../config/cinemaVideoEngines';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
@@ -18,6 +20,7 @@ import {
   LENS_MODELS,
   CAMERA_OPTICS,
 } from '../cinemaConstants';
+import { generateCinemaEngine } from './cinemaEngineGenerate';
 
 export function createCinemaMainGenerator(ctxRef) {
   const handleGenerate = async (overridePrompt, overrideEngine, overrideOptions = {}) => {
@@ -32,6 +35,17 @@ export function createCinemaMainGenerator(ctxRef) {
     if (isMaxConcurrentReached) {
       useAppStore.getState().showToast?.(`Maximum concurrent generation limit reached (${maxConcurrent} jobs). Please wait for an active job to complete.`, 'warning');
       return;
+    }
+
+    const resolvedEngine = overrideEngine || activeEngine;
+    if (isCinemaVideoEngine(resolvedEngine) && (overrideEngine || activeTab === 'video') && !overrideOptions.task) {
+      const prompt = (overridePrompt ?? textareaRef?.current?.value ?? promptText ?? '').trim();
+      const settings = isVivixVideoModel(resolvedEngine)
+        ? getFilmSettings({ ...ctxRef.current.filmSettings, ...overrideOptions })
+        : { resolution: resolution === '1080p' ? '1080p' : '720p', duration, aspectRatio, generateAudio };
+      return generateCinemaEngine(ctxRef.current, resolvedEngine, prompt, {
+        ...settings, creditCost: ctxRef.current.getRequiredCredits(resolvedEngine), ...overrideOptions,
+      });
     }
 
     if (overrideOptions?.task === 'edit' || panelTab === 'remix') {
@@ -68,9 +82,6 @@ export function createCinemaMainGenerator(ctxRef) {
       else alert(msg);
       return;
     }
-
-    // Use override engine if provided (avoids React batching race from SidePanel)
-    const resolvedEngine = overrideEngine || activeEngine;
 
     // Read current value from DOM textarea or override to bypass any debounced state lag
     const domVal = textareaRef?.current?.value?.trim();

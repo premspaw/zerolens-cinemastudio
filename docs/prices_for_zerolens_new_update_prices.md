@@ -14,6 +14,8 @@
 
 ## 📊 1. Master Pricing & Conversion Table (Per-Second Rates)
 
+Cinema Studio’s Film engine has a [separate Vivix rate card](FILM_VIVIX_PRICING.md) with 15-second prices of 50, 100, and 150 Shorts at 720p, 1080p, and 1440p. It includes the reference fees and vendor-cost margin calculations.
+
 | Category / Model | Quality Tier | Tier Basis | Raw Wholesale (USD/s) | Wholesale (INR/s @ ₹96) | Client Rate (+15% USD/s) | Client Rate (+15% INR/s) | Shorts / Second (⚡/s) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Genjutsu Motion Remix** | 480p SD | **Bottom** | **$0.3175** | ₹30.48 | $0.3334 (+5%) | ₹32.00 | **32 ⚡/s** |

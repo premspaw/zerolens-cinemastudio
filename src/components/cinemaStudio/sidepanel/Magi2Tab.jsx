@@ -4,13 +4,11 @@ import {
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
+import { FILM_INCLUDED_IMAGES } from '../../../config/vivixVideo';
 import { ReferenceBundleDeck } from './ReferenceBundleDeck';
 
-const MAX_IMAGES = 10;
-const MAX_VIDEOS = 5;
-const MAX_AUDIOS = 5;
-
 export function Magi2Tab({
+  filmSelected = false,
   magi2Images = [],
   magi2Videos = [],
   magi2Audios = [],
@@ -25,6 +23,9 @@ export function Magi2Tab({
   setGalleryPickerSlot,
   insertTagAtCursor,
   renderPromptStudio,
+  referenceLimits = { images: 10, videos: 5, audios: 5 },
+  videoRange = '2–30s',
+  maxSeed = 4294967295,
 }) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [bundleOpen, setBundleOpen] = useState(false);
@@ -57,6 +58,7 @@ export function Magi2Tab({
     })),
   ];
 
+  const { images: MAX_IMAGES, videos: MAX_VIDEOS, audios: MAX_AUDIOS } = referenceLimits;
   const maxTotal = MAX_IMAGES + MAX_VIDEOS + MAX_AUDIOS;
 
   return (
@@ -73,7 +75,9 @@ export function Magi2Tab({
           items={items}
           maxTotal={maxTotal}
           emptyLabel="Add Reference (Optional)"
-          emptySubtitle={`Text-to-video or up to ${MAX_IMAGES} images · ${MAX_VIDEOS} videos · ${MAX_AUDIOS} audio`}
+          emptySubtitle={filmSelected
+            ? `Text-to-video · First ${FILM_INCLUDED_IMAGES} images included`
+            : `Text-to-video or up to ${MAX_IMAGES} images · ${MAX_VIDEOS} videos · ${MAX_AUDIOS} audio`}
           countsSummary={`Img ${magi2Images.length}/${MAX_IMAGES} · Vid ${magi2Videos.length}/${MAX_VIDEOS} · Aud ${magi2Audios.length}/${MAX_AUDIOS}`}
           bundleOpen={bundleOpen}
           setBundleOpen={setBundleOpen}
@@ -92,6 +96,11 @@ export function Magi2Tab({
               onClick={() => setAddMenuOpen(false)}
             />
             <div className="absolute left-0 right-0 top-full mt-2 z-[250] bg-neutral-900 border border-white/[0.12] rounded-2xl p-1.5 shadow-2xl space-y-1">
+              {filmSelected && (
+                <p className="px-2.5 py-2 text-[11px] leading-snug text-neutral-300">
+                  First {FILM_INCLUDED_IMAGES} images included. Extra images are 1 Short each. Reference audio is 1 Short per started 5 seconds.
+                </p>
+              )}
               <button
                 type="button"
                 disabled={magi2Images.length >= MAX_IMAGES}
@@ -126,7 +135,7 @@ export function Magi2Tab({
                 className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] disabled:opacity-40 flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <Video size={13} className="text-cyan-400" />
-                <span className="tabular-nums">Upload Video 2–30s ({magi2Videos.length}/{MAX_VIDEOS})</span>
+                <span className="tabular-nums">Upload Video {videoRange} ({magi2Videos.length}/{MAX_VIDEOS})</span>
               </button>
               <button
                 type="button"
@@ -159,7 +168,9 @@ export function Magi2Tab({
 
       {/* Scene Prompt Box with Live @ Mention Autocomplete */}
       {renderPromptStudio?.(
-        'Describe camera motion, dialogue in quotes, and type @ to tag @image1, @video1, @audio1...'
+        items.length
+          ? 'Describe camera motion and dialogue. Type @ to tag your references.'
+          : 'Describe the scene, camera motion, and dialogue. A prompt is enough to generate a video.'
       )}
 
       {/* Optional Seed Control (hidden while mobile soft keyboard is open) */}
@@ -172,7 +183,7 @@ export function Magi2Tab({
           <input
             type="number"
             min={0}
-            max={4294967295}
+            max={maxSeed}
             value={magi2Seed}
             onChange={(e) => setMagi2Seed?.(e.target.value)}
             placeholder="Random"

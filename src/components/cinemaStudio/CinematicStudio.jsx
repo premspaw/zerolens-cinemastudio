@@ -5,11 +5,13 @@
  * Modularized Architecture
  */
 
-import React from 'react';
+import React, { useState } from 'react';
+import { isVivixVideoModel } from '../../config/vivixVideo';
 import { AnimatePresence } from 'framer-motion';
 import { useAppStore } from '../../store';
 import { useCinematicStudio } from './hooks/useCinematicStudio';
 import { CinematicHeader } from './components/CinematicHeader';
+import { CinemaJobsDialog } from './components/CinemaJobsDialog';
 import { CinematicGallery } from './components/CinematicGallery';
 import { CinematicFloatingPrompt } from './components/CinematicFloatingPrompt';
 import {
@@ -26,6 +28,8 @@ import { CinematicLightbox } from './CinematicLightbox';
 
 export default function CinematicStudio() {
   const studio = useCinematicStudio();
+  const [showJobs, setShowJobs] = useState(false);
+  const filmActive = studio.activeTab === 'video' && isVivixVideoModel(studio.activeEngine);
 
   return (
     <div className="h-full flex flex-col bg-[#020202] text-white overflow-hidden relative font-sans">
@@ -50,7 +54,10 @@ export default function CinematicStudio() {
         onOpenProjectVault={() => useAppStore.getState().openProjectVault('character')}
         onOpenNewProjectModal={() => studio.setShowNewProjectModal(true)}
         onToggleSidePanel={() => studio.setShowSidePanel(prev => !prev)}
+        onOpenJobs={() => setShowJobs(true)}
+        activeCinemaJobs={studio.cinemaJobs.filter(job => job.loading).length}
       />
+      {showJobs && <CinemaJobsDialog jobs={studio.cinemaJobs} onClose={() => setShowJobs(false)} onDownload={studio.handleDownload} />}
 
       {/* ── MAIN BODY ──────────────────────────────────────── */}
       <div className="flex-1 flex overflow-hidden relative">
@@ -88,7 +95,7 @@ export default function CinematicStudio() {
           activeTab={studio.activeTab}
           setActiveTab={studio.setActiveTab}
           activeEngine={studio.activeEngine}
-          setActiveEngine={studio.setActiveEngine}
+          setActiveEngine={studio.setStudioVideoEngine}
           camera={studio.camera}
           handleCameraChange={studio.handleCameraChange}
           lens={studio.lens}
@@ -99,14 +106,14 @@ export default function CinematicStudio() {
           setCameraMovement={studio.setCameraMovement}
           imageStyle={studio.imageStyle}
           setImageStyle={studio.setImageStyle}
-          aspectRatio={studio.aspectRatio}
-          setAspectRatio={studio.setAspectRatio}
-          resolution={studio.resolution}
-          setResolution={studio.setResolution}
+          aspectRatio={filmActive ? studio.filmSettings.aspectRatio : studio.aspectRatio}
+          setAspectRatio={filmActive ? (aspectRatio) => studio.setFilmSettings(prev => ({ ...prev, aspectRatio })) : studio.setAspectRatio}
+          resolution={filmActive ? studio.filmSettings.resolution : studio.resolution}
+          setResolution={filmActive ? (resolution) => studio.setFilmSettings(prev => ({ ...prev, resolution })) : studio.setResolution}
           variationCount={studio.variationCount}
           setVariationCount={studio.setVariationCount}
-          duration={studio.duration}
-          setDuration={studio.setDuration}
+          duration={filmActive ? studio.filmSettings.duration : studio.duration}
+          setDuration={filmActive ? (duration) => studio.setFilmSettings(prev => ({ ...prev, duration })) : studio.setDuration}
           generateAudio={studio.generateAudio}
           setGenerateAudio={studio.setGenerateAudio}
           useCameraSettings={studio.useCameraSettings}
@@ -140,6 +147,7 @@ export default function CinematicStudio() {
           onOpenProjectVault={() => useAppStore.getState().openProjectVault('character')}
           onOpenAnglesModal={() => studio.setShowAnglesModal(true)}
           onOpenPayloadModal={() => studio.setShowPayloadModal(true)}
+          onOpenCinemaStudio={() => studio.setShowSidePanel(true)}
           requiredCredits={studio.requiredCredits}
           userCredits={studio.userCredits}
           userProfile={studio.userProfile}
@@ -213,6 +221,10 @@ export default function CinematicStudio() {
         onClose={() => studio.setShowSidePanel(false)}
         activeEngine={studio.activeEngine}
         setActiveEngine={studio.setActiveEngine}
+        cinemaEngine={studio.cinemaEngine}
+        onSelectCinemaEngine={studio.selectCinemaEngine}
+        filmSettings={studio.filmSettings}
+        setFilmSettings={studio.setFilmSettings}
         activeTab={studio.activeTab}
         setActiveTab={studio.setActiveTab}
         panelTab={studio.panelTab}
@@ -320,8 +332,8 @@ export default function CinematicStudio() {
         copiedPrompt={studio.copiedPrompt}
         copiedPayload={studio.copiedPayload}
         onCopyText={studio.handleCopyText}
-        getCompiledPrompt={studio.getCompiledPrompt}
-        getCompiledPayload={studio.getCompiledPayload}
+        compiledPrompt={studio.showPayloadModal ? studio.getCompiledPrompt() : ''}
+        compiledPayload={studio.showPayloadModal ? studio.getCompiledPayload() : null}
       />
 
       {/* PENDING REFERENCE UPLOAD MODAL */}

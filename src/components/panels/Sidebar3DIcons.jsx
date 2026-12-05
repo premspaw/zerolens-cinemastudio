@@ -800,3 +800,37 @@ export function Icon3DSettings({ className, active = false }) {
     </svg>
   );
 }
+
+/* Real Estate Studio — architectural silhouette with a lime plan marker. */
+export function Icon3DRealEstate({ className, active = false }) {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={baseIconClass(active, className)}>
+      <defs>
+        <linearGradient id={`${uid}-building`} x1="10" y1="7" x2="38" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F8FAFC" />
+          <stop offset="45%" stopColor="#AEB8C8" />
+          <stop offset="100%" stopColor="#586174" />
+        </linearGradient>
+        <linearGradient id={`${uid}-plan`} x1="12" y1="30" x2="36" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F4FF94" />
+          <stop offset="100%" stopColor="#D5FF40" />
+        </linearGradient>
+        <filter id={`${uid}-shadow`} x="-15%" y="-15%" width="130%" height="140%">
+          <feDropShadow dx="0" dy="2.5" stdDeviation="2" floodColor="#000000" floodOpacity="0.6" />
+        </filter>
+      </defs>
+      <g filter={`url(#${uid}-shadow)`}>
+        <path d="M8 41V20.5L23.5 8L40 20.5V41H8Z" fill="#0B0D14" stroke="rgba(255,255,255,0.22)" strokeWidth="1.2" strokeLinejoin="round" />
+        <path d="M11 40V21.8L23.7 11L37 21.8V40H11Z" fill={`url(#${uid}-building)`} />
+        <path d="M7.5 22L23.7 8L41 22" stroke="#F8FAFC" strokeOpacity="0.82" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="16" y="23" width="5" height="5.5" rx="1" fill="#111827" />
+        <rect x="28" y="23" width="5" height="5.5" rx="1" fill="#111827" />
+        <path d="M21.5 40V32C21.5 30.6 22.6 29.5 24 29.5C25.4 29.5 26.5 30.6 26.5 32V40" fill="#10131A" />
+        <rect x="12.5" y="33.5" width="7" height="5" rx="1" fill={`url(#${uid}-plan)`} />
+        <path d="M14 35H18M14 36.8H16.5" stroke="#384313" strokeWidth="0.8" strokeLinecap="round" />
+      </g>
+      <path d="M38.5 4.5L40 8L43.5 9.5L40 11L38.5 14.5L37 11L33.5 9.5L37 8L38.5 4.5Z" fill="#D5FF40" />
+    </svg>
+  );
+}

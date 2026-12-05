@@ -80,6 +80,7 @@ const AvatarStudio = lazyWithRetry(() => import('./components/pages/AvatarStudio
 const LivingAvatar = lazyWithRetry(() => import('./components/pages/LivingAvatar'));
 const CinematicStudio = lazyWithRetry(() => import('./components/cinemaStudio/CinematicStudio'));
 const StudioPage = lazyWithRetry(() => import('./components/pages/StudioPage'));
+const RealEstateStudioPage = lazyWithRetry(() => import('./features/RealEstateStudio/RealEstateStudioPage'));
 const YourVoice = lazyWithRetry(() => import('./components/pages/YourVoice'));
 const McpConnectionPage = lazyWithRetry(() => import('./components/pages/McpConnectionPage'));
 const RemixStudio = lazyWithRetry(() => import('./components/pages/RemixStudio'));
@@ -178,6 +179,7 @@ const FULL_HEIGHT_TABS = new Set([
   'pricing',
   'brand-voice',
   'cinematic-studio',
+  'real-estate-studio',
   'studio',
   'yourvoice',
   'mcp-connection',
@@ -228,6 +230,7 @@ const PATH_TO_TAB_ALIASES = {
   '/character-sheet': 'avatar',
   '/cinematic-studio': 'cinematic-studio',
   '/cinema-studio': 'cinematic-studio',
+  '/real-estate-studio': 'real-estate-studio',
   '/studio': 'studio',
   '/studio-generator': 'studio',
   '/remix': 'remix',
@@ -297,6 +300,7 @@ function App() {
         'avatar',
         'living-avatar',
         'cinematic-studio',
+        'real-estate-studio',
         'studio',
         'marketing',
         'ads-studio',
@@ -697,6 +701,8 @@ function App() {
         return <BrandVoicePage />;
       case 'cinematic-studio':
         return <CinematicStudio />;
+      case 'real-estate-studio':
+        return <RealEstateStudioPage />;
       case 'studio':
         return null;
       case 'yourvoice':

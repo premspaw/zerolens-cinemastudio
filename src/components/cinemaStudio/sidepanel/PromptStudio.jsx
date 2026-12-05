@@ -1,5 +1,5 @@
 import React, { useMemo, useRef } from 'react';
-import { Sparkles, Loader2, Wand2, Video, Music, Check } from 'lucide-react';
+import { Clapperboard, PenLine, Loader2, Video, Music, Check } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 
@@ -89,7 +89,7 @@ export function PromptStudio({
     <div className="p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] flex-1 flex flex-col gap-2 min-h-[170px]">
       <div className="flex items-center justify-between gap-2 shrink-0">
         <label className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
-          <Sparkles className="size-3.5 text-[#c8f135]" />
+          <Clapperboard className="size-3.5 text-[#c8f135]" />
           <span>Scene Prompt</span>
         </label>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -116,7 +116,7 @@ export function PromptStudio({
               </>
             ) : (
               <>
-                <Sparkles className="size-2.5 text-[#c8f135]" />
+                <PenLine className="size-2.5 text-[#c8f135]" />
                 <span>Write with AI</span>
               </>
             )}

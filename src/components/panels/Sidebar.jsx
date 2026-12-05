@@ -17,6 +17,7 @@ import {
     Icon3DAdmin,
     Icon3DShorts,
     Icon3DSettings,
+    Icon3DRealEstate,
 } from './Sidebar3DIcons'
 
 import BrandLogo from '../common/BrandLogo'
@@ -201,6 +202,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
         { id: 'avatar', label: 'Avatar Character', icon: Icon3DAvatar, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.28)]' },
         { id: 'living-avatar', label: 'Living Avatar', icon: Icon3DLivingAvatar, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.28)]' },
         { id: 'studio', label: 'Cinema Studio', icon: Icon3DStudio, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.28)]' },
+        { id: 'real-estate-studio', label: 'Real Estate Studio', icon: Icon3DRealEstate, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.28)]' },
         { id: 'marketing', label: 'Marketing', icon: Icon3DMarketing, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.28)]' },
         { id: 'templates', label: '9:16 Templates', icon: Icon3DTemplates, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.3)]' },
         { id: 'remix', label: 'Remix', icon: Icon3DRemix, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.28)]' },
@@ -238,6 +240,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                 'ugc',
                 'avatar',
                 'studio',
+                'real-estate-studio',
                 'marketing',
                 'templates',
                 'remix',

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import {
-  Clapperboard, Sparkles, FolderOpen, ChevronDown, Sliders, Trash2
+  ListVideo, Sparkles, FolderOpen, ChevronDown, Sliders, Trash2
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import BrandLogo from '../../common/BrandLogo';
 
 export function CinematicHeader({
   userCredits = 0,
@@ -13,16 +14,16 @@ export function CinematicHeader({
   onClearGallery,
   onOpenProjectVault,
   onOpenNewProjectModal,
-  onToggleSidePanel
+  onToggleSidePanel,
+  onOpenJobs,
+  activeCinemaJobs = 0,
 }) {
   const [showProjectDropdown, setShowProjectDropdown] = useState(false);
 
   return (
     <div className="flex items-center gap-3 px-4 py-1 border-b border-white/5 bg-black/50 backdrop-blur-xl flex-shrink-0 z-30">
       <div className="flex items-center gap-1.5 flex-shrink-0">
-        <div className="w-5 h-5 bg-fuchsia-500/10 border border-fuchsia-500/25 rounded-lg flex items-center justify-center">
-          <Clapperboard size={11} className="text-fuchsia-400" />
-        </div>
+        <BrandLogo size={21} className="shrink-0" />
         <div>
           <p className="text-[8px] font-black uppercase tracking-[0.18em] leading-none">Cinema Studio</p>
         </div>
@@ -127,10 +128,16 @@ export function CinematicHeader({
 
       {/* Gallery count + clear */}
       <div className="ml-auto flex items-center gap-2">
-        {/* Mobile Studio SidePanel Trigger */}
+        {onOpenJobs && (
+          <button type="button" onClick={onOpenJobs} className="flex items-center gap-1 rounded-xl border border-white/15 px-2 py-1.5 text-[9px] font-bold text-neutral-200 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-lime-400">
+            <ListVideo className="size-3" aria-hidden="true" /> Jobs
+            {activeCinemaJobs > 0 && <span className="text-[#c8f135] tabular-nums">{activeCinemaJobs}</span>}
+          </button>
+        )}
+        {/* Studio SidePanel Trigger */}
         <button
           onClick={onToggleSidePanel}
-          className="sm:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-600/20 border border-violet-500/40 text-violet-300 text-[8.5px] font-black uppercase tracking-wider active:scale-95 transition-all"
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-600/20 border border-violet-500/40 text-violet-300 text-[8.5px] font-black uppercase tracking-wider active:scale-95 transition-all"
         >
           <Sliders size={11} className="text-violet-400" />
           <span>Studio</span>

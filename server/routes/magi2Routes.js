@@ -301,6 +301,7 @@ export default function createMagi2Router(deps = {}) {
         userId,
         projectId,
         payload,
+        aspectRatio: resolvedAspect,
         creditCost: deductedCost,
         teinApiKey: String(teinApiKey).trim(),
       });
@@ -314,7 +315,7 @@ export default function createMagi2Router(deps = {}) {
         queuePosition: queued.queuePosition,
         queueMode: queued.queueMode,
         engine: 'magi-2',
-        provider: 'tein',
+        provider: queued.provider,
         mode: resolvedMode,
         resolution: resolvedResolution,
         creditCost: deductedCost,
@@ -351,6 +352,7 @@ export default function createMagi2Router(deps = {}) {
         savedOnServer: Boolean(job.savedOnServer),
         error: job.error || null,
         engine: 'Magic 2',
+        provider: job.provider,
       });
     } catch (err) {
       return res.status(500).json({ error: err?.message || 'Failed to check Magic 2 status.' });

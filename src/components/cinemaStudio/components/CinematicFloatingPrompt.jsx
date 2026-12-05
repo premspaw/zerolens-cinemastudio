@@ -1,4 +1,6 @@
 import React from 'react';
+import { ImagePlus } from 'lucide-react';
+import { isCinemaVideoEngine } from '../../../config/cinemaVideoEngines';
 import { cn } from '../../../lib/utils';
 import { FastPromptInput } from './FastPromptInput';
 import PromptModeSwitcher from './floating/PromptModeSwitcher';
@@ -65,6 +67,7 @@ export function CinematicFloatingPrompt({
   onOpenProjectVault,
   onOpenAnglesModal,
   onOpenPayloadModal,
+  onOpenCinemaStudio,
   requiredCredits = 10,
   userCredits = 0,
   userProfile,
@@ -74,6 +77,7 @@ export function CinematicFloatingPrompt({
   activePromptText = '',
   activeFirstFramePreview = ''
 }) {
+  const cinemaPrompt = activeTab === 'video' && isCinemaVideoEngine(activeEngine);
   return (
     <div
       className={cn(
@@ -93,7 +97,7 @@ export function CinematicFloatingPrompt({
           {/* Main Floating Input Bar */}
           <div className="relative rounded-xl sm:rounded-2xl border border-white/10 bg-black shadow-[0_25px_70px_rgba(0,0,0,0.95)] flex flex-col p-2 sm:p-3 gap-1.5 sm:gap-2 flex-1 min-w-0 hover:border-white/20 transition-all duration-300">
             {/* Top Attached Control Bar */}
-            <PromptTopBarControls
+            {!cinemaPrompt && <PromptTopBarControls
               activeTab={activeTab}
               activeEngine={activeEngine}
               camera={camera}
@@ -115,26 +119,26 @@ export function CinematicFloatingPrompt({
               isConsumerCam={isConsumerCam}
               isOmni={isOmni}
               firstFramePreview={firstFramePreview}
-            />
+            />}
 
             {/* Mention popover */}
-            <PromptMentionPopover
+            {!cinemaPrompt && <PromptMentionPopover
               mentionSearch={mentionSearch}
               mentionField={mentionField}
               setMentionSearch={setMentionSearch}
               allRefItems={allRefItems}
               selectMention={selectMention}
               onOpenRefBoard={onOpenRefBoard}
-            />
+            />}
 
             {/* Tagged Reference & Keyframe Pills */}
-            <PromptTaggedPills
+            {!cinemaPrompt && <PromptTaggedPills
               firstFramePreview={firstFramePreview}
               lastFramePreview={lastFramePreview}
               taggedItems={taggedItems}
               handleClearRef={handleClearRef}
               handleRemoveTag={handleRemoveTag}
-            />
+            />}
 
             {/* Input Row: Textarea + Upload Slots */}
             <div className="flex items-start gap-3 w-full">
@@ -152,7 +156,11 @@ export function CinematicFloatingPrompt({
               <div className="w-px self-stretch bg-white/10 shrink-0" />
 
               {/* Upload Slots */}
-              <PromptUploadSlots
+              {cinemaPrompt ? (
+                <button type="button" onClick={onOpenCinemaStudio} className="flex shrink-0 items-center gap-1.5 self-center rounded-lg border border-white/10 px-2 py-2 text-xs text-neutral-300 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-lime-400">
+                  <ImagePlus className="size-3.5" /> References
+                </button>
+              ) : <PromptUploadSlots
                 activeTab={activeTab}
                 isOmni={isOmni}
                 omniTask={omniTask}
@@ -163,7 +171,7 @@ export function CinematicFloatingPrompt({
                 fileInputRef={fileInputRef}
                 isUploading={isUploading}
                 uploadTarget={uploadTarget}
-              />
+              />}
             </div>
 
             {/* Bottom Row: Engine, Format, and Generate Button */}
@@ -182,7 +190,7 @@ export function CinematicFloatingPrompt({
               onOpenPayloadModal={onOpenPayloadModal}
               activePromptText={activePromptText}
               firstFramePreview={firstFramePreview}
-              hasRefBoardMedia={hasRefBoardMedia}
+              hasRefBoardMedia={!cinemaPrompt && hasRefBoardMedia}
               handleGenerate={handleGenerate}
               textareaRef={textareaRef}
               isBusy={isBusy}

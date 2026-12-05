@@ -1,0 +1,131 @@
+import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { isVivixVideoModel, VIVIX_MAX_MOTION_BYTES } from '../../../config/vivixVideo';
+import { buildCinemaVideoRequest, cinemaVideoEngineLabel, isCinemaVideoEngine } from '../../../config/cinemaVideoEngines';
+import { useAppStore } from '../../../store';
+import { resolveBlobToBase64 } from '../SeedanceEngine';
+
+const MIME_TYPES = {
+  'image/jpeg': ['image/jpeg', 'jpg'], 'image/png': ['image/png', 'png'], 'image/webp': ['image/webp', 'webp'],
+  'video/mp4': ['video/mp4', 'mp4'], 'video/quicktime': ['video/quicktime', 'mov'], 'video/webm': ['video/webm', 'webm'],
+  'audio/mpeg': ['audio/mpeg', 'mp3'], 'audio/mp3': ['audio/mpeg', 'mp3'],
+  'audio/wav': ['audio/wav', 'wav'], 'audio/x-wav': ['audio/wav', 'wav'], 'audio/wave': ['audio/wav', 'wav'],
+  'audio/mp4': ['audio/mp4', 'm4a'], 'audio/x-m4a': ['audio/mp4', 'm4a'],
+  'audio/ogg': ['audio/ogg', 'ogg'], 'audio/webm': ['audio/webm', 'webm'],
+};
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+async function postJson(path, body) {
+  const response = await fetch(getApiUrl(path), { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'The Cinema Studio request failed.');
+  return data;
+}
+
+async function stageVivixReferences(sources = [], kind) {
+  const saved = [];
+  for (const source of sources) {
+    const reference = await resolveBlobToBase64(source);
+    if (!reference) throw new Error(`A ${kind} reference could not be read.`);
+    if (/^https:\/\//i.test(reference)) {
+      saved.push(reference);
+      continue;
+    }
+
+    let dataUrl = reference;
+    if (!dataUrl.startsWith('data:')) {
+      const response = await fetch(resolveUrl(reference));
+      if (!response.ok) throw new Error(`The saved ${kind} reference could not be opened.`);
+      const objectUrl = URL.createObjectURL(await response.blob());
+      try {
+        dataUrl = await resolveBlobToBase64(objectUrl);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
+    const match = typeof dataUrl === 'string' && dataUrl.match(/^data:([^;]+);base64,(.+)$/i);
+    const format = match && MIME_TYPES[match[1].toLowerCase()];
+    if (!format || !format[0].startsWith(`${kind}/`)) throw new Error(`This ${kind} reference format is unsupported by Vivix.`);
+    const limit = kind === 'video' ? VIVIX_MAX_MOTION_BYTES : 10 * 1024 * 1024;
+    if (match[2].length > Math.ceil(limit / 3) * 4) throw new Error(`Each Vivix ${kind} reference must be ${limit / 1024 / 1024} MB or smaller.`);
+
+    const uploaded = await postJson('/api/upload-asset', {
+      imageData: `data:${format[0]};base64,${match[2]}`, type: kind, folder: 'reference',
+      filename: `cinema-vivix-${crypto.randomUUID()}.${format[1]}`,
+    });
+    if (!/^https:\/\//i.test(uploaded.url || '')) throw new Error('Vivix references need a saved HTTPS URL.');
+    saved.push(uploaded.url);
+  }
+  return saved;
+}
+
+export async function generateCinemaEngine(ctx, engine, prompt, options) {
+  if (!isCinemaVideoEngine(engine)) return;
+  const vivix = isVivixVideoModel(engine);
+  const label = cinemaVideoEngineLabel(engine);
+  const projectId = !ctx.activeProjectId || ctx.activeProjectId === 'all' ? 'default' : ctx.activeProjectId;
+  const id = crypto.randomUUID();
+  const { resolution, duration, aspectRatio, generateAudio, image_urls, video_urls, audio_urls, seed, inputVideoDuration } = options;
+  const hasReferences = [image_urls, video_urls, audio_urls].some((sources) => sources?.length);
+  if (!prompt && !hasReferences) {
+    useAppStore.getState().showToast?.('Enter a scene prompt or attach a reference.', 'error');
+    return;
+  }
+  if (Number.isFinite(options.creditCost) && ctx.userCredits < options.creditCost) {
+    useAppStore.getState().showToast?.(`This shot requires ${options.creditCost} Shorts.`, 'error');
+    return;
+  }
+  const activePrompt = prompt || 'Animate the supplied references as one coherent cinematic shot.';
+  const item = {
+    id, type: 'video', loading: true, status: 'generating', prompt: activePrompt, engine: label, engineId: engine,
+    provider: vivix ? 'vivix' : 'tein', mode: hasReferences ? 'multi_reference' : 'text_to_video',
+    aspect: aspectRatio, resolution, duration, ts: Date.now(), projectId,
+  };
+
+  ctx.isSubmittingRef.current = true;
+  ctx.setIsSubmitting(true);
+  ctx.setStatus('generating');
+  ctx.setErrorMsg('');
+  ctx.setPollMsg(`Preparing ${label} shot`);
+  ctx.recordCinemaJob(item);
+  ctx.galleryContainerRef.current?.scrollTo({ top: 0 });
+
+  try {
+    const settings = { sceneId: id, duration, resolution, aspectRatio, generateAudio, seed, projectId, inputVideoDuration };
+    if (hasReferences) {
+      if (vivix) {
+        settings.images = await stageVivixReferences(image_urls, 'image');
+        settings.videos = await stageVivixReferences(video_urls, 'video');
+        settings.audios = await stageVivixReferences(audio_urls, 'audio');
+      } else {
+        const resolve = async (items = []) => {
+          const media = await Promise.all(items.map(resolveBlobToBase64));
+          if (media.some((source) => !source)) throw new Error('A Magic reference could not be read.');
+          return media;
+        };
+        [settings.images, settings.videos, settings.audios] = await Promise.all([resolve(image_urls), resolve(video_urls), resolve(audio_urls)]);
+      }
+    }
+    const { path, body } = buildCinemaVideoRequest(engine, activePrompt, settings);
+    const result = await postJson(path, body);
+    const jobId = result.jobId || result.taskId || result.requestId;
+    const url = result.videoUrl || result.url;
+    if (!jobId && !url) throw new Error(result.error || `${label} did not return a job ID.`);
+    ctx.recordCinemaJob({
+      ...item, jobId, url, provider: result.provider || item.provider,
+      status: result.status === 'queued' ? 'queued' : 'processing',
+    });
+    ctx.setStatus('idle');
+    return jobId || url;
+  } catch (error) {
+    ctx.setStatus('error');
+    const message = error.message || `${label} could not complete the video.`;
+    ctx.recordCinemaJob({ ...item, loading: false, status: 'failed', error: message });
+    ctx.setErrorMsg(message);
+    useAppStore.getState().showToast?.(message, 'error');
+  } finally {
+    ctx.isSubmittingRef.current = false;
+    ctx.setIsSubmitting(false);
+    ctx.setPollMsg('');
+    void ctx.refreshShorts();
+  }
+}

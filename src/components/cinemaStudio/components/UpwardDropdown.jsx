@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronUp } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 
-export function UpwardDropdown({ children, icon, label, badge, accentColor = 'fuchsia' }) {
+export function UpwardDropdown({ children, icon, label, badge, ariaLabel, accentColor = 'fuchsia' }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ bottom: 0, left: 0 });
   const triggerRef = useRef(null);
@@ -60,6 +60,9 @@ export function UpwardDropdown({ children, icon, label, badge, accentColor = 'fu
       {/* Trigger pill */}
       <motion.button
         ref={triggerRef}
+        type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
         whileHover={{ scale: 1.1 }}
         whileTap={{ scale: 0.95 }}
         transition={{ type: 'spring', stiffness: 500, damping: 22 }}

@@ -84,6 +84,7 @@ export class Magi2JobQueue {
         jobId: record.jobId,
         userId: record.userId,
         projectId: record.projectId,
+        aspectRatio: record.aspectRatio,
         status: record.status,
         provider: record.provider || 'tein',
         topviewFallbackAttempted: Boolean(record.topviewFallbackAttempted),
@@ -177,6 +178,7 @@ export class Magi2JobQueue {
     userId,
     projectId = 'default',
     payload,
+    aspectRatio = payload?.aspect_ratio || '16:9',
     creditCost = 0,
     teinApiKey = '',
   }) {
@@ -247,7 +249,7 @@ export class Magi2JobQueue {
 
     if ((!apiKey || teinSubmitErr) && hasTopviewFallback) {
       console.log(`[MAGIC2] Routing ${jobId} to Topview MAGI-2 fallback...`);
-      const tvRes = await submitTopviewMagi2Prediction(payload, { idempotencyKey: jobId });
+      const tvRes = await submitTopviewMagi2Prediction({ ...payload, aspect_ratio: aspectRatio }, { idempotencyKey: jobId });
       provider = 'topview';
       topviewFallbackAttempted = true;
       requestId = tvRes.taskId || null;
@@ -263,6 +265,7 @@ export class Magi2JobQueue {
       userId,
       projectId,
       payload,
+      aspectRatio,
       creditCost,
       provider,
       topviewFallbackAttempted,
@@ -418,7 +421,7 @@ export class Magi2JobQueue {
                 record.topviewFallbackAttempted = true;
                 try {
                   console.warn(`[MAGIC2] Tein job ${record.requestId} failed (${failText}); falling back to Topview MAGI-2...`);
-                  const tvRes = await submitTopviewMagi2Prediction(record.payload, {
+                  const tvRes = await submitTopviewMagi2Prediction({ ...record.payload, aspect_ratio: record.aspectRatio || record.payload?.aspect_ratio }, {
                     idempotencyKey: `${record.jobId}-tv`,
                   });
                   record.provider = 'topview';
@@ -481,7 +484,7 @@ export class Magi2JobQueue {
           const storedUrl = await this._deps.uploadVideoToSupabase(
             buf,
             record.userId || 'anon',
-            record.payload?.aspect_ratio || '16:9',
+            record.aspectRatio || record.payload?.aspect_ratio || '16:9',
             'cinema',
             record.payload?.prompt || 'Magic 2 Video',
             'Magic 2',

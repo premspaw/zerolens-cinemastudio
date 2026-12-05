@@ -19,6 +19,8 @@ import {
   MOTION_TRANSFER_ENGINES,
   getMotionTransferModelMap,
   getMotionTransferMaxDuration,
+  getMotionTransferMinDuration,
+  getMotionTransferOutputDuration,
   estimateMotionTransferShorts,
 } from '../config/motionTransferModels.js';
 import { createMotionTransferWorker, probeVideoFile } from '../services/motionTransferWorker.js';
@@ -184,6 +186,7 @@ export default function createMotionTransferRouter(deps = {}) {
       engines: Object.values(MOTION_TRANSFER_ENGINES).filter((e) => !e.retired).map((e) => ({
         id: e.id,
         label: e.label,
+        minDurationSec: getMotionTransferMinDuration(e.id),
         maxDurationSec: e.maxDurationSec,
         maxReferenceImages: e.maxReferenceImages,
         supportedResolutions: e.supportedResolutions,
@@ -199,6 +202,7 @@ export default function createMotionTransferRouter(deps = {}) {
         renderPro: models.renderPro,
         renderOmni: models.renderOmni,
         renderMagi2: models.renderMagi2,
+        renderFilm: models.renderFilm,
         depthEnabled: Boolean(models.depthWorkerUrl),
       },
     });
@@ -294,6 +298,11 @@ export default function createMotionTransferRouter(deps = {}) {
       cleanupUploadedDiskFiles(req.files);
       return res.status(400).json({ ok: false, error: 'Seedance Fast is no longer available in Remix. Choose another model.' });
     }
+    const isFilm = engine === 'vivix_film';
+    if (isFilm && !process.env.VIVIX_API_KEY?.trim()) {
+      cleanupUploadedDiskFiles(req.files);
+      return res.status(503).json({ ok: false, error: 'Film is unavailable because Vivix is not configured.' });
+    }
     const aspectRatio = String(req.body.aspect_ratio || 'auto').trim();
     const resolution = engineSpec.supportedResolutions.includes(req.body.resolution)
       ? req.body.resolution
@@ -377,26 +386,23 @@ export default function createMotionTransferRouter(deps = {}) {
         });
       }
 
-      const requestedDuration = Math.round(Number(req.body.duration) || meta.duration);
+      const minDuration = getMotionTransferMinDuration(engine);
       const maxDuration = getMotionTransferMaxDuration(engine);
-      const outputDuration = Math.max(
-        MOTION_TRANSFER_LIMITS.MIN_DURATION_SEC,
-        Math.min(maxDuration, requestedDuration)
-      );
+      const outputDuration = getMotionTransferOutputDuration(engine, Number(req.body.duration) || meta.duration);
 
-      if (maxDuration < MOTION_TRANSFER_LIMITS.MAX_DURATION_SEC && meta.duration > maxDuration) {
+      if (meta.duration < minDuration || meta.duration > maxDuration) {
         cleanupUploadedDiskFiles(req.files);
         worker.clearLocalJobFiles(jobId);
         return res.status(400).json({
           ok: false,
-          error: `This model and resolution support source clips up to ${maxDuration}s. Trim the clip or switch to Seedance 2.5.`,
+          error: `This model supports source clips from ${minDuration} to ${maxDuration} seconds.`,
         });
       }
 
       // Detect shot cuts BEFORE billing so multi-shot 4s provider minimums are metered accurately
       const detectedShots = await detectVideoShots(sourcePath, meta.duration);
       const billableDurationSec =
-        detectedShots.length > 1
+        !isFilm && detectedShots.length > 1
           ? detectedShots.reduce((sum, s) => sum + Math.max(4, Math.ceil(s.duration)), 0)
           : outputDuration;
 
@@ -404,6 +410,7 @@ export default function createMotionTransferRouter(deps = {}) {
         engine,
         durationSec: billableDurationSec,
         resolution,
+        motionSeconds: meta.duration,
       });
 
       if (typeof consumeCredits === 'function') {
@@ -507,12 +514,7 @@ export default function createMotionTransferRouter(deps = {}) {
           characterSheetGen: models.characterSheetGen,
           environmentPlateEd: models.environmentPlateEd,
           promptCompiler: models.promptCompiler,
-          renderModel:
-            engine === 'magi_2'
-              ? models.renderMagi2
-              : engine === 'gemini_omni'
-              ? models.renderOmni
-              : models.renderPro,
+          renderModel: engineSpec.modelSlug(),
         },
         error: '',
         created_at: new Date().toISOString(),
@@ -605,15 +607,20 @@ export default function createMotionTransferRouter(deps = {}) {
       if (spec.retired) {
         return res.status(400).json({ ok: false, error: 'Seedance Fast is no longer available in Remix. Choose another model.' });
       }
+      if (engineOverride === 'vivix_film' && !process.env.VIVIX_API_KEY?.trim()) {
+        return res.status(503).json({ ok: false, error: 'Film is unavailable because Vivix is not configured.' });
+      }
       const resolutionOverride = spec.supportedResolutions.includes(req.body.resolution)
         ? req.body.resolution
         : spec.defaultResolution;
       const editedPrompt = typeof req.body.prompt === 'string' && req.body.prompt.trim()
         ? req.body.prompt.trim()
         : job.compiled_prompt;
+      const sourceDuration = Number(job.source_meta?.duration || job.duration_sec);
+      const minDuration = getMotionTransferMinDuration(engineOverride);
       const maxDuration = getMotionTransferMaxDuration(engineOverride);
-      if (Number(job.source_meta?.duration || job.duration_sec) > maxDuration) {
-        return res.status(400).json({ ok: false, error: `This model and resolution support source clips up to ${maxDuration}s.` });
+      if (sourceDuration < minDuration || sourceDuration > maxDuration) {
+        return res.status(400).json({ ok: false, error: `This model supports source clips from ${minDuration} to ${maxDuration} seconds.` });
       }
 
       // Render-only cost (no prep fee since sheets & plates are reused)
@@ -623,6 +630,7 @@ export default function createMotionTransferRouter(deps = {}) {
           engine: engineOverride,
           durationSec: job.duration_sec,
           resolution: resolutionOverride,
+          motionSeconds: sourceDuration,
         }) - MOTION_TRANSFER_PREP_FEE
       );
 
@@ -666,6 +674,9 @@ export default function createMotionTransferRouter(deps = {}) {
       }
 
       const engineOverride = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : job.engine;
+      if (job.engine === 'vivix_film' || engineOverride === 'vivix_film') {
+        return res.status(400).json({ ok: false, error: 'Film renders the full reference clip. Use Re-Render to revise the result.' });
+      }
       const spec = MOTION_TRANSFER_ENGINES[engineOverride];
       if (spec.retired) {
         return res.status(400).json({ ok: false, error: 'Seedance Fast is no longer available in Remix. Choose another model.' });
