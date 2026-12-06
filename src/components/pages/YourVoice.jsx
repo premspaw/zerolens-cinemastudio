@@ -6,6 +6,7 @@ import YourVoiceComposer from '../yourvoice/components/YourVoiceComposer';
 import YourVoiceSettingsModal from '../yourvoice/components/YourVoiceSettingsModal';
 import YourVoiceClonePanel from '../yourvoice/components/YourVoiceClonePanel';
 import YourVoiceAudioToolsBar from '../yourvoice/components/YourVoiceAudioToolsBar';
+import YourVoiceDesktopRail from '../yourvoice/components/YourVoiceDesktopRail';
 
 export default function YourVoice() {
   const studio = useYourVoiceStudio();
@@ -32,33 +33,45 @@ export default function YourVoice() {
               'radial-gradient(55% 55% at 50% 60%, rgba(99, 102, 241, 0.1) 0%, rgba(0, 255, 135, 0.03) 45%, rgba(7, 8, 11, 0) 75%)',
           }}
         />
-        {/* Subtle acoustic wave line — only animates while audio is playing or generating */}
-        {isAudioActive && (
-          <div className="absolute inset-x-0 top-[30%] h-[160px] opacity-55">
-            <div className="zl-wave-drift absolute inset-0 w-[200%] h-full">
-              <svg viewBox="0 0 1440 240" preserveAspectRatio="none" className="w-full h-full">
-                <defs>
-                  <linearGradient id="zlVoiceWaveActive" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#00FF87" stopOpacity="0.1" />
-                    <stop offset="30%" stopColor="#D5FF40" stopOpacity="0.65" />
-                    <stop offset="65%" stopColor="#00FF87" stopOpacity="0.55" />
-                    <stop offset="100%" stopColor="#00FF87" stopOpacity="0.1" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d="M0,120 C90,175 180,65 270,120 C360,175 450,65 540,120 C630,175 720,65 810,120 C900,175 990,65 1080,120 C1170,175 1260,65 1350,120 L1440,120"
-                  fill="none"
-                  stroke="url(#zlVoiceWaveActive)"
-                  strokeWidth="2"
-                />
-              </svg>
-            </div>
+        {/* Ambient animated acoustic voice wave (always gently alive, brighter while playing/generating) */}
+        <div
+          className="absolute inset-x-0 top-[28%] h-[160px] transition-opacity duration-500"
+          style={{ opacity: isAudioActive ? 0.65 : 0.28 }}
+        >
+          <div className="zl-wave-drift absolute inset-0 w-[200%] h-full">
+            <svg viewBox="0 0 1440 240" preserveAspectRatio="none" className="w-full h-full">
+              <defs>
+                <linearGradient id="zlVoiceWaveActive" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#00FF87" stopOpacity="0.1" />
+                  <stop offset="30%" stopColor="#D5FF40" stopOpacity="0.65" />
+                  <stop offset="65%" stopColor="#00FF87" stopOpacity="0.55" />
+                  <stop offset="100%" stopColor="#00FF87" stopOpacity="0.1" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M0,120 C90,175 180,65 270,120 C360,175 450,65 540,120 C630,175 720,65 810,120 C900,175 990,65 1080,120 C1170,175 1260,65 1350,120 L1440,120"
+                fill="none"
+                stroke="url(#zlVoiceWaveActive)"
+                strokeWidth="2"
+              />
+            </svg>
           </div>
-        )}
+        </div>
       </div>
 
-      <div className="relative z-10 flex flex-col flex-1 min-h-0 w-full">
-        {/* Top Header Bar + Studio Mode Switcher */}
+      <div className="relative z-10 flex flex-col lg:flex-row flex-1 min-h-0 w-full overflow-hidden">
+        {/* Desktop Left Studio Rail (clean 3D tool switcher, zero duplicate composer controls) */}
+        <YourVoiceDesktopRail
+          studioMode={studio.studioMode}
+          setStudioMode={studio.setStudioMode}
+          shorts={studio.shorts}
+          clonedVoicesCount={studio.clonedVoices.length + (studio.mayaClonedVoices?.length || 0)}
+          elevenLabsConfigured={studio.elevenLabsConfigured}
+          setIsSettingsOpen={studio.setIsSettingsOpen}
+        />
+
+        <div className="flex flex-col flex-1 min-w-0 min-h-0">
+        {/* Mobile & Tablet Top Mode Bar (hidden on lg+ desktop where Left Studio Rail takes over) */}
         <YourVoiceHeader
           setIsSettingsOpen={studio.setIsSettingsOpen}
           activeVoiceDisplayName={studio.activeVoiceDisplayName}
@@ -74,13 +87,18 @@ export default function YourVoice() {
         {isCloneMode ? (
           <YourVoiceClonePanel
             clonedVoices={studio.clonedVoices}
+            mayaClonedVoices={studio.mayaClonedVoices}
+            mayaConfigured={studio.mayaConfigured}
             cloning={studio.cloning}
             elevenLabsConfigured={studio.elevenLabsConfigured}
             handleCloneVoice={studio.handleCloneVoice}
+            handleCloneMayaVoice={studio.handleCloneMayaVoice}
             handleDeleteClone={studio.handleDeleteClone}
             selectClonedVoiceForTts={studio.selectClonedVoiceForTts}
             refreshElevenLabsVoices={studio.refreshElevenLabsVoices}
+            refreshMayaVoices={studio.refreshMayaVoices}
             loadingElevenVoices={studio.loadingElevenVoices}
+            copyToClipboard={studio.copyToClipboard}
           />
         ) : (
           <YourVoiceFeed
@@ -241,6 +259,7 @@ export default function YourVoice() {
           setSelectedLanguage={studio.setSelectedLanguage}
           activeVoiceDisplayName={studio.activeVoiceDisplayName}
         />
+        </div>
       </div>
     </div>
   );

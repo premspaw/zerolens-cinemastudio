@@ -919,7 +919,7 @@ Return ONLY valid JSON.`
     router.post('/compile-ad', async (req, res) => {
         try {
             const user=await requireAuth(req);
-            const { script, sceneVideos, bgMusicPath, bgMusicUrl, voiceTrackUrl, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p', hardCuts, closingLogoUrl } = req.body;
+            const { script, sceneVideos, bgMusicPath, bgMusicUrl, voiceTrackUrl, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p', hardCuts, closingLogoUrl, propertyVisualization } = req.body;
             const validAspectRatio = ['16:9', '1:1'].includes(aspectRatio) ? aspectRatio : '9:16';
             const rawExportRes = String(resolution || '720p').toLowerCase().trim();
             const validResolution = ['720p', '1080p', '1440p'].includes(rawExportRes)
@@ -945,6 +945,9 @@ Return ONLY valid JSON.`
             }
             if (closingLogoUrl !== undefined && (!nativeAudio || typeof closingLogoUrl !== 'string' || closingLogoUrl.length > 2048 || !/^https:\/\//i.test(closingLogoUrl))) {
                 return res.status(400).json({ error: 'A closing logo requires a saved PNG and native audio.' });
+            }
+            if (propertyVisualization !== undefined && (propertyVisualization !== true || nativeAudio !== true || !String(nodeId || '').startsWith('realestate_'))) {
+                return res.status(400).json({ error: 'The property visualization label is available for Real Estate Studio films.' });
             }
             if (voiceoverAudio !== undefined && (typeof voiceoverAudio !== 'string' || voiceoverAudio.length > 28_000_000 || !/^data:audio\/[a-z0-9.+-]+;base64,/i.test(voiceoverAudio))) {
                 return res.status(400).json({ error: 'Narration audio must be a valid audio file smaller than 20 MB.' });
@@ -980,6 +983,7 @@ Return ONLY valid JSON.`
                         voiceTrackUrl: typeof voiceTrackUrl === 'string' ? voiceTrackUrl.trim() : '',
                         hardCuts: hardCuts === true,
                         closingLogoUrl,
+                        propertyVisualization: propertyVisualization === true,
                     }
                 ),
                 {
@@ -2761,10 +2765,15 @@ Return ONLY valid JSON.`
     // ── Generic Text Generation (server-side, uses SDK/Service Account) ──
     router.post('/generate-text', utilityAuth, async (req, res) => {
         try {
-            const { prompt, model, responseSchema, userId, parts, systemInstruction } = req.body;
+            const { prompt, model, fallbackModel, responseSchema, userId, parts, systemInstruction } = req.body;
             if (!prompt && !parts) return res.status(400).json({ error: 'prompt or parts is required' });
             if (systemInstruction !== undefined && (typeof systemInstruction !== 'string' || systemInstruction.length > 6000)) {
                 return res.status(400).json({ error: 'System instruction must be a string of at most 6000 characters.' });
+            }
+            const hasExplicitFallback = fallbackModel !== undefined;
+            const isGemini4Model = (value) => typeof value === 'string' && /^gemini-4-(?:carbon|hydrogen|neon)$/.test(value);
+            if (hasExplicitFallback && ![model, fallbackModel].every(isGemini4Model)) {
+                return res.status(400).json({ error: 'Select supported Gemini 4 models for the primary and fallback.' });
             }
 
             const selectedModel = model || 'gemini-4-hydrogen';
@@ -2781,7 +2790,7 @@ Return ONLY valid JSON.`
             }
 
             const hasMediaParts = Array.isArray(parts) && parts.some((p) => Boolean(p?.inlineData));
-            const gemini4Models = Array.from(new Set([
+            const gemini4Models = Array.from(new Set(hasExplicitFallback ? [model, fallbackModel] : [
                 ...(model && /^gemini-4-(?:carbon|hydrogen|neon)$/i.test(model) ? [model] : []),
                 ...(hasMediaParts
                     ? ['gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon']
@@ -2810,8 +2819,9 @@ Return ONLY valid JSON.`
                                     : [{ role: 'user', parts: [{ text: prompt }] }],
                                 ...(Object.keys(reqConfig).length > 0 ? { config: reqConfig } : {}),
                             });
-                            text = extractGeminiText(result);
-                            if (text && text.trim()) {
+                            const candidateText = extractGeminiText(result);
+                            if (candidateText?.trim()) {
+                                text = candidateText;
                                 console.log(`[UGC-TEXT] ✅ AI Studio succeeded with model=${candidateModel}`);
                                 break;
                             }
@@ -2843,8 +2853,9 @@ Return ONLY valid JSON.`
                                 : [{ role: 'user', parts: [{ text: prompt }] }],
                             ...(Object.keys(reqConfig).length > 0 ? { config: reqConfig } : {}),
                         });
-                        text = extractGeminiText(result);
-                        if (text && text.trim()) {
+                        const candidateText = extractGeminiText(result);
+                        if (candidateText?.trim()) {
+                            text = candidateText;
                             console.log(`[UGC-TEXT] ✅ Succeeded with Vertex model=${candidateModel} (${targetLocation})`);
                             break;
                         }
@@ -2855,10 +2866,8 @@ Return ONLY valid JSON.`
                 }
             }
 
-            const candidateModels = studioModels;
-
-            if (!text && studioApiKey) {
-                for (const candidateModel of candidateModels) {
+            if (!text && studioApiKey && !hasExplicitFallback) {
+                for (const candidateModel of gemini4Models) {
                     try {
                         const genAI = new GoogleGenerativeAI(studioApiKey);
                         const modelInstance = genAI.getGenerativeModel({ model: candidateModel, ...(systemInstruction ? { systemInstruction } : {}) });
@@ -2876,7 +2885,7 @@ Return ONLY valid JSON.`
             }
 
             // Fallback: OpenAI if Google fails
-            if (!text && (process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY)) {
+            if (!text && !hasExplicitFallback && (process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY)) {
                 try {
                     console.log('[UGC-TEXT] Google models failed. Falling back to OpenAI (gpt-4o-mini)...');
                     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY });

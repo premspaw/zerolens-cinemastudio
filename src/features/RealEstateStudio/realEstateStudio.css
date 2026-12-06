@@ -2,49 +2,6 @@
   color-scheme: dark;
 }
 
-.real-estate-select {
-  display: block;
-  width: 100%;
-  min-height: 40px;
-  appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0.65rem;
-  background-color: rgba(255, 255, 255, 0.035);
-  color: rgba(255, 255, 255, 0.85);
-  padding: 0.55rem 2rem 0.55rem 0.75rem;
-  font-size: 0.72rem;
-  line-height: 1rem;
-  outline: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' viewBox='0 0 24 24'%3E%3Cpath stroke='%23a1a1aa' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 0.7rem center;
-}
-
-.real-estate-select:focus-visible {
-  border-color: rgba(213, 255, 64, 0.6);
-  box-shadow: 0 0 0 2px rgba(213, 255, 64, 0.22);
-}
-
-.real-estate-select option {
-  background: #101217;
-  color: #f4f4f5;
-}
-
-.real-estate-output-select {
-  min-height: 44px;
-  border-radius: 0.5rem;
-  background-color: rgba(0, 0, 0, 0.2);
-  background-position: right 0.5rem center;
-  padding-inline: 0.5rem 1.25rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.real-estate-select:disabled {
-  opacity: 0.65;
-}
-
 .real-estate-action {
   padding-bottom: 0.625rem;
 }

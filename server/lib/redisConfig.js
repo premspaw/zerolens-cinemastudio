@@ -18,13 +18,15 @@ export function resolveRedisUrl({ allowLocalDefault = false } = {}) {
   return allowLocalDefault ? 'redis://127.0.0.1:6379' : null;
 }
 
+let quotaWarningLogged = false;
+
 /**
- * Performs a fast TCP reachability check before initializing ioredis / BullMQ,
- * preventing unhandled connection loops when Redis is not running locally.
+ * Performs a fast TCP + PING health check before initializing ioredis / BullMQ,
+ * preventing unhandled connection or Upstash quota-exceeded retry loops.
  */
-export function isRedisReachable(redisUrl, timeoutMs = 3000) {
-  return new Promise((resolve) => {
-    if (!redisUrl) return resolve(false);
+export async function isRedisReachable(redisUrl, timeoutMs = 3000) {
+  if (!redisUrl) return false;
+  const tcpOk = await new Promise((resolve) => {
     try {
       const parsed = new URL(redisUrl);
       const host = parsed.hostname || '127.0.0.1';
@@ -47,6 +49,37 @@ export function isRedisReachable(redisUrl, timeoutMs = 3000) {
       resolve(false);
     }
   });
+  if (!tcpOk) return false;
+
+  // Verify Redis actually accepts commands (catches Upstash "ERR max requests limit exceeded" & auth errors)
+  let probe;
+  try {
+    const { default: Redis } = await import('ioredis');
+    const isTls = /^rediss:\/\//i.test(redisUrl);
+    probe = new Redis(redisUrl, {
+      maxRetriesPerRequest: 0,
+      enableReadyCheck: false,
+      enableOfflineQueue: false,
+      connectTimeout: timeoutMs,
+      ...(isTls ? { tls: { rejectUnauthorized: false } } : {}),
+      retryStrategy: () => null,
+    });
+    probe.on('error', () => {});
+    await Promise.race([
+      probe.set('zerolens:health:probe', '1', 'EX', 5),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('redis probe timeout')), timeoutMs)),
+    ]);
+    return true;
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (/max requests limit exceeded/i.test(msg) && !quotaWarningLogged) {
+      quotaWarningLogged = true;
+      console.warn('[REDIS] Upstash request limit reached (500k/500k) — falling back to local in-memory queues cleanly.');
+    }
+    return false;
+  } finally {
+    try { probe?.disconnect(); } catch (_) {}
+  }
 }
 
 /**
@@ -105,8 +138,8 @@ async function getSharedKvClient() {
       });
       client.on('error', (err) => {
         const msg = String(err?.message || '');
-        if (/max number of clients|WRONGPASS|NOAUTH|ENOTFOUND|ECONNREFUSED/i.test(msg)) {
-          sharedKvDisabledUntil = Date.now() + 60_000;
+        if (/max requests limit exceeded|max number of clients|WRONGPASS|NOAUTH|ENOTFOUND|ECONNREFUSED/i.test(msg)) {
+          sharedKvDisabledUntil = Date.now() + 5 * 60_000;
           sharedKvClientPromise = null;
           try { client.disconnect(); } catch (_) {}
         }

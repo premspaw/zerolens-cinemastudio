@@ -41,49 +41,12 @@ export function KeyframeTab({
   const hasAnyFrame = Boolean(startImg || endImg);
   const hasGalleryImages = gallery.some(i => i.type === 'image' || (!i.type && !i.url?.includes('.mp4')));
   const hasGalleryVideos = gallery.some(i => i.type === 'video' || i.url?.includes('.mp4'));
-  const showDrivingSection = panelTab === 'omni' || (panelTab === 'transition' && transitionSubTab === 'omni-keyframe');
+  const showDrivingSection = panelTab === 'omni';
   const isDrivingExpanded = drivingVideoOpen || Boolean(omniRefVideoPreview);
 
   return (
     <div className="flex-1 flex flex-col gap-2.5 min-h-0">
-      {/* Sub-tab switcher for Transition */}
-      {panelTab === 'transition' && (
-        <div className="p-1 bg-neutral-900/90 rounded-xl border border-white/[0.08] grid grid-cols-2 gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              setTransitionSubTab('sequence');
-              setActiveEngine?.('seedance-2.5');
-              if (resolution === '4k') setResolution?.('1080p');
-            }}
-            className={cn(
-              "py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-colors text-center cursor-pointer",
-              transitionSubTab === 'sequence'
-                ? "bg-[#c8f135]/15 text-[#c8f135] border border-[#c8f135]/40"
-                : "text-neutral-400 hover:text-neutral-100 border border-transparent"
-            )}
-          >
-            Sequence Transition
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTransitionSubTab('omni-keyframe');
-              setActiveEngine?.('gemini-omni-1.2-flash');
-            }}
-            className={cn(
-              "py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-colors text-center cursor-pointer",
-              transitionSubTab === 'omni-keyframe'
-                ? "bg-cyan-500/15 text-cyan-300 border border-cyan-400/40"
-                : "text-neutral-400 hover:text-neutral-100 border border-transparent"
-            )}
-          >
-            Omni 1.2 Keyframe
-          </button>
-        </div>
-      )}
-
-      {/* Start / End Keyframes Card — No redundant top label */}
+      {/* Start / End Keyframes Card — Unified First Frame → Last Frame (no sub-tabs) */}
       <div className="p-2 rounded-2xl bg-neutral-900/75 border border-white/[0.08]">
         <div className="grid grid-cols-2 gap-2">
           {/* Start Frame */}

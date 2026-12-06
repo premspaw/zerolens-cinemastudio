@@ -8,9 +8,9 @@ export const VIVIX_MAX_REFERENCE_SECONDS = 20;
 export const VIVIX_MAX_SEED = 2147483647;
 export const FILM_INCLUDED_IMAGES = 4;
 export const VIVIX_VIDEO_QUALITIES = [
-  { resolution: '720p', label: 'HD', creditsPerSecond: 2, filmCreditsPer15Seconds: 50 },
-  { resolution: '1080p', label: 'Full HD', creditsPerSecond: 4, filmCreditsPer15Seconds: 100 },
-  { resolution: '1440p', label: '2K', creditsPerSecond: 6, filmCreditsPer15Seconds: 150 },
+  { resolution: '720p', label: 'HD', creditsPerSecond: 2, filmCreditsPer15Seconds: 100 },
+  { resolution: '1080p', label: 'Full HD', creditsPerSecond: 4, filmCreditsPer15Seconds: 200 },
+  { resolution: '1440p', label: '2K', creditsPerSecond: 6, filmCreditsPer15Seconds: 300 },
 ];
 
 export function getVivixVideoQuality(resolution) {

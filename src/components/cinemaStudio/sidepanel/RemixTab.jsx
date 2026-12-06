@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Video, Trash2, Sparkles, Plus, ChevronDown, RefreshCw, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { useAppStore } from '../../../store';
 import { VideoRemix3DIcon, PhotoStack3DIcon } from './Studio3DIcons';
+import { buildNamedRefEntries } from '../utils/projectRefTags';
 
 const SPRING = { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 };
 
@@ -42,6 +44,8 @@ export function RemixTab({
   remixImageInputRef,
   handleClearMotionSubject,
   handleClearRemixImage,
+  insertTagAtCursor,
+  refMetaByUrl = {},
   renderPromptStudio,
   setLocalPrompt
 }) {
@@ -155,6 +159,13 @@ export function RemixTab({
           </button>
           {isRefsOpen && (
             <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => useAppStore.getState().openProjectVault('character')}
+                className="text-[10px] font-semibold text-[#d9ff52] bg-[#c8f135]/12 hover:bg-[#c8f135]/22 border border-[#c8f135]/35 px-2 py-0.5 rounded-full cursor-pointer"
+              >
+                + Box
+              </button>
               {hasGalleryImages && (
                 <button
                   type="button"
@@ -182,19 +193,28 @@ export function RemixTab({
           )}
         </div>
 
-        {isRefsOpen && (
+        {isRefsOpen && (() => {
+          const remixEntries = buildNamedRefEntries([firstRefImg, ...(seedanceImages || []).slice(0, 3)], refMetaByUrl, { preserveSlotIndex: true });
+          const firstEntry = remixEntries.find((e) => e.rawSlotIdx === 0);
+          const firstTag = firstEntry?.tag || '@image1';
+          return (
           <div className="px-3 pb-3 pt-1 border-t border-white/[0.06]">
             <div className="grid grid-cols-4 gap-1.5">
               {firstRefImg ? (
                 <div className="relative aspect-[4/5] rounded-xl overflow-hidden border border-cyan-400/50 bg-neutral-950">
-                  <img src={firstRefImg} alt="Image 1" className="w-full h-full object-cover" />
-                  <span className="absolute bottom-1 inset-x-1 py-0.5 rounded-md bg-black/80 text-[8px] font-mono font-bold text-cyan-300 text-center">
-                    @image1
-                  </span>
+                  <img src={firstRefImg} alt={firstEntry?.name || 'Image 1'} className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => insertTagAtCursor?.(firstTag)}
+                    title={firstEntry?.isNamed ? `Insert ${firstTag} (${firstEntry.roleLabel})` : `Insert ${firstTag}`}
+                    className="absolute bottom-1 inset-x-1 py-0.5 px-1 rounded-md bg-black/80 hover:bg-cyan-400 hover:text-black text-[8px] font-mono font-bold text-cyan-300 text-center truncate cursor-pointer transition-colors"
+                  >
+                    {firstTag}
+                  </button>
                   <button
                     type="button"
                     onClick={handleClearMotionSubject}
-                    aria-label="Remove @image1"
+                    aria-label={`Remove ${firstTag}`}
                     className="absolute top-1 right-1 size-4 rounded-full bg-black/80 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
                   >
                     <X size={9} />
@@ -219,13 +239,19 @@ export function RemixTab({
 
               {[0, 1, 2].map((slotIdx) => {
                 const img = seedanceImages[slotIdx];
-                const tag = `@image${slotIdx + 2}`;
+                const slotEntry = remixEntries.find((e) => e.rawSlotIdx === slotIdx + 1);
+                const tag = slotEntry?.tag || `@image${slotIdx + 2}`;
                 return img ? (
                   <div key={slotIdx} className="relative aspect-square rounded-xl overflow-hidden border border-cyan-400/45 bg-neutral-950">
-                    <img src={img} alt={`Image ${slotIdx + 2}`} className="w-full h-full object-cover" />
-                    <span className="absolute bottom-1 inset-x-1 py-0.5 rounded-md bg-black/80 text-[8px] font-mono font-bold text-cyan-300 text-center">
+                    <img src={img} alt={slotEntry?.name || `Image ${slotIdx + 2}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => insertTagAtCursor?.(tag)}
+                      title={slotEntry?.isNamed ? `Insert ${tag} (${slotEntry.roleLabel})` : `Insert ${tag}`}
+                      className="absolute bottom-1 inset-x-1 py-0.5 px-1 rounded-md bg-black/80 hover:bg-cyan-400 hover:text-black text-[8px] font-mono font-bold text-cyan-300 text-center truncate cursor-pointer transition-colors"
+                    >
                       {tag}
-                    </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleClearRemixImage(slotIdx)}
@@ -255,7 +281,8 @@ export function RemixTab({
               })}
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Single-Line Colorful Edit Presets Above Prompt */}

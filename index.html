@@ -52,8 +52,8 @@
   <link rel="dns-prefetch" href="https://cdn.zerolens.in" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <!-- Preload first hero showcase poster so LCP image starts downloading immediately with HTML -->
-  <link rel="preload" as="image" href="/media/landing/gallery-3-poster.webp" fetchpriority="high" />
+  <!-- Preload first hero showcase poster only on the root landing route so studio routes never log unused preload warnings -->
+  <script>if(location.pathname==='/'){var l=document.createElement('link');l.rel='preload';l.as='image';l.href='/media/landing/gallery-3-poster.webp';l.fetchPriority='high';document.head.appendChild(l);}</script>
   <!-- Load only the 4 landing fonts non-blocking; extra studio/caption fonts load lazily after idle -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;600;700;800&family=Outfit:wght@500;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&display=swap" media="print" onload="this.media='all'" />
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;600;700;800&family=Outfit:wght@500;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&display=swap" /></noscript>

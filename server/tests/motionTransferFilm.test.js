@@ -16,10 +16,10 @@ test('Film and the existing renderers have independent resolution, timing and bi
   assert.equal(getMotionTransferOutputDuration('vivix_film', 30), 15);
   assert.deepEqual(film.supportedResolutions.map(resolution => estimateMotionTransferShorts({
     engine: film.id, durationSec: 15, resolution,
-  })), [378, 578, 778]);
-  assert.equal(estimateMotionTransferShorts({
-    engine: film.id, durationSec: 10, motionSeconds: 12, resolution: '720p',
-  }), 302);
+  })), [120, 240, 606]);
+  assert.deepEqual([5, 10, 15].map(durationSec => estimateMotionTransferShorts({
+    engine: film.id, durationSec, resolution: '1440p',
+  })), [222, 414, 606]);
   assert.equal(estimateMotionTransferShorts({
     engine: 'seedance_pro', durationSec: 30, resolution: '1080p',
   }), 2090);

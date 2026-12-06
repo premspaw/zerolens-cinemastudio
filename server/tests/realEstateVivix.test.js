@@ -81,13 +81,13 @@ async function fixture(t, { configured = true, terminalStatus = 'succeeded', out
   return { call, charges, refunds, requests, uploads, submitted };
 }
 
-test('Film prorates the 15-second base tiers and charges beyond included image and audio blocks', () => {
-  assert.deepEqual(['720p', '1080p', '1440p'].map((resolution) => filmCredits(resolution, 15)), [50, 100, 150]);
-  assert.deepEqual([5, 10, 15].map((duration) => filmCredits('720p', duration)), [17, 34, 50]);
-  assert.equal(filmCredits('720p', 15, 4), 50);
-  assert.equal(filmCredits('720p', 15, 5), 51);
-  assert.equal(filmCredits('720p', 15, 8, 0, 5), 55);
-  assert.equal(filmCredits('720p', 15, 8, 0, 5.01), 56);
+test('MAYA prorates the 15-second base tiers and charges beyond included image and audio blocks', () => {
+  assert.deepEqual(['720p', '1080p', '1440p'].map((resolution) => filmCredits(resolution, 15)), [100, 200, 300]);
+  assert.deepEqual([5, 10, 15].map((duration) => filmCredits('720p', duration)), [34, 67, 100]);
+  assert.equal(filmCredits('720p', 15, 4), 100);
+  assert.equal(filmCredits('720p', 15, 5), 101);
+  assert.equal(filmCredits('720p', 15, 8, 0, 5), 105);
+  assert.equal(filmCredits('720p', 15, 8, 0, 5.01), 106);
 });
 
 test('Cinema completes a prompt-only Vivix Auto job from the North America CDN', async (t) => {
@@ -101,7 +101,7 @@ test('Cinema completes a prompt-only Vivix Auto job from the North America CDN',
     model: VIVIX_AUTO_MODEL_ID, seed: 0,
     jobs: [{ prompt: 'An orbital observatory', duration: 5, aspect_ratio: '4:3', resolution: '1440p', output_format: 'mp4' }],
   }]);
-  assert.equal(charges[0][1], 50);
+  assert.equal(charges[0][1], 100);
   assert.equal(charges[0][2], 'cinematic_vivix_generation');
   assert.equal((await call(`/jobs/${jobId}`, undefined, 'another-user')).status, 404);
   const completed = await (await call(`/jobs/${jobId}`)).json();
@@ -126,7 +126,7 @@ test('Cinema sends mixed references in Vivix fields and charges verified audio d
   assert.deepEqual(shot.ref_images, [{ url: opening }]);
   assert.deepEqual(shot.ref_videos, [{ url: video }]);
   assert.deepEqual(shot.ref_audios, [{ url: audio }]);
-  assert.equal(charges[0][1], 95);
+  assert.equal(charges[0][1], 128);
 });
 
 test('uploads both keyframes and submits one standard W1.2 job for the same scene', async (t) => {

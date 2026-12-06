@@ -296,7 +296,7 @@ export function Layout({ children, activeTab, setActiveTab }) {
             {/* Desktop Sidebar (lazy-loaded & mounted only on md+ viewports so mobile never downloads Sidebar/Phosphor/motion) */}
             {isDesktopViewport && (
                 <div className="hidden md:block">
-                    <Suspense fallback={<div className={isCollapsed ? 'w-[72px] shrink-0 bg-[#08090C]' : 'w-[220px] shrink-0 bg-[#08090C]'} />}>
+                    <Suspense fallback={<div className={isCollapsed ? 'w-[68px] shrink-0 bg-[#08090C]' : 'w-[208px] shrink-0 bg-[#08090C]'} />}>
                         <Sidebar
                             activeTab={activeTab}
                             setActiveTab={setActiveTab}

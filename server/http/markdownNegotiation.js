@@ -8,7 +8,7 @@ export const APP_ROUTES = new Set([
     '/image', '/images', '/ai/image', '/ai/images', '/image-studio',
     '/ugc', '/ugc-engine', '/ugc-studio',
     '/avatar', '/avatar-studio', '/avatarstudio', '/avatar-character', '/character-sheet', '/living-avatar',
-    '/cinematic-studio', '/cinema-studio',
+    '/cinematic-studio', '/cinema-studio', '/real-estate-studio',
     '/studio', '/studio-generator',
     '/marketing', '/marketing-templates', '/ads-studio', '/carousel',
     '/template', '/templates', '/design',

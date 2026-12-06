@@ -22,6 +22,7 @@ import {
   Coins,
   ArrowRight,
   ClipboardPaste,
+  Play,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import {
@@ -32,6 +33,7 @@ import {
   getMotionTransferOutputDuration,
 } from '../../../server/config/motionTransferModels';
 import MotionVideoSaveButton from '../../components/common/MotionVideoSaveButton';
+import { MotionTransferLiveStage, MotionCardGeneratingArt } from './MotionTransferLiveStage';
 import { useAppStore } from '../../store';
 import { supabase } from '../../lib/supabase';
 import { ensureSignedInOrRedirect } from '../../utils/authRedirect';
@@ -249,36 +251,36 @@ function PropItemGraphic() {
 
 const REMIX_ENGINE_OPTIONS = [
   {
+    id: 'vivix_film',
+    label: 'MAYA',
+    tag: 'Best & Fast',
+    shortDesc: 'Best & fast · Motion & video edit · 5–15s',
+    subtext: 'Default · Fast cinematic motion & edits · 720p, 1080p or 2K',
+    resolutions: MOTION_TRANSFER_ENGINES.vivix_film.supportedResolutions,
+  },
+  {
     id: 'seedance_pro',
-    label: 'Seedance 2.5',
-    tag: 'Best',
-    shortDesc: 'Best detail & identity lock',
-    subtext: 'Highest detail & identity lock · up to 30s',
+    label: 'Pro',
+    tag: 'Best Quality',
+    shortDesc: 'Best quality · Higher cost · up to 30s',
+    subtext: 'Top detail & identity lock · higher credits · up to 30s',
     resolutions: ['480p', '720p', '1080p'],
   },
   {
     id: 'magi_2',
-    label: 'MAGI-2',
+    label: 'Magic',
     tag: 'Good Quality',
-    shortDesc: 'Smooth cinematic motion',
+    shortDesc: 'Smooth cinematic motion · 1080p',
     subtext: '1080p · up to 30s',
     resolutions: ['1080p'],
   },
   {
     id: 'gemini_omni',
-    label: 'Omni Flash 1.2',
+    label: 'Flash 1.2',
     tag: 'Budget',
-    shortDesc: 'Affordable 720p edits',
+    shortDesc: 'Affordable 720p edits · up to 15s',
     subtext: '720p reference video edits · up to 15s',
     resolutions: ['720p'],
-  },
-  {
-    id: 'vivix_film',
-    label: MOTION_TRANSFER_ENGINES.vivix_film.label,
-    tag: 'Fast',
-    shortDesc: 'Automatic speed · 5–15s',
-    subtext: 'Motion from a reference video · 720p, 1080p or 1440p',
-    resolutions: MOTION_TRANSFER_ENGINES.vivix_film.supportedResolutions,
   },
 ];
 
@@ -371,9 +373,10 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   const clearRemixInitialData = useAppStore((s) => s.clearRemixInitialData);
   const hasMotionTransferAccess = canAccessStudioFeature('motion_transfer', userProfile, isAdmin);
 
-  // Studio Mode Tab (Remix-style: 'motion' | 'object') & Gallery Filter
+  // Studio Mode Tab ('motion' | 'object'), Banner Mode Dropdown, Active Accordion Section & Gallery Filter
   const [studioTab, setStudioTab] = useState(initialMode);
-  const [showObjectExtras, setShowObjectExtras] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [openSwapSection, setOpenSwapSection] = useState(() => (initialMode === 'object' ? 'object' : 'person'));
   const [historyFilter, setHistoryFilter] = useState('all');
 
   // Mobile responsive view toggle ('create' | 'stage')
@@ -393,8 +396,8 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   const [isCharacterSheet, setIsCharacterSheet] = useState(false);
   const [showSecondPerson, setShowSecondPerson] = useState(false);
 
-  // Default to Seedance 2.5 at 720p.
-  const [engine, setEngine] = useState('seedance_pro');
+  // Default to Vivix Film (Best & Fast) at 720p.
+  const [engine, setEngine] = useState('vivix_film');
   const [engineMenuOpen, setEngineMenuOpen] = useState(false);
   const [resolution, setResolution] = useState('720p');
   const [resMenuOpen, setResMenuOpen] = useState(false);
@@ -409,6 +412,7 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
 
   const finishedOutputRef = useRef(null);
   const galleryRef = useRef(null);
+  const savedAssetIdsRef = useRef(new Set());
   const videoInputRef = useRef(null);
   const charInputRef = useRef(null);
   const char2InputRef = useRef(null);
@@ -416,6 +420,7 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   const objInputRef = useRef(null);
   const engineDropdownRef = useRef(null);
   const resDropdownRef = useRef(null);
+  const modeDropdownRef = useRef(null);
   const promptTextareaRef = useRef(null);
   const promptCardRef = useRef(null);
   const promptBlurTimerRef = useRef(null);
@@ -497,6 +502,14 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   };
 
   useEffect(() => {
+    const el = promptTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextHeight = Math.min(Math.max(el.scrollHeight, 80), 280);
+    el.style.height = `${nextHeight}px`;
+  }, [creativeBrief, studioTab]);
+
+  useEffect(() => {
     if (!isPromptFocused || typeof window === 'undefined' || !window.visualViewport) return;
     const onViewportResize = () => {
       try {
@@ -522,7 +535,7 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   }, [creativeBrief]);
 
   useEffect(() => {
-    if (!engineMenuOpen && !resMenuOpen) return;
+    if (!engineMenuOpen && !resMenuOpen && !modeMenuOpen) return;
     const onDown = (e) => {
       if (engineDropdownRef.current && !engineDropdownRef.current.contains(e.target)) {
         setEngineMenuOpen(false);
@@ -530,11 +543,15 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
       if (resDropdownRef.current && !resDropdownRef.current.contains(e.target)) {
         setResMenuOpen(false);
       }
+      if (modeDropdownRef.current && !modeDropdownRef.current.contains(e.target)) {
+        setModeMenuOpen(false);
+      }
     };
     const onKey = (e) => {
       if (e.key === 'Escape') {
         setEngineMenuOpen(false);
         setResMenuOpen(false);
+        setModeMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDown);
@@ -543,7 +560,7 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [engineMenuOpen, resMenuOpen]);
+  }, [engineMenuOpen, resMenuOpen, modeMenuOpen]);
 
   useEffect(() => {
     refreshShorts?.();
@@ -599,6 +616,35 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
           if (data.job.status === 'completed') {
             showToast?.('Your video is ready in the Remix Gallery.', 'success');
             refreshShorts?.();
+            if (data.job.final_export_url && !savedAssetIdsRef.current.has(data.job.id)) {
+              savedAssetIdsRef.current.add(data.job.id);
+              const savedAsset = {
+                id: `motion_${data.job.id}`,
+                type: 'video',
+                url: data.job.final_export_url,
+                prompt: data.job.creative_brief || (data.job.mode === 'object_swap' ? 'Object Swap Video' : 'Motion Control Video'),
+                name: data.job.mode === 'object_swap' ? 'Object Swap Video' : 'Motion Control Video',
+                engine: MOTION_TRANSFER_ENGINES[data.job.engine]?.label || 'MAYA',
+                timestamp: Date.now(),
+                createdAt: Date.now(),
+                status: 'completed',
+                folder: 'motion',
+                category: 'generation',
+              };
+              try { useAppStore.getState().addUnifiedAsset?.(savedAsset); } catch { /* ignore */ }
+              fetch(getApiUrl('/api/save-asset'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  url: savedAsset.url,
+                  type: 'video',
+                  prompt: savedAsset.prompt,
+                  engine: savedAsset.engine,
+                  folder: 'motion',
+                  userId: userProfile?.id,
+                }),
+              }).catch(() => {});
+            }
           } else if (data.job.status === 'failed') {
             showToast?.(data.job.error || 'Render failed. Shorts refunded.', 'error');
             refreshShorts?.();
@@ -616,20 +662,21 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
     }, 3000);
 
     return () => clearInterval(timer);
-  }, [activeJob?.id, activeJob?.status, editablePrompt, refreshShorts, showToast]);
+  }, [activeJob?.id, activeJob?.status, editablePrompt, refreshShorts, showToast, userProfile?.id]);
 
-  const omniMaxDuration = getMotionTransferMaxDuration('gemini_omni');
-  const omniUnavailable = sourceVideo?.duration > omniMaxDuration;
+  const isEngineOverLimit = (engineId) =>
+    Boolean(sourceVideo?.duration && sourceVideo.duration >= getMotionTransferMaxDuration(engineId) + 0.9);
+  const currentEngineOverLimit = isEngineOverLimit(engine);
   useEffect(() => {
-    if (engine !== 'gemini_omni' || !omniUnavailable) return;
+    if (!currentEngineOverLimit) return;
     setEngine('seedance_pro');
-    showToast?.('Omni Flash supports up to 15 seconds. Switched to Seedance 2.5.', 'info');
-  }, [engine, omniUnavailable, showToast]);
+    showToast?.('MAYA & Flash 1.2 support up to 15s. Switched to Pro (up to 30s).', 'info');
+  }, [currentEngineOverLimit, showToast]);
 
   const maxDurationForEngine = getMotionTransferMaxDuration(engine);
   const minDurationForEngine = getMotionTransferMinDuration(engine);
   const sourceDuration = Number(sourceVideo?.duration?.toFixed(2));
-  const sourceOutOfRange = sourceDuration < minDurationForEngine || sourceDuration > maxDurationForEngine;
+  const sourceOutOfRange = sourceDuration < minDurationForEngine - 0.1 || sourceDuration >= maxDurationForEngine + 0.9;
   const matchedDuration = getMotionTransferOutputDuration(engine, sourceDuration);
 
   const estimatedShorts = estimateMotionTransferShorts({
@@ -837,7 +884,7 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
     }
     const minSourceDuration = getMotionTransferMinDuration(activeEngine);
     const maxSourceDuration = getMotionTransferMaxDuration(activeEngine);
-    if (sourceDuration < minSourceDuration || sourceDuration > maxSourceDuration) {
+    if (sourceDuration < minSourceDuration - 0.1 || sourceDuration >= maxSourceDuration + 0.9) {
       showToast?.(`This model supports source clips from ${minSourceDuration} to ${maxSourceDuration} seconds.`, 'error');
       return;
     }
@@ -995,10 +1042,10 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   ].filter(Boolean);
 
   return (
-    <div className="h-full w-full flex flex-col lg:flex-row bg-[#06070B] text-[#F4F4F6] overflow-hidden relative select-none font-sans">
+    <div className="h-full w-full flex flex-col md:flex-row bg-[#06070B] text-[#F4F4F6] overflow-hidden relative select-none font-sans">
       {/* Floating Top-Right Credits Pill (Desktop, matches Remix Studio) */}
       <div
-        className="hidden lg:flex absolute top-3 right-4 z-30 items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#090B10]/85 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.55)] text-xs text-zinc-300 tabular-nums"
+        className="hidden md:flex absolute top-3 right-4 z-30 items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#090B10]/85 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.55)] text-xs text-zinc-300 tabular-nums"
         title="Total Shorts Credits"
       >
         <Coins className="size-3.5 text-[#D5FF40] shrink-0" />
@@ -1052,68 +1099,162 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
          ══════════════════════════════════════════════════════════════ */}
       <aside
         className={cn(
-          'w-full lg:w-[400px] xl:w-[435px] flex-1 min-h-0 lg:flex-none lg:shrink-0 lg:h-full flex flex-col border-r border-white/[0.08] bg-[#0B0D12] overflow-hidden',
-          mobileView === 'stage' && 'hidden lg:flex'
+          'w-full md:w-[360px] lg:w-[400px] xl:w-[435px] flex-1 min-h-0 md:flex-none md:shrink-0 md:h-full flex flex-col border-r border-white/[0.08] bg-[#07070b] overflow-hidden',
+          mobileView === 'stage' && 'hidden md:flex'
         )}
       >
-        {/* 1. FIXED TOP HEADER: REMIX-STYLE MODE TABS + MOBILE STAGE BUTTON + SOURCE VIDEO */}
+        {/* 1. FIXED TOP HEADER: LIVE MOTION BANNER WITH INNER MODE DROPDOWN (Matches SidePanel) */}
         <div
           className={cn(
-            'shrink-0 p-3 pb-2.5 border-b border-white/[0.08] bg-[#0B0D12] z-10 space-y-2.5',
-            isPromptFocused && 'hidden lg:block'
+            'shrink-0 px-2 pt-2 pb-1.5 border-b border-white/[0.08] bg-neutral-950/95 z-30',
+            isPromptFocused && 'hidden md:block'
           )}
         >
-          {/* Mode Pill Toggle (Motion | Object Swap) + Compact Mobile Stage Button */}
-          <div className="flex items-center gap-1.5">
-            <div className="grid flex-1 grid-cols-2 gap-1 bg-black/55 p-1 rounded-xl border border-white/[0.1]">
+          {/* Live Motion Control Video Banner with Cinema-Studio-style Mode Dropdown */}
+          <div ref={modeDropdownRef} className="relative">
+            <div className="relative isolate h-[125px] rounded-xl border border-white/[0.14] bg-[#0d1017] shadow-[0_10px_28px_rgba(0,0,0,0.55)]">
+              <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
+                <video
+                  src="/media/motion/motion-banner.mp4"
+                  poster="/media/motion/motion-banner.webp"
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  preload="metadata"
+                  aria-hidden="true"
+                  className="absolute inset-0 size-full object-cover object-[50%_28%] scale-[1.06]"
+                />
+                <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/20" />
+                <div aria-hidden="true" className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+              </div>
+
+              {/* Mobile Gallery Button (3D beveled lime pill, matches Cinema Studio & Real Estate) */}
               <button
                 type="button"
-                onClick={() => setStudioTab('motion')}
-                className={cn(
-                  'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer',
-                  !isObjectTab
-                    ? 'bg-zinc-800/95 text-white border border-[#D5FF40]/35 shadow-[0_4px_14px_rgba(0,0,0,0.45)]'
-                    : 'text-zinc-400 hover:text-white border border-transparent'
-                )}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMobileView('stage');
+                }}
+                aria-label="Open Studio Gallery"
+                className="md:hidden absolute right-2.5 top-2.5 z-30 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] px-2.5 text-[11px] font-extrabold tracking-tight text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] transition-all active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] cursor-pointer"
               >
-                <MotionOrb3DIcon className="size-5" />
-                <span>Motion</span>
+                <Film className="size-3.5 stroke-[2.4]" />
+                <span>Gallery</span>
+                {isRunning && <span className="size-2 rounded-full bg-emerald-600 animate-ping" />}
+                {recentJobs.length > 0 && (
+                  <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
+                    {recentJobs.length}
+                  </span>
+                )}
               </button>
+
+              {/* Clickable Banner Overlay Trigger with Inner-Right Dropdown Arrow */}
               <button
                 type="button"
-                onClick={() => setStudioTab('object')}
-                className={cn(
-                  'flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer',
-                  isObjectTab
-                    ? 'bg-zinc-800/95 text-white border border-amber-400/40 shadow-[0_4px_14px_rgba(0,0,0,0.45)]'
-                    : 'text-zinc-400 hover:text-white border border-transparent'
-                )}
+                aria-expanded={modeMenuOpen}
+                aria-haspopup="listbox"
+                onClick={() => setModeMenuOpen((v) => !v)}
+                className="group relative z-20 flex h-full w-full items-end justify-between gap-2 rounded-xl p-2.5 text-left text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
               >
-                <ObjectCube3DIcon className="size-5" />
-                <span>Object Swap</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  {isObjectTab
+                    ? <ObjectCube3DIcon className="size-8 shrink-0" />
+                    : <MotionOrb3DIcon className="size-8 shrink-0" />}
+                  <div className="min-w-0">
+                    <h2
+                      style={{ fontFamily: "'Outfit', Inter, system-ui, sans-serif" }}
+                      className="truncate text-[20px] font-extrabold leading-none tracking-[-0.02em] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]"
+                    >
+                      {isObjectTab ? 'Object Swap' : 'Motion Control'}
+                    </h2>
+                    <p className="mt-1 truncate text-[11px] font-medium text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                      {isObjectTab
+                        ? 'Replace any product or prop with natural grip & lighting'
+                        : 'Transfer exact body motion to any character or world'}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={cn(
+                    'grid size-8 shrink-0 place-items-center rounded-full border backdrop-blur-md transition-all',
+                    modeMenuOpen
+                      ? 'border-[#D5FF40]/60 bg-[#D5FF40]/20 text-[#e6ff70]'
+                      : 'border-white/25 bg-black/55 text-white/90 group-hover:border-[#D5FF40]/50 group-hover:bg-black/75 group-hover:text-[#e6ff70]',
+                  )}
+                >
+                  <ChevronDown className={cn('size-4 transition-transform duration-200', modeMenuOpen && 'rotate-180')} aria-hidden="true" />
+                </span>
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setMobileView('stage');
-                requestAnimationFrame(() => galleryRef.current?.scrollIntoView({ block: 'start' }));
-              }}
-              aria-label="Open Remix Gallery"
-              className="lg:hidden shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-xs font-bold text-black transition hover:bg-[#E5FF80] focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
-            >
-              <Video className="size-3.5 stroke-[2.4]" />
-              <span>Gallery</span>
-              {isRunning && <span className="size-2 rounded-full bg-emerald-700 animate-ping" />}
-              {recentJobs.length > 0 && (
-                <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
-                  {recentJobs.length}
-                </span>
+            {/* Floating Mode Switcher Popover (Cinema Studio Style) */}
+            <AnimatePresence>
+              {modeMenuOpen && (
+                <motion.div
+                  role="listbox"
+                  aria-label="Motion Studio Mode"
+                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute left-0 right-0 top-full z-50 mt-1.5 rounded-2xl border border-white/[0.15] bg-[#10131C]/95 p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.88)] backdrop-blur-xl space-y-1"
+                >
+                  {[
+                    {
+                      id: 'motion',
+                      label: 'Motion Control',
+                      desc: 'Transfer exact body motion to any character or world',
+                      Icon: MotionOrb3DIcon,
+                      accent: 'border-[#D5FF40]/40 bg-[#D5FF40]/12 text-[#e6ff70]',
+                    },
+                    {
+                      id: 'object',
+                      label: 'Object Swap',
+                      desc: 'Replace any product or prop with natural grip & lighting',
+                      Icon: ObjectCube3DIcon,
+                      accent: 'border-amber-400/45 bg-amber-400/12 text-amber-200',
+                    },
+                  ].map((item) => {
+                    const active = studioTab === item.id;
+                    const ModeIcon = item.Icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          setStudioTab(item.id);
+                          setOpenSwapSection(item.id === 'object' ? 'object' : 'person');
+                          setModeMenuOpen(false);
+                        }}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-all cursor-pointer',
+                          active
+                            ? item.accent
+                            : 'border-transparent text-zinc-200 hover:bg-white/[0.06] hover:text-white',
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ModeIcon className="size-7 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="block text-xs font-bold leading-tight">{item.label}</span>
+                            <span className="mt-0.5 block truncate text-[10px] text-zinc-400">{item.desc}</span>
+                          </div>
+                        </div>
+                        {active && <Check className="size-4 shrink-0" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </motion.div>
               )}
-            </button>
+            </AnimatePresence>
           </div>
+        </div>
 
+        {/* 2. SCROLLABLE BODY CONTROLS (Matches SidePanel: Reference Video + Person/Location/Object + Prompt) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-2 pb-4 space-y-2.5 custom-scrollbar">
           {!hasMotionTransferAccess && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[#c8f135]/35 bg-[#c8f135]/[0.07] px-3 py-2 text-xs">
               <div className="min-w-0">
@@ -1130,504 +1271,534 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
             </div>
           )}
 
-          {/* Card 1: Source Reference Video */}
-          <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <SourceVideo3DIcon className="size-7" />
-                <div className="min-w-0">
-                  <span className="text-xs font-bold text-white block leading-tight">
-                    {isObjectTab ? 'Scene Video' : 'Reference Video'}
+          {/* Card 1: Full-Bleed Fixed-Height Reference Video Placeholder (9:16 safe, never expands) */}
+          {!sourceVideo ? (
+            <button
+              type="button"
+              onClick={() => videoInputRef.current?.click()}
+              className="group relative flex h-[126px] w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl border border-white/[0.12] bg-gradient-to-b from-[#1a1d27] via-[#12141c] to-[#0a0b10] px-3 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_rgba(0,0,0,0.5)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D5FF40]/55 cursor-pointer"
+            >
+              <span className="pointer-events-none absolute -top-7 -right-7 size-20 rounded-full bg-[#D5FF40]/14 blur-2xl transition-colors group-hover:bg-[#D5FF40]/24" />
+              <span className="pointer-events-none absolute -bottom-7 -left-7 size-16 rounded-full bg-sky-400/10 blur-2xl" />
+              <div className="relative flex size-9 items-center justify-center rounded-xl border border-white/15 bg-gradient-to-b from-white/[0.16] via-white/[0.06] to-black/50 text-[#D5FF40] shadow-[inset_0_1px_1px_rgba(255,255,255,0.3),0_8px_18px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover:scale-105">
+                <UploadCloud className="size-4" />
+              </div>
+              <span className="relative text-xs font-bold tracking-tight text-white">
+                {isObjectTab ? 'Drop Scene Video' : 'Drop Reference Video'}
+              </span>
+              <span className="relative text-[10px] text-zinc-400">
+                MP4 or MOV · 5–30s (9:16 / 16:9)
+              </span>
+            </button>
+          ) : (
+            <div className="relative h-[132px] w-full overflow-hidden rounded-2xl border border-white/[0.14] bg-black shadow-[0_10px_24px_rgba(0,0,0,0.55)]">
+              <video
+                key={sourceVideo.previewUrl}
+                src={sourceVideo.previewUrl}
+                controls
+                muted
+                playsInline
+                preload="metadata"
+                onLoadedMetadata={({ currentTarget: video }) => {
+                  if (!sourceVideo.remoteUrl) return;
+                  if (!Number.isFinite(video.duration) || video.duration < 4 || video.duration > 30) {
+                    setSourceVideo(null);
+                    showToast?.('Choose a template video between 4 and 30 seconds.', 'error');
+                    return;
+                  }
+                  setSourceVideo((previous) => previous?.remoteUrl === sourceVideo.remoteUrl
+                    ? { ...previous, duration: video.duration, width: video.videoWidth, height: video.videoHeight }
+                    : previous);
+                }}
+                onError={() => {
+                  if (!sourceVideo.remoteUrl) return;
+                  setSourceVideo(null);
+                  showToast?.('Could not load this template video. Choose another template or upload a video.', 'error');
+                }}
+                className="size-full object-contain bg-black"
+              />
+              {/* Compact Floating Top-Left Info Pills */}
+              <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1">
+                {sourceVideo?.duration && (
+                  <span className="rounded-md border border-white/15 bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white backdrop-blur-md tabular-nums">
+                    {Number(sourceVideo.duration.toFixed(1))}s
                   </span>
-                </div>
-                <span className="px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[10px] font-mono font-semibold text-zinc-400 tabular-nums shrink-0">
-                  {sourceVideo?.duration ? `${Number(sourceVideo.duration.toFixed(1))}s` : '4–30s'}
-                </span>
-              </div>
-
-              {sourceVideo && (
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    aria-label="Replace source video"
-                    onClick={() => videoInputRef.current?.click()}
-                    className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200 text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer transition"
-                  >
-                    <RefreshCw className="size-3" /> Change
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Clear source video"
-                    onClick={() => {
-                      setSourceVideo(null);
-                      setVideoScan(null);
-                      setCharacter2Photos([]);
-                    }}
-                    className="p-1 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 border border-white/[0.08] hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 cursor-pointer transition"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {!sourceVideo ? (
-              <button
-                type="button"
-                onClick={() => videoInputRef.current?.click()}
-                className="w-full h-24 sm:h-26 rounded-xl border border-dashed border-white/[0.12] hover:border-[#c8f135]/55 bg-black/55 hover:bg-black/75 flex flex-col items-center justify-center gap-1 transition cursor-pointer group px-3 text-center"
-              >
-                <div className="size-8 rounded-xl bg-white/[0.05] border border-white/[0.1] group-hover:border-[#c8f135]/45 flex items-center justify-center group-hover:scale-105 transition">
-                  <UploadCloud className="size-4 text-[#c8f135]" />
-                </div>
-                <span className="text-xs font-semibold text-zinc-200 group-hover:text-white">
-                  {isObjectTab ? 'Add a video to swap objects' : 'Add a reference video to extract motion'}
-                </span>
-                <span className="text-[10px] text-zinc-500">MP4 or MOV · 4–30 seconds</span>
-              </button>
-            ) : (
-              <div className="space-y-1.5">
-                <div className="relative h-28 w-full rounded-xl overflow-hidden bg-black border border-white/[0.1]">
-                  <video
-                    key={sourceVideo.previewUrl}
-                    src={sourceVideo.previewUrl}
-                    controls
-                    muted
-                    playsInline
-                    preload="metadata"
-                    onLoadedMetadata={({ currentTarget: video }) => {
-                      if (!sourceVideo.remoteUrl) return;
-                      if (!Number.isFinite(video.duration) || video.duration < 4 || video.duration > 30) {
-                        setSourceVideo(null);
-                        showToast?.('Choose a template video between 4 and 30 seconds.', 'error');
-                        return;
-                      }
-                      setSourceVideo((previous) => previous?.remoteUrl === sourceVideo.remoteUrl
-                        ? { ...previous, duration: video.duration, width: video.videoWidth, height: video.videoHeight }
-                        : previous);
-                    }}
-                    onError={() => {
-                      if (!sourceVideo.remoteUrl) return;
-                      setSourceVideo(null);
-                      showToast?.('Could not load this template video. Choose another template or upload a video.', 'error');
-                    }}
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-1.5 text-[10px]">
-                  <span className="px-2 py-0.5 rounded-md bg-white/[0.05] text-zinc-400 font-mono tabular-nums">
-                    {sourceVideo.width}×{sourceVideo.height}
+                )}
+                {isScanningVideo ? (
+                  <span className="flex items-center gap-1 rounded-md border border-white/15 bg-black/75 px-1.5 py-0.5 text-[10px] text-zinc-200 backdrop-blur-md">
+                    <Loader2 className="size-2.5 animate-spin text-[#c8f135]" /> Scan
                   </span>
-                  {isScanningVideo ? (
-                    <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-zinc-300 flex items-center gap-1">
-                      <Loader2 className="size-3 animate-spin text-[#c8f135]" /> Scanning
-                    </span>
-                  ) : videoScan?.character_count ? (
-                    <span className="px-2 py-0.5 rounded-md bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#d9ff52] font-bold tabular-nums">
-                      {videoScan.character_count === 1 ? '1 Person' : `${videoScan.character_count} People`}
-                    </span>
-                  ) : null}
-                </div>
+                ) : videoScan?.character_count ? (
+                  <span className="rounded-md border border-[#c8f135]/40 bg-black/80 px-1.5 py-0.5 text-[10px] font-bold text-[#d9ff52] backdrop-blur-md tabular-nums">
+                    {videoScan.character_count === 1 ? '1 Person' : `${videoScan.character_count} People`}
+                  </span>
+                ) : null}
               </div>
-            )}
-          </div>
-        </div>
-
-        {/* Scrollable Middle Controls: Mode-Aware Motion & Object Swap Cards */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 pb-24 lg:pb-3 space-y-2.5 custom-scrollbar">
-
-          {/* ── OBJECT SWAP TAB: DEDICATED FULL-WIDTH OBJECT / PRODUCT CARD ── */}
-          {isObjectTab && (
-            <div className="rounded-2xl bg-neutral-900/75 border border-amber-400/20 p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <ObjectCube3DIcon className="size-7" />
-                  <div className="min-w-0">
-                    <span className="text-xs font-bold text-white block leading-tight">Replacement Object</span>
-                    <span className="text-[10px] text-zinc-400">Product, prop, or item ({objectPhotos.length}/4)</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handlePickFromProjectBox('object', 'prop')}
-                    title="Pick Prop / Object from Project Box"
-                    className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] hover:border-[#c8f135]/40 text-[#d9ff52] text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
-                  >
-                    <Package className="size-3 text-[#c8f135]" />
-                    <span>Box</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => objInputRef.current?.click()}
-                    title="Upload Object Photo"
-                    className="px-2 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
-                  >
-                    <Plus className="size-3" />
-                    <span>Add</span>
-                  </button>
-                </div>
-              </div>
-
-              {objectPhotos.length === 0 ? (
+              {/* Compact Floating Top-Right Change & Clear Buttons */}
+              <div className="absolute right-2 top-2 flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => objInputRef.current?.click()}
-                  className="w-full rounded-xl border border-dashed border-white/[0.12] hover:border-amber-400/55 bg-black/55 hover:bg-black/75 py-4 px-3 flex flex-col items-center justify-center gap-1.5 transition cursor-pointer group text-center"
+                  aria-label="Replace source video"
+                  onClick={() => videoInputRef.current?.click()}
+                  className="flex items-center gap-1 rounded-lg border border-white/15 bg-black/75 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur-md hover:border-[#D5FF40]/60 cursor-pointer transition"
                 >
-                  <div className="group-hover:scale-105 transition-transform">
-                    <PropItemGraphic />
-                  </div>
-                  <span className="text-xs font-semibold text-zinc-200 group-hover:text-white">
-                    Upload product, bottle, gadget, or prop
-                  </span>
-                  <span className="text-[10px] text-zinc-500">
-                    Preserves hands, grip, reflections &amp; original lighting
-                  </span>
+                  <RefreshCw className="size-2.5" /> Change
                 </button>
-              ) : (
-                <div className="grid grid-cols-4 gap-1.5">
-                  {objectPhotos.map((p) => (
-                    <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-amber-400/30 bg-black">
-                      <img src={p.previewUrl} alt="Object" className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        aria-label="Remove object photo"
-                        onClick={() => setObjectPhotos((prev) => prev.filter((item) => item.id !== p.id))}
-                        className="absolute top-0.5 right-0.5 p-1 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
-                      >
-                        <Trash2 className="size-2.5" />
-                      </button>
-                    </div>
-                  ))}
-                  {objectPhotos.length < 4 && (
-                    <button
-                      type="button"
-                      aria-label="Add another object photo"
-                      onClick={() => objInputRef.current?.click()}
-                      className="aspect-square rounded-lg border border-dashed border-white/[0.15] hover:border-amber-400/60 bg-black/40 flex items-center justify-center text-zinc-400 hover:text-amber-300 cursor-pointer transition"
-                    >
-                      <Plus className="size-4" />
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Optional Extras Toggle (Mix in Person or Location even in Object Swap) */}
-              <button
-                type="button"
-                onClick={() => setShowObjectExtras((v) => !v)}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07] text-[10.5px] font-semibold text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
-              >
-                <span>Also swap Person or Location (optional)</span>
-                {showObjectExtras ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-              </button>
+                <button
+                  type="button"
+                  aria-label="Clear source video"
+                  onClick={() => {
+                    setSourceVideo(null);
+                    setVideoScan(null);
+                    setCharacter2Photos([]);
+                  }}
+                  className="grid size-6 place-items-center rounded-lg border border-white/15 bg-black/75 text-zinc-300 backdrop-blur-md hover:border-rose-500/50 hover:bg-rose-500/30 hover:text-white cursor-pointer transition"
+                >
+                  <Trash2 className="size-3" />
+                </button>
+              </div>
             </div>
           )}
 
-          {/* Source image and location references */}
-          {(!isObjectTab || showObjectExtras) && (
-            <div className="grid grid-cols-2 items-start gap-2.5">
-          <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2 min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <SubjectPortrait3DIcon className="size-7" />
-                <span className="text-xs font-bold text-white">Source Image</span>
-                {characterPhotos.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-[#c8f135]/15 text-[#d9ff52] text-[10px] font-mono font-bold tabular-nums">
-                    {characterPhotos.length}
-                  </span>
-                )}
-              </div>
+          {/* Unified 3D Accordion Stack: Person · Location · Object (Zero double padding, clear visibility) */}
+          {(isObjectTab ? ['object', 'person', 'location'] : ['person', 'location', 'object']).map((sectionKey) => {
+            const isOpen = openSwapSection === sectionKey;
+            const toggleSection = () => setOpenSwapSection((prev) => (prev === sectionKey ? null : sectionKey));
 
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handlePickFromProjectBox('character', 'character_sheet')}
-                  title="Pick Character Sheet or Character from Project Box"
-                  className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] hover:border-[#c8f135]/40 text-[#d9ff52] text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
-                >
-                  <Package className="size-3 text-[#c8f135]" />
-                  <span>Box</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsCharacterSheet((v) => !v)}
-                  title="Toggle 3-View Sheet"
+            if (sectionKey === 'person') {
+              const allPersonThumbs = [...characterPhotos, ...character2Photos];
+              return (
+                <div
+                  key="person"
                   className={cn(
-                    'px-2 py-1 rounded-lg border text-[10px] font-bold transition cursor-pointer',
-                    isCharacterSheet
-                      ? 'bg-[#c8f135] text-black border-[#c8f135]'
-                      : 'bg-white/[0.05] text-zinc-400 border-white/[0.08] hover:text-white hover:border-white/[0.18]'
+                    'rounded-2xl border bg-gradient-to-b from-[#171a24]/95 via-[#11131b]/95 to-[#0b0d13]/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_10px_24px_rgba(0,0,0,0.45)] transition-colors',
+                    isOpen ? 'border-[#D5FF40]/30' : 'border-white/[0.09] hover:border-white/[0.18]',
                   )}
                 >
-                  3-View
-                </button>
-                {!hasSecondPersonSlot && (
                   <button
                     type="button"
-                    onClick={() => setShowSecondPerson(true)}
-                    className="px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white text-[10px] font-bold cursor-pointer transition"
+                    aria-expanded={isOpen}
+                    onClick={toggleSection}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left cursor-pointer"
                   >
-                    +2nd
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Person Cards */}
-            <div className={cn('grid gap-2', hasSecondPersonSlot ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-1' : 'grid-cols-1')}>
-              <div className="rounded-xl border border-white/[0.08] bg-black/55 p-2">
-                {characterPhotos.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => charInputRef.current?.click()}
-                    className="w-full py-2 flex flex-col items-center justify-center gap-1 rounded-lg hover:bg-white/[0.03] transition cursor-pointer group"
-                  >
-                    <div className="relative group-hover:scale-105 transition-transform">
-                      <PersonFigureGraphic accent="#c8f135" />
-                      <span className="absolute -bottom-0.5 -right-0.5 size-4 rounded-full bg-[#c8f135] text-black flex items-center justify-center shadow">
-                        <Plus className="size-3 stroke-[3]" />
+                    <div className="flex items-center gap-2 min-w-0">
+                      <SubjectPortrait3DIcon className="size-6 shrink-0" />
+                      <span className="text-xs font-bold text-white">Person</span>
+                      <span className="text-[10.5px] text-zinc-400 truncate">
+                        {hasSecondPersonSlot ? '2 subjects' : 'Swap character'}
                       </span>
                     </div>
-                    <span className="text-[11px] font-semibold text-zinc-300 group-hover:text-white">
-                      {hasSecondPersonSlot ? 'Person 1' : 'Add Person'}
-                    </span>
-                  </button>
-                ) : (
-                  <div className="space-y-1.5">
-                    <div className={cn('grid gap-1.5', hasSecondPersonSlot ? 'grid-cols-2' : 'grid-cols-2 min-[400px]:grid-cols-3')}>
-                      {characterPhotos.map((p) => (
-                        <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/[0.14] bg-black">
-                          <img src={p.previewUrl} alt="Person 1" className="w-full h-full object-cover" />
-                          <button
-                            type="button"
-                            aria-label="Remove person photo"
-                            onClick={() => setCharacterPhotos((prev) => prev.filter((item) => item.id !== p.id))}
-                            className="absolute top-0.5 right-0.5 p-1 rounded bg-black/80 text-white hover:bg-rose-500 transition cursor-pointer"
-                          >
-                            <Trash2 className="size-2.5" />
-                          </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {allPersonThumbs.length > 0 ? (
+                        <div className="flex items-center -space-x-1.5">
+                          {allPersonThumbs.slice(0, 3).map((item) => (
+                            <img
+                              key={item.id}
+                              src={item.previewUrl}
+                              alt=""
+                              className="size-6 rounded-md object-cover border border-black ring-1 ring-[#D5FF40]/45"
+                            />
+                          ))}
+                          <span className="ml-2 rounded-full bg-[#D5FF40]/15 border border-[#D5FF40]/35 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#e6ff70] tabular-nums">
+                            {allPersonThumbs.length}
+                          </span>
                         </div>
-                      ))}
-                      {characterPhotos.length < 8 && (
-                        <button
-                          type="button"
-                          aria-label="Add another person photo"
-                          onClick={() => charInputRef.current?.click()}
-                          className="aspect-square rounded-lg border border-dashed border-white/[0.15] hover:border-[#c8f135]/60 bg-black/40 flex items-center justify-center text-zinc-400 hover:text-[#c8f135] cursor-pointer transition"
-                        >
-                          <Plus className="size-4" />
-                        </button>
-                      )}
+                      ) : !isOpen ? (
+                        <span className="text-[10px] font-medium text-zinc-500">Optional</span>
+                      ) : null}
+                      <ChevronDown className={cn('size-4 text-zinc-400 transition-transform duration-200', isOpen && 'rotate-180 text-[#D5FF40]')} />
                     </div>
-                  </div>
-                )}
-              </div>
+                  </button>
 
-              {hasSecondPersonSlot && (
-                <div className="rounded-xl border border-white/[0.08] bg-black/55 p-2 relative">
-                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-10">
-                    <button
-                      type="button"
-                      title="Pick Person 2 from Project Box"
-                      onClick={() => handlePickFromProjectBox('character2', 'character_sheet')}
-                      className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] text-[#d9ff52] text-[9.5px] font-bold flex items-center gap-0.5 cursor-pointer"
-                    >
-                      <Package className="size-2.5 text-[#c8f135]" /> Box
-                    </button>
-                    {character2Photos.length === 0 && !(videoScan?.character_count >= 2) && (
-                      <button
-                        type="button"
-                        aria-label="Hide second person slot"
-                        onClick={() => setShowSecondPerson(false)}
-                        className="p-0.5 rounded text-zinc-500 hover:text-white cursor-pointer"
-                      >
-                        <Trash2 className="size-2.5" />
-                      </button>
-                    )}
-                  </div>
-                  {character2Photos.length === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => char2InputRef.current?.click()}
-                      className="w-full py-2 flex flex-col items-center justify-center gap-1 rounded-lg hover:bg-white/[0.03] transition cursor-pointer group"
-                    >
-                      <div className="relative group-hover:scale-105 transition-transform">
-                        <PersonFigureGraphic accent="#a1a1aa" secondary />
-                        <span className="absolute -bottom-0.5 -right-0.5 size-4 rounded-full bg-zinc-200 text-black flex items-center justify-center shadow">
-                          <Plus className="size-3 stroke-[3]" />
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-semibold text-zinc-300 group-hover:text-white">Person 2</span>
-                    </button>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {character2Photos.map((p) => (
-                        <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/[0.14] bg-black">
-                          <img src={p.previewUrl} alt="Person 2" className="w-full h-full object-cover" />
+                  {isOpen && (
+                    <div className="px-3 pb-3 pt-0.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            aria-label="Remove person 2 photo"
-                            onClick={() => setCharacter2Photos((prev) => prev.filter((item) => item.id !== p.id))}
-                            className="absolute top-0.5 right-0.5 p-1 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
+                            onClick={() => handlePickFromProjectBox('character', 'character_sheet')}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] hover:border-[#D5FF40]/45 hover:bg-[#D5FF40]/12 px-2 py-1 text-[10px] font-bold text-[#d9ff52] cursor-pointer transition"
                           >
-                            <Trash2 className="size-2.5" />
+                            <Package className="size-3 text-[#c8f135]" />
+                            <span>Box</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsCharacterSheet((v) => !v)}
+                            className={cn(
+                              'rounded-lg border px-2 py-1 text-[10px] font-bold transition cursor-pointer',
+                              isCharacterSheet
+                                ? 'border-[#c8f135] bg-[#c8f135] text-black'
+                                : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/20 hover:text-white',
+                            )}
+                          >
+                            3-View Sheet
                           </button>
                         </div>
-                      ))}
-                      {character2Photos.length < 4 && (
+                        {!hasSecondPersonSlot && (
+                          <button
+                            type="button"
+                            onClick={() => setShowSecondPerson(true)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] hover:border-white/25 px-2 py-1 text-[10px] font-bold text-zinc-200 hover:text-white cursor-pointer transition"
+                          >
+                            <Plus className="size-3 text-[#D5FF40]" />
+                            <span>2nd Person</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {characterPhotos.length === 0 ? (
                         <button
                           type="button"
-                          aria-label="Add another person 2 photo"
-                          onClick={() => char2InputRef.current?.click()}
-                          className="aspect-square rounded-lg border border-dashed border-white/[0.15] hover:border-[#c8f135]/60 bg-black/40 flex items-center justify-center text-zinc-400 hover:text-[#c8f135] cursor-pointer"
+                          onClick={() => charInputRef.current?.click()}
+                          className="group relative flex h-[86px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-xl border border-white/[0.12] bg-gradient-to-b from-[#1a1d27] via-[#12141c] to-[#0a0b10] px-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_16px_rgba(0,0,0,0.45)] transition-all hover:-translate-y-0.5 hover:border-[#D5FF40]/55 cursor-pointer"
                         >
-                          <Plus className="size-4" />
+                          <span className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-[#D5FF40]/12 blur-xl" />
+                          <PersonFigureGraphic accent="#c8f135" />
+                          <div className="text-left">
+                            <span className="block text-xs font-bold text-white">
+                              {hasSecondPersonSlot ? 'Upload Person 1' : 'Upload Person Photo'}
+                            </span>
+                            <span className="block text-[10px] text-zinc-400">Clear face or full-body · up to 8</span>
+                          </div>
                         </button>
+                      ) : (
+                        <div className="grid grid-cols-4 gap-2">
+                          {characterPhotos.map((p) => (
+                            <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl border border-white/15 bg-black shadow-md">
+                              <img src={p.previewUrl} alt="Person 1" className="size-full object-cover" />
+                              <button
+                                type="button"
+                                aria-label="Remove person photo"
+                                onClick={() => setCharacterPhotos((prev) => prev.filter((item) => item.id !== p.id))}
+                                className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-black/80 text-white/85 hover:bg-rose-500 hover:text-white cursor-pointer transition"
+                              >
+                                <Trash2 className="size-2.5" />
+                              </button>
+                            </div>
+                          ))}
+                          {characterPhotos.length < 8 && (
+                            <button
+                              type="button"
+                              aria-label="Add another person photo"
+                              onClick={() => charInputRef.current?.click()}
+                              className="flex aspect-square flex-col items-center justify-center gap-0.5 rounded-xl border border-white/[0.14] bg-gradient-to-b from-[#1a1d27] to-[#0d0f16] text-zinc-300 hover:border-[#D5FF40]/60 hover:text-[#D5FF40] cursor-pointer transition"
+                            >
+                              <Plus className="size-4 text-[#D5FF40]" />
+                              <span className="text-[9.5px] font-bold">Add</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {hasSecondPersonSlot && (
+                        <div className="border-t border-white/[0.08] pt-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-white/90">Person 2</span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handlePickFromProjectBox('character2', 'character_sheet')}
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] hover:border-[#D5FF40]/45 px-2 py-0.5 text-[10px] font-bold text-[#d9ff52] cursor-pointer"
+                              >
+                                <Package className="size-2.5 text-[#c8f135]" />
+                                <span>Box</span>
+                              </button>
+                              {character2Photos.length === 0 && !(videoScan?.character_count >= 2) && (
+                                <button
+                                  type="button"
+                                  aria-label="Remove Person 2 slot"
+                                  onClick={() => setShowSecondPerson(false)}
+                                  className="p-1 rounded-lg text-zinc-400 hover:bg-rose-500/20 hover:text-rose-300 cursor-pointer"
+                                >
+                                  <Trash2 className="size-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {character2Photos.length === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => char2InputRef.current?.click()}
+                              className="group relative flex h-[76px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-xl border border-white/[0.12] bg-gradient-to-b from-[#1a1d27] via-[#12141c] to-[#0a0b10] px-3 transition-all hover:border-white/30 cursor-pointer"
+                            >
+                              <PersonFigureGraphic accent="#a1a1aa" secondary />
+                              <div className="text-left">
+                                <span className="block text-xs font-bold text-white">Upload Person 2</span>
+                                <span className="block text-[10px] text-zinc-400">Second subject · up to 4</span>
+                              </div>
+                            </button>
+                          ) : (
+                            <div className="grid grid-cols-4 gap-2">
+                              {character2Photos.map((p) => (
+                                <div key={p.id} className="relative aspect-square overflow-hidden rounded-xl border border-white/15 bg-black shadow-md">
+                                  <img src={p.previewUrl} alt="Person 2" className="size-full object-cover" />
+                                  <button
+                                    type="button"
+                                    aria-label="Remove person 2 photo"
+                                    onClick={() => setCharacter2Photos((prev) => prev.filter((item) => item.id !== p.id))}
+                                    className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-black/80 text-white/85 hover:bg-rose-500 hover:text-white cursor-pointer"
+                                  >
+                                    <Trash2 className="size-2.5" />
+                                  </button>
+                                </div>
+                              ))}
+                              {character2Photos.length < 4 && (
+                                <button
+                                  type="button"
+                                  aria-label="Add another person 2 photo"
+                                  onClick={() => char2InputRef.current?.click()}
+                                  className="flex aspect-square flex-col items-center justify-center gap-0.5 rounded-xl border border-white/[0.14] bg-gradient-to-b from-[#1a1d27] to-[#0d0f16] text-zinc-300 hover:border-white/35 cursor-pointer"
+                                >
+                                  <Plus className="size-4" />
+                                  <span className="text-[9.5px] font-bold">Add</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
                 </div>
-              )}
-            </div>
-          </div>
-            {/* LOCATION */}
-            <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 flex flex-col justify-between gap-2 min-w-0">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Location3DIcon className="size-6" />
-                  <span className="text-[11.5px] font-bold text-white truncate">Location</span>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handlePickFromProjectBox('location', 'location')}
-                    title="Pick Location from Project Box"
-                    className="px-1.5 py-0.5 rounded-lg bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] hover:border-[#c8f135]/40 text-[#d9ff52] text-[10px] font-bold flex items-center gap-0.5 cursor-pointer transition"
-                  >
-                    <Package className="size-2.5 text-[#c8f135]" />
-                    <span>Box</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => locInputRef.current?.click()}
-                    title="Upload Location Photo"
-                    className="p-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer transition"
-                  >
-                    <Plus className="size-3" />
-                  </button>
-                </div>
-              </div>
+              );
+            }
 
-              {locationPhotos.length === 0 ? (
+            if (sectionKey === 'location') {
+              const hasLoc = locationPhotos.length > 0 || Boolean(locationBrief.trim());
+              return (
+                <div
+                  key="location"
+                  className={cn(
+                    'rounded-2xl border bg-gradient-to-b from-[#171a24]/95 via-[#11131b]/95 to-[#0b0d13]/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_10px_24px_rgba(0,0,0,0.45)] transition-colors',
+                    isOpen ? 'border-cyan-400/35' : 'border-white/[0.09] hover:border-white/[0.18]',
+                  )}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={toggleSection}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Location3DIcon className="size-6 shrink-0" />
+                      <span className="text-xs font-bold text-white">Location</span>
+                      <span className="text-[10.5px] text-zinc-400 truncate">
+                        {locationBrief.trim() ? locationBrief.trim() : 'Swap background'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {locationPhotos.length > 0 ? (
+                        <div className="flex items-center -space-x-1.5">
+                          {locationPhotos.slice(0, 2).map((item) => (
+                            <img
+                              key={item.id}
+                              src={item.previewUrl}
+                              alt=""
+                              className="size-6 rounded-md object-cover border border-black ring-1 ring-cyan-400/50"
+                            />
+                          ))}
+                          <span className="ml-2 rounded-full bg-cyan-400/15 border border-cyan-400/35 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-cyan-200 tabular-nums">
+                            {locationPhotos.length}
+                          </span>
+                        </div>
+                      ) : hasLoc ? (
+                        <span className="rounded-full bg-cyan-400/15 border border-cyan-400/35 px-2 py-0.5 text-[9.5px] font-bold text-cyan-200">
+                          Set
+                        </span>
+                      ) : !isOpen ? (
+                        <span className="text-[10px] font-medium text-zinc-500">Optional</span>
+                      ) : null}
+                      <ChevronDown className={cn('size-4 text-zinc-400 transition-transform duration-200', isOpen && 'rotate-180 text-cyan-300')} />
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="px-3 pb-3 pt-0.5 space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handlePickFromProjectBox('location', 'location')}
+                          className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] hover:border-cyan-400/45 hover:bg-cyan-400/12 px-2 py-1 text-[10px] font-bold text-cyan-200 cursor-pointer transition"
+                        >
+                          <Package className="size-3 text-cyan-300" />
+                          <span>Box</span>
+                        </button>
+                        <input
+                          type="text"
+                          value={locationBrief}
+                          onChange={(e) => setLocationBrief(e.target.value)}
+                          placeholder="Place name or mood (optional)..."
+                          className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/55 focus:border-cyan-400/55 px-2.5 py-1 text-[11px] text-white placeholder:text-zinc-500 focus:outline-none"
+                        />
+                      </div>
+
+                      {locationPhotos.length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => locInputRef.current?.click()}
+                          className="group relative flex h-[82px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-xl border border-white/[0.12] bg-gradient-to-b from-[#1a1d27] via-[#12141c] to-[#0a0b10] px-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_16px_rgba(0,0,0,0.45)] transition-all hover:-translate-y-0.5 hover:border-cyan-400/55 cursor-pointer"
+                        >
+                          <span className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-cyan-400/12 blur-xl" />
+                          <SceneLandscapeGraphic />
+                          <div className="text-left">
+                            <span className="block text-xs font-bold text-white">Upload Location Photo</span>
+                            <span className="block text-[10px] text-zinc-400">Matches lighting &amp; camera depth</span>
+                          </div>
+                        </button>
+                      ) : (
+                        <div className="grid grid-cols-4 gap-2">
+                          {locationPhotos.map((p) => (
+                            <div key={p.id} className="relative aspect-square overflow-hidden rounded-xl border border-white/15 bg-black shadow-md">
+                              <img src={p.previewUrl} alt="Location" className="size-full object-cover" />
+                              <button
+                                type="button"
+                                aria-label="Remove location photo"
+                                onClick={() => setLocationPhotos((prev) => prev.filter((item) => item.id !== p.id))}
+                                className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-black/80 text-white/85 hover:bg-rose-500 hover:text-white cursor-pointer"
+                              >
+                                <Trash2 className="size-2.5" />
+                              </button>
+                            </div>
+                          ))}
+                          {locationPhotos.length < 3 && (
+                            <button
+                              type="button"
+                              aria-label="Add another location photo"
+                              onClick={() => locInputRef.current?.click()}
+                              className="flex aspect-square flex-col items-center justify-center gap-0.5 rounded-xl border border-white/[0.14] bg-gradient-to-b from-[#1a1d27] to-[#0d0f16] text-zinc-300 hover:border-cyan-400/60 hover:text-cyan-300 cursor-pointer"
+                            >
+                              <Plus className="size-4 text-cyan-300" />
+                              <span className="text-[9.5px] font-bold">Add</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key="object"
+                className={cn(
+                  'rounded-2xl border bg-gradient-to-b from-[#171a24]/95 via-[#11131b]/95 to-[#0b0d13]/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_10px_24px_rgba(0,0,0,0.45)] transition-colors',
+                  isOpen ? 'border-amber-400/35' : 'border-white/[0.09] hover:border-white/[0.18]',
+                )}
+              >
                 <button
                   type="button"
-                  onClick={() => locInputRef.current?.click()}
-                  className="w-full rounded-xl border border-dashed border-white/[0.1] hover:border-[#c8f135]/45 bg-black/55 py-2 px-2 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+                  aria-expanded={isOpen}
+                  onClick={toggleSection}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left cursor-pointer"
                 >
-                  <div className="group-hover:scale-105 transition-transform">
-                    <SceneLandscapeGraphic />
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ObjectCube3DIcon className="size-6 shrink-0" />
+                    <span className="text-xs font-bold text-white">Object</span>
+                    <span className="text-[10.5px] text-zinc-400 truncate">Swap product or prop</span>
                   </div>
-                  <span className="text-[10.5px] font-semibold text-zinc-300 group-hover:text-white">Add Scene</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {objectPhotos.length > 0 ? (
+                      <div className="flex items-center -space-x-1.5">
+                        {objectPhotos.slice(0, 2).map((item) => (
+                          <img
+                            key={item.id}
+                            src={item.previewUrl}
+                            alt=""
+                            className="size-6 rounded-md object-cover border border-black ring-1 ring-amber-400/50"
+                          />
+                        ))}
+                        <span className="ml-2 rounded-full bg-amber-400/15 border border-amber-400/35 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-amber-200 tabular-nums">
+                          {objectPhotos.length}
+                        </span>
+                      </div>
+                    ) : !isOpen ? (
+                      <span className="text-[10px] font-medium text-zinc-500">{isObjectTab ? 'Required' : 'Optional'}</span>
+                    ) : null}
+                    <ChevronDown className={cn('size-4 text-zinc-400 transition-transform duration-200', isOpen && 'rotate-180 text-amber-300')} />
+                  </div>
                 </button>
-              ) : (
-                <div className="grid grid-cols-2 gap-1.5">
-                  {locationPhotos.map((p) => (
-                    <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/[0.14] bg-black">
-                      <img src={p.previewUrl} alt="Location" className="w-full h-full object-cover" />
+
+                {isOpen && (
+                  <div className="px-3 pb-3 pt-0.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
-                        aria-label="Remove location photo"
-                        onClick={() => setLocationPhotos((prev) => prev.filter((item) => item.id !== p.id))}
-                        className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
+                        onClick={() => handlePickFromProjectBox('object', 'prop')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] hover:border-amber-400/45 hover:bg-amber-400/12 px-2 py-1 text-[10px] font-bold text-amber-200 cursor-pointer transition"
                       >
-                        <Trash2 className="size-2.5" />
+                        <Package className="size-3 text-amber-300" />
+                        <span>Box</span>
                       </button>
+                      <span className="text-[10px] text-zinc-400 truncate">Preserves hands, grip &amp; lighting</span>
                     </div>
-                  ))}
-                </div>
-              )}
 
-              <input
-                type="text"
-                value={locationBrief}
-                onChange={(e) => setLocationBrief(e.target.value)}
-                placeholder="Place (optional)"
-                className="w-full rounded-lg bg-black/60 border border-white/[0.08] focus:border-[#c8f135]/55 px-2 py-1 text-[11px] text-white placeholder:text-zinc-500 focus:outline-none"
-              />
-            </div>
-            </div>
-          )}
-
-            {!isObjectTab && (
-            <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 flex flex-col justify-between gap-2 min-w-0">
-              <div className="flex items-center justify-between gap-1">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <ObjectCube3DIcon className="size-6" />
-                  <span className="text-[11.5px] font-bold text-white truncate">Object</span>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handlePickFromProjectBox('object', 'prop')}
-                    title="Pick Prop / Object from Project Box"
-                    className="px-1.5 py-0.5 rounded-lg bg-white/[0.06] hover:bg-[#c8f135]/15 border border-white/[0.1] hover:border-[#c8f135]/40 text-[#d9ff52] text-[10px] font-bold flex items-center gap-0.5 cursor-pointer transition"
-                  >
-                    <Package className="size-2.5 text-[#c8f135]" />
-                    <span>Box</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => objInputRef.current?.click()}
-                    title="Upload Object Photo"
-                    className="p-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer transition"
-                  >
-                    <Plus className="size-3" />
-                  </button>
-                </div>
+                    {objectPhotos.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => objInputRef.current?.click()}
+                        className="group relative flex h-[82px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-xl border border-white/[0.12] bg-gradient-to-b from-[#1a1d27] via-[#12141c] to-[#0a0b10] px-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_16px_rgba(0,0,0,0.45)] transition-all hover:-translate-y-0.5 hover:border-amber-400/55 cursor-pointer"
+                      >
+                        <span className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-amber-400/12 blur-xl" />
+                        <PropItemGraphic />
+                        <div className="text-left">
+                          <span className="block text-xs font-bold text-white">Upload Object Photo</span>
+                          <span className="block text-[10px] text-zinc-400">Product, bottle, gadget, or prop</span>
+                        </div>
+                      </button>
+                    ) : (
+                      <div className="grid grid-cols-4 gap-2">
+                        {objectPhotos.map((p) => (
+                          <div key={p.id} className="relative aspect-square overflow-hidden rounded-xl border border-white/15 bg-black shadow-md">
+                            <img src={p.previewUrl} alt="Object" className="size-full object-cover" />
+                            <button
+                              type="button"
+                              aria-label="Remove object photo"
+                              onClick={() => setObjectPhotos((prev) => prev.filter((item) => item.id !== p.id))}
+                              className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-black/80 text-white/85 hover:bg-rose-500 hover:text-white cursor-pointer"
+                            >
+                              <Trash2 className="size-2.5" />
+                            </button>
+                          </div>
+                        ))}
+                        {objectPhotos.length < 4 && (
+                          <button
+                            type="button"
+                            aria-label="Add another object photo"
+                            onClick={() => objInputRef.current?.click()}
+                            className="flex aspect-square flex-col items-center justify-center gap-0.5 rounded-xl border border-white/[0.14] bg-gradient-to-b from-[#1a1d27] to-[#0d0f16] text-zinc-300 hover:border-amber-400/60 hover:text-amber-300 cursor-pointer"
+                          >
+                            <Plus className="size-4 text-amber-300" />
+                            <span className="text-[9.5px] font-bold">Add</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-
-              {objectPhotos.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => objInputRef.current?.click()}
-                  className="w-full flex-1 rounded-xl border border-dashed border-white/[0.1] hover:border-[#c8f135]/45 bg-black/55 py-2 px-2 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
-                >
-                  <div className="group-hover:scale-105 transition-transform">
-                    <PropItemGraphic />
-                  </div>
-                  <span className="text-[10.5px] font-semibold text-zinc-300 group-hover:text-white">Add Object</span>
-                </button>
-              ) : (
-                <div className="grid grid-cols-2 gap-1.5 flex-1 content-start">
-                  {objectPhotos.map((p) => (
-                    <div key={p.id} className="relative aspect-square rounded-lg overflow-hidden border border-white/[0.14] bg-black">
-                      <img src={p.previewUrl} alt="Object" className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        aria-label="Remove object photo"
-                        onClick={() => setObjectPhotos((prev) => prev.filter((item) => item.id !== p.id))}
-                        className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/80 text-white hover:bg-rose-500 cursor-pointer"
-                      >
-                        <Trash2 className="size-2.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            )}
+            );
+          })}
 
           {/* 5. SCENE PROMPT BOX (With 3D Icon & Mode-Aware Tags) */}
           <div
             ref={promptCardRef}
-            className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] p-2.5 space-y-2 scroll-mt-3"
+            className="rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#171a24]/95 via-[#11131b]/95 to-[#0b0d13]/95 p-2.5 space-y-2 scroll-mt-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_12px_28px_rgba(0,0,0,0.45)]"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <DirectorSpark3DIcon className="size-6 shrink-0" />
-                <span className="text-xs font-bold text-white truncate">Prompt Instructions</span>
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-white block leading-tight truncate">What to Edit</span>
+                  <span className="text-[10px] text-zinc-400 block truncate">
+                    {isObjectTab
+                      ? 'Mention which object in @Video to swap with @Object'
+                      : 'Specify any exact edit (outfit, lighting, or action)'}
+                  </span>
+                </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
@@ -1723,17 +1894,21 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
 
             <textarea
               ref={promptTextareaRef}
-              rows={3}
+              rows={2}
               value={creativeBrief}
-              onChange={(e) => setCreativeBrief(e.target.value)}
+              onChange={(e) => {
+                setCreativeBrief(e.target.value);
+                e.currentTarget.style.height = 'auto';
+                e.currentTarget.style.height = `${Math.min(Math.max(e.currentTarget.scrollHeight, 80), 280)}px`;
+              }}
               onFocus={handlePromptFocus}
               onBlur={handlePromptBlur}
               placeholder={
                 isObjectTab
-                  ? 'Describe the object swap (e.g. Replace the bottle in @Video with @Object, keep natural hand grip and reflections)...'
-                  : 'Describe what you want (e.g. Transfer @Video motion to @Person in @Location holding @Object)...'
+                  ? 'Describe which object in @Video to replace with @Object...'
+                  : 'Describe your scene edit (e.g. @Person in @Location with @Video motion)...'
               }
-              className="w-full min-h-[84px] max-h-[280px] overflow-y-auto custom-scrollbar rounded-xl bg-black/60 border border-white/[0.08] focus:border-[#c8f135]/55 px-2.5 py-2 text-[16px] sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none resize-none leading-relaxed transition-[height] duration-150"
+              className="w-full min-h-[80px] max-h-[280px] overflow-y-auto custom-scrollbar rounded-xl bg-black/60 border border-white/[0.08] focus:border-[#c8f135]/55 px-2.5 py-2 text-[16px] sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none resize-none leading-relaxed"
             />
           </div>
         </div>
@@ -1741,8 +1916,8 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
         {/* ── PINNED BOTTOM ACTION DOCK (Cinema Studio SidePanelFooter Style) ── */}
         <div
           className={cn(
-            'shrink-0 p-3 border-t border-white/[0.08] bg-[#090A0D] space-y-2 z-20',
-            isPromptFocused && 'hidden lg:block'
+            'shrink-0 px-2 py-2 border-t border-white/[0.09] bg-neutral-950/95 backdrop-blur-xl space-y-2 z-20',
+            isPromptFocused && 'hidden md:block'
           )}
         >
           {/* 1. TOP ROW: Active Swap Chips + Shorts Balance (Above Model & Resolution) */}
@@ -1788,41 +1963,48 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
                       transition={{ duration: 0.14 }}
                       className="absolute left-0 right-0 bottom-full mb-2 z-50 rounded-2xl bg-[#0E111A] border border-white/[0.15] p-1.5 shadow-2xl space-y-1"
                     >
-                      {REMIX_ENGINE_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          disabled={opt.id === 'gemini_omni' && omniUnavailable}
-                          onClick={() => {
-                            setEngine(opt.id);
-                            if (!opt.resolutions.includes(resolution)) {
-                              setResolution(opt.resolutions.includes('720p') ? '720p' : opt.resolutions[0]);
-                            }
-                            setEngineMenuOpen(false);
-                          }}
-                          className={cn(
-                            'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-left border transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
-                            engine === opt.id
-                              ? 'bg-amber-500/15 border-amber-400/40 text-white'
-                              : 'border-transparent hover:bg-white/[0.06] text-neutral-300'
-                          )}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[11.5px] font-bold truncate">{opt.label}</span>
-                              {opt.tag && (
-                                <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-[9px] font-extrabold uppercase tracking-wide text-[#D5FF40] shrink-0">
-                                  {opt.tag}
-                                </span>
-                              )}
+                      {REMIX_ENGINE_OPTIONS.map((opt) => {
+                        const overLimit = isEngineOverLimit(opt.id);
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={overLimit}
+                            onClick={() => {
+                              setEngine(opt.id);
+                              if (!opt.resolutions.includes(resolution)) {
+                                setResolution(opt.resolutions.includes('720p') ? '720p' : opt.resolutions[0]);
+                              }
+                              setEngineMenuOpen(false);
+                            }}
+                            className={cn(
+                              'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-left border transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-45',
+                              engine === opt.id
+                                ? 'bg-amber-500/15 border-amber-400/40 text-white'
+                                : 'border-transparent hover:bg-white/[0.06] text-neutral-300'
+                            )}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[11.5px] font-bold truncate">{opt.label}</span>
+                                {overLimit ? (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/30 text-[9px] font-extrabold uppercase tracking-wide text-rose-300 shrink-0">
+                                    Max 15s
+                                  </span>
+                                ) : opt.tag && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-[9px] font-extrabold uppercase tracking-wide text-[#D5FF40] shrink-0">
+                                    {opt.tag}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[9.5px] text-neutral-400 truncate">
+                                {overLimit ? 'Disabled for videos over 15s (use Pro or Magic)' : opt.subtext}
+                              </div>
                             </div>
-                            <div className="text-[9.5px] text-neutral-400 truncate">
-                              {opt.id === 'gemini_omni' && omniUnavailable ? 'Unavailable for videos over 15s' : opt.subtext}
-                            </div>
-                          </div>
-                          {engine === opt.id && <Check className="size-3.5 text-amber-300 shrink-0" />}
-                        </button>
-                      ))}
+                            {engine === opt.id && <Check className="size-3.5 text-amber-300 shrink-0" />}
+                          </button>
+                        );
+                      })}
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -1917,28 +2099,32 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
          ══════════════════════════════════════════════════════════════ */}
       <main
         className={cn(
-          'flex-1 min-w-0 min-h-0 lg:h-full overflow-y-auto overscroll-contain p-3 sm:p-4 lg:p-5 space-y-3.5 pb-28 lg:pb-6 custom-scrollbar bg-[#07080C] relative',
-          mobileView === 'create' && 'hidden lg:block'
+          'flex-1 min-w-0 min-h-0 md:h-full flex flex-col overflow-hidden bg-neutral-950 relative',
+          mobileView === 'create' && 'hidden md:flex'
         )}
       >
-        {/* Mobile Back to Controls Bar (Matches Remix Studio) */}
-        <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-2 bg-[#07080C] pb-2 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileView('create')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer"
-          >
-            <span>← Controls</span>
-          </button>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
-              {recentJobs.length} {recentJobs.length === 1 ? 'video' : 'videos'}
-            </span>
-            <span className="px-2 py-1 rounded-lg bg-[#11141E] border border-white/[0.09] font-mono text-[11px] font-extrabold text-[#D5FF40] tabular-nums">
-              {shorts ?? 0}⚡
+        {/* Mobile Gallery Top Navigation Header (Matches StudioMediaGallery & Real Estate) */}
+        <div className="flex shrink-0 items-center justify-between gap-2.5 border-b border-white/[0.07] bg-neutral-900/90 px-3 py-2 md:hidden">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileView('create')}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#c8f135] px-2.5 py-1 text-[11px] font-bold text-black transition active:scale-95 cursor-pointer"
+            >
+              <span>← Studio</span>
+            </button>
+            <h2 className="truncate text-[11px] font-black uppercase tracking-wider text-neutral-100">Gallery</h2>
+            <span className="shrink-0 rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[8.5px] tabular-nums text-[#c8f135]">
+              {recentJobs.length}
             </span>
           </div>
+          <div className="flex shrink-0 items-center gap-1 rounded-xl border border-[#c8f135]/30 bg-[#c8f135]/10 px-2 py-1">
+            <Sparkles className="size-3 text-[#c8f135]" />
+            <span className="text-[11px] font-black tabular-nums text-[#c8f135]">{shorts ?? 0}</span>
+          </div>
         </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 lg:p-5 space-y-3.5 custom-scrollbar">
 
         {/* 0. BIG RIGHT-SIDE HERO BANNER WITH H1 (Full Showcase when idle; Compact H1 Banner when rendering/viewing output) */}
         {!recentJobs.length && !activeJob?.final_export_url && !activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl && !isRunning ? (
@@ -2250,14 +2436,14 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
                     <RefreshCw className={cn('size-3.5', isRegenerating && 'animate-spin')} />
                     <span>Try Again</span>
                   </button>
-                  {isAdmin && Number(activeJob.source_meta?.duration || activeJob.duration_sec) <= omniMaxDuration && (
+                  {isAdmin && Number(activeJob.source_meta?.duration || activeJob.duration_sec) <= getMotionTransferMaxDuration('gemini_omni') && (
                     <button
                       type="button"
                       disabled={isRegenerating}
                       onClick={() => handleRegenerate({ engine: 'gemini_omni', resolution: '720p' })}
                       className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold border border-white/15 cursor-pointer"
                     >
-                      Try Omni Flash
+                      Try Flash 1.2
                     </button>
                   )}
                 </div>
@@ -2266,14 +2452,26 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
           )}
         </section>
 
-        {/* Finished output or rendering preview */}
-        {(activeJob?.final_export_url || activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl) && (
+        {/* Live hand-drawn generating stage, swapped preview, or finished video */}
+        {(isRunning || activeJob?.final_export_url || activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl) && (
         <section ref={finishedOutputRef} className="scroll-mt-20 rounded-2xl border border-white/[0.08] bg-neutral-900/70 p-3.5 sm:p-4 space-y-3">
-          <h2 className="text-xs font-extrabold text-white">
-            {activeJob.final_export_url ? 'Finished Video' : 'Preview'}
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-extrabold text-white">
+              {activeJob?.final_export_url ? 'Finished Video' : isRunning ? 'Live Motion Studio' : 'Preview'}
+            </h2>
+            {activeJob?.final_export_url && (
+              <div className="hidden sm:block">
+                <MotionVideoSaveButton
+                  key={`top-${activeJob.id}`}
+                  url={activeJob.final_export_url}
+                  filename={`zerolens-motion-${activeJob.id}.mp4`}
+                  compactDesktop
+                />
+              </div>
+            )}
+          </div>
 
-          {activeJob.final_export_url ? (
+          {activeJob?.final_export_url ? (
             <>
               <video
                 key={activeJob.final_export_url}
@@ -2283,26 +2481,40 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
                 preload="metadata"
                 className="w-full max-h-[58dvh] rounded-xl border border-white/[0.12] bg-black object-contain"
               />
-              <MotionVideoSaveButton
-                key={activeJob.id}
-                url={activeJob.final_export_url}
-                filename={`zerolens-motion-${activeJob.id}.mp4`}
-                className="sm:w-fit"
-              />
-            </>
-          ) : activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl ? (
-            <div className="rounded-xl overflow-hidden border border-[#C8F135]/35 bg-black p-2 space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px] px-1">
-                <span className="font-bold text-[#D5FF40]">Swapped Frame 1 Locked · Rendering Motion...</span>
-                <Loader2 className="size-3.5 text-[#D5FF40] animate-spin" />
+              <div className="sm:hidden">
+                <MotionVideoSaveButton
+                  key={activeJob.id}
+                  url={activeJob.final_export_url}
+                  filename={`zerolens-motion-${activeJob.id}.mp4`}
+                />
               </div>
-              <img
-                src={activeJob.source_meta.shots[0].swappedFirstFrameUrl}
-                alt="Swapped first frame preview"
-                className="w-full max-h-[280px] object-contain rounded-lg bg-black"
-              />
+            </>
+          ) : (
+            <div className="space-y-3">
+              {isRunning && (
+                <MotionTransferLiveStage
+                  activeFiveIdx={activeFiveIdx}
+                  mode={studioTab}
+                  subjectThumb={characterPhotos[0]?.previewUrl || objectPhotos[0]?.previewUrl || ''}
+                  sourceVideoThumb={sourceVideo?.previewUrl || ''}
+                  engineLabel={activeEngineSpec.label}
+                />
+              )}
+              {activeJob?.source_meta?.shots?.[0]?.swappedFirstFrameUrl && (
+                <div className="rounded-xl overflow-hidden border border-[#C8F135]/35 bg-black p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10.5px] px-1">
+                    <span className="font-bold text-[#D5FF40]">Frame 1 Locked · Transferring Motion...</span>
+                    <Loader2 className="size-3.5 text-[#D5FF40] animate-spin" />
+                  </div>
+                  <img
+                    src={activeJob.source_meta.shots[0].swappedFirstFrameUrl}
+                    alt="Swapped first frame preview"
+                    className="w-full max-h-[260px] object-contain rounded-lg bg-black"
+                  />
+                </div>
+              )}
             </div>
-          ) : null}
+          )}
         </section>
         )}
 
@@ -2344,12 +2556,14 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
                 {recentJobs.length ? 'No videos match this filter.' : 'Your Remix videos will appear here.'}
               </p>
             )}
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-              {filteredRecentJobs.map((j) => (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+              {filteredRecentJobs.map((j) => {
+                const isJobRunning = !j.final_export_url && !['completed', 'failed', 'canceled'].includes(j.status);
+                return (
                 <div
                   key={j.id}
                   className={cn(
-                    'rounded-xl border p-1.5 cursor-pointer transition group',
+                    'rounded-xl border p-1.5 transition group flex flex-col',
                     activeJob?.id === j.id
                       ? 'border-[#C8F135]/60 bg-[#C8F135]/10'
                       : 'border-white/[0.08] bg-[#07090F] hover:border-white/25'
@@ -2357,23 +2571,32 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
                 >
                   <button
                     type="button"
-                    aria-label="View motion result"
+                    aria-label="Preview motion result"
                     onClick={() => {
                       setActiveJob(j);
-                      requestAnimationFrame(() => finishedOutputRef.current?.scrollIntoView({ block: 'start' }));
+                      requestAnimationFrame(() => finishedOutputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
                     }}
-                    className="relative mb-1.5 block aspect-[4/5] w-full cursor-pointer overflow-hidden rounded-lg bg-black focus-visible:ring-2 focus-visible:ring-[#D5FF40] sm:aspect-video"
+                    className="relative mb-1.5 block aspect-[4/5] w-full cursor-pointer overflow-hidden rounded-lg bg-black focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
                   >
                     {j.final_export_url ? (
-                      <video src={j.final_export_url} muted playsInline preload="metadata" className="w-full h-full object-contain" />
+                      <>
+                        <video src={j.final_export_url} muted playsInline preload="metadata" className="w-full h-full object-contain" />
+                        {/* Crisp Desktop Preview Pill on Hover */}
+                        <span className="pointer-events-none hidden sm:inline-flex items-center gap-1 absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-white/20 bg-black/75 backdrop-blur-md px-2.5 py-1 text-[10.5px] font-bold text-white opacity-0 group-hover:opacity-100 transition-opacity shadow-lg">
+                          <Play className="size-2.5 fill-[#D5FF40] text-[#D5FF40]" />
+                          Preview
+                        </span>
+                      </>
+                    ) : isJobRunning ? (
+                      <MotionCardGeneratingArt mode={j.mode} />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-[10px] text-neutral-500">
-                        {j.status}
+                      <div className="w-full h-full flex items-center justify-center text-[10px] font-semibold text-rose-300/80">
+                        {j.status === 'failed' ? 'Failed' : j.status}
                       </div>
                     )}
                     <span
                       className={cn(
-                        'absolute top-1 left-1 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider',
+                        'absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider',
                         j.mode === 'object_swap'
                           ? 'bg-amber-400 text-black'
                           : 'bg-[#D5FF40] text-black'
@@ -2381,19 +2604,47 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
                     >
                       {j.mode === 'object_swap' ? 'Object' : 'Motion'}
                     </span>
+                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 border border-white/10 text-[9px] font-bold tabular-nums text-white">
+                      {j.duration_sec || 5}s
+                    </span>
                   </button>
-                  <div className="space-y-1 px-0.5">
-                    <span className="text-[10.5px] font-bold tabular-nums text-white">{j.duration_sec || 5}s</span>
+
+                  {/* Mobile footer: unchanged full-width Save to Gallery */}
+                  <div className="space-y-1 px-0.5 sm:hidden">
+                    {j.final_export_url && (
+                      <MotionVideoSaveButton
+                        url={j.final_export_url}
+                        filename={`zerolens-motion-${j.id}.mp4`}
+                        preload={activeJob?.id === j.id}
+                      />
+                    )}
+                  </div>
+
+                  {/* Desktop footer: sleek Preview + compact Download */}
+                  <div className="hidden sm:flex items-center justify-between gap-1.5 px-0.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveJob(j);
+                        requestAnimationFrame(() => finishedOutputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+                      }}
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] hover:border-white/30 px-2.5 text-[11px] font-semibold text-white transition cursor-pointer"
+                    >
+                      <Play className="size-3 fill-current text-[#D5FF40]" />
+                      <span>Preview</span>
+                    </button>
                     {j.final_export_url && (
                       <MotionVideoSaveButton
                         url={j.final_export_url}
                         filename={`zerolens-motion-${j.id}.mp4`}
                         preload={false}
+                        compactDesktop
                       />
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -2479,6 +2730,7 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
           </section>
         )}
 
+        </div>
       </main>
     </div>
   );

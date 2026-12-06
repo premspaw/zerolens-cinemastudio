@@ -168,6 +168,7 @@ export const SidePanel = React.memo((props) => {
             handleRemoveMagi2Audio={state.handleRemoveMagi2Audio}
             setGalleryPickerSlot={state.setGalleryPickerSlot}
             insertTagAtCursor={state.insertTagAtCursor}
+            refMetaByUrl={state.refMetaByUrl}
             renderPromptStudio={renderPromptStudioWrapper}
           />
         ) : (panelTab === 'seedance' || panelTab === 'seedance-2.5') ? (
@@ -217,6 +218,7 @@ export const SidePanel = React.memo((props) => {
             handleClearMultiVideo={state.handleClearMultiVideo}
             multiVideoRefs={state.multiVideoRefs}
             handleMultiVideoSelect={state.handleMultiVideoSelect}
+            refMetaByUrl={state.refMetaByUrl}
             renderPromptStudio={renderPromptStudioWrapper}
             omniMultiVideos={state.omniMultiVideos}
           />
@@ -234,6 +236,8 @@ export const SidePanel = React.memo((props) => {
             remixImageInputRef={state.remixImageInputRef}
             handleClearMotionSubject={state.handleClearMotionSubject}
             handleClearRemixImage={state.handleClearRemixImage}
+            insertTagAtCursor={state.insertTagAtCursor}
+            refMetaByUrl={state.refMetaByUrl}
             renderPromptStudio={renderPromptStudioWrapper}
             setLocalPrompt={state.setLocalPrompt}
           />
@@ -369,6 +373,7 @@ export const SidePanel = React.memo((props) => {
           triggerGenerateRemix={state.triggerGenerateRemix}
           triggerGenerateSeedance={state.triggerGenerateSeedance}
           triggerGenerateMagi2={state.triggerGenerateMagi2}
+          triggerGenerateTransitionFilm={state.triggerGenerateTransitionFilm}
           magi2RefCount={(state.magi2Images?.length || 0) + (state.magi2Videos?.length || 0) + (state.magi2Audios?.length || 0)}
           triggerGenerateMotion={state.triggerGenerateMotion}
           triggerGenerateVeo={state.triggerGenerateVeo}

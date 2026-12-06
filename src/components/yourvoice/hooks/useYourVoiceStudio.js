@@ -1,3 +1,4 @@
+// @refresh reset
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAppStore } from '../../../store';
 import { getApiUrl } from '../../../config/apiConfig';
@@ -39,10 +40,12 @@ export function useYourVoiceStudio() {
   const [selectedAccent, setSelectedAccent] = useState('Neutral');
   const [selectedLanguage, setSelectedLanguage] = useState('English');
 
-  // ElevenLabs state
+  // ElevenLabs + MAYA Voice Clone state
   const [elevenLabsConfigured, setElevenLabsConfigured] = useState(true);
   const [elevenLabsVoices, setElevenLabsVoices] = useState([]);
   const [clonedVoices, setClonedVoices] = useState([]);
+  const [mayaConfigured, setMayaConfigured] = useState(true);
+  const [mayaClonedVoices, setMayaClonedVoices] = useState([]);
   const [loadingElevenVoices, setLoadingElevenVoices] = useState(false);
   const [selectedElevenVoiceId, setSelectedElevenVoiceId] = useState('21m00Tcm4TlvDq8ikWAM'); // Rachel default
   const [elevenModelId, setElevenModelId] = useState('eleven_multilingual_v2');
@@ -62,7 +65,17 @@ export function useYourVoiceStudio() {
   const [generating, setGenerating] = useState(false);
   const [generatingShortsQuote, setGeneratingShortsQuote] = useState(0.5);
   const [cloning, setCloning] = useState(false);
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(() => {
+    try {
+      const uid = userProfile?.id;
+      const saved = uid ? localStorage.getItem(`yourvoice_history_${uid}`) : null;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch { /* ignore */ }
+    return [];
+  });
   const [loadingHistory, setLoadingHistory] = useState(false);
 
   // Audio playback state
@@ -196,12 +209,41 @@ export function useYourVoiceStudio() {
     }
   }, [getAuthToken, selectedElevenVoiceId]);
 
+  // Fetch MAYA (Vivix) cloned voices
+  const refreshMayaVoices = useCallback(async () => {
+    try {
+      const resp = await fetch(getApiUrl('/api/maya-voice/voices'));
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok) {
+        setMayaConfigured(Boolean(data.configured));
+        setMayaClonedVoices(Array.isArray(data.clonedVoices) ? data.clonedVoices : []);
+      }
+    } catch (err) {
+      console.warn('Failed to fetch MAYA voices:', err);
+    }
+  }, []);
+
   useEffect(() => {
     refreshElevenLabsVoices(false);
+    refreshMayaVoices();
   }, [userProfile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load history from R2 per user with localStorage fallback
+  // Load history from R2 per user with instant localStorage hydration first
   useEffect(() => {
+    if (userProfile?.id) {
+      try {
+        const cached = localStorage.getItem(`yourvoice_history_${userProfile.id}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setHistory((prev) => (prev.length === 0 ? parsed : prev));
+          }
+        }
+      } catch {
+        // ignore cache parse errors
+      }
+    }
+
     const fetchHistory = async () => {
       setLoadingHistory(true);
       try {
@@ -220,7 +262,6 @@ export function useYourVoiceStudio() {
           if (userProfile?.id) {
             localStorage.setItem(`yourvoice_history_${userProfile.id}`, JSON.stringify(ordered));
           }
-          scrollToBottom();
           return;
         }
       } catch (err) {
@@ -234,7 +275,6 @@ export function useYourVoiceStudio() {
         const savedHistory = histKey ? localStorage.getItem(histKey) : null;
         if (savedHistory) {
           setHistory(JSON.parse(savedHistory));
-          scrollToBottom();
         }
       } catch (err) {
         console.error('Failed to load voice generation history:', err);
@@ -242,7 +282,7 @@ export function useYourVoiceStudio() {
     };
 
     fetchHistory();
-  }, [userProfile?.id, getAuthToken, scrollToBottom]);
+  }, [userProfile?.id, getAuthToken]);
 
   // Cleanup active audio on unmount
   useEffect(() => {
@@ -652,6 +692,47 @@ export function useYourVoiceStudio() {
     } finally {
       setCloning(false);
       refreshShorts();
+    }
+  };
+
+  // Clone Voice via MAYA (Vivix /v1/files/audios -> /v1/voices, max 15s clear speech)
+  const handleCloneMayaVoice = async ({ name, language = '', files }) => {
+    if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'yourvoice' })) return null;
+    if (!name?.trim()) {
+      showToast?.('Please enter a name for your MAYA voice.', 'error');
+      return null;
+    }
+    const sampleFile = Array.isArray(files) ? files[0] : files;
+    if (!sampleFile) {
+      showToast?.('Upload or record 4–14s of clear spoken sentences for MAYA.', 'error');
+      return null;
+    }
+    setCloning(true);
+    try {
+      const accessToken = await getAuthToken();
+      const form = new FormData();
+      form.append('name', name.trim());
+      if (language) form.append('language', language);
+      form.append('file', sampleFile, sampleFile.name || 'maya_sample.webm');
+
+      const resp = await fetch(getApiUrl('/api/maya-voice/clone'), {
+        method: 'POST',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+        body: form,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.ok) throw new Error(data?.error || 'MAYA voice cloning failed.');
+      if (data.voice) {
+        setMayaClonedVoices((prev) => [data.voice, ...prev.filter((v) => v.voice_id !== data.voice.voice_id)]);
+        showToast?.(`MAYA voice "${data.voice.name}" cloned (${data.voice.voice_id})!`, 'success');
+      }
+      return data.voice;
+    } catch (err) {
+      console.error('[MAYA Voice Clone Error]:', err);
+      showToast?.(`MAYA clone failed: ${err.message}`, 'error');
+      return null;
+    } finally {
+      setCloning(false);
     }
   };
 
@@ -1144,6 +1225,10 @@ export function useYourVoiceStudio() {
     getEstimatedShorts,
     handleGenerate,
     handleCloneVoice,
+    handleCloneMayaVoice,
+    mayaConfigured,
+    mayaClonedVoices,
+    refreshMayaVoices,
     handleDeleteClone,
     selectClonedVoiceForTts,
     handleVoiceChanger,

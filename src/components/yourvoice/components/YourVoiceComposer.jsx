@@ -189,32 +189,35 @@ const YourVoiceComposer = React.memo(function YourVoiceComposer({
                   <button
                     type="button"
                     onClick={() => setIsVoicePickerOpen(!isVoicePickerOpen)}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-white border border-white/15 hover:border-[#D5FF40]/50 transition-colors font-bold cursor-pointer whitespace-nowrap"
+                    className="flex items-center gap-2 h-9 px-3 rounded-xl bg-gradient-to-b from-[#202617] via-[#151910] to-[#0D100A] hover:from-[#28311D] hover:to-[#12160D] text-white border border-[#D5FF40]/40 hover:border-[#D5FF40]/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_14px_rgba(0,0,0,0.5)] transition-all font-bold cursor-pointer whitespace-nowrap active:scale-[0.98]"
                     title={
                       isGoogleTts
                         ? `${currentGeminiVoiceObj?.characterName} · ${activeGoogleLangObj?.label}`
                         : (currentElevenVoiceObj?.name || 'Select voice')
                     }
                   >
+                    <span className="size-6 rounded-lg bg-[#D5FF40]/15 border border-[#D5FF40]/40 flex items-center justify-center shrink-0">
+                      {isGoogleTts ? (
+                        <span className="text-sm leading-none">{currentGeminiVoiceObj?.flag || '🎙️'}</span>
+                      ) : (
+                        <Mic className="size-3.5 text-[#D5FF40] shrink-0" />
+                      )}
+                    </span>
                     {isGoogleTts ? (
-                      <>
-                        <span className="text-xs leading-none">{currentGeminiVoiceObj?.flag || '🎙️'}</span>
-                        <span className="text-[#D5FF40] text-[10.5px] font-black max-w-[90px] truncate">
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[#D5FF40] text-xs font-extrabold tracking-tight max-w-[105px] truncate">
                           {currentGeminiVoiceObj?.characterName || 'Prabhat'}
                         </span>
-                        <span className="text-[9px] font-mono text-white/55 border-l border-white/15 pl-1.5 max-w-[85px] truncate">
+                        <span className="text-[10px] font-mono text-white/60 border-l border-white/15 pl-1.5 max-w-[95px] truncate">
                           {activeGoogleLangObj?.label || 'English (India)'}
                         </span>
-                      </>
+                      </span>
                     ) : (
-                      <>
-                        <Mic className="w-3 h-3 text-[#D5FF40] shrink-0" />
-                        <span className="text-[#D5FF40] text-[10px] max-w-[92px] truncate">
-                          {shortElevenName}
-                        </span>
-                      </>
+                      <span className="text-[#D5FF40] text-xs font-extrabold tracking-tight max-w-[110px] truncate">
+                        {shortElevenName}
+                      </span>
                     )}
-                    <ChevronDown className={`w-2.5 h-2.5 text-white/40 transition-transform shrink-0 ${isVoicePickerOpen ? 'rotate-180' : ''}`} />
+                    <ChevronDown className={`size-3.5 text-[#D5FF40]/75 transition-transform shrink-0 ${isVoicePickerOpen ? 'rotate-180' : ''}`} />
                   </button>
 
                   {/* Voice Picker Popover */}

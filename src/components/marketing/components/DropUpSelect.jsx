@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronUp, ChevronDown, Check } from 'lucide-react';
+import { ChevronDown, Check } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 
 function DropUpSelect({
@@ -16,8 +16,12 @@ function DropUpSelect({
   triggerIcon = null,
   menuTitle = "",
   ariaLabel = "",
+  ariaDescribedBy,
+  placement = 'auto',
+  disabled = false,
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const menuId = useId();
   const [pos, setPos] = useState({ top: null, bottom: '0px', left: '0px', width: 'auto', maxHeight: '280px' });
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
@@ -64,10 +68,11 @@ function DropUpSelect({
     const headerAllowance = menuTitle ? 36 : 14;
     const availableAbove = rect.top - 14;
     const availableBelow = window.innerHeight - rect.bottom - 14;
-    const openDownward = availableAbove < 210 && availableBelow > availableAbove;
+    const openDownward = placement === 'down'
+      || (placement === 'auto' && availableAbove < 210 && availableBelow > availableAbove);
 
     if (openDownward) {
-      const maxHeight = Math.max(140, Math.min(320, availableBelow - headerAllowance));
+      const maxHeight = Math.max(placement === 'down' ? 0 : 140, Math.min(320, availableBelow - headerAllowance));
       setPos({
         top: `${Math.max(10, rect.bottom + 6)}px`,
         bottom: null,
@@ -76,7 +81,7 @@ function DropUpSelect({
         maxHeight: `${maxHeight}px`,
       });
     } else {
-      const maxHeight = Math.max(140, Math.min(320, availableAbove - headerAllowance));
+      const maxHeight = Math.max(placement === 'up' ? 0 : 140, Math.min(320, availableAbove - headerAllowance));
       setPos({
         top: null,
         bottom: `${Math.max(10, window.innerHeight - rect.top + 6)}px`,
@@ -87,16 +92,26 @@ function DropUpSelect({
     }
   };
 
-  const toggleDropdown = () => {
+  const toggleDropdown = (event) => {
     if (!isOpen) {
       openedAtRef.current = Date.now();
       updatePosition();
+      if (event.detail === 0) {
+        requestAnimationFrame(() => {
+          const selectedOption = menuRef.current?.querySelector('[aria-pressed="true"]');
+          (selectedOption || menuRef.current?.querySelector('button'))?.focus();
+        });
+      }
     }
     setIsOpen(prev => !prev);
   };
 
   useEffect(() => {
     if (!isOpen) return;
+    if (disabled) {
+      setIsOpen(false);
+      return;
+    }
 
     const handleOutsidePointer = (e) => {
       if (
@@ -119,17 +134,25 @@ function DropUpSelect({
     const handleResize = () => {
       setIsOpen(false);
     };
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+    };
 
     document.addEventListener('pointerdown', handleOutsidePointer);
+    document.addEventListener('keydown', handleEscape);
     window.addEventListener('scroll', handleExternalScroll, { capture: true, passive: true });
     window.addEventListener('resize', handleResize, { passive: true });
 
     return () => {
       document.removeEventListener('pointerdown', handleOutsidePointer);
+      document.removeEventListener('keydown', handleEscape);
       window.removeEventListener('scroll', handleExternalScroll, { capture: true });
       window.removeEventListener('resize', handleResize);
     };
-  }, [isOpen]);
+  }, [isOpen, disabled]);
 
   const colorStyles = {
     lime: {
@@ -180,13 +203,24 @@ function DropUpSelect({
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
         onClick={toggleDropdown}
+        onKeyDown={(event) => {
+          if (!isOpen && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+            event.preventDefault();
+            event.currentTarget.click();
+          }
+        }}
         aria-label={ariaLabel || menuTitle || placeholder}
+        aria-describedby={ariaDescribedBy}
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? menuId : undefined}
         className={cn(
           compact
             ? "h-8 px-2 rounded-full bg-neutral-900/95 border text-[11px] font-semibold transition-colors flex items-center justify-between gap-1 cursor-pointer text-left select-none whitespace-nowrap focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
             : "w-full bg-neutral-900/90 border rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer text-left select-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
           isOpen ? `${theme.activeBorder} ${theme.activeBg} text-neutral-100 shadow-lg` : "border-white/[0.09] hover:border-white/25 text-neutral-100",
+          'disabled:cursor-not-allowed disabled:opacity-50',
           triggerClassName
         )}
       >
@@ -217,27 +251,44 @@ function DropUpSelect({
         />
       </button>
 
-      {isOpen && createPortal(
+      {isOpen && !disabled && createPortal(
         <>
           <div
-            className="fixed inset-0 z-[9998]"
+            className="fixed inset-0 z-[9998] bg-black/30"
             onClick={() => setIsOpen(false)}
           />
           <div
             ref={menuRef}
+            id={menuId}
+            role="group"
+            aria-label={menuTitle || ariaLabel || placeholder}
+            onKeyDown={(event) => {
+              if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Tab'].includes(event.key)) return;
+              if (event.key === 'Tab') {
+                setIsOpen(false);
+                triggerRef.current?.focus({ preventScroll: true });
+                return;
+              }
+              event.preventDefault();
+              const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+              const index = buttons.indexOf(document.activeElement);
+              const next = { Home: 0, End: buttons.length - 1, ArrowDown: index + 1, ArrowUp: index - 1 }[event.key];
+              buttons[Math.min(buttons.length - 1, Math.max(0, next))]?.focus();
+            }}
             style={{
               position: 'fixed',
               ...(pos.top ? { top: pos.top } : { bottom: pos.bottom }),
               left: pos.left,
               width: pos.width,
+              backgroundColor: '#151822',
             }}
             className={cn(
-              "z-[9999] bg-neutral-900/95 backdrop-blur-2xl border border-white/[0.1] rounded-2xl shadow-2xl overflow-hidden ring-1 ring-white/[0.06] p-1.5",
+              "z-[9999] bg-[#151822] border border-white/20 rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.95)] overflow-hidden ring-1 ring-white/10 p-1.5",
               theme.ring
             )}
           >
             {menuTitle && (
-              <div className="px-2.5 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+              <div className="px-2.5 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400 border-b border-white/[0.08] mb-1">
                 {menuTitle}
               </div>
             )}
@@ -251,15 +302,17 @@ function DropUpSelect({
                   <button
                     key={String(opt.value)}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => {
                       onChange(opt.value);
                       setIsOpen(false);
+                      triggerRef.current?.focus({ preventScroll: true });
                     }}
                     className={cn(
                       "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer group focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
                       isSelected
-                        ? `${theme.activeBg} ${theme.activeText} font-semibold border border-white/10`
-                        : "hover:bg-white/[0.06] text-neutral-200 hover:text-white border border-transparent"
+                        ? `${theme.activeBg} ${theme.activeText} font-semibold border border-[#c8f135]/35`
+                        : "hover:bg-white/[0.08] text-neutral-100 hover:text-white border border-transparent"
                     )}
                   >
                     <div className="min-w-0 flex-1">
@@ -278,7 +331,7 @@ function DropUpSelect({
                         )}
                       </div>
                       {opt.desc && (
-                        <p className="text-[10px] text-neutral-400 truncate mt-0.5">
+                        <p className="text-[10.5px] text-neutral-300 leading-snug line-clamp-2 mt-0.5">
                           {opt.desc}
                         </p>
                       )}

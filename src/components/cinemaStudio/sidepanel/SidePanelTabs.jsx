@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, Film } from 'lucide-react';
+import { VIVIX_AUTO_MODEL_ID } from '../../../config/vivixVideo';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 import {
@@ -26,7 +27,6 @@ export function SidePanelTabs({
   setPanelTab,
   setActiveTab,
   setActiveEngine,
-  cinemaEngine = 'magi-2',
   multiRefEngine,
   resolution,
   setResolution,
@@ -66,14 +66,13 @@ export function SidePanelTabs({
       id: 'magi-2',
       label: 'Cinema',
       eyebrow: 'Cinema Studio',
-      subtext: 'Direct shots from prompts or references',
+      subtext: 'Direct filmic scenes with native sound & 30s cuts',
       Icon3D: CinemaLens3DIcon,
       accentText: 'text-[#d9ff52]',
       onSelect: () => {
         setPanelTab('magi-2');
         setActiveTab('video');
-        setActiveEngine(cinemaEngine);
-        if (cinemaEngine !== 'magi-2') return;
+        setActiveEngine('magi-2');
         const nextRes = resolution === '1080p' ? '1080p' : '720p';
         if (resolution !== nextRes) setResolution(nextRes);
         const maxDur = nextRes === '720p' ? 15 : 30;
@@ -83,13 +82,14 @@ export function SidePanelTabs({
     {
       id: 'omni-multi',
       label: 'Multi-Ref',
-      subtext: 'Multilingual dialogue from a prompt',
+      eyebrow: 'MAYA · Seedance · Omni',
+      subtext: 'Blend multiple reference frames & clips into one shot',
       Icon3D: MultiRefStack3DIcon,
       accentText: 'text-cyan-300',
       onSelect: () => {
         setPanelTab('omni-multi');
         setActiveTab('video');
-        setActiveEngine(multiRefEngine || 'gemini-omni-1.2-flash');
+        setActiveEngine(multiRefEngine || VIVIX_AUTO_MODEL_ID);
       },
     },
     {
@@ -117,13 +117,9 @@ export function SidePanelTabs({
       onSelect: () => {
         setPanelTab('transition');
         setActiveTab('video');
-        if (transitionSubTab === 'omni-keyframe') {
-          setActiveEngine('gemini-omni-1.2-flash');
-        } else {
-          setActiveEngine('seedance-2.5');
-          setDuration(5);
-          if (resolution === '4k') setResolution('1080p');
-        }
+        setActiveEngine(VIVIX_AUTO_MODEL_ID);
+        setDuration(5);
+        setResolution('720p');
       },
     },
     {
@@ -138,11 +134,15 @@ export function SidePanelTabs({
         setActiveTab('video');
         if (remixEngine === 'seedance-2.5') {
           setActiveEngine('seedance-2.5');
-        } else {
-          setRemixEngine('omni');
+          if (resolution === '4k' || resolution === '1440p') setResolution('1080p');
+        } else if (remixEngine === 'omni') {
           setActiveEngine('gemini-omni-1.2-flash');
+          if (resolution === '4k' || resolution === '1440p') setResolution('720p');
+        } else {
+          setRemixEngine(VIVIX_AUTO_MODEL_ID);
+          setActiveEngine(VIVIX_AUTO_MODEL_ID);
+          if (!['720p', '1080p', '1440p'].includes(resolution)) setResolution('720p');
         }
-        if (resolution === '4k') setResolution('1080p');
       },
     },
   ];
@@ -192,11 +192,9 @@ export function SidePanelTabs({
                     >
                       {option.label}
                     </span>
-                    {option.eyebrow && (
-                      <span className="text-[9.5px] font-medium text-neutral-500 truncate">
-                        {option.eyebrow}
-                      </span>
-                    )}
+                    <span className="text-[9.5px] font-medium text-neutral-500 truncate">
+                      {option.eyebrow}
+                    </span>
                   </div>
                   <p className="text-[10.5px] text-neutral-400 leading-snug mt-0.5 truncate">
                     {option.subtext}
@@ -320,7 +318,7 @@ export function SidePanelTabs({
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((prev) => !prev)}
             className={cn(
-              'w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-2xl border text-left transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]',
+              'w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-2xl border text-left transition-all cursor-pointer select-none',
               'bg-gradient-to-b from-[#171B12] via-[#11140E] to-[#0B0D09]',
               menuOpen
                 ? 'border-[#c8f135]/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_6px_18px_rgba(200,241,53,0.16)]'

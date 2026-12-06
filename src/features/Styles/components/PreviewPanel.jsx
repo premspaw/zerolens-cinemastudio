@@ -321,7 +321,7 @@ export default function PreviewPanel({
                     {settings.ratio || '9:16'} Live Preview
                   </p>
                   <p className="mt-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 font-mono text-[11.5px] text-slate-300">
-                    {settings.engineLabel || 'Omni Flash'} · {settings.resolution || '720p'} ·{' '}
+                    {settings.engineLabel || 'MAYA'} · {settings.resolution === '1440p' ? '2K' : (settings.resolution || '720p')} ·{' '}
                     {settings.durationSec || 10}s
                   </p>
                   <p className="mt-3 max-w-[220px] text-[12px] leading-relaxed text-slate-400">

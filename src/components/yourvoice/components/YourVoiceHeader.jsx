@@ -32,7 +32,7 @@ const YourVoiceHeader = React.memo(function YourVoiceHeader({
   elevenLabsConfigured = true,
 }) {
   return (
-    <header className="shrink-0 w-full max-w-full overflow-x-hidden border-b border-white/[0.08] bg-[#0C0C0E] z-20 font-['Poppins',sans-serif]">
+    <header className="lg:hidden shrink-0 w-full max-w-full overflow-x-hidden border-b border-white/[0.08] bg-[#0C0C0E] z-20 font-['Poppins',sans-serif]">
       {/* Desktop Top Bar (hidden on mobile to eliminate wasted 'Voice Studio' header lane) */}
       <div className="hidden sm:flex sm:h-14 px-6 items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">

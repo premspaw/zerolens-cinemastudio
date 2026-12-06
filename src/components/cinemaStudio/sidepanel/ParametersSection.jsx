@@ -34,9 +34,11 @@ const shortResolution = (opt) => ({
 const shortEngineLabel = (opt) => {
   const val = String(opt.value || '');
   const map = {
+    'vivix-w1.2-auto': 'MAYA',
+    'vivix-w1.2': 'MAYA',
     'vortex-3.0': 'Flash Pro',
-    'omni': 'Omni 1.2',
-    'gemini-omni-1.2-flash': 'Omni 1.2',
+    'omni': 'Omni Flash',
+    'gemini-omni-1.2-flash': 'Omni Flash',
     'seedance-2.5': 'Seedance 2.5',
     'seedance-fast': 'Seedance Fast',
     'seedace': 'Seedance Pro',
@@ -139,63 +141,65 @@ export function ParametersSection({
 
   return (
     <div className="flex items-center flex-nowrap gap-1.5 overflow-x-auto no-scrollbar">
-      {panelTab === 'transition' && transitionSubTab === 'omni-keyframe' ? (
-        <>
-          <span className="h-8 px-2.5 rounded-full bg-cyan-500/12 border border-cyan-400/35 text-cyan-300 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
-            <Sparkles className="size-3 shrink-0" />
-            <span>Omni 1.2</span>
-          </span>
-          <DropUpSelect
-            compact
-            value={aspectRatio || '16:9'}
-            onChange={setAspectRatio}
-            options={compactAspectOptions}
-            accentColor="lime"
-            menuTitle="Aspect Ratio"
-            triggerIcon={ratioIcon(aspectRatio || '16:9')}
-            minMenuWidth={210}
-          />
-          <DropUpSelect
-            compact
-            value={duration}
-            onChange={(val) => setDuration(Number(val))}
-            options={durationOptions.map(shortDuration)}
-            accentColor="cyan"
-            menuTitle="Clip Duration"
-            triggerIcon={<Clock className="size-3 text-cyan-400" />}
-            minMenuWidth={190}
-          />
-          <DropUpSelect
-            compact
-            value={resolution || '720p'}
-            onChange={setResolution}
-            options={compactResolutionOptions}
-            accentColor="fuchsia"
-            menuTitle="Resolution"
-            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
-            minMenuWidth={210}
-          />
-          {sfxPill}
-        </>
-      ) : panelTab === 'transition' ? (
+      {panelTab === 'transition' ? (() => {
+        const isFilmic = activeEngine === VIVIX_AUTO_MODEL_ID || activeEngine === 'vivix-w1.2';
+        const isOmni = activeEngine === 'gemini-omni-1.2-flash';
+        const isMini = activeEngine === 'seedance-mini';
+        const selectedTransitionEngine = isFilmic
+          ? VIVIX_AUTO_MODEL_ID
+          : isOmni
+            ? 'gemini-omni-1.2-flash'
+            : isMini
+              ? 'seedance-mini'
+              : 'seedance-2.5';
+        const transitionDurationOpts = isFilmic
+          ? FILM_DURATIONS.map((seconds) => ({ value: seconds, label: `${seconds} Seconds`, shortLabel: `${seconds}s`, desc: 'MAYA keyframe transition' }))
+          : isOmni
+            ? durationOptions.map(shortDuration)
+            : (isMini ? transitionMiniDurationOptions : transition25DurationOptions).map(shortDuration);
+        const transitionResOpts = isFilmic
+          ? VIVIX_VIDEO_QUALITIES.map(({ resolution: resVal, label }) => ({ value: resVal, label: resVal === '1440p' ? '2K' : resVal, shortLabel: resVal === '1440p' ? '2K' : resVal, desc: label }))
+          : isOmni
+            ? [{ value: '720p', label: '720p', shortLabel: '720p', desc: 'HD' }]
+            : isMini
+              ? compactResolutionOptions.filter((r) => r.value !== '1080p' && r.value !== '4k')
+              : compactResolutionOptions.filter((r) => r.value !== '4k');
+        const resolvedDur = isFilmic
+          ? (FILM_DURATIONS.includes(Number(duration)) ? Number(duration) : 5)
+          : (isMini || isOmni) && Number(duration) > 15
+            ? 15
+            : duration;
+        const resolvedRes = isFilmic
+          ? (VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution) ? resolution : '720p')
+          : isOmni
+            ? '720p'
+            : (isMini && (resolution === '1080p' || resolution === '4k'))
+              ? '720p'
+              : (resolution === '4k' ? '1080p' : (resolution || '720p'));
+        return (
         <>
           <DropUpSelect
             compact
-            value={activeEngine === 'seedance-mini' ? 'seedance-mini' : 'seedance-2.5'}
+            value={selectedTransitionEngine}
             onChange={(val) => {
               setActiveEngine(val);
-              if (val === 'seedance-mini') {
-                if (duration > 15) setDuration(15);
-                if (resolution === '1080p' || resolution === '4k') setResolution('720p');
-              } else if (resolution === '4k') {
+              if (val === VIVIX_AUTO_MODEL_ID) {
+                if (!FILM_DURATIONS.includes(Number(duration))) setDuration(5);
+                if (!VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution)) setResolution('720p');
+              } else if (val === 'gemini-omni-1.2-flash') {
+                if (Number(duration) > 15) setDuration(15);
+                setResolution('720p');
+              } else if (val === 'seedance-mini') {
+                if (Number(duration) > 15) setDuration(15);
+                if (resolution === '1080p' || resolution === '4k' || resolution === '1440p') setResolution('720p');
+              } else if (resolution === '4k' || resolution === '1440p') {
                 setResolution('1080p');
               }
             }}
             options={transitionModelOptions.map(shortEngineLabel)}
             accentColor="lime"
-            menuTitle="Engine"
-            triggerIcon={<Sparkles className="size-3 text-[#c8f135]" />}
-            minMenuWidth={230}
+            menuTitle="Transition Engine"
+            minMenuWidth={255}
           />
           <DropUpSelect
             compact
@@ -209,9 +213,9 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={activeEngine === 'seedance-mini' && duration > 15 ? 15 : duration}
+            value={resolvedDur}
             onChange={(val) => setDuration(Number(val))}
-            options={(activeEngine === 'seedance-mini' ? transitionMiniDurationOptions : transition25DurationOptions).map(shortDuration)}
+            options={transitionDurationOpts}
             accentColor="cyan"
             menuTitle="Clip Duration"
             triggerIcon={<Clock className="size-3 text-cyan-400" />}
@@ -219,17 +223,18 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={resolution === '4k' ? '1080p' : (activeEngine === 'seedance-mini' && resolution === '1080p') ? '720p' : (resolution || '720p')}
+            value={resolvedRes}
             onChange={setResolution}
-            options={compactResolutionOptions}
+            options={transitionResOpts}
             accentColor="fuchsia"
             menuTitle="Resolution"
             triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
-            minMenuWidth={210}
+            minMenuWidth={200}
           />
-          {sfxPill}
+          {!isFilmic && sfxPill}
         </>
-      ) : panelTab === 'magi-2' ? (
+        );
+      })() : panelTab === 'magi-2' ? (
         <>
           <DropUpSelect
             compact
@@ -244,9 +249,9 @@ export function ParametersSection({
               },
               {
                 value: VIVIX_AUTO_MODEL_ID,
-                label: 'Film',
+                label: 'MAYA',
                 icon: <CinemaEngineIcon engine={VIVIX_AUTO_MODEL_ID} />,
-                desc: 'Film up to 2K · 5s, 10s, or 15s',
+                desc: 'MAYA up to 2K · 5s, 10s, or 15s',
               },
             ]}
             accentColor="lime"
@@ -408,29 +413,51 @@ export function ParametersSection({
           />
           {sfxPill}
         </>
-      ) : panelTab === 'remix' ? (
+      ) : panelTab === 'remix' ? (() => {
+        const isMayaRemix = remixEngine === VIVIX_AUTO_MODEL_ID || remixEngine === 'vivix-w1.2';
+        const selectedRemixEngine = isMayaRemix
+          ? VIVIX_AUTO_MODEL_ID
+          : remixEngine === 'seedance-2.5'
+            ? 'seedance-2.5'
+            : 'omni';
+        const remixResOpts = isMayaRemix
+          ? VIVIX_VIDEO_QUALITIES.map(({ resolution: resVal, label }) => ({
+              value: resVal,
+              label: resVal === '1440p' ? '2K' : resVal,
+              shortLabel: resVal === '1440p' ? '2K' : resVal,
+              desc: label,
+            }))
+          : compactResolutionOptions.filter((r) => r.value !== '4k');
+        const resolvedRemixRes = isMayaRemix
+          ? (VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution) ? resolution : '720p')
+          : (resolution === '4k' || resolution === '1440p' ? '1080p' : (resolution || '720p'));
+        return (
         <>
           {setRemixEngine && (
             <DropUpSelect
               compact
-              value={remixEngine === 'seedance-2.5' ? 'seedance-2.5' : 'omni'}
+              value={selectedRemixEngine}
               onChange={(val) => {
                 setRemixEngine(val);
-                if (val === 'seedance-2.5') {
+                if (val === VIVIX_AUTO_MODEL_ID) {
+                  setActiveEngine(VIVIX_AUTO_MODEL_ID);
+                  if (!VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution)) setResolution('720p');
+                } else if (val === 'seedance-2.5') {
                   setActiveEngine('seedance-2.5');
-                  if (resolution === '360p' || resolution === '4k') setResolution('720p');
+                  if (resolution === '360p' || resolution === '4k' || resolution === '1440p') setResolution('720p');
                 } else {
                   setActiveEngine('gemini-omni-1.2-flash');
+                  if (resolution === '4k' || resolution === '1440p') setResolution('720p');
                 }
               }}
               options={[
-                { value: 'omni', label: 'Omni Flash 1.2', desc: '8⚡/s HD · Fast Video Edit (4–10s)' },
-                { value: 'seedance-2.5', label: 'Seedance 2.5', desc: 'Topview Omni-Ref · 4–30s Video Edit' }
+                { value: VIVIX_AUTO_MODEL_ID, label: 'MAYA', badge: 'Best & Budget', desc: 'Best value · Up to 15s · 720p / 1080p / 2K' },
+                { value: 'seedance-2.5', label: 'Seedance 2.5', badge: 'High Detail', desc: 'Premium realism · Higher cost · Up to 30s' },
+                { value: 'omni', label: 'Omni Flash', badge: 'Fast', desc: 'Quick video edit · Up to 15s · 720p / 1080p' },
               ].map(shortEngineLabel)}
               accentColor="lime"
               menuTitle="Edit Engine"
-              triggerIcon={<Cpu className="size-3 text-[#c8f135]" />}
-              minMenuWidth={240}
+              minMenuWidth={255}
             />
           )}
           <DropUpSelect
@@ -445,21 +472,22 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={resolution === '4k' ? '1080p' : (resolution || '720p')}
+            value={resolvedRemixRes}
             onChange={setResolution}
-            options={compactResolutionOptions}
+            options={remixResOpts}
             accentColor="fuchsia"
             menuTitle="Resolution"
             triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
-            minMenuWidth={210}
+            minMenuWidth={200}
           />
           <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-white/[0.09] text-neutral-300 text-[11px] font-mono font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap tabular-nums">
             <Clock className="size-3 text-cyan-400 shrink-0" />
             <span>{motionRefVideoDuration ? `${motionRefVideoDuration}s` : 'Auto'}</span>
           </span>
-          {sfxPill}
+          {!isMayaRemix && sfxPill}
         </>
-      ) : panelTab === 'motion' ? (
+        );
+      })() : panelTab === 'motion' ? (
         <>
           <DropUpSelect
             compact
@@ -527,8 +555,27 @@ export function ParametersSection({
             />
           )}
         </>
-      ) : (
+      ) : (() => {
         /* Multi-Ref / Omni / Veo — All Controls in One Single Row */
+        const isMayaMulti = (panelTab === 'omni' || panelTab === 'omni-multi') && (multiRefEngine === VIVIX_AUTO_MODEL_ID || multiRefEngine === 'vivix-w1.2');
+        const multiDurationOpts = isMayaMulti
+          ? FILM_DURATIONS.map((seconds) => ({ value: seconds, label: `${seconds} Seconds`, shortLabel: `${seconds}s`, desc: 'MAYA multi-ref clip' }))
+          : (multiRefEngine === 'seedance-2.5' ? seedance25DurationOptions : multiRefEngine === 'vortex-3.0' ? vortexDurationOptions : durationOptions).map(shortDuration);
+        const multiResOpts = isMayaMulti
+          ? VIVIX_VIDEO_QUALITIES.map(({ resolution: resVal, label }) => ({
+              value: resVal,
+              label: resVal === '1440p' ? '2K' : resVal,
+              shortLabel: resVal === '1440p' ? '2K' : resVal,
+              desc: label,
+            }))
+          : compactResolutionOptions.filter((r) => r.value !== '1440p');
+        const resolvedMultiDur = isMayaMulti
+          ? (FILM_DURATIONS.includes(Number(duration)) ? Number(duration) : 5)
+          : duration;
+        const resolvedMultiRes = isMayaMulti
+          ? (VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution) ? resolution : '720p')
+          : (resolution === '1440p' ? '1080p' : (resolution || '720p'));
+        return (
         <>
           {(panelTab === 'omni' || panelTab === 'omni-multi') && (
             <DropUpSelect
@@ -537,19 +584,22 @@ export function ParametersSection({
               onChange={(val) => {
                 setMultiRefEngine(val);
                 setActiveEngine(val);
-                if (val === 'vortex-3.0' || val === 'seedance-2.5') {
+                if (val === VIVIX_AUTO_MODEL_ID) {
+                  if (!FILM_DURATIONS.includes(Number(duration))) setDuration(5);
+                  if (!VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution)) setResolution('720p');
+                } else if (val === 'vortex-3.0' || val === 'seedance-2.5') {
                   if (duration > 30) setDuration(30);
                   if (val === 'seedance-2.5' && duration < 5) setDuration(5);
-                  if (resolution === '4k' || resolution === '360p') setResolution('720p');
-                } else if (duration > 15) {
-                  setDuration(15);
+                  if (resolution === '4k' || resolution === '360p' || resolution === '1440p') setResolution('720p');
+                } else {
+                  if (duration > 15) setDuration(15);
+                  if (resolution === '1440p') setResolution('720p');
                 }
               }}
               options={multiRefEngineOptions.map(shortEngineLabel)}
               accentColor="lime"
               menuTitle="Engine Model"
-              triggerIcon={<Cpu className="size-3 text-[#c8f135]" />}
-              minMenuWidth={240}
+              minMenuWidth={255}
             />
           )}
           <DropUpSelect
@@ -564,9 +614,9 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={duration}
+            value={resolvedMultiDur}
             onChange={(val) => setDuration(Number(val))}
-            options={(multiRefEngine === 'seedance-2.5' ? seedance25DurationOptions : multiRefEngine === 'vortex-3.0' ? vortexDurationOptions : durationOptions).map(shortDuration)}
+            options={multiDurationOpts}
             accentColor="cyan"
             menuTitle="Clip Duration"
             triggerIcon={<Clock className="size-3 text-cyan-400" />}
@@ -574,17 +624,18 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={resolution}
+            value={resolvedMultiRes}
             onChange={setResolution}
-            options={compactResolutionOptions}
+            options={multiResOpts}
             accentColor="fuchsia"
             menuTitle="Resolution"
             triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
-            minMenuWidth={220}
+            minMenuWidth={200}
           />
-          {sfxPill}
+          {!isMayaMulti && sfxPill}
         </>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { filmCredits, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_SECONDS, VIVIX_REFERENCE_LIMITS, VIVIX_VIDEO_QUALITIES } from '../../src/config/vivixVideo.js';
+import { VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_SECONDS, VIVIX_REFERENCE_LIMITS, VIVIX_VIDEO_QUALITIES } from '../../src/config/vivixVideo.js';
 
 /**
  * ZeroLens Motion Transfer Studio — Central Model Registry & Pipeline Limits.
@@ -45,7 +45,7 @@ export const MOTION_TRANSFER_ENGINES = Object.freeze({
   },
   vivix_film: {
     id: 'vivix_film',
-    label: 'Film',
+    label: 'MAYA',
     minDurationSec: 5,
     maxDurationSec: VIVIX_MAX_MOTION_SECONDS,
     maxReferenceImages: VIVIX_REFERENCE_LIMITS.images,
@@ -146,8 +146,13 @@ export function estimateMotionTransferShorts({ engine = 'seedance_pro', duration
   const clampedDur = getMotionTransferOutputDuration(engine, durationSec);
   const resKey = spec.supportedResolutions.includes(resolution) ? resolution : spec.defaultResolution;
   if (engine === 'vivix_film') {
-    const referenceDuration = Math.max(0, Math.min(spec.maxDurationSec, Number(motionSeconds) || 0));
-    return filmCredits(resKey, clampedDur, 0, referenceDuration) + MOTION_TRANSFER_PREP_FEE;
+    // Motion Control MAYA pricing (+20% margin):
+    // 720p: 5s = 40, 10s = 80, 15s = 120
+    // 1080p: 5s = 80, 10s = 160, 15s = 240
+    // 1440p (2K): 5s = 222, 10s = 414, 15s = 606
+    if (resKey === '720p') return Math.ceil((120 / 15) * clampedDur);
+    if (resKey === '1080p') return Math.ceil((240 / 15) * clampedDur);
+    return Math.ceil((25 + 32 * clampedDur) * 1.2);
   }
   const perSec = spec.shortsPerSecond[resKey] || Object.values(spec.shortsPerSecond)[0];
   return Math.ceil(clampedDur * perSec + MOTION_TRANSFER_PREP_FEE);

@@ -27,7 +27,7 @@ export default function Composer({
   isUploading = false,
   placeholder = 'Describe your video, or ask for an edit…',
   textareaRef,
-  settingsSummaryLabel = 'Auto · Omni Flash · 9:16',
+  settingsSummaryLabel = 'Auto · MAYA · 9:16',
   estimatedCost = 0,
   shortsBalance = 0,
   isEditMode = false,

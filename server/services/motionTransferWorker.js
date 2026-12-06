@@ -552,7 +552,7 @@ export function createMotionTransferWorker(deps = {}) {
             `-bufsize ${Math.round(targetVideoKbps * 2)}k`,
             '-map 0:v:0',
             ...(maxDurationSec
-              ? ['-an', '-r 30', `-t ${maxDurationSec}`]
+              ? ['-an', '-r 30', `-t ${Math.max(1, Number((maxDurationSec - 0.08).toFixed(2)))}`]
               : ['-map 0:a:0?', '-c:a aac', `-b:a ${audioKbps}k`]),
             '-movflags +faststart',
           ]);
@@ -653,6 +653,7 @@ export function createMotionTransferWorker(deps = {}) {
         durationSec: getMotionTransferOutputDuration(engine, durationSec),
         resolution,
         aspectRatio: job.aspect_ratio === 'auto' ? job.source_meta?.aspectRatio : job.aspect_ratio,
+        mode: job.mode,
         existingTaskId,
         onTaskId,
       });

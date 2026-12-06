@@ -10,7 +10,11 @@ import {
   TEMPLATES,
   normalizeTemplateId,
   normalizeVideoEngine,
+  isMayaEngine,
   isMagi2Engine,
+  sanitizeEngineResolution,
+  videoEngineDisplayName,
+  videoResolutionDisplayLabel,
   getTemplateById,
   isCustomTemplate,
   isLiveActionTemplate,
@@ -22,6 +26,7 @@ import {
   resolveGooglePrebuiltVoice,
   resolveVoiceTempoWpm,
   runMagi2PipelineClip,
+  runMayaPipelineClip,
   beatDurationsFor,
   estimateScriptDurationSec,
   agentBeatDurationsFor,
@@ -124,10 +129,10 @@ export function createStylesProductionActions(ctxRef) {
     setSelected(null);
     const activeAspectRatio = options.aspectRatio || videoAspectRatio || '9:16';
     const activeVideoEngine = normalizeVideoEngine(options.videoEngine || videoEngine || currentWorkspace.videoEngine);
+    const useMaya = isMayaEngine(activeVideoEngine);
     const useMagi2 = isMagi2Engine(activeVideoEngine);
-    const activeResolution = useMagi2
-      ? (String(options.resolution || videoResolution || '720p').toLowerCase() === '1080p' ? '1080p' : '720p')
-      : (options.resolution || videoResolution || '720p');
+    const activeResolution = sanitizeEngineResolution(activeVideoEngine, options.resolution || videoResolution || '720p');
+    const activeResLabel = videoResolutionDisplayLabel(activeResolution);
     const recoveryOptions = {
       topic,
       plannerInput,
@@ -299,16 +304,16 @@ export function createStylesProductionActions(ctxRef) {
         setDuration?.(`${total} sec`);
       }
 
-      // Google TTS ONLY works when Google Omni Flash is selected (never when Magi 2 is selected).
-      const effectiveVoiceMode = useMagi2
+      // Google TTS pre-synthesis ONLY runs when Google Omni Flash TTS mode is explicitly active (MAYA generates native speech directly).
+      const effectiveVoiceMode = (useMagi2 || useMaya)
         ? 'native'
         : (options.voiceMode || voiceMode || (activeTemplate === 'collageBroll' && (options.contentSource === 'script' || options.inputType === 'verbatim_script') ? 'tts' : 'native'));
       let ttsAudioPayload = options.audio || (earlyVoiceReference ? { role: 'voice', url: earlyVoiceReference, ...(knownAudioDurationSec > 0 ? { durationSec: knownAudioDurationSec } : {}) } : null);
-      // On Magi 2, speech is only active when user uploaded an external voiceover audio file.
+      // On Magic, speech is only active when user uploaded an external voiceover audio file.
       const plannerVoiceEnabled = useMagi2
         ? Boolean(ttsAudioPayload?.role === 'voice' && ttsAudioPayload?.url)
         : (options.voiceEnabled !== false);
-      const shouldSynthesizeTtsBeforePlan = !useMagi2
+      const shouldSynthesizeTtsBeforePlan = !useMagi2 && !useMaya
         && !options.plan
         && effectiveVoiceMode === 'tts'
         && options.voiceEnabled !== false
@@ -451,7 +456,7 @@ export function createStylesProductionActions(ctxRef) {
         void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch((saveFailure) => console.warn('[Story workspace] Could not save the reviewed draft:', saveFailure.message));
         return;
       }
-      updateWorkspace({ topic: effectiveTopic, plan, videoEngine: activeVideoEngine, resolution: activeResolution, aspectRatio: activeAspectRatio, agentMode: isAgentMode, agentBrief: plan.agentBrief || null, agentTrace: Array.isArray(plan.agentTrace) ? plan.agentTrace : [], durations, totalDuration: total, pendingProduction: { ...(readWorkspace().pendingProduction || recoveryOptions), topic: effectiveTopic, plan, modelUsed, videoEngine: activeVideoEngine, agentMode: isAgentMode }, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, beats, script: plan.voiceover || '', storyArc: plan.storyArc || '', characters, locationBible, voice: options.voice || z3dVoice, voiceMode: effectiveVoiceMode, voiceEnabled: plannerVoiceEnabled, manualDraft: null, history: [{ role: 'user', text: effectiveTopic }, { role: 'assistant', text: `${isAgentMode ? 'ZeroLens AI Showrunner · ' : ''}${template.name} beat map ready: ${beats.length} beats over ${total} seconds (${useMagi2 ? `Magi 2 ${activeResolution}` : `Omni Flash 1.2 ${activeResolution}`}). ${isAgentMode ? 'Agent will generate from cast, product & location continuity.' : 'Keyframe-to-Keyframe image pipeline active.'}` }] });
+      updateWorkspace({ topic: effectiveTopic, plan, videoEngine: activeVideoEngine, resolution: activeResolution, aspectRatio: activeAspectRatio, agentMode: isAgentMode, agentBrief: plan.agentBrief || null, agentTrace: Array.isArray(plan.agentTrace) ? plan.agentTrace : [], durations, totalDuration: total, pendingProduction: { ...(readWorkspace().pendingProduction || recoveryOptions), topic: effectiveTopic, plan, modelUsed, videoEngine: activeVideoEngine, agentMode: isAgentMode }, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, beats, script: plan.voiceover || '', storyArc: plan.storyArc || '', characters, locationBible, voice: options.voice || z3dVoice, voiceMode: effectiveVoiceMode, voiceEnabled: plannerVoiceEnabled, manualDraft: null, history: [{ role: 'user', text: effectiveTopic }, { role: 'assistant', text: `${isAgentMode ? 'ZeroLens AI Showrunner · ' : ''}${template.name} beat map ready: ${beats.length} beats over ${total} seconds (${videoEngineDisplayName(activeVideoEngine)} ${activeResLabel}). ${isAgentMode ? 'Agent will generate from cast, product & location continuity.' : 'Keyframe-to-Keyframe image pipeline active.'}` }] });
       ctxRef.current.studioProject?.upsertAssistantCard?.({
         type: 'plan_ready',
         beatCount: beats.length,
@@ -464,7 +469,7 @@ export function createStylesProductionActions(ctxRef) {
       // Post-planning Master Google TTS synthesis for Topic/Brief mode (Google Omni Flash ONLY):
       // Synthesizes the entire planned script ONCE with locked Google prebuilt voice, WPM tempo, and seed
       // so Clip 1, Clip 2, Clip 3... share one unbroken Google TTS track with 0% voice slipping!
-      if (!useMagi2 && effectiveVoiceMode === 'tts' && plannerVoiceEnabled && !ttsAudioPayload?.url && !earlyVoiceReference && !options.stopAfterReferences) {
+      if (!useMagi2 && !useMaya && effectiveVoiceMode === 'tts' && plannerVoiceEnabled && !ttsAudioPayload?.url && !earlyVoiceReference && !options.stopAfterReferences) {
         const plannedTtsScript = String(
           plan.voiceover ||
           beats.flatMap((b) => (b.spokenLines || []).map((l) => l.text)).filter(Boolean).join(' ')
@@ -719,7 +724,7 @@ export function createStylesProductionActions(ctxRef) {
         // Collage B-Roll assembles each 3-5s beat cleanly from its own flat semantic #HEX <START_FRAME>
         // into its completed Gate 2 collage <END_FRAME> via FLF2V!
         for (const frame of frames) {
-          const minClipSec = useMagi2 ? 4 : 3;
+          const minClipSec = useMaya ? 5 : useMagi2 ? 4 : 3;
           const clampedDur = Math.max(minClipSec, Math.min(10, Math.round(Number(frame.beat.duration) || 4)));
           segments.push({ frames: [frame], duration: clampedDur });
         }
@@ -743,7 +748,11 @@ export function createStylesProductionActions(ctxRef) {
           stage: 'look',
         }, { replaceType: true });
       }
-      const engineDisplay = useMagi2 ? `Magi 2 (${activeResolution})` : `Google Omni Flash (${activeResolution})`;
+      const engineDisplay = useMaya
+        ? `MAYA (${activeResLabel})`
+        : useMagi2
+          ? `Magic (${activeResLabel})`
+          : `Google Omni Flash (${activeResLabel})`;
       setStage('motion', activeTemplate === 'collageBroll' ? `Gate 3: Assembling ${segments.length} stop-motion paper-collage B-roll clip${segments.length === 1 ? '' : 's'} on ${engineDisplay}...` : `Creating ${segments.length === 1 ? 'your video' : `${segments.length} video sections`} on ${engineDisplay}...`);
       ctxRef.current.studioProject?.upsertAssistantCard?.({
         type: 'making_shots',
@@ -1011,6 +1020,39 @@ export function createStylesProductionActions(ctxRef) {
 
         if (restoredFromCheckpoint) {
           updateWorkspace({ stageMessage: `Restored checkpointed video section ${index + 1} of ${segments.length} (no re-billing).` });
+        } else if (useMaya) {
+          throwIfStopped();
+          const mayaHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
+          const mayaSideUrls = sortedOmniRefs.slice(0, 8).map((r) => r.url).filter(Boolean);
+          const mayaRes = await runMayaPipelineClip({
+            sceneId: clipIdempotencyKey,
+            prompt: finalUsedPrompt,
+            firstFrame: startKeyframeUrl,
+            lastFrame: endKeyframeUrl,
+            referenceImages: startKeyframeUrl ? [] : mayaSideUrls,
+            duration: Math.max(5, Math.min(15, Math.round(segmentPlan.duration))),
+            aspectRatio: activeAspectRatio,
+            resolution: activeResolution,
+            headers: mayaHeaders,
+            signal: productionController.signal,
+            onProgress: (msg) => updateWorkspace({ stageMessage: `Section ${index + 1}/${segments.length} · ${msg}` }),
+          });
+          videoUrl = mayaRes.videoUrl;
+          segmentCredits = mayaRes.creditsCharged;
+          refreshShorts?.();
+
+          void fetch(getApiUrl('/api/ugc/pipeline-c/clip-checkpoint'), {
+            method: 'POST',
+            headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              key: clipIdempotencyKey,
+              storyId,
+              clipIndex: index + 1,
+              videoUrl,
+              durationSec: segmentPlan.duration,
+              creditsCharged: segmentCredits,
+            }),
+          }).catch(() => {});
         } else if (useMagi2) {
           throwIfStopped();
           const magiHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
@@ -1133,8 +1175,8 @@ export function createStylesProductionActions(ctxRef) {
 
         clips[index] = videoUrl;
         const segmentBadge = segments.length === 1 && !isExternalVoiceTrack
-          ? (useMagi2 ? 'FINAL CUT · MAGI 2' : 'FINAL CUT · OMNI AUDIO')
-          : (useMagi2 ? `MAGI 2 ${activeResolution} · AUDIO` : 'OMNI FLASH 1.2 · AUDIO');
+          ? (useMaya ? 'FINAL CUT · MAYA' : useMagi2 ? 'FINAL CUT · MAGIC' : 'FINAL CUT · OMNI AUDIO')
+          : (useMaya ? `MAYA ${activeResLabel} · AUDIO` : useMagi2 ? `MAGIC ${activeResLabel} · AUDIO` : 'OMNI FLASH 1.2 · AUDIO');
         addAsset({ kind: 'Videos', title: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1} · ${segmentPlan.duration}s`, url: videoUrl, prompt: finalUsedPrompt, beatId: leadFrame.beat.id, beatIds: segmentFrames.map((item) => item.beat.id), badge: segmentBadge, assetRole: 'omni-segment', clipIndex: index + 1, finalCut: segments.length === 1 && !isExternalVoiceTrack, duration: segmentPlan.duration, creditsCharged: segmentCredits, nativeAudio: true });
         for (const sf of segmentFrames) {
           ctxRef.current.studioProject?.recordBeatVersion?.({
@@ -1172,7 +1214,7 @@ export function createStylesProductionActions(ctxRef) {
       }
       throwIfStopped();
       const current = readWorkspace();
-      const finalBadge = useMagi2 ? 'FINAL CUT · MAGI 2' : 'FINAL CUT · OMNI AUDIO';
+      const finalBadge = useMaya ? 'FINAL CUT · MAYA' : useMagi2 ? 'FINAL CUT · MAGIC' : 'FINAL CUT · OMNI AUDIO';
       const existingSingleAsset = (current.assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Videos' && asset.url === finalVideoUrl);
       const finalAsset = existingSingleAsset
         ? { ...existingSingleAsset, title: `${total}s - ${effectiveTopic}`, prompt: plan.voiceover || plan.storyArc, badge: finalBadge, finalCut: true, duration: total, nativeAudio: true }
@@ -1180,7 +1222,8 @@ export function createStylesProductionActions(ctxRef) {
       const nextAssets = existingSingleAsset
         ? (current.assets || []).map((asset) => (asset.id === existingSingleAsset.id ? finalAsset : asset))
         : [finalAsset, ...(current.assets || [])];
-      updateWorkspace({ status: 'complete', stageMessage: `Your ${total}s ${template.name} video is ready (${useMagi2 ? `Magi 2 ${activeResolution}` : `Omni Flash ${activeResolution}`}).`, pendingProduction: null, voiceoverUrl: null, voice: options.voice || z3dVoice, soundEffectsUrl: null, assets: nextAssets, history: [...(current.history || []), { role: 'assistant', text: `${template.name} video is ready (${useMagi2 ? `Magi 2 ${activeResolution}` : `Google Omni Flash ${activeResolution}`})${clips.length > 1 ? '. The video sections have been joined into one continuous story.' : '.'}` }] });
+      const engineSummaryTag = `${videoEngineDisplayName(activeVideoEngine)} ${activeResLabel}`;
+      updateWorkspace({ status: 'complete', stageMessage: `Your ${total}s ${template.name} video is ready (${engineSummaryTag}).`, pendingProduction: null, voiceoverUrl: null, voice: options.voice || z3dVoice, soundEffectsUrl: null, assets: nextAssets, history: [...(current.history || []), { role: 'assistant', text: `${template.name} video is ready (${engineSummaryTag})${clips.length > 1 ? '. The video sections have been joined into one continuous story.' : '.'}` }] });
       const recordedVid = ctxRef.current.studioProject?.recordVideoVersion?.({
         url: finalVideoUrl,
         durationSec: total,
@@ -1464,10 +1507,10 @@ export function createStylesProductionActions(ctxRef) {
       const beatCastAssets = (beat.characterIds || []).map((characterId) => storyAssets.find((asset) => String(asset.characterId) === String(characterId) && asset.assetRole === 'character-sheet')).filter(Boolean);
       if (!beatCastAssets.length && castAsset) beatCastAssets.push(castAsset);
       const beatKeyframe = storyAssets.find((asset) => asset.kind === 'Images' && asset.beatId === beat.id);
-      const recreateUseMagi2 = isMagi2Engine(current.videoEngine || ctxRef.current.videoEngine);
-      const recreateRes = recreateUseMagi2
-        ? (String(current.resolution || videoResolution || '720p').toLowerCase() === '1080p' ? '1080p' : '720p')
-        : (current.resolution || videoResolution || '720p');
+      const recreateEng = normalizeVideoEngine(current.videoEngine || ctxRef.current.videoEngine);
+      const recreateUseMaya = isMayaEngine(recreateEng);
+      const recreateUseMagi2 = isMagi2Engine(recreateEng);
+      const recreateRes = sanitizeEngineResolution(recreateEng, current.resolution || videoResolution || '720p');
       const usesRecreateKeyframe = activeTemplate === 'collageBroll' || !current.agentMode;
       const usesRefToVideoRecreate = !usesRecreateKeyframe;
       const collageRecreateField = activeTemplate === 'collageBroll' ? resolveCollageColorFieldForBeat(beat, (Number(beat.id) || 1) - 1) : null;
@@ -1566,7 +1609,23 @@ export function createStylesProductionActions(ctxRef) {
           ? (dramaReferences.length ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
           : 'image_to_video';
       let videoUrl = '';
-      if (recreateUseMagi2) {
+      if (recreateUseMaya) {
+        const mayaHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
+        const mayaFirst = isCollageRecreate ? (collageRecreateStartFrame || keyframe) : (usesRefToVideoRecreate ? continuationFrame : keyframe);
+        const mayaLast = isCollageRecreate && collageRecreateStartFrame ? keyframe : undefined;
+        const mayaResult = await runMayaPipelineClip({
+          sceneId: `recreate_${current.activeStoryId || 'story'}_b${beat.id}_${Date.now()}`,
+          prompt: finalMotionPrompt,
+          firstFrame: mayaFirst,
+          lastFrame: mayaLast,
+          referenceImages: mayaFirst ? [] : (usesRefToVideoRecreate ? dramaReferences.map((r) => r.url) : []),
+          duration: Math.max(5, Math.min(15, Math.round(segmentDuration))),
+          aspectRatio: current.aspectRatio || videoAspectRatio || '9:16',
+          resolution: recreateRes,
+          headers: mayaHeaders,
+        });
+        videoUrl = mayaResult.videoUrl;
+      } else if (recreateUseMagi2) {
         const magiHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
         const magiResult = await runMagi2PipelineClip({
           prompt: finalMotionPrompt,
@@ -1586,7 +1645,7 @@ export function createStylesProductionActions(ctxRef) {
         videoUrl = videoData.videoUrl || videoData.url || videoData.urls?.[0];
         if (!videoResponse.ok || !videoUrl) throw new Error(videoData.error || 'Could not recreate this scene motion.');
       }
-      const newSegmentAsset = { storyId: current.activeStoryId, kind: 'Videos', title: `${template.name} scene ${beat.id} · ${segmentDuration}s`, url: videoUrl, prompt: finalMotionPrompt, beatId: beat.id, beatIds: [beat.id], badge: recreateUseMagi2 ? 'MAGI 2 · AUDIO · UPDATED' : 'OMNI FLASH 1.2 · AUDIO · UPDATED', duration: segmentDuration, nativeAudio: true };
+      const newSegmentAsset = { storyId: current.activeStoryId, kind: 'Videos', title: `${template.name} scene ${beat.id} · ${segmentDuration}s`, url: videoUrl, prompt: finalMotionPrompt, beatId: beat.id, beatIds: [beat.id], badge: recreateUseMaya ? 'MAYA · AUDIO · UPDATED' : recreateUseMagi2 ? 'MAGIC · AUDIO · UPDATED' : 'OMNI FLASH 1.2 · AUDIO · UPDATED', duration: segmentDuration, nativeAudio: true };
       addBeatAsset(newSegmentAsset);
       const refreshed = readWorkspace();
       const refreshedStoryAssets = (refreshed.assets || []).filter((asset) => asset.storyId === refreshed.activeStoryId);

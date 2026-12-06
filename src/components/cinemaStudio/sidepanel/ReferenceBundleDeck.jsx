@@ -113,6 +113,7 @@ export function ReferenceBundleDeck({
   setBundleOpen,
   onAddClick,
   onInsertTag,
+  hideTag = false,
 }) {
   const [stackHovered, setStackHovered] = useState(false);
 
@@ -170,7 +171,7 @@ export function ReferenceBundleDeck({
                 exit={{ opacity: 0, scale: 0.8 }}
                 transition={SPRING}
                 onClick={() => onInsertTag?.(item.tag)}
-                title={`Click to insert ${item.tag} in prompt`}
+                title={hideTag ? (item.name || item.label || item.tag) : `Click to insert ${item.tag} in prompt`}
                 className="relative aspect-[4/5] w-full group overflow-hidden border border-white/15 bg-neutral-950 flex items-center justify-center cursor-pointer transition-colors hover:border-[#c8f135]/65 rounded-xl"
               >
                 <ThumbContent item={item} />
@@ -187,9 +188,11 @@ export function ReferenceBundleDeck({
                   <X size={9} />
                 </button>
 
-                <div className="absolute inset-x-1 bottom-1 py-0.5 px-1 rounded bg-black/80 font-mono font-bold text-center text-[#c8f135] truncate text-[7.5px]">
-                  {item.tag}
-                </div>
+                {!hideTag && (
+                  <div className="absolute inset-x-1 bottom-1 py-0.5 px-1 rounded bg-black/80 font-mono font-bold text-center text-[#c8f135] truncate text-[7.5px]">
+                    {item.tag}
+                  </div>
+                )}
               </motion.div>
             ))}
           </AnimatePresence>
@@ -353,9 +356,11 @@ export function ReferenceBundleDeck({
                     >
                       <X size={9} />
                     </button>
-                    <div className="absolute inset-x-0.5 bottom-0.5 py-0.5 px-1 rounded bg-black/80 font-mono font-bold text-center text-[#c8f135] truncate text-[7.5px]">
-                      {item.tag}
-                    </div>
+                    {!hideTag && (
+                      <div className="absolute inset-x-0.5 bottom-0.5 py-0.5 px-1 rounded bg-black/80 font-mono font-bold text-center text-[#c8f135] truncate text-[7.5px]">
+                        {item.tag}
+                      </div>
+                    )}
                   </motion.div>
                 ))}
               </div>

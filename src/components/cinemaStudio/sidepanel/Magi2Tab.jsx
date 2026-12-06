@@ -6,6 +6,7 @@ import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 import { FILM_INCLUDED_IMAGES } from '../../../config/vivixVideo';
 import { ReferenceBundleDeck } from './ReferenceBundleDeck';
+import { buildNamedRefEntries } from '../utils/projectRefTags';
 
 export function Magi2Tab({
   filmSelected = false,
@@ -22,6 +23,7 @@ export function Magi2Tab({
   handleRemoveMagi2Audio,
   setGalleryPickerSlot,
   insertTagAtCursor,
+  refMetaByUrl = {},
   renderPromptStudio,
   referenceLimits = { images: 10, videos: 5, audios: 5 },
   videoRange = '2–30s',
@@ -31,12 +33,14 @@ export function Magi2Tab({
   const [bundleOpen, setBundleOpen] = useState(false);
   const isMobileKeyboardOpen = useAppStore((s) => s.isMobileKeyboardOpen);
 
+  const imageEntries = buildNamedRefEntries(magi2Images, refMetaByUrl);
   const items = [
-    ...magi2Images.map((url, idx) => ({
+    ...imageEntries.map((entry, idx) => ({
       id: `magi_img_${idx}`,
       type: 'image',
-      url,
-      tag: `@image${idx + 1}`,
+      url: entry.url,
+      tag: entry.tag,
+      label: entry.isNamed ? `${entry.name} (${entry.roleLabel})` : `Image ${idx + 1}`,
       onRemove: () => handleRemoveMagi2Image(idx),
     })),
     ...magi2Videos.map((v, idx) => ({

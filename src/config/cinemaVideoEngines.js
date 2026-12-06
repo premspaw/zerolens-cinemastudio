@@ -9,7 +9,7 @@ export function isCinemaVideoEngine(engine) {
 }
 
 export function cinemaVideoEngineLabel(engine) {
-  return isVivixVideoModel(engine) ? 'Film' : 'Magic';
+  return isVivixVideoModel(engine) ? 'MAYA' : 'Magic';
 }
 
 export function getFilmSettings({ duration, resolution, aspectRatio } = {}) {
@@ -22,11 +22,23 @@ export function getFilmSettings({ duration, resolution, aspectRatio } = {}) {
 
 export function buildCinemaVideoRequest(engine, prompt, {
   sceneId, duration, resolution, aspectRatio, generateAudio, seed, projectId,
+  firstFrame, lastFrame,
   images = [], videos = [], audios = [], inputVideoDuration,
 }) {
   if (!isCinemaVideoEngine(engine)) throw new Error('Select a supported Cinema engine.');
   const hasReferences = images.length > 0 || videos.length > 0 || audios.length > 0;
   if (isVivixVideoModel(engine)) {
+    if (firstFrame) {
+      return {
+        path: '/api/cinema/vivix/jobs',
+        body: {
+          sceneId, model: engine, duration, resolution, aspectRatio, seed,
+          prompt: prompt.replace(/<START_FRAME>|@Image1\b/gi, 'the opening frame').replace(/<END_FRAME>|@Image2\b/gi, 'the closing frame'),
+          firstFrame,
+          ...(lastFrame ? { lastFrame } : {}),
+        },
+      };
+    }
     return {
       path: '/api/cinema/vivix/jobs',
       body: {

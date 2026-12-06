@@ -1,11 +1,12 @@
 import React from 'react';
 import { Sparkles, Loader2 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { isVivixVideoModel } from '../../../config/vivixVideo';
 import { useAppStore } from '../../../store';
 
 export function SidePanelFooter({
   panelTab,
-  transitionSubTab,
+  activeEngine,
   calculatedCredits,
   userCredits,
   isCooldown,
@@ -15,6 +16,7 @@ export function SidePanelFooter({
   triggerGenerateRemix,
   triggerGenerateSeedance,
   triggerGenerateMagi2,
+  triggerGenerateTransitionFilm,
   triggerGenerateMotion,
   triggerGenerateVeo,
   magi2RefCount = 0,
@@ -63,7 +65,9 @@ export function SidePanelFooter({
       triggerGenerateOmni();
     } else if (panelTab === 'remix') {
       triggerGenerateRemix();
-    } else if (panelTab === 'transition' && transitionSubTab === 'omni-keyframe') {
+    } else if (panelTab === 'transition' && isVivixVideoModel(activeEngine)) {
+      triggerGenerateTransitionFilm?.();
+    } else if (panelTab === 'transition' && activeEngine === 'gemini-omni-1.2-flash') {
       triggerGenerateOmni();
     } else if (panelTab === 'transition' || panelTab === 'seedance' || panelTab === 'seedance-2.5') {
       triggerGenerateSeedance();

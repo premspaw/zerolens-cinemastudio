@@ -6,6 +6,7 @@ import { useAppStore } from '../../../store';
 import { resolveUrl } from '../../../config/apiConfig';
 import { getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { PhotoStack3DIcon, VideoReel3DIcon } from './Studio3DIcons';
+import { buildNamedRefEntries } from '../utils/projectRefTags';
 
 const SPRING = { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 };
 
@@ -25,6 +26,7 @@ export function OmniMultiTab({
   handleClearMultiVideo,
   multiVideoRefs = [],
   handleMultiVideoSelect,
+  refMetaByUrl = {},
   renderPromptStudio,
   omniMultiVideos = []
 }) {
@@ -92,14 +94,17 @@ export function OmniMultiTab({
           </div>
         ) : (
           <div className="grid grid-cols-4 gap-1.5">
-            {[0, 1, 2, 3].map((slotIdx) => {
+            {(() => {
+              const multiEntries = buildNamedRefEntries(omniMultiImages, refMetaByUrl, { preserveSlotIndex: true });
+              return [0, 1, 2, 3].map((slotIdx) => {
               const imgUrl = omniMultiImages[slotIdx];
-              const tag = `@image${slotIdx + 1}`;
+              const matched = multiEntries.find((entry) => entry.rawSlotIdx === slotIdx);
+              const tag = matched?.tag || `@image${slotIdx + 1}`;
               return (
                 <div key={slotIdx} className="min-w-0">
                   {imgUrl ? (
                     <div className="relative group rounded-xl overflow-hidden border border-[#c8f135]/45 aspect-[4/5] bg-neutral-950 flex items-center justify-center">
-                      <img src={imgUrl} className="w-full h-full object-cover" alt={`Ref ${slotIdx + 1}`} />
+                      <img src={imgUrl} className="w-full h-full object-cover" alt={matched?.name || `Ref ${slotIdx + 1}`} />
                       <button
                         type="button"
                         onClick={() => handleClearMultiImage(slotIdx)}
@@ -113,7 +118,7 @@ export function OmniMultiTab({
                         type="button"
                         onClick={() => insertTagAtCursor(tag)}
                         className="absolute bottom-1 inset-x-1 py-0.5 px-1 rounded-md bg-black/80 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors text-[7.5px] font-mono font-bold text-center truncate cursor-pointer"
-                        title={`Insert ${tag}`}
+                        title={matched?.isNamed ? `Insert ${tag} (${matched.roleLabel})` : `Insert ${tag}`}
                       >
                         {tag}
                       </button>
@@ -134,7 +139,8 @@ export function OmniMultiTab({
                   )}
                 </div>
               );
-            })}
+            });
+            })()}
           </div>
         )}
       </div>

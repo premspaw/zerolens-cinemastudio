@@ -2,13 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   FileImage,
+  Film,
   Loader2,
   Pause,
   Play,
-  Plus,
   Settings2,
   Sparkles,
-  Upload,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store';
@@ -16,23 +15,30 @@ import { supabase } from '../../lib/supabase';
 import { getApiUrl } from '../../config/apiConfig';
 import { getVivixVideoQuality, isVivixVideoModel, vivixReferenceCredits, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_BYTES, VIVIX_MAX_MOTION_SECONDS, VIVIX_MODEL_ID, VIVIX_RESOLUTION, VIVIX_VIDEO_QUALITIES } from '../../config/vivixVideo';
 import { cn } from '../../lib/utils';
-import { DropUpSelect } from '../../components/marketing/components/DropUpSelect';
 import { Icon3DCinema, Icon3DRealEstate } from '../../components/panels/Sidebar3DIcons';
+import { ReferenceBundleDeck } from '../../components/cinemaStudio/sidepanel/ReferenceBundleDeck';
 import {
   configureWalkthroughShot,
+  CUSTOM_DIRECTOR,
+  DIRECT_INTERIOR_TOUR,
+  floorPlanGeometryEvidence,
   getPropertySources,
   planPropertyKeyframes,
   planPropertyShots,
   propertyKeyframeVideoInputs,
+  propertyStyleDirection,
   PROPERTY_WALKTHROUGH,
   walkthroughScope,
   writePropertyShotPrompt,
 } from './propertyFilmDirector';
 import WalkthroughShotSettings from './WalkthroughShotSettings';
+import RoomVisualizerSection from './RoomVisualizerSection';
+import RealEstateDropUp from './RealEstateDropUp';
 import RealEstateResults from './RealEstateResults';
+import { PropertyAnalysisReview, PropertyKeyframeReview } from './RealEstateReview';
 import PropertyBanner from './PropertyBanner';
 import { collectWorkflowMedia } from './realEstateGallery';
-import { stopWorkflowAtCheckpoint, waitForNextPoll } from './realEstateWorkflow';
+import { resetPropertyKeyframe, stopWorkflowAtCheckpoint, updatePropertyAnalysis, waitForNextPoll } from './realEstateWorkflow';
 import './realEstateStudio.css';
 
 const REFS_KEY = 'zerolens.real-estate.references.v1';
@@ -42,13 +48,42 @@ const LOGO_KEY = 'zerolens.real-estate.logo.v1';
 const PORTRAIT_KEY = 'zerolens.real-estate.portrait.v1';
 const QUALITY_KEY = 'zerolens.real-estate.video-quality.v1';
 const SHOT_CONTROLS_KEY = 'zerolens.real-estate.shot-controls.v1';
+const TEMPLATE_KEY = 'zerolens.real-estate.template.v1';
+const PROMPT_KEY = 'zerolens.real-estate.custom-prompt.v1';
+const ROOM_PHOTOS_KEY = 'zerolens.real-estate.room-photos.v1';
 const MAX_REFERENCES = 9;
-const SIDEBAR_TABS = [
-  { id: 'property', label: 'Property', Icon: Icon3DRealEstate },
-  { id: 'shots', label: 'Shots', Icon: Icon3DCinema },
+const FILM_TEMPLATES = [
+  { value: PROPERTY_WALKTHROUGH, label: 'Floor Plan to Home', badge: 'Part 1', desc: 'Chalk plan, walls rise, 3D top view & guided interior tour' },
+  { value: DIRECT_INTERIOR_TOUR, label: 'Direct Interior Tour', badge: 'Part 2', desc: 'Skips chalk reveal — tours rooms directly from 2D plan & 3D top view' },
+  { value: CUSTOM_DIRECTOR, label: 'Custom Film (AI Prompt)', badge: 'No Template', desc: 'AI analyzes your photos & prompt to direct custom cinematic shots' },
 ];
-const SUPPORTED_BRAINS = ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'];
-const IMAGE_MODELS = ['nano-banana-2.1', 'gemini-3.1-flash-image'];
+const DEFAULT_PROPERTY_BRAIN = 'gemini-4-neon';
+const FALLBACK_PROPERTY_BRAIN = 'gemini-4-hydrogen';
+const PANEL_OPTIONS = [
+  { value: 'property', label: 'Property', shortLabel: 'Property', desc: 'References, template, style & engines', icon: <Icon3DRealEstate className="size-4" active /> },
+  { value: 'rooms', label: 'Rooms', shortLabel: 'Rooms', desc: 'Analyze 2D plan & generate room photos', icon: <FileImage className="size-4 text-[#D5FF40]" /> },
+  { value: 'shots', label: 'Shots', shortLabel: 'Shots', desc: 'Per-room frames, camera moves & motion clip', icon: <Icon3DCinema className="size-4" active /> },
+];
+const INTERIOR_STYLES = ['Minimalist Indian', 'Modern Luxury', 'Minimalist', 'Contemporary', 'Scandinavian', 'Modern Indian', 'Classic Luxury', 'Preserve Existing Design'];
+const SUPPORTED_BRAINS = [
+  { value: DEFAULT_PROPERTY_BRAIN, label: 'Gemini 4 Neon' },
+  { value: FALLBACK_PROPERTY_BRAIN, label: 'Gemini 4 Hydrogen' },
+  { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+];
+const IMAGE_MODELS = [
+  { value: 'nano-banana-2.1', label: 'Nano Banana 2.1', desc: 'High-detail architectural & interior staging' },
+  { value: 'gpt-image-2.6-flare', label: 'OpenAI Flare 2.6', desc: 'Photorealistic lighting & crisp interior renders' },
+  { value: 'gemini-3.1-flash-image', label: 'Gemini 3.1 Flash Image', desc: 'Fast lightweight staging references' },
+];
+const VIDEO_ENGINES = [
+  { value: VIVIX_MODEL_ID, label: 'Zero CineFast', badge: 'Default', desc: 'Good quality · Fast balanced property walkthroughs up to 2K' },
+  { value: VIVIX_AUTO_MODEL_ID, label: 'Zero CineFast Auto', desc: 'Good quality · Auto-paced architectural motion & lighting' },
+  { value: 'magi', label: 'Zero Magic', badge: 'Best', desc: 'Best cinema quality · Ultra-detailed luxury realism & native sound' },
+  { value: 'seedance', label: 'Zero Seedance', desc: 'High quality · Smooth wide-angle sweeps & room transitions' },
+  { value: 'omni', label: 'Zero Omni', desc: 'Fast quality · Quick architectural previews & simple camera moves' },
+];
+const VIDEO_QUALITIES = VIVIX_VIDEO_QUALITIES.map(({ resolution, label }) => ({ value: resolution, label: resolution, desc: label }));
+const ASPECT_RATIOS = ['9:16', '16:9', '1:1'];
 const DURATION_OPTIONS = [5, 10, 15, 20, 25, 30, 35, 40, 60].map((seconds) => ({
   value: seconds,
   label: `${seconds} sec`,
@@ -62,6 +97,8 @@ const ENGINE_RATES = {
 
 let activeEstateRun = null;
 
+const userScopedKey = (baseKey, userId) => (userId ? `${baseKey}.${userId}` : baseKey);
+
 const safeReadJson = (key, fallback) => {
   try {
     const value = JSON.parse(localStorage.getItem(key) || 'null');
@@ -69,6 +106,14 @@ const safeReadJson = (key, fallback) => {
   } catch {
     return fallback;
   }
+};
+
+const safeReadScopedJson = (baseKey, userId, fallback) => {
+  if (userId) {
+    const scoped = safeReadJson(userScopedKey(baseKey, userId), undefined);
+    if (scoped !== undefined) return scoped;
+  }
+  return safeReadJson(baseKey, fallback);
 };
 
 const makeId = () => globalThis.crypto?.randomUUID?.() || `estate_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -142,28 +187,34 @@ async function readApiError(response, fallback) {
 
 export default function RealEstateStudioPage() {
   const userProfile = useAppStore((state) => state.userProfile);
+  const userScope = userProfile?.id || '';
   const credits = useAppStore((state) => Number(state.userShorts) || 0);
   const fetchBalance = useAppStore((state) => state.fetchBalance);
   const setShowingAuthModal = useAppStore((state) => state.setShowingAuthModal);
   const showToast = useAppStore((state) => state.showToast);
-  const setActiveTab = useAppStore((state) => state.setActiveTab);
   const fileInputRef = useRef(null);
   const presenterInputRef = useRef(null);
   const logoInputRef = useRef(null);
   const settingsScrollRef = useRef(null);
+  const previewScrollRef = useRef(null);
   const runningRef = useRef(null);
-  const [references, setReferences] = useState(() => safeReadJson(REFS_KEY, []));
-  const [presenterReference, setPresenterReference] = useState(() => safeReadJson(PORTRAIT_KEY, null));
-  const [logoReference, setLogoReference] = useState(() => safeReadJson(LOGO_KEY, null));
+  const [references, setReferences] = useState(() => safeReadScopedJson(REFS_KEY, userScope, []));
+  const [presenterReference, setPresenterReference] = useState(() => safeReadScopedJson(PORTRAIT_KEY, userScope, null));
+  const [logoReference, setLogoReference] = useState(() => safeReadScopedJson(LOGO_KEY, userScope, null));
   const [style, setStyle] = useState('Minimalist Indian');
-  const [shotControls, setShotControls] = useState(() => safeReadJson(SHOT_CONTROLS_KEY, {}));
+  const [template, setTemplate] = useState(() => {
+    const saved = safeReadScopedJson(TEMPLATE_KEY, userScope, PROPERTY_WALKTHROUGH);
+    return [PROPERTY_WALKTHROUGH, DIRECT_INTERIOR_TOUR, CUSTOM_DIRECTOR].includes(saved) ? saved : PROPERTY_WALKTHROUGH;
+  });
+  const [customPrompt, setCustomPrompt] = useState(() => String(safeReadScopedJson(PROMPT_KEY, userScope, '') || ''));
+  const [shotControls, setShotControls] = useState(() => safeReadScopedJson(SHOT_CONTROLS_KEY, userScope, {}));
   const [duration, setDuration] = useState(30);
   const [aspectRatio, setAspectRatio] = useState('9:16');
-  const [brain, setBrain] = useState('gemini-4-hydrogen');
-  const [imageModel, setImageModel] = useState(IMAGE_MODELS[0]);
+  const [brain, setBrain] = useState(DEFAULT_PROPERTY_BRAIN);
+  const [imageModel, setImageModel] = useState(IMAGE_MODELS[0].value);
   const [videoEngine, setVideoEngine] = useState(VIVIX_MODEL_ID);
   const [videoQuality, setVideoQuality] = useState(() => {
-    const savedQuality = safeReadJson(QUALITY_KEY, VIVIX_RESOLUTION);
+    const savedQuality = safeReadScopedJson(QUALITY_KEY, userScope, VIVIX_RESOLUTION);
     return getVivixVideoQuality(savedQuality)?.resolution || VIVIX_RESOLUTION;
   });
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -171,62 +222,129 @@ export default function RealEstateStudioPage() {
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState('');
   const [workflow, setWorkflow] = useState(() => {
-    const saved = safeReadJson(WORKFLOW_KEY, null);
+    const saved = safeReadScopedJson(WORKFLOW_KEY, userScope, null);
     return saved?.status === 'processing' ? { ...saved, status: 'paused' } : saved;
   });
   const [isPausing, setIsPausing] = useState(false);
-  const [history, setHistory] = useState(() => safeReadJson(HISTORY_KEY, []));
-  const [sidebarTab, setSidebarTab] = useState('property');
-  const [mobilePane, setMobilePane] = useState('settings');
+  const [history, setHistory] = useState(() => safeReadScopedJson(HISTORY_KEY, userScope, []));
+  const [generatedRooms, setGeneratedRooms] = useState(() => safeReadScopedJson(ROOM_PHOTOS_KEY, userScope, []));
+  const [detectedPlanRooms, setDetectedPlanRooms] = useState([]);
+  const [selectedRooms, setSelectedRooms] = useState(['Living Room', 'Kitchen', 'Master Bedroom']);
+  const [detectedPlanAnalysis, setDetectedPlanAnalysis] = useState(null);
+  const [isDetectingRooms, setIsDetectingRooms] = useState(false);
+  const [roomMasterRef, setRoomMasterRef] = useState(null);
+  const [isGeneratingRooms, setIsGeneratingRooms] = useState(false);
+  const [isGeneratingShot, setIsGeneratingShot] = useState(false);
+  const [roomGenStatus, setRoomGenStatus] = useState('');
+  const [sidebarSection, setSidebarSection] = useState('property');
+  const [refBundleOpen, setRefBundleOpen] = useState(false);
+  const [mobilePane, setMobilePane] = useState(() => workflow?.status === 'review' ? 'preview' : 'settings');
 
   const isBusy = workflow?.status === 'processing';
+  const isReviewing = workflow?.status === 'review';
+  const reviewPhase = isReviewing ? workflow.phase : null;
+  const isMobileKeyboardOpen = useAppStore((s) => s.isMobileKeyboardOpen);
+  const estateGalleryCount = (history?.length || 0) + (workflow?.filmUrl ? 1 : 0);
   const canContinue = workflow?.status === 'paused' || workflow?.status === 'failed';
   const actionDisabled = isUploading || isPausing || (!isBusy && !canContinue && !references.length);
   const isVivixEngine = isVivixVideoModel(videoEngine);
   const quality = getVivixVideoQuality(videoQuality);
   const videoRate = isVivixEngine ? quality.creditsPerSecond : ENGINE_RATES[videoEngine];
-  const filmScope = walkthroughScope(duration);
+  const filmScope = walkthroughScope(duration, template);
   const estimate = useMemo(() => {
-    const maxClips = Math.max(1, Math.ceil(duration / 5) - 1);
+    const maxClips = Math.max(1, Math.ceil(duration / 5));
     const videoCost = Math.ceil(videoRate * duration);
-    const maxImages = maxClips * 2 + 1;
-    const imageCost = imageModel === 'nano-banana-2.1' ? 1.5 : 1;
+    const maxImages = maxClips + 1;
+    const imageCost = (imageModel === 'nano-banana-2.1' || imageModel === 'gpt-image-2.6-flare') ? 1.5 : 1;
     const referenceCost = isVivixEngine ? Object.values(shotControls).reduce((sum, control) => (
       sum + (control.mode === 'references' ? vivixReferenceCredits(videoQuality, 1, control.motionReference?.duration) : 0)
     ), 0) : 0;
     return Math.ceil(videoCost + maxImages * imageCost + referenceCost);
   }, [videoRate, duration, imageModel, isVivixEngine, shotControls, videoQuality]);
 
-  const selectQuality = (event) => {
-    const resolution = event.target.value;
+  const selectQuality = (resolution) => {
     setVideoQuality(resolution);
-    try { localStorage.setItem(QUALITY_KEY, JSON.stringify(resolution)); } catch { /* keep in memory */ }
+    try { localStorage.setItem(userScopedKey(QUALITY_KEY, userScope), JSON.stringify(resolution)); } catch { /* keep in memory */ }
   };
 
+  // Re-hydrate per-user workspace when signed-in user changes
+  const prevUserScopeRef = useRef(userScope);
   useEffect(() => {
-    try { localStorage.setItem(LOGO_KEY, JSON.stringify(logoReference)); } catch { /* keep in memory */ }
-  }, [logoReference]);
+    if (prevUserScopeRef.current === userScope) return;
+    prevUserScopeRef.current = userScope;
+    setReferences(safeReadScopedJson(REFS_KEY, userScope, []));
+    setPresenterReference(safeReadScopedJson(PORTRAIT_KEY, userScope, null));
+    setLogoReference(safeReadScopedJson(LOGO_KEY, userScope, null));
+    setShotControls(safeReadScopedJson(SHOT_CONTROLS_KEY, userScope, {}));
+    const savedWorkflow = safeReadScopedJson(WORKFLOW_KEY, userScope, null);
+    setWorkflow(savedWorkflow?.status === 'processing' ? { ...savedWorkflow, status: 'paused' } : savedWorkflow);
+    setHistory(safeReadScopedJson(HISTORY_KEY, userScope, []));
+    setGeneratedRooms(safeReadScopedJson(ROOM_PHOTOS_KEY, userScope, []));
+  }, [userScope]);
+
+  const persistEstateAssetToCloud = useCallback(async ({ url, type = 'video', name, aspect, engine, prompt, projectId }) => {
+    if (!url || !userScope || userScope === 'local_admin') return;
+    try {
+      await fetch(getApiUrl('/api/save-asset'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageData: url,
+          type,
+          fileName: name || `real_estate_${Date.now()}.${type === 'video' ? 'mp4' : 'png'}`,
+          userId: userScope,
+          aspect: aspect || aspectRatio,
+          engine: engine || videoEngine,
+          prompt: prompt || 'Real Estate Studio',
+          projectId: projectId || null,
+          extraMetadata: { source: 'real_estate_studio' },
+        }),
+      });
+    } catch {
+      // Non-blocking cloud gallery sync
+    }
+  }, [userScope, aspectRatio, videoEngine]);
 
   useEffect(() => {
-    try { localStorage.setItem(PORTRAIT_KEY, JSON.stringify(presenterReference)); } catch { /* keep in memory */ }
-  }, [presenterReference]);
+    try { localStorage.setItem(userScopedKey(LOGO_KEY, userScope), JSON.stringify(logoReference)); } catch { /* keep in memory */ }
+  }, [logoReference, userScope]);
 
   useEffect(() => {
-    try { localStorage.setItem(SHOT_CONTROLS_KEY, JSON.stringify(shotControls)); } catch { /* keep in memory */ }
-  }, [shotControls]);
+    try { localStorage.setItem(userScopedKey(PORTRAIT_KEY, userScope), JSON.stringify(presenterReference)); } catch { /* keep in memory */ }
+  }, [presenterReference, userScope]);
+
+  useEffect(() => {
+    try { localStorage.setItem(userScopedKey(SHOT_CONTROLS_KEY, userScope), JSON.stringify(shotControls)); } catch { /* keep in memory */ }
+  }, [shotControls, userScope]);
+
+  useEffect(() => {
+    try { localStorage.setItem(userScopedKey(TEMPLATE_KEY, userScope), JSON.stringify(template)); } catch { /* keep in memory */ }
+  }, [template, userScope]);
+
+  useEffect(() => {
+    try { localStorage.setItem(userScopedKey(PROMPT_KEY, userScope), JSON.stringify(customPrompt)); } catch { /* keep in memory */ }
+  }, [customPrompt, userScope]);
+
+  useEffect(() => {
+    try { localStorage.setItem(userScopedKey(ROOM_PHOTOS_KEY, userScope), JSON.stringify(generatedRooms.slice(0, 24))); } catch { /* keep in memory */ }
+  }, [generatedRooms, userScope]);
 
   useEffect(() => {
     try {
       const stored = references.map(({ dataUrl, previewUrl, ...reference }) => reference);
-      localStorage.setItem(REFS_KEY, JSON.stringify(stored));
+      localStorage.setItem(userScopedKey(REFS_KEY, userScope), JSON.stringify(stored));
     } catch {
       // Remote URLs remain the durable source if local storage is full.
     }
-  }, [references]);
+  }, [references, userScope]);
 
   useEffect(() => {
     if (userProfile?.id && userProfile.id !== 'local_admin') void fetchBalance(userProfile.id);
   }, [userProfile?.id, fetchBalance]);
+
+  useEffect(() => {
+    if (reviewPhase) previewScrollRef.current?.scrollTo({ top: 0 });
+  }, [reviewPhase]);
 
   const saveWorkflow = useCallback((next) => {
     // Poll callbacks mutate the in-flight workflow object. Publish a fresh snapshot so
@@ -238,12 +356,12 @@ export default function RealEstateStudioPage() {
     };
     setWorkflow(snapshot);
     try {
-      localStorage.setItem(WORKFLOW_KEY, JSON.stringify(snapshot));
+      localStorage.setItem(userScopedKey(WORKFLOW_KEY, userScope), JSON.stringify(snapshot));
     } catch {
       showToast?.('This project is too large to save in this browser. Keep this page open while it renders.', 'info');
     }
     return snapshot;
-  }, [showToast]);
+  }, [showToast, userScope]);
 
   const archiveMedia = (project) => {
     const assets = collectWorkflowMedia(project);
@@ -251,7 +369,7 @@ export default function RealEstateStudioPage() {
     setHistory((previous) => {
       const record = { id: project.id, url: project.filmUrl, duration: project.duration, createdAt: Date.now(), style: project.style, assets };
       const next = [record, ...previous.filter((item) => item.id !== project.id)].slice(0, 8);
-      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); } catch { /* keep gallery in memory */ }
+      try { localStorage.setItem(userScopedKey(HISTORY_KEY, userScope), JSON.stringify(next)); } catch { /* keep gallery in memory */ }
       return next;
     });
   };
@@ -405,6 +523,142 @@ export default function RealEstateStudioPage() {
 
   const removeReference = (id) => setReferences((previous) => previous.filter((item) => item.id !== id));
 
+  const addGeneratedRoomToReferences = (item) => {
+    if (!item?.url) return;
+    setReferences((prev) => {
+      if (prev.length >= MAX_REFERENCES || prev.some((r) => r.url === item.url)) return prev;
+      return [...prev, { id: makeId(), name: `${item.name}.jpg`, type: 'image/jpeg', url: item.url, previewUrl: item.url, role: 'property' }];
+    });
+    showToast?.(`Added ${item.name} to Property References.`, 'success');
+  };
+
+  const handleDetectPlanRooms = async () => {
+    if (isDetectingRooms || isGeneratingRooms || isBusy || !references.length) return [];
+    setError('');
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) {
+      setShowingAuthModal(true);
+      return [];
+    }
+    const controller = new AbortController();
+    setIsDetectingRooms(true);
+    try {
+      const analysis = await analyzeProperty(references, brain, controller.signal);
+      setDetectedPlanAnalysis(analysis);
+      const found = Array.isArray(analysis?.rooms)
+        ? [...new Set(analysis.rooms.map((r) => String(r || '').trim()).filter(Boolean))]
+        : [];
+      if (found.length) {
+        setDetectedPlanRooms(found);
+        showToast?.(`Detected ${found.length} rooms from your floor plan.`, 'success');
+      } else {
+        showToast?.('No distinct rooms found — you can still pick or type rooms below.', 'info');
+      }
+      return found;
+    } catch (detectErr) {
+      setError(detectErr?.message || 'Could not scan floor plan rooms.');
+      return [];
+    } finally {
+      setIsDetectingRooms(false);
+    }
+  };
+
+  const handleGenerateRoomPhotos = async (roomList) => {
+    if (isGeneratingRooms || isBusy || !references.length || !roomList?.length) return;
+    setError('');
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) {
+      setShowingAuthModal(true);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    setIsGeneratingRooms(true);
+    try {
+      let planAnalysis = detectedPlanAnalysis || workflow?.analysis || null;
+      if (!planAnalysis) {
+        setRoomGenStatus('Analyzing 2D floor plan geometry…');
+        try {
+          planAnalysis = await analyzeProperty(references, brain, signal);
+          setDetectedPlanAnalysis(planAnalysis);
+        } catch {
+          planAnalysis = null;
+        }
+      }
+      const styleGuide = propertyStyleDirection({ style, analysis: planAnalysis });
+      const geometryEvidence = floorPlanGeometryEvidence(planAnalysis);
+      const baseRefs = references.slice(0, 4);
+      let topView = roomMasterRef || workflow?.masterReference || null;
+      const hasPlan = references.some((r) => r.type === 'application/pdf' || /plan|floor/i.test(r.name || ''));
+      if (!topView && hasPlan) {
+        setRoomGenStatus('Building 3D top view…');
+        topView = await generatePropertyImage({
+          name: '3D Furnished Top View',
+          prompt: `Create a photorealistic overhead 3D furnished top-view visualization of the supplied 2D floor plan. Preserve exact wall layout, room connectivity, doors, windows, and proportions. ${geometryEvidence} ${styleGuide} Clean architectural render with no labels or text.`,
+          refs: baseRefs,
+          imageModel: 'gpt-image-2.6-flare',
+          aspectRatio: '1:1',
+          signal,
+          onJob: () => {},
+        });
+        setRoomMasterRef(topView);
+      }
+
+      const newlyCreated = topView && !generatedRooms.some((g) => g.url === topView.url) ? [topView] : [];
+      const refPool = [topView, ...baseRefs].filter(Boolean).slice(0, 4);
+
+      for (let i = 0; i < roomList.length; i += 1) {
+        const roomName = roomList[i];
+        setRoomGenStatus(`Generating ${roomName} (${i + 1}/${roomList.length})…`);
+        const photo = await generatePropertyImage({
+          name: roomName,
+          prompt: `Photorealistic eye-level interior architectural photograph of the ${roomName} based strictly on the supplied 2D floor plan and 3D furnished top view. 28 mm rectilinear architectural lens, true vertical walls, straight level horizon, realistic residential ceiling height (~9.5–10 ft), natural daylight matching the floor plan orientation. ${geometryEvidence} ${styleGuide} Pure real-world architectural photography, zero AI artifacts, no people, no text, no watermarks, no logos.`,
+          refs: refPool,
+          imageModel: 'gpt-image-2.6-flare',
+          aspectRatio,
+          signal,
+          onJob: () => {},
+        });
+        newlyCreated.push(photo);
+        setGeneratedRooms((prev) => [photo, ...prev.filter((p) => p.url !== photo.url)].slice(0, 24));
+      }
+
+      if (newlyCreated.length) {
+        const batchId = makeId();
+        setHistory((previous) => {
+          const assets = newlyCreated.map((img, idx) => ({
+            id: `${batchId}-room-${idx}`,
+            kind: 'images',
+            name: img.name,
+            url: img.url,
+          }));
+          const record = { id: batchId, url: newlyCreated[0].url, duration: null, createdAt: Date.now(), style, assets };
+          const next = [record, ...previous].slice(0, 8);
+          try { localStorage.setItem(userScopedKey(HISTORY_KEY, userScope), JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
+        newlyCreated.forEach((img) => {
+          void persistEstateAssetToCloud({
+            url: img.url,
+            type: 'image',
+            name: `${img.name || 'room'}.png`,
+            aspect: aspectRatio,
+            engine: 'gpt-image-2.6-flare',
+            prompt: `${img.name} (${style})`,
+            projectId: batchId,
+          });
+        });
+        showToast?.(`Generated ${roomList.length} room ${roomList.length === 1 ? 'photo' : 'photos'} and saved to your account.`, 'success');
+      }
+      if (userProfile?.id && userProfile.id !== 'local_admin') void fetchBalance(userProfile.id);
+    } catch (roomErr) {
+      setError(roomErr?.message || 'Could not generate room photos.');
+    } finally {
+      setIsGeneratingRooms(false);
+      setRoomGenStatus('');
+    }
+  };
+
   const analyzeProperty = async (refs, selectedBrain, signal) => {
     const parts = [];
     for (const reference of refs.slice(0, MAX_REFERENCES)) {
@@ -445,15 +699,77 @@ export default function RealEstateStudioPage() {
     const response = await fetch(getApiUrl('/api/ugc/generate-text'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: selectedBrain, parts, responseSchema: schema, userId: userProfile?.id }),
+      body: JSON.stringify({
+        model: selectedBrain || DEFAULT_PROPERTY_BRAIN,
+        fallbackModel: FALLBACK_PROPERTY_BRAIN,
+        parts,
+        responseSchema: schema,
+        userId: userProfile?.id,
+      }),
     });
     if (!response.ok) throw new Error(await readApiError(response, 'Property analysis failed.'));
     const payload = await response.json();
     return parseJsonResponse(payload.text || payload.output || payload.result);
   };
 
+  const directCustomPropertyShots = async (project, signal) => {
+    const refSummary = (project.references || []).map((ref, idx) => {
+      const classified = project.analysis?.references?.find((item) => item.index === idx);
+      return `[${idx}] ${ref.name} (${classified?.type || ref.type || 'image'}, space: ${classified?.space || 'unspecified'})`;
+    }).join('\n');
+    const targetClips = Math.max(1, Math.round((Number(project.duration) || 15) / 5));
+    const userBrief = String(project.customPrompt || '').trim();
+    const promptText = [
+      `You are a luxury real estate film director. Plan a cohesive ${project.duration}-second cinematic property video (${targetClips} clips of 5 seconds each, total strictly ${project.duration}s).`,
+      `Style: ${project.style}.`,
+      userBrief
+        ? `User prompt / creative brief: ${userBrief}`
+        : 'No custom brief supplied — automatically design an engaging, smooth cinematic sequence from the uploaded property photos with varied natural gimbal camera moves (slow push-in, gentle lateral slide, slow pull-out reveal, smooth pan).',
+      `Uploaded references:\n${refSummary || 'None'}`,
+      `Detected rooms: ${(project.analysis?.rooms || []).join(', ') || 'See references'}`,
+      'Rules: Match each shot to the best photo referenceIndex (0-based integer, or -1 if a floor-plan-only room needs a generated frame). Never repeat the same camera move twice in a row. Keep camera moves physically grounded, slow, and cinematic. Return strict JSON matching the schema.',
+    ].join('\n\n');
+    const schema = {
+      type: 'OBJECT',
+      properties: {
+        shots: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              label: { type: 'STRING' },
+              room: { type: 'STRING' },
+              referenceIndex: { type: 'INTEGER' },
+              duration: { type: 'INTEGER' },
+              movement: { type: 'STRING' },
+              visualDirection: { type: 'STRING' },
+            },
+            required: ['label', 'room', 'referenceIndex', 'duration', 'movement', 'visualDirection'],
+          },
+        },
+      },
+      required: ['shots'],
+    };
+    const response = await fetch(getApiUrl('/api/ugc/generate-text'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: project.brain || DEFAULT_PROPERTY_BRAIN,
+        fallbackModel: FALLBACK_PROPERTY_BRAIN,
+        parts: [{ text: promptText }],
+        responseSchema: schema,
+        userId: userProfile?.id,
+      }),
+      signal,
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    const parsed = parseJsonResponse(payload.text || payload.output || payload.result);
+    return Array.isArray(parsed?.shots) && parsed.shots.length ? parsed.shots : null;
+  };
+
   const generatePropertyImage = async ({ name, prompt, refs, imageModel, aspectRatio, savedJob, onJob, signal }) => {
-    const fallbackModel = imageModel === IMAGE_MODELS[0] ? IMAGE_MODELS[1] : IMAGE_MODELS[0];
+    const fallbackModel = IMAGE_MODELS.find((item) => item.value !== imageModel)?.value || IMAGE_MODELS[0].value;
     const models = new Set([savedJob?.model || imageModel, imageModel, fallbackModel]);
     let lastError = null;
     for (const model of models) {
@@ -532,14 +848,23 @@ export default function RealEstateStudioPage() {
     const nodeId = `${current.id}_${index}${segment.attempt ? `_${segment.attempt}` : ''}`;
     const prompt = segment.prompt;
 
+    const multiRefUrls = segment.kind === 'multi-scene' && Array.isArray(segment.multiRefs)
+      ? [...new Set(segment.multiRefs.map((beat) => current.keyframes?.[beat.key]?.url || beat.source?.url).filter(Boolean))]
+      : [];
+
     if (isVivix) {
       let jobId = segment.jobId;
       let url;
       if (!jobId) {
-        const inputs = segment.mode === 'references' ? {
-          referenceImages: [...new Set([firstFrame, segment.endSource?.url].filter(Boolean))],
-          motionReference: segment.motionReference?.url,
-        } : { firstFrame, lastFrame };
+        const inputs = multiRefUrls.length > 0
+          ? {
+            referenceImages: multiRefUrls.slice(0, 8),
+            ...(segment.motionReference?.url ? { motionReference: segment.motionReference.url } : {}),
+          }
+          : segment.mode === 'references' ? {
+            referenceImages: [...new Set([firstFrame, segment.endSource?.url].filter(Boolean))],
+            ...(segment.motionReference?.url ? { motionReference: segment.motionReference.url } : {}),
+          } : { firstFrame, lastFrame };
         const response = await fetch(getApiUrl('/api/real-estate/vivix/jobs'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -564,7 +889,7 @@ export default function RealEstateStudioPage() {
           endpoint: (id) => `/api/real-estate/vivix/jobs/${encodeURIComponent(id)}`,
           isCompleted: (payload) => payload.status === 'completed' && Boolean(payload.url),
           onStatus: (payload) => {
-            current.statusLabel = payload.status === 'queued' ? 'Waiting for Vivix' : `Creating scene ${index + 1} of ${current.segments.length}`;
+            current.statusLabel = payload.status === 'queued' ? 'Waiting to make your clip' : `Making clip ${index + 1} of ${current.segments.length}`;
             onSave(current);
           },
         });
@@ -575,17 +900,21 @@ export default function RealEstateStudioPage() {
       return url;
     }
 
-    const keyframeInputs = firstFrame ? propertyKeyframeVideoInputs(current.videoEngine, firstFrame, lastFrame) : null;
-    const refs = [current.masterReference, ...current.references].filter(Boolean).map((item) => item.url).slice(0, 9);
+    const keyframeInputs = multiRefUrls.length > 0
+      ? null
+      : (firstFrame ? propertyKeyframeVideoInputs(current.videoEngine, firstFrame, lastFrame) : null);
+    const refs = multiRefUrls.length > 0
+      ? multiRefUrls.slice(0, 10)
+      : [current.masterReference, ...current.references].filter(Boolean).map((item) => item.url).slice(0, 9);
     const presenterRef = current.presenterReference?.url;
-    if (presenterRef) refs.push(presenterRef);
+    if (presenterRef && !multiRefUrls.length) refs.push(presenterRef);
     if (current.videoEngine === 'magi' || current.videoEngine === 'seedance') {
       if (!segment.jobId) {
         const isMagi = current.videoEngine === 'magi';
         const endpoint = isMagi ? '/api/magi2/generate' : '/api/seedance/generate';
         const body = isMagi
           ? { prompt, ...(keyframeInputs || { mode: 'multi_reference', images: refs }), duration: segment.duration, resolution: '1080p', aspect_ratio: current.aspectRatio, generate_audio: true, projectId: current.id, creditReason: 'real_estate_film_generation' }
-          : { engine: 'seedance-2.5', model: 'bytedance/seedance-2-5', prompt, ...(keyframeInputs || { reference_image_urls: refs }), duration: segment.duration, aspectRatio: current.aspectRatio, resolution: '720p', generateAudio: true, projectId: current.id, idempotencyKey: `${nodeId}_${current.id}`, creditReason: 'real_estate_film_generation' };
+          : { engine: 'seedance-2.5', model: 'bytedance/seedance-2-5', prompt, ...(keyframeInputs || { reference_image_urls: refs.slice(0, 9) }), duration: segment.duration, aspectRatio: current.aspectRatio, resolution: '720p', generateAudio: true, projectId: current.id, idempotencyKey: `${nodeId}_${current.id}`, creditReason: 'real_estate_film_generation' };
         const response = await fetch(getApiUrl(endpoint), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         if (!response.ok) throw new Error(await readApiError(response, 'The video scene could not be started.'));
         const payload = await response.json();
@@ -609,7 +938,7 @@ export default function RealEstateStudioPage() {
           : `/api/seedance/status/${encodeURIComponent(id)}?userId=${encodeURIComponent(userProfile?.id || '')}&aspectRatio=${encodeURIComponent(current.aspectRatio)}&engine=${encodeURIComponent(providerEngine)}&projectId=${encodeURIComponent(current.id)}&prompt=${encodeURIComponent(prompt)}`,
         isCompleted: (payload) => (payload.videoUrl || payload.url || payload.resultUrl || payload.video_url) && ['completed', 'done', 'success'].includes(String(payload.status || '').toLowerCase()),
         onStatus: (payload) => {
-          current.statusLabel = payload.queuePosition ? `Waiting in queue, position ${payload.queuePosition}` : 'Creating cinematic scenes';
+          current.statusLabel = payload.queuePosition ? `Waiting in queue, position ${payload.queuePosition}` : `Making clip ${index + 1} of ${current.segments.length}`;
           onSave(current);
         },
       });
@@ -626,8 +955,8 @@ export default function RealEstateStudioPage() {
         jobId: `veo-${nodeId}`,
         endpoint: (id) => `/api/job-status/${encodeURIComponent(id)}`,
         isCompleted: (data) => Boolean(data.url || data.videoUrl) && ['completed', 'done', 'success'].includes(String(data.status || '').toLowerCase()),
-        onStatus: (data) => {
-          current.statusLabel = data.message || 'Creating cinematic scenes';
+        onStatus: () => {
+          current.statusLabel = `Making clip ${index + 1} of ${current.segments.length}`;
           onSave(current);
         },
       });
@@ -662,8 +991,8 @@ export default function RealEstateStudioPage() {
         jobId: `veo-${nodeId}`,
         endpoint: (id) => `/api/job-status/${encodeURIComponent(id)}`,
         isCompleted: (data) => Boolean(data.url || data.videoUrl) && ['completed', 'done', 'success'].includes(String(data.status || '').toLowerCase()),
-        onStatus: (data) => {
-          current.statusLabel = data.message || 'Creating cinematic scenes';
+        onStatus: () => {
+          current.statusLabel = `Making clip ${index + 1} of ${current.segments.length}`;
           onSave(current);
         },
       });
@@ -676,7 +1005,8 @@ export default function RealEstateStudioPage() {
   };
 
   const assembleFilm = async (current, clipUrls, onSave) => {
-    if (clipUrls.length === 1 && current.duration >= 15 && !current.logoReference && !isVivixVideoModel(current.videoEngine)) return clipUrls[0];
+    if (clipUrls.length === 1 && !current.logoReference && current.segments[0]?.kind === 'multi-scene') return clipUrls[0];
+    if (clipUrls.length === 1 && current.duration >= 15 && !current.logoReference && !current.reviewRequired && !isVivixVideoModel(current.videoEngine)) return clipUrls[0];
     if (current.assemblyUrl) return current.assemblyUrl;
     if (!current.assemblyTaskId) {
       const nodeId = `realestate_${current.id}${current.assemblyAttempt ? `_${current.assemblyAttempt}` : ''}`;
@@ -713,7 +1043,7 @@ export default function RealEstateStudioPage() {
       endpoint: (id) => `/api/job-status/${encodeURIComponent(id)}`,
       isCompleted: (payload) => Boolean(payload.url || payload.videoUrl) && ['completed', 'done', 'success'].includes(String(payload.status || '').toLowerCase()),
       onStatus: (payload) => {
-        current.statusLabel = payload.message || 'Editing your video';
+        current.statusLabel = payload.status === 'queued' ? 'Waiting to export' : 'Exporting your film';
         onSave(current);
       },
     });
@@ -769,16 +1099,29 @@ export default function RealEstateStudioPage() {
       }
       signal.throwIfAborted();
       if (!current.analysis) {
-        commit({ ...current, status: 'processing', phase: 'analysis', statusLabel: 'Analyzing your property' });
+        commit({ ...current, status: 'processing', phase: 'analysis', statusLabel: 'Reading your property' });
         const analysis = await analyzeProperty(current.references, current.brain, signal);
-        current = { ...current, analysis, phase: 'analysis-complete', statusLabel: 'Property analyzed' };
+        current = { ...current, analysis, phase: 'analysis-complete', statusLabel: 'Property details ready' };
         commit(current);
       }
 
       signal.throwIfAborted();
+      if (current.reviewRequired && !current.analysisApproved) {
+        commit({ ...current, status: 'review', phase: 'analysis-review', statusLabel: 'Property details ready for review' });
+        return;
+      }
       if (!current.segments?.length) {
-        commit({ ...current, phase: 'storyboard', statusLabel: 'Planning your film' });
-        const shots = planPropertyShots(current);
+        commit({ ...current, phase: 'storyboard', statusLabel: current.template === CUSTOM_DIRECTOR ? 'Directing custom shots' : 'Setting the scene' });
+        let customShotPlan = null;
+        if (current.template === CUSTOM_DIRECTOR) {
+          try {
+            customShotPlan = await directCustomPropertyShots(current, signal);
+          } catch (directorError) {
+            if (signal.aborted) throw directorError;
+            customShotPlan = null;
+          }
+        }
+        const shots = planPropertyShots({ ...current, customShotPlan });
         const segments = shots.map((shot) => ({
           ...shot,
           prompt: writePropertyShotPrompt(shot, current),
@@ -790,10 +1133,10 @@ export default function RealEstateStudioPage() {
       if (current.segments[0]?.kind) {
         const { floorPlan, visuals } = getPropertySources(current.analysis, current.references);
         if (floorPlan && !current.masterReference) {
-          commit({ ...current, phase: 'reference', statusLabel: 'Designing your interiors' });
+          commit({ ...current, phase: 'reference', statusLabel: 'Building the furnished view' });
           const masterReference = await renderImage('master', {
             name: 'Furnished property reference',
-            prompt: `Create a photorealistic overhead furnished visualization of the first image’s floor plan. Preserve room count, orientation, wall layout, room connectivity, entrance, windows, and openings. Match the actual materials in any supplied property photos. Apply a ${current.style} palette to unpictured areas. Furnish only rooms in the plan. Show no added balconies, exterior views, or dimensions.`,
+            prompt: `Create a photorealistic overhead furnished visualization of the first image’s floor plan. Preserve room count, orientation, wall layout, room connectivity, entrance, windows, and openings. ${propertyStyleDirection(current)} Furnish only rooms in the plan. Show no added balconies, exterior views, or dimensions.`,
             refs: [floorPlan, ...visuals.slice(0, 3).map(({ asset }) => asset)],
             aspectRatio: '1:1',
           });
@@ -807,7 +1150,7 @@ export default function RealEstateStudioPage() {
           signal.throwIfAborted();
           const ready = pending.filter(([, spec]) => !spec.refs?.some((ref) => typeof ref === 'string' && !keyframes[ref])).slice(0, 3);
           if (!ready.length) throw new Error('The keyframe plan is missing a reference.');
-          commit({ ...current, phase: 'reference', statusLabel: `Preparing keyframes (${specs.size - pending.length + 1} of ${specs.size})` });
+          commit({ ...current, phase: 'reference', statusLabel: `Building property views (${specs.size - pending.length + 1} of ${specs.size})` });
           const results = await Promise.allSettled(ready.map(async ([key, spec]) => {
             keyframes[key] = spec.source || await renderImage(key, {
               name: spec.name,
@@ -823,6 +1166,12 @@ export default function RealEstateStudioPage() {
         }
       }
 
+      signal.throwIfAborted();
+      if (current.reviewRequired && !current.keyframesApproved) {
+        commit({ ...current, status: 'review', phase: 'keyframe-review', statusLabel: 'Property views ready for approval' });
+        return;
+      }
+
       const clipUrls = [];
       for (let index = 0; index < current.segments.length; index += 1) {
         signal.throwIfAborted();
@@ -831,14 +1180,14 @@ export default function RealEstateStudioPage() {
           clipUrls.push(existing.url);
           continue;
         }
-        current = { ...current, phase: 'video', statusLabel: `Creating scene ${index + 1} of ${current.segments.length}` };
+        current = { ...current, phase: 'video', statusLabel: `Making clip ${index + 1} of ${current.segments.length}` };
         commit(current);
         activeShotIndex = index;
         const url = await generateVideoClip(current, index, commit);
         clipUrls.push(url);
       }
       signal.throwIfAborted();
-      current = { ...current, phase: 'assembly', statusLabel: 'Editing your video' };
+      current = { ...current, phase: 'assembly', statusLabel: 'Exporting your film' };
       commit(current);
       const filmUrl = await assembleFilm(current, clipUrls, commit);
       const balanceAfter = userProfile?.id ? await fetchBalance(userProfile.id) : credits;
@@ -848,6 +1197,15 @@ export default function RealEstateStudioPage() {
       const completed = { ...current, status: 'completed', phase: 'complete', statusLabel: 'Your film is ready', filmUrl, creditsUsed, completedAt: Date.now() };
       commit(completed);
       archiveMedia(completed);
+      void persistEstateAssetToCloud({
+        url: filmUrl,
+        type: 'video',
+        name: `property_film_${current.id}.mp4`,
+        aspect: current.aspectRatio,
+        engine: current.videoEngine,
+        prompt: current.customPrompt || `${current.style} Property Film (${current.duration}s)`,
+        projectId: current.id,
+      });
     } catch (workflowError) {
       commit(stopWorkflowAtCheckpoint(current, workflowError, signal.aborted, activeShotIndex));
     } finally {
@@ -867,13 +1225,142 @@ export default function RealEstateStudioPage() {
   };
 
   const continueWorkflow = async () => {
-    if (!workflow || runningRef.current || isUploading) return;
+    if (!canContinue || runningRef.current || isUploading) return;
     setMobilePane('preview');
     await activeEstateRun?.done;
-    const saved = safeReadJson(WORKFLOW_KEY, null);
+    const saved = safeReadScopedJson(WORKFLOW_KEY, userScope, null);
     const checkpoint = saved?.id === workflow.id && saved.checkpointAt > (workflow.checkpointAt || 0) ? saved : workflow;
     if (checkpoint.status !== 'completed') void runWorkflow(checkpoint);
     else setWorkflow(checkpoint);
+  };
+
+  const confirmAnalysis = (values) => {
+    if (reviewPhase !== 'analysis-review' || activeEstateRun) return;
+    void runWorkflow(updatePropertyAnalysis(workflow, values));
+  };
+
+  const editPropertyDetails = () => {
+    if (reviewPhase !== 'keyframe-review' || activeEstateRun) return;
+    saveWorkflow({ ...workflow, phase: 'analysis-review', statusLabel: 'Property details ready for review', analysisApproved: false });
+  };
+
+  const approveKeyframes = () => {
+    if (reviewPhase !== 'keyframe-review' || activeEstateRun) return;
+    void runWorkflow({ ...workflow, keyframesApproved: true });
+  };
+
+  const regenerateKeyframe = (key) => {
+    if (reviewPhase !== 'keyframe-review' || activeEstateRun) return;
+    const next = resetPropertyKeyframe(workflow, key);
+    if (next !== workflow) void runWorkflow(next);
+  };
+
+  const handleGenerateSingleShot = async ({ shotTemplate, camera, mode, firstImage, lastImage, motionReference }) => {
+    if (isGeneratingShot || activeEstateRun || isUploading || !firstImage?.url) return;
+    setError('');
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) {
+      setShowingAuthModal(true);
+      return;
+    }
+    const isTimelapse = shotTemplate === 'timelapse';
+    if (isTimelapse && !lastImage?.url) {
+      setError('Upload both Before (Empty) and After (Finished) photos for Work / Timelapse.');
+      return;
+    }
+    const controller = new AbortController();
+    runningRef.current = controller;
+    setIsGeneratingShot(true);
+    setMobilePane('preview');
+    try {
+      const styleGuide = propertyStyleDirection({ style, analysis: detectedPlanAnalysis || workflow?.analysis });
+      const moveAction = (camera && {
+        push: 'Move forward slowly on a straight line at eye level toward the room’s focal point, then settle. Keep the horizon level.',
+        pull: 'Glide slowly backward at eye level to reveal more of the room’s scale and architecture, then settle.',
+        slide: 'Slide smoothly to camera-right at eye level while keeping walls plumb and horizon level, then settle.',
+        'slide-left': 'Slide smoothly to camera-left at eye level while keeping walls plumb and horizon level, then settle.',
+        locked: 'Hold the exact opening composition on a locked tripod for the full 5 seconds with subtle natural light.',
+      }[camera]) || 'Slow stabilized eye-level gimbal push-in.';
+
+      const shotPrompt = isTimelapse
+        ? [
+          '5 seconds continuous high-speed architectural construction and interior fit-out time-lapse on a strictly locked stationary tripod camera.',
+          'Start at the exact bare empty room in the opening frame. Craftsmen and workers enter in crisp fast-motion time-lapse, plastering and painting walls, laying flooring, installing ceiling lighting, cabinetry, doors, curtains, and placing every piece of furniture step by step until workers exit and the room settles cleanly into the exact finished closing frame.',
+          styleGuide,
+          'Keep wall structure, window frames, camera angle, and daylight strictly locked with zero camera drift, no blank frames, no text, and no watermarks.',
+        ].join('\n')
+        : [
+          `5 seconds continuous architectural camera take at natural speed. Start at the exact supplied opening composition. ${motionReference ? 'Copy only the stabilized camera path and pace from reference video 1 while keeping the supplied room photo’s exact architecture, furniture, and lighting.' : moveAction}`,
+          lastImage?.url && mode !== 'references' ? 'Land smoothly at the supplied closing composition.' : '',
+          styleGuide,
+          'Keep walls plumb, level horizon, and consistent daylight. No cuts, no morphing artifacts, no blank frames, no text, no watermarks, and no people.',
+        ].filter(Boolean).join('\n');
+
+      const shotId = makeId();
+      const shotLabel = isTimelapse ? 'Work / Interior Timelapse' : `5s ${camera === 'slide-left' ? 'Slide Left' : camera === 'slide' ? 'Slide Right' : camera === 'pull' ? 'Pull-Out' : camera === 'locked' ? 'Locked Shot' : 'Push-In'}`;
+      const shotWorkflow = {
+        id: shotId,
+        status: 'processing',
+        phase: 'video',
+        statusLabel: isTimelapse ? 'Generating 5s Work Timelapse' : 'Generating 5s Camera Shot',
+        duration: 5,
+        aspectRatio,
+        videoEngine,
+        resolution: isVivixEngine ? videoQuality : VIVIX_RESOLUTION,
+        style,
+        references: [firstImage, ...(lastImage ? [lastImage] : [])],
+        keyframes: {
+          'quick-first': firstImage,
+          ...(lastImage ? { 'quick-last': lastImage } : {}),
+        },
+        segments: [{
+          kind: isTimelapse ? 'timelapse' : 'room',
+          label: shotLabel,
+          duration: 5,
+          first: 'quick-first',
+          last: lastImage ? 'quick-last' : undefined,
+          mode: isTimelapse ? 'keyframes' : mode,
+          endSource: lastImage || undefined,
+          motionReference: isTimelapse ? undefined : motionReference,
+          prompt: shotPrompt,
+          status: 'pending',
+        }],
+      };
+      saveWorkflow(shotWorkflow);
+      const videoUrl = await generateVideoClip(shotWorkflow, 0, (updated) => saveWorkflow(updated));
+      const balanceAfter = userProfile?.id && userProfile.id !== 'local_admin' ? await fetchBalance(userProfile.id) : credits;
+      const creditsUsed = Number.isFinite(Number(balanceAfter)) && Number.isFinite(Number(credits))
+        ? Math.max(0, Number(credits) - Number(balanceAfter))
+        : null;
+      const completed = {
+        ...shotWorkflow,
+        status: 'completed',
+        phase: 'complete',
+        statusLabel: isTimelapse ? 'Work Timelapse ready' : '5s Camera Shot ready',
+        filmUrl: videoUrl,
+        creditsUsed,
+        completedAt: Date.now(),
+      };
+      saveWorkflow(completed);
+      archiveMedia(completed);
+      void persistEstateAssetToCloud({
+        url: videoUrl,
+        type: 'video',
+        name: `${isTimelapse ? 'work_timelapse' : `camera_${camera}`}_${shotWorkflow.id}.mp4`,
+        aspect: aspectRatio,
+        engine: videoEngine,
+        prompt: shotPrompt,
+        projectId: shotWorkflow.id,
+      });
+      showToast?.(`${shotLabel} is ready and saved!`, 'success');
+    } catch (shotErr) {
+      setError(shotErr?.message || 'Could not generate shot.');
+      if (workflow) saveWorkflow({ ...workflow, status: 'failed', error: shotErr?.message || 'Could not generate shot.' });
+      if (userProfile?.id && userProfile.id !== 'local_admin') void fetchBalance(userProfile.id);
+    } finally {
+      runningRef.current = null;
+      setIsGeneratingShot(false);
+    }
   };
 
   const handleGenerate = async () => {
@@ -896,8 +1383,9 @@ export default function RealEstateStudioPage() {
       && workflow.references.every((item, index) => item.id === references[index].id);
     const reuseAnalysis = sameReferences && workflow.brain === brain
       && workflow.analysis?.references?.every((item) => typeof item.space === 'string');
-    const reuseMaster = sameReferences && workflow.imageModel === imageModel && workflow.style === style;
-    const reuseKeyframes = reuseAnalysis && reuseMaster && workflow.template === PROPERTY_WALKTHROUGH
+    const reuseMaster = reuseAnalysis && workflow.reviewRequired && workflow.imageModel === imageModel && workflow.style === style;
+    const reuseKeyframes = reuseAnalysis && reuseMaster && workflow.template === template
+      && (workflow.customPrompt || '') === customPrompt
       && workflow.aspectRatio === aspectRatio && workflow.presenterReference?.id === presenterReference?.id
       && (workflow.duration < 15) === (duration < 15);
     const reuseInteriors = reuseKeyframes && workflow.duration === duration && workflow.videoEngine === videoEngine
@@ -907,13 +1395,15 @@ export default function RealEstateStudioPage() {
     );
     const starting = {
       id: makeId(),
+      reviewRequired: true,
       status: 'processing',
       phase: 'analysis',
-      statusLabel: 'Analyzing your property',
+      statusLabel: 'Reading your property',
       references: references.map(({ id, name, type, url, role }) => ({ id, name, type, url, role })),
       presenterReference: presenterReference ? { id: presenterReference.id, name: presenterReference.name, url: presenterReference.url } : null,
       logoReference,
-      template: PROPERTY_WALKTHROUGH,
+      template,
+      customPrompt: template === CUSTOM_DIRECTOR ? customPrompt.trim() : '',
       shotControls,
       style,
       presenter: presenterReference ? 'custom' : 'none',
@@ -933,8 +1423,52 @@ export default function RealEstateStudioPage() {
     void runWorkflow(starting);
   };
 
+  const handleContinueToInteriorTour = async () => {
+    if (activeEstateRun || isUploading || !workflow) return;
+    setError('');
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) {
+      setShowingAuthModal(true);
+      return;
+    }
+    archiveMedia(workflow);
+    const tourDuration = duration >= 15 ? duration : 15;
+    setTemplate(DIRECT_INTERIOR_TOUR);
+    setDuration(tourDuration);
+    setMobilePane('preview');
+    const carriedMaster = workflow.masterReference || workflow.keyframes?.raised || roomMasterRef || null;
+    const carriedRefs = references.length ? references : (workflow.references || []);
+    const starting = {
+      id: makeId(),
+      reviewRequired: true,
+      status: 'processing',
+      phase: workflow.analysis ? 'analysis-review' : 'analysis',
+      statusLabel: workflow.analysis ? 'Confirm rooms for your interior tour' : 'Reading your property',
+      references: carriedRefs.map(({ id, name, type, url, role }) => ({ id, name, type, url, role })),
+      presenterReference: null,
+      logoReference,
+      template: DIRECT_INTERIOR_TOUR,
+      customPrompt: '',
+      shotControls,
+      style,
+      presenter: 'none',
+      duration: tourDuration,
+      aspectRatio,
+      brain,
+      imageModel,
+      videoEngine,
+      resolution: isVivixEngine ? videoQuality : VIVIX_RESOLUTION,
+      startingCredits: credits,
+      segments: [],
+      ...(workflow.analysis ? { analysis: workflow.analysis, analysisApproved: false } : {}),
+      ...(carriedMaster ? { masterReference: carriedMaster } : {}),
+    };
+    saveWorkflow(starting);
+    void runWorkflow(starting);
+  };
+
   const regenerateScene = (index) => {
-    if (activeEstateRun || !workflow || !workflow.segments?.[index] || workflow.segments[index].still) return;
+    if (activeEstateRun || workflow?.status !== 'completed' || !workflow.segments?.[index] || workflow.segments[index].still) return;
     const previous = workflow.segments[index];
     const keyframes = { ...workflow.keyframes };
     const revisedControls = { ...workflow.shotControls };
@@ -960,12 +1494,13 @@ export default function RealEstateStudioPage() {
       id: makeId(),
       status: 'processing',
       phase: 'video',
-      statusLabel: `Creating scene ${index + 1} of ${segments.length}`,
+      statusLabel: `Making clip ${index + 1} of ${segments.length}`,
       error: null,
       filmUrl: null,
       assemblyUrl: null,
       assemblyTaskId: null,
       startingCredits: credits,
+      keyframesApproved: workflow.keyframesApproved && Object.keys(keyframes).length === Object.keys(workflow.keyframes || {}).length,
       keyframes,
       shotControls: revisedControls,
       segments,
@@ -982,48 +1517,112 @@ export default function RealEstateStudioPage() {
 
   return (
     <main aria-label="Real Estate Studio" className="real-estate-page flex h-full min-h-0 flex-col overflow-hidden bg-[#020202] text-white">
-      <div className="grid shrink-0 grid-cols-2 gap-1 border-b border-white/[0.08] bg-[#07070b] p-2 md:hidden">
-        {['settings', 'preview'].map((pane) => (
-          <button key={pane} type="button" aria-controls={`estate-${pane}-pane`} aria-pressed={mobilePane === pane} onClick={() => setMobilePane(pane)}
-            className="min-h-10 rounded-lg text-xs font-semibold text-white/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] aria-pressed:bg-white/[0.08] aria-pressed:text-[#D5FF40]">
-            {pane === 'settings' ? 'Film Settings' : 'Film Preview'}
-          </button>
-        ))}
-      </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         <aside aria-label="Film Controls" className={cn(
-          'flex min-h-0 min-w-0 flex-col overflow-hidden bg-[#07070b] md:order-none md:w-[350px] md:flex-none md:border-r md:border-white/[0.08] lg:w-[370px]',
-          mobilePane === 'preview' ? 'order-last shrink-0' : 'flex-1',
+          'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#07070b] md:w-[350px] md:flex-none md:border-r md:border-white/[0.08] lg:w-[370px]',
+          mobilePane === 'preview' && 'hidden md:flex',
         )}>
-          <div aria-label="Settings tabs" className={cn('shrink-0 border-b border-white/[0.08] px-3 py-2 md:block', mobilePane === 'preview' && 'hidden')}>
-            <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/[0.09] bg-[#0d0e12] p-1">
-              {SIDEBAR_TABS.map(({ id, label, Icon }) => (
-                <button key={id} type="button" aria-pressed={sidebarTab === id} aria-controls={`estate-${id}-settings`} onClick={() => {
-                  setSidebarTab(id);
-                  settingsScrollRef.current?.scrollTo({ top: 0 });
-                }} className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-transparent px-2 text-xs font-semibold text-white/65 transition-colors hover:bg-white/[0.05] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] aria-pressed:border-[#D5FF40]/25 aria-pressed:bg-[#D5FF40]/10 aria-pressed:text-[#E5FF92] md:min-h-10">
-                  <Icon className="size-5" active={sidebarTab === id} />
-                  {label}
-                </button>
-              ))}
+          <div className="shrink-0">
+            <div className={cn(isMobileKeyboardOpen && 'hidden md:block')}>
+              <PropertyBanner
+                topRightAction={(
+                  <button
+                    type="button"
+                    onClick={() => setMobilePane('preview')}
+                    aria-label="Open Studio Gallery"
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] px-2.5 text-[11px] font-extrabold tracking-tight text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] transition-all active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] cursor-pointer"
+                  >
+                    <Film className="size-3.5 stroke-[2.4]" aria-hidden="true" />
+                    <span>Gallery</span>
+                    {(isBusy || isGeneratingRooms || isGeneratingShot) && (
+                      <span className="size-2 rounded-full bg-emerald-600 animate-ping" />
+                    )}
+                    {estateGalleryCount > 0 && (
+                      <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold tabular-nums leading-none text-[#D5FF40]">
+                        {estateGalleryCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+              >
+                <div className="flex items-end justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      {sidebarSection === 'shots'
+                        ? <Icon3DCinema className="size-8 shrink-0" active />
+                        : <Icon3DRealEstate className="size-8 shrink-0" active />}
+                      <div className="min-w-0">
+                        <h2
+                          style={{ fontFamily: "'Outfit', Inter, system-ui, sans-serif" }}
+                          className="truncate text-[20px] font-extrabold leading-none tracking-[-0.02em] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]"
+                        >
+                          {sidebarSection === 'shots' ? 'Shots' : sidebarSection === 'rooms' ? 'Rooms' : 'Real Estate'}
+                        </h2>
+                        <p className="mt-1 truncate text-[11px] font-medium text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                          {sidebarSection === 'shots'
+                            ? 'Room frames & camera moves'
+                            : sidebarSection === 'rooms'
+                              ? 'Generate room visuals from 2D plan'
+                              : 'Turn photos & plans into property films'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </PropertyBanner>
+            </div>
+            {/* 3D CSS Beveled 3-Tab Switcher: Property · Rooms · Shots */}
+            <div className="px-2 pt-2">
+              <div
+                role="tablist"
+                aria-label="Real Estate Studio tabs"
+                className="grid grid-cols-3 gap-1 rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#13161f] to-[#0a0c12] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_8px_20px_rgba(0,0,0,0.5)]"
+              >
+                {PANEL_OPTIONS.map((tab) => {
+                  const active = sidebarSection === tab.value;
+                  return (
+                    <button
+                      key={tab.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setSidebarSection(tab.value);
+                        settingsScrollRef.current?.scrollTo({ top: 0 });
+                      }}
+                      className={cn(
+                        'relative flex h-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold tracking-tight transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
+                        active
+                          ? 'border-[#D5FF40]/45 bg-gradient-to-b from-[#232837] via-[#181c28] to-[#11141e] text-[#e6ff70] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_16px_rgba(0,0,0,0.55),0_0_14px_rgba(213,255,64,0.12)]'
+                          : 'border-transparent bg-transparent text-white/60 hover:bg-white/[0.04] hover:text-white/90',
+                      )}
+                    >
+                      <span className="shrink-0">{tab.icon}</span>
+                      <span className="truncate">{tab.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
           <section ref={settingsScrollRef} id="estate-settings-pane" aria-label="Film Settings" className={cn(
-            'custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 md:block',
+            'custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 md:block',
             mobilePane === 'preview' && 'hidden',
           )}>
-            <div id="estate-property-settings" hidden={sidebarTab !== 'property'} className="space-y-4">
-            <PropertyBanner />
-            <div>
+            <div id="estate-property-settings" hidden={sidebarSection !== 'property'} className="space-y-2.5">
+            <div className="relative rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#171a24]/95 via-[#11131b]/95 to-[#0b0d13]/95 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_12px_28px_rgba(0,0,0,0.45)]">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-balance text-sm font-semibold">Property References</h2>
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] tabular-nums text-white/55">{references.length}/{MAX_REFERENCES}</span>
-                  <button type="button" disabled={isUploading || isBusy} onClick={() => logoInputRef.current?.click()} aria-label={logoReference ? 'Replace company logo' : 'Add company logo'} className="min-h-8 rounded-lg border border-white/10 px-2.5 text-xs text-white/75 hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-50">
+                  <span className="text-[11px] font-mono tabular-nums text-white/55">{references.length}/{MAX_REFERENCES}</span>
+                  <button type="button" disabled={isUploading || isBusy} onClick={() => logoInputRef.current?.click()} aria-label={logoReference ? 'Replace company logo' : 'Add company logo'} className="min-h-7 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 text-[11px] font-medium text-white/80 hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-50 cursor-pointer">
                     {logoReference ? 'Replace Logo' : 'Add Logo'}
                   </button>
                 </div>
               </div>
+              {references.some((reference) => reference.type === 'application/pdf') && (
+                <p className="mb-2 text-xs text-white/60">PDFs use page 1. If the floor plan is on a later page, upload that page as an image.</p>
+              )}
               <input ref={fileInputRef} type="file" accept="image/*,.pdf,application/pdf" multiple className="hidden" aria-label="Property reference files" disabled={isBusy || isUploading || references.length >= MAX_REFERENCES} onChange={(event) => void addFiles(event.target.files)} />
               <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(event) => void setLogoFile(event.target.files?.[0])} />
               <div
@@ -1033,43 +1632,31 @@ export default function RealEstateStudioPage() {
                 }}
                 onDrop={handleDrop}
                 className={cn(
-                  'rounded-xl border border-dashed bg-black/40 p-2 transition-colors',
-                  isDragging ? 'border-[#D5FF40] bg-[#D5FF40]/[0.07]' : 'border-white/20',
+                  'relative rounded-2xl transition-colors',
+                  isDragging ? 'ring-2 ring-[#D5FF40] bg-[#D5FF40]/[0.06] p-1' : '',
                 )}
               >
-                {references.length ? (
-                  <div className="grid grid-cols-3 gap-2">
-                  {references.map((reference) => (
-                    <div key={reference.id} className="relative aspect-[4/3] overflow-hidden rounded-lg border border-white/10 bg-[#13151A]">
-                      <img src={reference.previewUrl || reference.url} alt="" className="size-full object-cover" />
-                      <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-black/80 px-1.5 py-1 text-[10px] text-white/85">
-                        {reference.type === 'application/pdf' && <FileImage className="size-3 shrink-0" aria-hidden="true" />}
-                        <span className="truncate" title={reference.name}>{reference.name}</span>
-                      </span>
-                      <button type="button" disabled={isBusy || isUploading} aria-label={`Remove ${reference.name}`} onClick={() => removeReference(reference.id)} className="absolute right-1 top-1 grid size-7 place-items-center rounded-full bg-black/80 text-white/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-50">
-                        <X className="size-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
-                    {references.length < MAX_REFERENCES && (
-                      <button type="button" disabled={isBusy || isUploading} onClick={() => fileInputRef.current?.click()}
-                        className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/20 px-1 text-center text-xs text-white/75 hover:border-[#D5FF40]/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-50">
-                        {isUploading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Plus className="size-4 text-[#D5FF40]" aria-hidden="true" />} Add Files
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <button type="button" disabled={isBusy || isUploading} onClick={() => fileInputRef.current?.click()}
-                    className="flex min-h-16 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-50">
-                    <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/[0.06] text-[#D5FF40]">
-                      {isUploading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
-                    </span>
-                    <span>
-                      <span className="block text-xs font-medium">{isUploading ? 'Uploading References' : 'Drop Files or Browse'}</span>
-                      <span className="mt-1 block text-[11px] text-white/60">Floor plan PDF or property photos · Up to {MAX_REFERENCES}</span>
-                    </span>
-                  </button>
-                )}
+                <ReferenceBundleDeck
+                  hideTag
+                  maxTotal={MAX_REFERENCES}
+                  emptyLabel={isUploading ? 'Uploading References…' : 'Drop Floor Plan or Photos'}
+                  emptySubtitle={`PDF, JPG, PNG · Up to ${MAX_REFERENCES} images (stacks after 3)`}
+                  bundleOpen={refBundleOpen}
+                  setBundleOpen={setRefBundleOpen}
+                  onAddClick={() => {
+                    if (!isBusy && !isUploading) fileInputRef.current?.click();
+                  }}
+                  items={references.map((reference, idx) => ({
+                    id: reference.id,
+                    type: 'image',
+                    url: reference.previewUrl || reference.url,
+                    name: reference.name,
+                    tag: `Photo ${idx + 1}`,
+                    onRemove: () => {
+                      if (!isBusy && !isUploading) removeReference(reference.id);
+                    },
+                  }))}
+                />
               </div>
               {logoReference && (
                 <div className="mt-2 flex min-w-0 items-center gap-2 text-xs text-white/55">
@@ -1080,144 +1667,296 @@ export default function RealEstateStudioPage() {
               )}
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-t border-white/[0.08] pt-3 text-xs">
-              <span className="text-white/60">Film Template</span>
-              <span className="font-medium">Floor Plan to Home</span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-x-4 gap-y-5">
-              <label className="block">
-                <span className="mb-2 block text-xs font-medium text-white/75">Interior Style</span>
-                <select value={style} onChange={(event) => setStyle(event.target.value)} className="real-estate-select">
-                  {['Minimalist Indian', 'Modern Luxury', 'Minimalist', 'Contemporary', 'Scandinavian', 'Modern Indian', 'Classic Luxury', 'Preserve Existing Design'].map((option) => <option key={option}>{option}</option>)}
-                </select>
-              </label>
-              <div className="min-w-0">
-                <span className="mb-2 block text-xs font-medium text-white/75">Person in Opening · Optional</span>
-                <div className="flex items-center gap-1">
-                  <button type="button" disabled={isBusy || isUploading} onClick={() => presenterInputRef.current?.click()} className="min-h-10 rounded-lg border border-white/10 px-3 text-xs text-white/75 hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-50">
-                    {presenterReference ? 'Replace Portrait' : 'Upload Portrait'}
-                  </button>
-                  {presenterReference && (
-                    <button type="button" disabled={isBusy || isUploading} aria-label="Remove portrait" onClick={() => setPresenterReference(null)} className="grid size-10 place-items-center rounded-lg text-white/65 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]">
-                      <X className="size-4" aria-hidden="true" />
-                    </button>
-                  )}
+            <div className="space-y-2.5 rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#171a24]/95 via-[#11131b]/95 to-[#0b0d13]/95 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_12px_28px_rgba(0,0,0,0.45)]">
+              <RealEstateDropUp
+                label="Film Template"
+                options={FILM_TEMPLATES}
+                value={template}
+                onChange={setTemplate}
+                disabled={isBusy}
+              />
+              {template === CUSTOM_DIRECTOR && (
+                <div>
+                  <label htmlFor="estate-custom-prompt" className="mb-1 flex items-center justify-between text-xs font-medium text-white/75">
+                    <span>Director Prompt · Optional</span>
+                    <span className="text-[10px] font-normal text-white/45">Auto-directs if blank</span>
+                  </label>
+                  <textarea
+                    id="estate-custom-prompt"
+                    rows={3}
+                    value={customPrompt}
+                    onChange={(event) => setCustomPrompt(event.target.value)}
+                    disabled={isBusy}
+                    placeholder="e.g. Start with a slow push-in on the hall, slide across the kitchen, then pull out on the bedroom in warm golden light..."
+                    className="w-full resize-none rounded-xl border border-white/12 bg-neutral-950/90 px-2.5 py-2 text-xs leading-relaxed text-white placeholder:text-white/40 focus:border-[#D5FF40]/60 focus:outline-none focus:ring-2 focus:ring-[#D5FF40]/25 disabled:opacity-50"
+                  />
                 </div>
-                <input ref={presenterInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => void setPresenterFile(event.target.files?.[0])} />
-                {presenterReference && <p className="mt-2 truncate text-xs text-white/55">{presenterReference.name}</p>}
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                <RealEstateDropUp label="Interior Style" options={INTERIOR_STYLES} value={style} onChange={setStyle} />
+                <div className="min-w-0">
+                  <span className="mb-1.5 block text-xs font-medium text-white/75 truncate">Opening Person</span>
+                  <div className="flex items-center gap-1">
+                    <button type="button" disabled={isBusy || isUploading} onClick={() => presenterInputRef.current?.click()} className="min-h-11 w-full truncate rounded-lg border border-white/10 bg-[#111113] px-2.5 text-xs text-white/80 hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-50">
+                      {presenterReference ? 'Replace Portrait' : 'Upload Portrait'}
+                    </button>
+                    {presenterReference && (
+                      <button type="button" disabled={isBusy || isUploading} aria-label="Remove portrait" onClick={() => setPresenterReference(null)} className="grid size-10 shrink-0 place-items-center rounded-lg text-white/65 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]">
+                        <X className="size-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  <input ref={presenterInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => void setPresenterFile(event.target.files?.[0])} />
+                  {presenterReference && <p className="mt-1 truncate text-[11px] text-white/55">{presenterReference.name}</p>}
+                </div>
               </div>
             </div>
 
-            <div className="border-t border-white/[0.08] pt-3">
-              <button type="button" onClick={() => setAdvancedOpen((open) => !open)} aria-controls="estate-engine-settings" aria-expanded={advancedOpen} className="flex min-h-11 w-full items-center gap-2 rounded-lg text-left text-xs font-medium text-white/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]">
-                <Settings2 className="size-4 text-[#D5FF40]" aria-hidden="true" />
+            <div className="rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#171a24]/95 via-[#11131b]/95 to-[#0b0d13]/95 px-2.5 py-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_12px_28px_rgba(0,0,0,0.45)]">
+              <button type="button" onClick={() => setAdvancedOpen((open) => !open)} aria-controls="estate-engine-settings" aria-expanded={advancedOpen} className="flex min-h-10 w-full items-center gap-2 rounded-lg text-left text-xs font-medium text-white/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]">
+                <Settings2 className="size-3.5 text-[#D5FF40]" aria-hidden="true" />
                 <span className="flex-1">Engine Settings</span>
                 <ChevronDown className={cn('size-4 transition-transform duration-150', advancedOpen && 'rotate-180')} aria-hidden="true" />
               </button>
               {advancedOpen && (
-                <div id="estate-engine-settings" className="mt-2 grid min-w-0 grid-cols-2 gap-3">
-                  <label className="block">
-                    <span className="mb-1.5 block text-xs text-white/65">Analysis Model</span>
-                    <select value={brain} onChange={(event) => setBrain(event.target.value)} className="real-estate-select">
-                      {SUPPORTED_BRAINS.map((model) => <option key={model} value={model}>{model.replace('gemini-4-', 'Gemini 4 ').replace(/^./, (c) => c.toUpperCase())}</option>)}
-                    </select>
-                  </label>
-                  <label className="block">
-                    <span className="mb-1.5 block text-xs text-white/65">Reference Image Engine</span>
-                    <select value={imageModel} onChange={(event) => setImageModel(event.target.value)} className="real-estate-select">
-                      <option value="nano-banana-2.1">Nano Banana 2.1</option>
-                      <option value="gemini-3.1-flash-image">Gemini 3.1 Flash Image</option>
-                    </select>
-                  </label>
-                  <label className="col-span-2 block">
-                    <span className="mb-1.5 block text-xs text-white/65">Video Engine</span>
-                    <select value={videoEngine} onChange={(event) => setVideoEngine(event.target.value)} disabled={isBusy} className="real-estate-select">
-                      <option value={VIVIX_MODEL_ID}>Vivix W1.2</option>
-                      <option value={VIVIX_AUTO_MODEL_ID}>Vivix W1.2 Auto</option>
-                      <option value="omni">Omni</option>
-                      <option value="magi">Magi</option>
-                      <option value="seedance">Seedance</option>
-                    </select>
-                  </label>
+                <div id="estate-engine-settings" className="mt-1.5 pb-2 grid min-w-0 grid-cols-2 gap-2.5">
+                  <div className="min-w-0">
+                    <RealEstateDropUp label="Analysis Model" options={SUPPORTED_BRAINS} value={brain} onChange={setBrain} />
+                    {brain !== FALLBACK_PROPERTY_BRAIN && <p className="mt-1 text-[11px] text-white/50">Hydrogen fallback</p>}
+                  </div>
+                  <RealEstateDropUp label="Reference Image Engine" options={IMAGE_MODELS} value={imageModel} onChange={setImageModel} />
+                  <RealEstateDropUp label="Video Engine" className="col-span-2" options={VIDEO_ENGINES} value={videoEngine} onChange={setVideoEngine} disabled={isBusy} />
                 </div>
               )}
             </div>
             </div>
-            <div id="estate-shots-settings" hidden={sidebarTab !== 'shots'}>
+            <div id="estate-rooms-settings" hidden={sidebarSection !== 'rooms'}>
+              <RoomVisualizerSection
+                references={references}
+                detectedRooms={detectedPlanRooms.length ? detectedPlanRooms : (workflow?.analysis?.rooms || [])}
+                selectedRooms={selectedRooms}
+                onSelectedRoomsChange={setSelectedRooms}
+                generatedRooms={generatedRooms}
+                isGenerating={isGeneratingRooms}
+                isDetecting={isDetectingRooms}
+                style={style}
+                disabled={isBusy || isUploading}
+                onDetectRooms={handleDetectPlanRooms}
+                onAddToReferences={addGeneratedRoomToReferences}
+                onRemoveGenerated={(id) => setGeneratedRooms((prev) => prev.filter((item) => item.id !== id))}
+              />
+            </div>
+            <div id="estate-shots-settings" hidden={sidebarSection !== 'shots'}>
             <WalkthroughShotSettings
-              controls={shotControls} duration={duration} images={references} isVivixEngine={isVivixEngine}
-              quality={videoQuality} disabled={isBusy || isUploading} onChange={updateShotControl} onUploadMotion={uploadMotion}
+              controls={shotControls} images={references}
+              disabled={isBusy || isUploading} onChange={updateShotControl}
               onUploadImage={uploadShotImage}
               hasFilm={workflow?.status === 'completed' && workflow.template === PROPERTY_WALKTHROUGH}
             />
             </div>
           </section>
-          <footer className="real-estate-action shrink-0 space-y-2 border-t border-white/[0.09] bg-neutral-950 px-2 pt-2">
-            <div className={cn("px-1 pb-1 md:block", mobilePane === 'preview' && 'hidden')}>
-
-              <div className={cn('grid gap-2', isVivixEngine ? 'grid-cols-3' : 'grid-cols-2')}>
-                <fieldset className="min-w-0" disabled={isBusy}>
-                  <legend className="mb-1.5 text-xs font-medium text-white/75">Duration</legend>
-                  <DropUpSelect
+          <footer className="real-estate-action shrink-0 space-y-2 border-t border-white/[0.09] bg-neutral-950/95 backdrop-blur-xl px-2 py-2 shadow-[0_-12px_32px_rgba(0,0,0,0.65)]">
+            <div className="space-y-1.5">
+              <div className="flex items-center flex-nowrap gap-1.5 overflow-x-auto no-scrollbar">
+                {sidebarSection === 'property' && (
+                  <RealEstateDropUp
+                    compact
+                    menuTitle="Film Duration"
                     value={duration}
                     onChange={setDuration}
                     options={DURATION_OPTIONS}
-                    menuTitle="Duration"
                     ariaLabel={`Film duration, ${duration} seconds`}
-                    triggerClassName="min-h-11 gap-1.5 rounded-lg bg-black/20 px-2 py-2 tabular-nums"
-                    minMenuWidth={144}
+                    disabled={isBusy}
+                    minMenuWidth={150}
+                    triggerClassName="h-8 min-h-8 rounded-full px-2.5"
                   />
-                </fieldset>
-                {isVivixEngine && (
-                  <label className="min-w-0">
-                    <span className="mb-1.5 block text-xs font-medium text-white/75">Quality</span>
-                    <select value={videoQuality} onChange={selectQuality} disabled={isBusy} aria-describedby="estate-quality-details" className="real-estate-select real-estate-output-select">
-                      {VIVIX_VIDEO_QUALITIES.map(({ resolution }) => (
-                        <option key={resolution} value={resolution}>{resolution}</option>
-                      ))}
-                    </select>
-                  </label>
                 )}
-                <label className="min-w-0">
-                  <span className="mb-1.5 block text-xs font-medium text-white/75">Aspect Ratio</span>
-                  <select disabled={isBusy} value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value)} className="real-estate-select real-estate-output-select">
-                    {['9:16', '16:9', '1:1'].map((value) => <option key={value} value={value}>{value}</option>)}
-                  </select>
-                </label>
-              </div>
-              <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-white/55">
-                <p className="text-pretty">{filmScope}</p>
-                {isVivixEngine && (
-                  <p id="estate-quality-details" className="text-pretty tabular-nums">{quality.label} · {quality.creditsPerSecond} credits/sec</p>
+                {sidebarSection !== 'rooms' && isVivixEngine && (
+                  <RealEstateDropUp
+                    compact
+                    menuTitle="Quality"
+                    options={VIDEO_QUALITIES}
+                    value={videoQuality}
+                    onChange={selectQuality}
+                    disabled={isBusy}
+                    ariaDescribedBy="estate-quality-details"
+                    minMenuWidth={160}
+                    triggerClassName="h-8 min-h-8 rounded-full px-2.5"
+                  />
                 )}
+                <RealEstateDropUp
+                  compact
+                  menuTitle="Aspect Ratio"
+                  options={ASPECT_RATIOS}
+                  value={aspectRatio}
+                  onChange={setAspectRatio}
+                  disabled={isBusy}
+                  minMenuWidth={140}
+                  triggerClassName="h-8 min-h-8 rounded-full px-2.5"
+                />
               </div>
-
+              <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/55">
+                <span className="truncate">
+                  {sidebarSection === 'rooms'
+                    ? `${selectedRooms.length} room ${selectedRooms.length === 1 ? 'photo' : 'photos'} · ${style}`
+                    : sidebarSection === 'shots'
+                      ? (shotControls['room-1']?.shotTemplate === 'timelapse' ? '5s Before → After Work Timelapse' : '5s Single-Room Camera Shot')
+                      : filmScope}
+                </span>
+                <span id="estate-quality-details" className="shrink-0 tabular-nums text-white/60">
+                  {credits.toLocaleString()} credits
+                </span>
+              </div>
             </div>
             {error && <p role="alert" className="px-1 text-xs text-rose-300">{error}</p>}
-            <p className="px-1 text-[11px] tabular-nums text-white/60">{credits.toLocaleString()} credits available</p>
-            <button type="button" onClick={isBusy ? pauseWorkflow : canContinue ? () => void continueWorkflow() : () => void handleGenerate()} disabled={actionDisabled}
-              className={cn(
-                'flex h-12 w-full items-center justify-center gap-2 rounded-2xl border px-3 text-sm font-bold tracking-tight transition-colors active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-white/[0.08] disabled:bg-none disabled:text-neutral-500 disabled:shadow-none',
-                isBusy ? 'border-white/15 bg-[#17191a] text-white hover:bg-[#222526]'
-                  : 'border-[#E3FF88]/65 bg-gradient-to-b from-[#e2ff75] to-[#bce62d] text-black shadow-[0_7px_20px_rgba(200,241,53,0.22)] hover:from-[#efffc2] hover:to-[#d5fa59]',
-              )}>
-              {isPausing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : isBusy ? <Pause className="size-4" aria-hidden="true" /> : canContinue ? <Play className="size-4 fill-current" aria-hidden="true" /> : <Sparkles className="size-4 fill-current" aria-hidden="true" />}
-              {isPausing ? 'Pausing Pipeline' : isBusy ? 'Pause Pipeline' : canContinue ? 'Continue Film' : 'Generate Film'}
-              {!isBusy && !canContinue && <span className="rounded-full bg-black/15 px-2 py-0.5 text-[11px] tabular-nums disabled:text-white/60">~{estimate.toLocaleString()} credits</span>}
-            </button>
+            {isReviewing ? (
+              <button type="button" onClick={() => setMobilePane('preview')}
+                className={cn('min-h-11 w-full rounded-xl bg-[#D5FF40] px-3 text-sm font-bold text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:hidden', mobilePane === 'preview' && 'hidden')}>
+                Open Review
+              </button>
+            ) : (() => {
+              if (sidebarSection === 'rooms') {
+                const roomsEst = Math.ceil(selectedRooms.length * 2 + (roomMasterRef || workflow?.masterReference ? 0 : 1.5));
+                const roomsDisabled = isUploading || isBusy || isGeneratingRooms || !references.length || selectedRooms.length === 0;
+                return (
+                  <button
+                    type="button"
+                    disabled={roomsDisabled}
+                    onClick={() => void handleGenerateRoomPhotos(selectedRooms)}
+                    className={cn(
+                      'flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl border px-4 text-sm font-bold tracking-tight transition-all active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer',
+                      !roomsDisabled
+                        ? 'border-[#e6ff8a]/65 bg-gradient-to-r from-[#d9ff4d] via-[#c8f135] to-[#b4e61e] text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_10px_28px_rgba(200,241,53,0.28)] hover:brightness-105 hover:-translate-y-[1px]'
+                        : 'border-white/[0.06] bg-white/[0.08] text-neutral-500 shadow-none cursor-not-allowed',
+                    )}
+                  >
+                    {isGeneratingRooms ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin shrink-0" aria-hidden="true" />
+                        <span className="truncate">{roomGenStatus || 'Generating Room Photos…'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="size-4 fill-current shrink-0" aria-hidden="true" />
+                        <span>Generate {selectedRooms.length} Room {selectedRooms.length === 1 ? 'Photo' : 'Photos'}</span>
+                        <span className="rounded-full bg-black/15 px-2 py-0.5 text-xs font-mono font-bold tabular-nums text-black">
+                          ~{roomsEst}⚡
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+              }
+              if (sidebarSection === 'shots') {
+                const slot = 'room-1';
+                const slotSettings = shotControls[slot] || {};
+                const isTimelapse = slotSettings.shotTemplate === 'timelapse';
+                const shotCamera = slotSettings.camera || 'push';
+                const photoRefs = references.filter((img) => img.type !== 'application/pdf');
+                const firstImg = slotSettings.firstImage || photoRefs.find(({ id }) => id === slotSettings.firstImageId) || null;
+                const lastImg = slotSettings.lastImage || photoRefs.find(({ id }) => id === slotSettings.lastImageId) || null;
+                const shotEst = Math.ceil(videoRate * 5);
+                const shotDisabled = isUploading || isBusy || isGeneratingShot || !firstImg || (isTimelapse && !lastImg);
+                return (
+                  <button
+                    type="button"
+                    disabled={shotDisabled}
+                    onClick={() => void handleGenerateSingleShot({
+                      slot,
+                      shotTemplate: isTimelapse ? 'timelapse' : 'camera',
+                      camera: isTimelapse ? 'locked' : shotCamera,
+                      mode: 'keyframes',
+                      firstImage: firstImg,
+                      lastImage: isTimelapse ? lastImg : null,
+                      motionReference: null,
+                    })}
+                    className={cn(
+                      'flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl border px-4 text-sm font-bold tracking-tight transition-all active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer',
+                      !shotDisabled
+                        ? 'border-[#e6ff8a]/65 bg-gradient-to-r from-[#d9ff4d] via-[#c8f135] to-[#b4e61e] text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_10px_28px_rgba(200,241,53,0.28)] hover:brightness-105 hover:-translate-y-[1px]'
+                        : 'border-white/[0.06] bg-white/[0.08] text-neutral-500 shadow-none cursor-not-allowed',
+                    )}
+                  >
+                    {isGeneratingShot ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin shrink-0" aria-hidden="true" />
+                        <span>{isTimelapse ? 'Generating Timelapse…' : 'Generating 5s Shot…'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="size-4 fill-current shrink-0" aria-hidden="true" />
+                        <span>{isTimelapse ? 'Generate Work Timelapse' : 'Generate 5s Shot'}</span>
+                        <span className="rounded-full bg-black/15 px-2 py-0.5 text-xs font-mono font-bold tabular-nums text-black">
+                          ~{shotEst}⚡
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+              }
+              return (
+                <button type="button" onClick={isBusy ? pauseWorkflow : canContinue ? () => void continueWorkflow() : () => void handleGenerate()} disabled={actionDisabled}
+                  className={cn(
+                    'flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl border px-4 text-sm font-bold tracking-tight transition-all active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-white/[0.08] disabled:bg-none disabled:text-neutral-500 disabled:shadow-none cursor-pointer',
+                    isBusy ? 'border-white/15 bg-[#17191a] text-white hover:bg-[#222526]'
+                      : 'border-[#e6ff8a]/65 bg-gradient-to-r from-[#d9ff4d] via-[#c8f135] to-[#b4e61e] text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_10px_28px_rgba(200,241,53,0.28)] hover:brightness-105 hover:-translate-y-[1px]',
+                  )}>
+                  {isPausing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : isBusy ? <Pause className="size-4" aria-hidden="true" /> : canContinue ? <Play className="size-4 fill-current" aria-hidden="true" /> : <Sparkles className="size-4 fill-current" aria-hidden="true" />}
+                  <span>{isPausing ? 'Pausing Creation' : isBusy ? 'Pause Creation' : canContinue ? 'Continue Film' : 'Generate Film'}</span>
+                  {!isBusy && !canContinue && (
+                    <span className="rounded-full bg-black/15 px-2 py-0.5 text-xs font-mono font-bold tabular-nums text-black">
+                      ~{estimate.toLocaleString()}⚡
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
           </footer>
         </aside>
 
-        <section id="estate-preview-pane" aria-label="Film Preview" className={cn(
-          'custom-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 md:block lg:p-6',
-          mobilePane === 'settings' && 'hidden',
+        <section ref={previewScrollRef} id="estate-preview-pane" aria-label="Film Preview" className={cn(
+          'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-neutral-950',
+          mobilePane === 'settings' && 'hidden md:flex',
         )}>
-          <RealEstateResults
-            key={workflow?.id || 'draft'} workflow={workflow} history={history} isPausing={isPausing} uploadsBusy={isUploading}
-            onNewFilm={canContinue && !isUploading && references.length > 0 ? () => void handleGenerate() : undefined}
-            onRegenerateScene={regenerateScene} onOpenStudio={() => setActiveTab('studio')}
-          />
+          {/* Mobile Gallery Top Navigation Header (Matches StudioMediaGallery) */}
+          <div className="flex shrink-0 items-center justify-between gap-2.5 border-b border-white/[0.07] bg-neutral-900/90 px-3 py-2 md:hidden">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobilePane('settings')}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#c8f135] px-2.5 py-1 text-[11px] font-bold text-black transition active:scale-95 cursor-pointer"
+              >
+                <span>← Studio</span>
+              </button>
+              <h2 className="truncate text-[11px] font-black uppercase tracking-wider text-neutral-100">Gallery</h2>
+              <span className="shrink-0 rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[8.5px] tabular-nums text-[#c8f135]">
+                {estateGalleryCount}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1 rounded-xl border border-[#c8f135]/30 bg-[#c8f135]/10 px-2 py-1">
+              <Sparkles className="size-3 text-[#c8f135]" aria-hidden="true" />
+              <span className="text-[11px] font-black tabular-nums text-[#c8f135]">{credits.toLocaleString()}</span>
+            </div>
+          </div>
+
+          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4 lg:p-6">
+            <RealEstateResults
+              key={workflow?.id || 'draft'} workflow={workflow} history={history} isPausing={isPausing} uploadsBusy={isUploading}
+              aspectRatio={aspectRatio}
+              onNewFilm={(canContinue || isReviewing) && !isUploading && references.length > 0 ? () => void handleGenerate() : undefined}
+              onContinueInteriorTour={workflow?.status === 'completed' && workflow.template === PROPERTY_WALKTHROUGH && !isUploading ? () => void handleContinueToInteriorTour() : undefined}
+              onRegenerateScene={regenerateScene}
+              onReviewKeyframes={workflow?.keyframes && Object.keys(workflow.keyframes).length > 0 && workflow?.status !== 'processing'
+                ? () => saveWorkflow({ ...workflow, status: 'review', phase: 'keyframe-review', statusLabel: 'Property views ready for approval' })
+                : undefined}
+              review={reviewPhase === 'analysis-review' ? (
+                <PropertyAnalysisReview analysis={workflow.analysis} onConfirm={confirmAnalysis} />
+              ) : reviewPhase === 'keyframe-review' ? (
+                <PropertyKeyframeReview workflow={workflow} onEditDetails={editPropertyDetails} onRegenerate={regenerateKeyframe} onApprove={approveKeyframes} />
+              ) : null}
+            />
+          </div>
         </section>
       </div>
     </main>

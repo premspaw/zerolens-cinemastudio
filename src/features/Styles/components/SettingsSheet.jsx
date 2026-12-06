@@ -21,6 +21,8 @@ import {
   computeStoryVoiceSeed,
   estimateProjectShortsCost,
   isMagi2Engine,
+  isMayaEngine,
+  normalizeVideoEngine,
   resolveGooglePrebuiltVoice,
   resolveVoiceTempoWpm,
 } from '../stylesHelpers';
@@ -122,22 +124,31 @@ export default function SettingsSheet({
 
   if (!open) return null;
 
-  const isMagi = isMagi2Engine(videoEngine);
+  const normEngine = normalizeVideoEngine(videoEngine);
+  const isMaya = isMayaEngine(normEngine);
+  const isMagi = isMagi2Engine(normEngine);
   const currentDurSec = parseInt(duration, 10) || 10;
-  const resolutionOptions = isMagi
+  const resolutionOptions = isMaya
     ? [
-        { id: '720p', label: '720p', sub: '6.5⚡/s' },
-        { id: '1080p', label: '1080p', sub: '18⚡/s' },
+        { id: '720p', label: '720p', sub: '100⚡/15s' },
+        { id: '1080p', label: '1080p', sub: '200⚡/15s' },
+        { id: '1440p', label: '2K', sub: '300⚡/15s' },
       ]
-    : [
-        { id: '360p', label: '360p', sub: '2.7⚡/s' },
-        { id: '720p', label: '720p', sub: '8⚡/s' },
-        { id: '1080p', label: '1080p', sub: '13⚡/s' },
-      ];
+    : isMagi
+      ? [
+          { id: '720p', label: '720p', sub: '6.5⚡/s' },
+          { id: '1080p', label: '1080p', sub: '18⚡/s' },
+        ]
+      : [
+          { id: '360p', label: '360p', sub: '2.7⚡/s' },
+          { id: '720p', label: '720p', sub: '8⚡/s' },
+          { id: '1080p', label: '1080p', sub: '13⚡/s' },
+        ];
 
   const ENGINE_OPTIONS = [
+    { id: 'maya', label: 'MAYA', shortLabel: 'MAYA', sub: '720p–2K · 100⚡/200⚡/300⚡ (15s)' },
     { id: 'omni-flash-1.2', label: 'Omni Flash 1.2', shortLabel: 'Omni Flash', sub: '360p–1080p · Voice & SFX' },
-    { id: 'magi-2', label: 'Magi 2', shortLabel: 'Magi 2', sub: '720p/1080p · SFX or VO' },
+    { id: 'magi-2', label: 'Magic', shortLabel: 'Magic', sub: '720p/1080p · SFX or VO' },
   ];
 
   const prebuiltVoice = resolveGooglePrebuiltVoice(z3dVoice);
@@ -199,18 +210,19 @@ export default function SettingsSheet({
   };
 
   const handleEnginePick = (engId) => {
-    if (isMagi2Engine(engId) === isMagi) return;
-    if (isMagi2Engine(engId) && hasExistingShots && !hasUploadedVoice && !pendingMagiConfirm) {
+    const nextNorm = normalizeVideoEngine(engId);
+    if (nextNorm === normEngine) return;
+    if (isMagi2Engine(nextNorm) && hasExistingShots && !hasUploadedVoice && !pendingMagiConfirm) {
       setPendingMagiConfirm(true);
       return;
     }
     setPendingMagiConfirm(false);
-    onSelectVideoEngine?.(engId);
+    onSelectVideoEngine?.(nextNorm);
   };
 
   const currentMode = MODE_OPTIONS.find((m) => m.id === studioMode) || MODE_OPTIONS[0];
   const ModeIcon = currentMode.Icon;
-  const currentEng = ENGINE_OPTIONS.find((e) => isMagi2Engine(e.id) === isMagi) || ENGINE_OPTIONS[0];
+  const currentEng = ENGINE_OPTIONS.find((e) => normalizeVideoEngine(e.id) === normEngine) || ENGINE_OPTIONS[0];
   const currentTpl = TEMPLATES.find((t) => t.id === selectedTemplate) || TEMPLATES[0];
   const currentRes = resolutionOptions.find((r) => r.id === videoResolution) || resolutionOptions[0];
   const currentRatio = RATIO_OPTIONS.find((r) => r.id === videoAspectRatio) || RATIO_OPTIONS[0];
@@ -358,9 +370,9 @@ export default function SettingsSheet({
               </button>
 
               {openDropdown === 'engine' && (
-                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 w-56 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
+                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 w-60 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
                   {ENGINE_OPTIONS.map((eng) => {
-                    const active = isMagi2Engine(eng.id) === isMagi;
+                    const active = normalizeVideoEngine(eng.id) === normEngine;
                     return (
                       <button
                         key={eng.id}
@@ -460,10 +472,10 @@ export default function SettingsSheet({
             <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-[12px] text-amber-100">
               <div className="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle size={14} className="text-amber-300" />
-                <span>Switch to Magi 2?</span>
+                <span>Switch to Magic?</span>
               </div>
               <p className="mt-1 text-white/75">
-                Built-in voice speaker is on Omni Flash. Magi 2 uses SFX or uploaded voiceover.
+                Built-in voice speaker is on MAYA &amp; Omni Flash. Magic uses SFX or uploaded voiceover.
               </p>
               <div className="mt-2 flex justify-end gap-2">
                 <button
@@ -481,7 +493,7 @@ export default function SettingsSheet({
                   }}
                   className="rounded-lg bg-[#D5FF40] px-3 py-1 font-bold text-[#0A0B0E] cursor-pointer"
                 >
-                  Switch to Magi 2
+                  Switch to Magic
                 </button>
               </div>
             </div>

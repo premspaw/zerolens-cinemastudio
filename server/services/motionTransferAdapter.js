@@ -178,7 +178,7 @@ export function createMotionTransferAdapter(deps = {}) {
 
   async function renderWithVivix({
     prompt, referenceImageUrls, referenceVideoUrl, durationSec, resolution, aspectRatio,
-    existingTaskId, onTaskId,
+    mode, existingTaskId, onTaskId,
   }) {
     const apiKey = process.env.VIVIX_API_KEY?.trim();
     if (!deps.vivixService && !apiKey) throw new Error('Film is unavailable because Vivix is not configured.');
@@ -188,8 +188,15 @@ export function createMotionTransferAdapter(deps = {}) {
       const video = await service.uploadMotionReference(referenceVideoUrl);
       const direction = prompt.replace(/@Video(\d*)\b/gi, (_, index) => 'video ' + (index || 1))
         .replace(/@Image(\d+)\b/gi, 'image $1');
+      const modeDirective = mode === 'object_swap'
+        ? 'Use reference video 1 for the person, hands, body motion, camera movement, lighting, and background. Replace ONLY the target object/product with reference image 1 while preserving natural hand grip, scale, shadows, and reflections.\n'
+        : mode === 'location_swap'
+          ? 'Use reference video 1 for the person, clothing, body motion, camera movement, and timing. Replace ONLY the background environment/location with reference image 1 while matching natural lighting and perspective.\n'
+          : mode === 'motion_transfer'
+            ? 'Use reference video 1 for the exact body motion, gestures, camera movement, and timing. Replace ONLY the performing subject with the identity and appearance in reference image 1 while keeping motion, lighting, and framing seamless.\n'
+            : 'Use reference video 1 for the motion, camera movement, and timing.\n';
       const shot = await service.prepareShot({
-        prompt: 'Use reference video 1 for the motion, camera movement, and timing.\n' + direction,
+        prompt: modeDirective + direction,
         duration: durationSec,
         resolution,
         aspectRatio: aspectRatio === '4:5' ? '3:4' : aspectRatio,
@@ -1268,6 +1275,17 @@ export function createMotionTransferAdapter(deps = {}) {
    * automatically detects Character 1, Character 2 (max 2), Location, and Motion.
    */
   async function quickScanSourceVideo({ videoBuffer, mimeType = 'video/mp4' }) {
+    // Gemini inlineData has a ~20 MB request ceiling; skip inline pre-scan for large HD clips cleanly
+    if (!videoBuffer?.length || videoBuffer.length > 14 * 1024 * 1024) {
+      return {
+        character_count: 1,
+        characters: [{ slot: 1, label: 'Character 1', description: 'Primary performer in video' }],
+        location_summary: '',
+        featured_object: '',
+        motion_summary: '',
+        skipped: true,
+      };
+    }
     const prompt = [
       'Inspect this short video and return ONLY valid JSON describing who and what is in the video so the user knows which upload slots to fill.',
       'Rules:',

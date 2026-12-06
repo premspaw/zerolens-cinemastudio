@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import {
   Play,
   Pause,
@@ -328,8 +328,38 @@ const YourVoiceFeed = React.memo(function YourVoiceFeed({
   setPrompt,
   textareaRef,
 }) {
+  const feedScrollRef = useRef(null);
+  const hasInitialAnchorRef = useRef(false);
+  const prevLoadingHistoryRef = useRef(loadingHistory);
+
+  // Synchronously position at the newest (bottom) chat BEFORE browser paint on open
+  // and after initial history fetch — zero visible top-to-bottom scroll animation.
+  useLayoutEffect(() => {
+    const el = feedScrollRef.current;
+    if (!el || history.length === 0) return;
+
+    const justFinishedInitialLoad = prevLoadingHistoryRef.current && !loadingHistory;
+    prevLoadingHistoryRef.current = loadingHistory;
+
+    if (!hasInitialAnchorRef.current) {
+      el.scrollTop = el.scrollHeight;
+      hasInitialAnchorRef.current = true;
+      return;
+    }
+
+    if (justFinishedInitialLoad) {
+      const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (distFromBottom < 240) {
+        el.scrollTop = el.scrollHeight;
+      }
+    }
+  }, [history, loadingHistory]);
+
   return (
-    <main className="flex-1 min-h-0 w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-y-contain custom-scrollbar px-2.5 sm:px-6 md:px-8 py-4 sm:py-6 space-y-5 font-['Poppins',sans-serif]">
+    <main
+      ref={feedScrollRef}
+      className="flex-1 min-h-0 w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-y-contain custom-scrollbar px-2.5 sm:px-6 md:px-8 py-4 sm:py-6 space-y-5 font-['Poppins',sans-serif]"
+    >
       <div className="max-w-4xl mx-auto w-full min-w-0 space-y-5">
 
         {/* Welcome Screen / Empty State */}
@@ -377,8 +407,8 @@ const YourVoiceFeed = React.memo(function YourVoiceFeed({
           </div>
         )}
 
-        {/* Loading History Indicator */}
-        {loadingHistory && (
+        {/* Loading History Indicator (only when no cached history is on screen yet) */}
+        {loadingHistory && history.length === 0 && (
           <div className="py-12 text-center text-white/30 flex flex-col items-center gap-3">
             <Loader2 className="w-6 h-6 animate-spin text-[#D5FF40]" />
             <p className="text-xs font-black uppercase tracking-wider text-[#D5FF40]">Loading Voice Stream...</p>

@@ -4,8 +4,15 @@ import { supabase } from '../../../../lib/supabase';
 import { useAppStore } from '../../../../store';
 import { resolveBlobToBase64 } from '../../SeedanceEngine';
 import { calculateEngineCredits } from '../../../../config/shortsConfig';
-import { filmCredits, isVivixVideoModel, VIVIX_MAX_MOTION_BYTES, VIVIX_MAX_MOTION_SECONDS, VIVIX_MAX_REFERENCE_SECONDS, VIVIX_MAX_SEED, VIVIX_REFERENCE_LIMITS } from '../../../../config/vivixVideo';
+import { filmCredits, isVivixVideoModel, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_BYTES, VIVIX_MAX_MOTION_SECONDS, VIVIX_MAX_REFERENCE_SECONDS, VIVIX_MAX_SEED, VIVIX_REFERENCE_LIMITS } from '../../../../config/vivixVideo';
 import { cinemaVideoEngineLabel, getFilmSettings, isCinemaVideoEngine, MAGIC_VIDEO_MODEL } from '../../../../config/cinemaVideoEngines';
+import {
+  buildAiWriterRefContext,
+  buildNamedRefEntries,
+  buildProjectRefMeta,
+  compileKeyframeNamedPrompt,
+  compileNamedRefPrompt,
+} from '../../utils/projectRefTags';
 
 const MAGIC_REFERENCE_LIMITS = { images: 10, videos: 5, audios: 5 };
 const sumTrackDuration = (tracks) => tracks.reduce((sum, track) => sum + (Number(track?.duration) || 0), 0);
@@ -210,17 +217,18 @@ export function useSidePanelState(props) {
   const handleExtensionGenerate = propHandleExtensionGenerate;
   const handleOmniEditGenerate = propHandleOmniEditGenerate;
 
-  // Video Edit Engine State (Omni 1.2)
+  // Video Edit Engine State (MAYA / Seedance 2.5 / Omni Flash)
   const storeRemixEngine = useAppStore(state => state.remixEngine);
   const storeSetRemixEngine = useAppStore(state => state.setRemixEngine);
-  const [localRemixEngine, setLocalRemixEngine] = useState('omni');
-  const remixEngine = storeRemixEngine || localRemixEngine || 'omni';
+  const [localRemixEngine, setLocalRemixEngine] = useState(VIVIX_AUTO_MODEL_ID);
+  const remixEngine = storeRemixEngine || localRemixEngine || VIVIX_AUTO_MODEL_ID;
   const setRemixEngine = useCallback((val) => {
     setLocalRemixEngine(val);
     if (storeSetRemixEngine) storeSetRemixEngine(val);
   }, [storeSetRemixEngine]);
 
   // ── MAGI-2 MULTIMODAL REFERENCE STATES (10 Images, 5 Videos 2-30s, 5 Audios 2-30s, Optional Seed) ──
+  const [refMetaByUrl, setRefMetaByUrl] = useState({});
   const [magi2Images, setMagi2Images] = useState([]);
   const [magi2Videos, setMagi2Videos] = useState([]);
   const [magi2Audios, setMagi2Audios] = useState([]);
@@ -397,8 +405,8 @@ export function useSidePanelState(props) {
   const [seedanceAddMenuOpen, setSeedanceAddMenuOpen] = useState(false);
   // Sub-tab state for the Transition main tab
   const [transitionSubTab, setTransitionSubTab] = useState('sequence'); // 'sequence' | 'omni-keyframe'
-  // Multi-Ref Engine State (Vortex 3.0 Pro vs Omni Flash 1.2)
-  const [multiRefEngine, setMultiRefEngine] = useState('gemini-omni-1.2-flash');
+  // Multi-Ref Engine State (MAYA / Seedance 2.5 / Omni Flash / Flash Pro)
+  const [multiRefEngine, setMultiRefEngine] = useState(VIVIX_AUTO_MODEL_ID);
 
   const handlePickSeedanceImage = (item, slotIdx) => {
     const next = [...seedanceImages];
@@ -1190,17 +1198,16 @@ export function useSidePanelState(props) {
         onRemove: handleClearSeedanceLastFrame
       });
     }
-    seedanceImages.forEach((url, idx) => {
-      if (url) {
-        items.push({
-          id: `image_${idx}`,
-          type: 'image',
-          tag: `@image${idx + 1}`,
-          url,
-          label: `Image ${idx + 1}`,
-          onRemove: () => handleClearSeedanceImage(idx)
-        });
-      }
+    const seedanceImgEntries = buildNamedRefEntries(seedanceImages, refMetaByUrl, { preserveSlotIndex: true });
+    seedanceImgEntries.forEach((entry) => {
+      items.push({
+        id: `image_${entry.rawSlotIdx}`,
+        type: 'image',
+        tag: entry.tag,
+        url: entry.url,
+        label: entry.isNamed ? `${entry.name} (${entry.roleLabel})` : `Image ${entry.index}`,
+        onRemove: () => handleClearSeedanceImage(entry.rawSlotIdx)
+      });
     });
     seedanceVideos.forEach((url, idx) => {
       if (url) {
@@ -1227,7 +1234,7 @@ export function useSidePanelState(props) {
       }
     });
     return items;
-  }, [seedanceFirstFrame, seedanceLastFrame, seedanceImages, seedanceVideos, seedanceAudios, handleClearSeedanceFirstFrame, handleClearSeedanceLastFrame, handleClearSeedanceImage, handleClearSeedanceVideo, handleClearSeedanceAudio]);
+  }, [seedanceFirstFrame, seedanceLastFrame, seedanceImages, seedanceVideos, seedanceAudios, refMetaByUrl, handleClearSeedanceFirstFrame, handleClearSeedanceLastFrame, handleClearSeedanceImage, handleClearSeedanceVideo, handleClearSeedanceAudio]);
 
   const videoPreview = propOmniRefVideoPreview !== undefined ? propOmniRefVideoPreview : localVideoPreview;
   const setVideoPreview = (val) => {
@@ -1295,10 +1302,23 @@ export function useSidePanelState(props) {
     }
     setIsAiWriting(true);
     try {
+      const activeTabImgUrls = panelTab === 'magi-2'
+        ? magi2Images
+        : (panelTab === 'seedance' || panelTab === 'seedance-2.5')
+          ? seedanceImages
+          : panelTab === 'omni-multi'
+            ? omniMultiImages
+            : panelTab === 'remix'
+              ? [motionSubjectImage || motionSubjectPreview, ...(seedanceImages || []).slice(0, 3)]
+              : panelTab === 'motion'
+                ? [motionSubjectImage || motionSubjectPreview]
+                : [firstFramePreview || firstFrameImage, lastFramePreview || lastFrameImage];
+      const namedRefContext = buildAiWriterRefContext(buildNamedRefEntries(activeTabImgUrls, refMetaByUrl));
       const scenarioContext = [
         firstFramePreview ? "Start Keyframe loaded" : "",
         lastFramePreview ? "End Keyframe loaded" : "",
         videoPreview ? "Reference Video Motion loaded" : "",
+        namedRefContext,
         aspectRatio ? `Aspect: ${aspectRatio}` : "",
         duration ? `Duration: ${duration}s` : "",
         panelTab ? `Mode: ${panelTab}` : ""
@@ -1333,7 +1353,7 @@ export function useSidePanelState(props) {
     } finally {
       setIsAiWriting(false);
     }
-  }, [isAiWriting, firstFramePreview, lastFramePreview, videoPreview, aspectRatio, duration, panelTab, localPrompt, setPromptText]);
+  }, [isAiWriting, firstFramePreview, lastFramePreview, firstFrameImage, lastFrameImage, videoPreview, aspectRatio, duration, panelTab, localPrompt, setPromptText, magi2Images, seedanceImages, omniMultiImages, motionSubjectImage, motionSubjectPreview, refMetaByUrl]);
 
   // Cursor tracker to prevent scrolling to top on tag insertion
   const lastCursorRef = useRef({ start: 0, end: 0, scrollTop: 0 });
@@ -1394,52 +1414,103 @@ export function useSidePanelState(props) {
   // Keep state updaters strictly pure (never call autoTagIfMissing / cross-component setters inside setState(prev => ...)).
   useEffect(() => {
     const onProjectBoxUseRef = (e) => {
-      const url = e?.detail?.url;
+      const detail = e?.detail;
+      const url = detail?.url;
       if (!url) return;
+      const meta = buildProjectRefMeta(detail);
+      const nextMetaMap = meta ? { ...refMetaByUrl, [url]: meta } : refMetaByUrl;
+      if (meta) {
+        setRefMetaByUrl((prev) => ({ ...prev, [url]: meta }));
+      }
       if (panelTab === 'magi-2') {
         if (magi2Images.length >= cinemaReferenceLimits.images || magi2Images.includes(url)) return;
         const next = [...magi2Images, url];
         setMagi2Images(next);
-        autoTagIfMissing(`@image${next.length}`);
+        const entries = buildNamedRefEntries(next, nextMetaMap);
+        autoTagIfMissing(entries[entries.length - 1]?.tag || `@image${next.length}`);
       } else if (panelTab === 'seedance' || panelTab === 'seedance-2.5') {
         const emptyIdx = seedanceImages.findIndex((x) => !x);
         if (emptyIdx === -1) return;
         const next = [...seedanceImages];
         next[emptyIdx] = url;
         setSeedanceImages(next);
-        autoTagIfMissing(`@image${emptyIdx + 1}`);
+        const entries = buildNamedRefEntries(next, nextMetaMap, { preserveSlotIndex: true });
+        const matched = entries.find((entry) => entry.rawSlotIdx === emptyIdx);
+        autoTagIfMissing(matched?.tag || `@image${emptyIdx + 1}`);
       } else if (panelTab === 'omni-multi') {
         const emptyIdx = omniMultiImages.findIndex((x) => !x);
         if (emptyIdx === -1) return;
         const next = [...omniMultiImages];
         next[emptyIdx] = url;
         setOmniMultiImages(next);
-        autoTagIfMissing(`@image${emptyIdx + 1}`);
+        const entries = buildNamedRefEntries(next, nextMetaMap, { preserveSlotIndex: true });
+        const matched = entries.find((entry) => entry.rawSlotIdx === emptyIdx);
+        autoTagIfMissing(matched?.tag || `@image${emptyIdx + 1}`);
+      } else if (panelTab === 'remix') {
+        const existingFirst = motionSubjectImage || motionSubjectPreview;
+        if (!existingFirst) {
+          setMotionSubjectImage(url);
+          setMotionSubjectPreview(url);
+          const entries = buildNamedRefEntries([url, ...(seedanceImages || []).slice(0, 3)], nextMetaMap, { preserveSlotIndex: true });
+          autoTagIfMissing(entries[0]?.tag || '@image1');
+        } else {
+          const emptyIdx = seedanceImages.slice(0, 3).findIndex((x) => !x);
+          if (emptyIdx === -1) return;
+          const next = [...seedanceImages];
+          next[emptyIdx] = url;
+          setSeedanceImages(next);
+          const entries = buildNamedRefEntries([existingFirst, ...next.slice(0, 3)], nextMetaMap, { preserveSlotIndex: true });
+          const matched = entries.find((entry) => entry.rawSlotIdx === emptyIdx + 1);
+          autoTagIfMissing(matched?.tag || `@image${emptyIdx + 2}`);
+        }
       } else if (panelTab === 'motion') {
         setMotionSubjectImage(url);
         setMotionSubjectPreview(url);
+        if (meta?.baseTag) autoTagIfMissing(meta.baseTag);
       } else {
-        setSeedanceFirstFrame(url);
-        if (setFirstFramePreview) setFirstFramePreview(url);
-        if (setFirstFrameImage) setFirstFrameImage(url);
-        if (setOmniFirstFramePreview) setOmniFirstFramePreview(url);
-        if (setOmniFirstFrameImage) setOmniFirstFrameImage(url);
+        const hasStart = Boolean(seedanceFirstFrame || firstFramePreview || firstFrameImage || omniFirstFramePreview || omniFirstFrameImage);
+        if (panelTab === 'transition' && hasStart) {
+          setSeedanceLastFrame(url);
+          if (setLastFramePreview) setLastFramePreview(url);
+          if (setLastFrameImage) setLastFrameImage(url);
+          if (setOmniLastFramePreview) setOmniLastFramePreview(url);
+          if (setOmniLastFrameImage) setOmniLastFrameImage(url);
+        } else {
+          setSeedanceFirstFrame(url);
+          if (setFirstFramePreview) setFirstFramePreview(url);
+          if (setFirstFrameImage) setFirstFrameImage(url);
+          if (setOmniFirstFramePreview) setOmniFirstFramePreview(url);
+          if (setOmniFirstFrameImage) setOmniFirstFrameImage(url);
+        }
+        if (meta?.baseTag) autoTagIfMissing(meta.baseTag);
       }
     };
     window.addEventListener('zerolens:project-box-use-ref', onProjectBoxUseRef);
     return () => window.removeEventListener('zerolens:project-box-use-ref', onProjectBoxUseRef);
   }, [
     panelTab,
+    refMetaByUrl,
     magi2Images,
     cinemaReferenceLimits.images,
     seedanceImages,
     omniMultiImages,
+    motionSubjectImage,
+    motionSubjectPreview,
+    seedanceFirstFrame,
+    firstFramePreview,
+    firstFrameImage,
+    omniFirstFramePreview,
+    omniFirstFrameImage,
     autoTagIfMissing,
     setOmniMultiImages,
     setFirstFramePreview,
     setFirstFrameImage,
+    setLastFramePreview,
+    setLastFrameImage,
     setOmniFirstFramePreview,
     setOmniFirstFrameImage,
+    setOmniLastFramePreview,
+    setOmniLastFrameImage,
     setMotionSubjectPreview,
     setMotionSubjectImage,
   ]);
@@ -1581,6 +1652,25 @@ export function useSidePanelState(props) {
     if (panelTab === 'magi-2' && usesVivix) {
       return filmCredits(vivixResolution, vivixDuration, magi2Images.length, sumTrackDuration(magi2Videos), sumTrackDuration(magi2Audios));
     }
+    if (panelTab === 'transition' && isVivixVideoModel(activeEngine)) {
+      const filmRes = ['720p', '1080p', '1440p'].includes(resolution) ? resolution : '720p';
+      const filmDur = [5, 10, 15].includes(Number(duration)) ? Number(duration) : 5;
+      return filmCredits(filmRes, filmDur);
+    }
+    if (panelTab === 'remix' && isVivixVideoModel(remixEngine)) {
+      const mayaRes = ['720p', '1080p', '1440p'].includes(resolution) ? resolution : '720p';
+      const clipDur = Math.max(1, Math.min(15, Number(motionRefVideoDuration) || 5));
+      const mayaDur = clipDur <= 6 ? 5 : clipDur <= 11 ? 10 : 15;
+      const remixImgCount = [motionSubjectImage || motionSubjectPreview, ...(seedanceImages || []).slice(0, 3)].filter(Boolean).length;
+      return filmCredits(mayaRes, mayaDur, remixImgCount, clipDur, 0);
+    }
+    if (panelTab === 'omni-multi' && isVivixVideoModel(multiRefEngine)) {
+      const mayaRes = ['720p', '1080p', '1440p'].includes(resolution) ? resolution : '720p';
+      const mayaDur = [5, 10, 15].includes(Number(duration)) ? Number(duration) : 5;
+      const multiImgCount = (omniMultiImages || []).filter(Boolean).length;
+      const multiVidSecs = (omniMultiVideos || []).reduce((sum, v) => sum + (v ? (Number(typeof v === 'object' ? v.duration : 5) || 5) : 0), 0);
+      return filmCredits(mayaRes, mayaDur, multiImgCount, multiVidSecs, 0);
+    }
     return calculateEngineCredits(panelTab === 'magi-2' ? MAGIC_VIDEO_MODEL : activeEngine, {
       duration,
       resolution,
@@ -1603,7 +1693,18 @@ export function useSidePanelState(props) {
       firstFrameImage: seedanceFirstFrame || firstFrameImage || omniFirstFrameImage,
       lastFrameImage: seedanceLastFrame || lastFrameImage || omniLastFrameImage
     });
-  }, [activeEngine, duration, resolution, generateAudio, activeTab, panelTab, transitionSubTab, remixEngine, motionEngine, motionMode, motionRefVideoDuration, extensionSourceVideo, extensionDuration, seedanceSubModel, multiRefEngine, seedanceImages, seedanceVideos, seedanceVideoDurations, magi2Videos, seedanceFirstFrame, seedanceLastFrame, firstFrameImage, lastFrameImage, omniFirstFrameImage, omniLastFrameImage, usesVivix, vivixResolution, vivixDuration, magi2Images.length, magi2Audios]);
+  }, [activeEngine, duration, resolution, generateAudio, activeTab, panelTab, transitionSubTab, remixEngine, motionEngine, motionMode, motionRefVideoDuration, motionSubjectImage, motionSubjectPreview, extensionSourceVideo, extensionDuration, seedanceSubModel, multiRefEngine, omniMultiImages, omniMultiVideos, seedanceImages, seedanceVideos, seedanceVideoDurations, magi2Videos, seedanceFirstFrame, seedanceLastFrame, firstFrameImage, lastFrameImage, omniFirstFrameImage, omniLastFrameImage, usesVivix, vivixResolution, vivixDuration, magi2Images.length, magi2Audios]);
+
+  // Auto-switch Video Edit to Seedance 2.5 when source clip is 16s–30s (above MAYA & Omni 15s limit)
+  useEffect(() => {
+    if (panelTab !== 'remix') return;
+    if (!motionRefVideoDuration || Number(motionRefVideoDuration) < 15.9) return;
+    if (remixEngine === 'seedance-2.5') return;
+    setRemixEngine('seedance-2.5');
+    setActiveEngine('seedance-2.5');
+    if (resolution === '4k' || resolution === '1440p' || resolution === '360p') setResolution('720p');
+    useAppStore.getState().showToast?.('MAYA & Omni Flash support up to 15s. Switched to Seedance 2.5 (up to 30s).', 'info');
+  }, [panelTab, motionRefVideoDuration, remixEngine, setRemixEngine, setActiveEngine, resolution, setResolution]);
 
   const triggerGenerateVeo = async () => {
     if (isCooldown || isBusy) return;
@@ -1623,7 +1724,14 @@ export function useSidePanelState(props) {
       (omniRefImages || []).filter(Boolean).map(img => resolveBlobToBase64(img))
     )).filter(Boolean);
 
-    handleGenerate(localPrompt, engineToUse, {
+    const compiledVeoPrompt = compileKeyframeNamedPrompt(
+      localPrompt,
+      firstFrameImage || omniFirstFrameImage,
+      lastFrameImage || omniLastFrameImage,
+      refMetaByUrl
+    );
+
+    handleGenerate(compiledVeoPrompt, engineToUse, {
       firstFrame: resolvedStart,
       lastFrame: resolvedEnd,
       reference_image_urls: resolvedOmniRefs,
@@ -1660,12 +1768,33 @@ export function useSidePanelState(props) {
     }
 
     startCooldown(8);
+    const isMayaMulti = panelTab === 'omni-multi' && isVivixVideoModel(multiRefEngine);
     const isVortex = panelTab === 'omni-multi' && multiRefEngine === 'vortex-3.0';
     const isSeedance25Multi = panelTab === 'omni-multi' && multiRefEngine === 'seedance-2.5';
-    const engineToUse = isVortex ? 'vortex-3.0' : isSeedance25Multi ? 'seedance-2.5' : 'gemini-omni-1.2-flash';
+    const engineToUse = isMayaMulti ? VIVIX_AUTO_MODEL_ID : isVortex ? 'vortex-3.0' : isSeedance25Multi ? 'seedance-2.5' : 'gemini-omni-1.2-flash';
     setPromptText(localPrompt);
     setActiveTab('video');
     setActiveEngine(engineToUse);
+
+    if (isMayaMulti) {
+      const mayaDur = [5, 10, 15].includes(Number(duration)) ? Number(duration) : 5;
+      const mayaRes = ['720p', '1080p', '1440p'].includes(resolution) ? resolution : '720p';
+      const mayaAspect = ['16:9', '9:16', '1:1', '4:3', '3:4'].includes(aspectRatio) ? aspectRatio : '16:9';
+      const rawImgs = (omniMultiImages || []).filter(Boolean);
+      const rawVids = (omniMultiVideos || [])
+        .map((v) => (typeof v === 'string' ? v : (v?.url || v?.imageUrl || v?.data)))
+        .filter(Boolean);
+      const mayaMultiEntries = buildNamedRefEntries(rawImgs, refMetaByUrl);
+      const compiledMayaMultiPrompt = compileNamedRefPrompt(localPrompt, mayaMultiEntries, { mode: 'vivix' });
+      return void handleGenerate(compiledMayaMultiPrompt, VIVIX_AUTO_MODEL_ID, {
+        image_urls: rawImgs,
+        video_urls: rawVids,
+        duration: mayaDur,
+        resolution: mayaRes,
+        aspectRatio: mayaAspect,
+        creditCost: calculatedCredits,
+      });
+    }
 
     // MultiRef is reference-to-video, not a keyframe workflow. Carrying stale
     // keyframes from the regular Omni tab made Image 1 unexpectedly become a
@@ -1708,7 +1837,17 @@ export function useSidePanelState(props) {
       activeRefVideoUrls.unshift(resolvedRefVid);
     }
 
-    handleGenerate(localPrompt, engineToUse, {
+    const omniNamedEntries = buildNamedRefEntries(omniMultiImages || [], refMetaByUrl, { preserveSlotIndex: true });
+    const compiledOmniPrompt = isMultiReference
+      ? compileNamedRefPrompt(localPrompt, omniNamedEntries, { mode: 'at_image' })
+      : compileKeyframeNamedPrompt(
+          localPrompt,
+          omniFirstFrameImage || firstFrameImage || seedanceFirstFrame,
+          omniLastFrameImage || lastFrameImage || seedanceLastFrame,
+          refMetaByUrl
+        );
+
+    handleGenerate(compiledOmniPrompt, engineToUse, {
       firstFrame: resolvedStart,
       lastFrame: resolvedEnd,
       reference_image_urls: [...resolvedOmniRefs, ...resolvedMultiImgs.filter(Boolean)],
@@ -1771,11 +1910,16 @@ export function useSidePanelState(props) {
       seedanceAudios.filter(Boolean).map(aud => resolveBlobToBase64(aud))
     )).filter(Boolean);
 
+    const seedanceNamedEntries = buildNamedRefEntries(seedanceImages, refMetaByUrl, { preserveSlotIndex: false });
+    const compiledSeedancePrompt = panelTab === 'transition'
+      ? compileKeyframeNamedPrompt(localPrompt, rawStart, rawEnd, refMetaByUrl)
+      : compileNamedRefPrompt(localPrompt, seedanceNamedEntries, { mode: 'at_image' });
+
     const compiledContent = [];
-    if (localPrompt?.trim()) {
+    if (compiledSeedancePrompt?.trim()) {
       compiledContent.push({
         type: "text",
-        text: localPrompt.trim()
+        text: compiledSeedancePrompt.trim()
       });
     }
 
@@ -1837,7 +1981,7 @@ export function useSidePanelState(props) {
     setActiveTab('video');
     setActiveEngine(engineToUse);
 
-    handleGenerate(localPrompt, engineToUse, {
+    handleGenerate(compiledSeedancePrompt, engineToUse, {
       seedanceContentArray: compiledContent,
       firstFrame: resolvedStartImg,
       lastFrame: resolvedEndImg,
@@ -1856,6 +2000,34 @@ export function useSidePanelState(props) {
       creditCost: calculatedCredits,
       videoDurations: seedanceVideoDurations,
       inputVideoDuration: seedanceVideoDurations.reduce((sum, d) => sum + (Number(d) || 0), 0)
+    });
+  };
+
+  const triggerGenerateTransitionFilm = () => {
+    if (isCooldown || isBusy) return;
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    const showToast = useAppStore.getState().showToast;
+    const rawStart = omniFirstFrameImage || firstFrameImage || seedanceFirstFrame || omniFirstFramePreview || firstFramePreview;
+    const rawEnd = omniLastFrameImage || lastFrameImage || seedanceLastFrame || omniLastFramePreview || lastFramePreview;
+    if (!rawStart) {
+      showToast?.('Upload a Start Frame to generate a MAYA transition.', 'error');
+      return;
+    }
+    const filmRes = ['720p', '1080p', '1440p'].includes(resolution) ? resolution : '720p';
+    const filmDur = [5, 10, 15].includes(Number(duration)) ? Number(duration) : 5;
+    const filmAspect = ['16:9', '9:16', '1:1', '4:3', '3:4'].includes(aspectRatio) ? aspectRatio : '16:9';
+    startCooldown(8);
+    setPromptText(localPrompt);
+    setActiveTab('video');
+    setActiveEngine(VIVIX_AUTO_MODEL_ID);
+    const compiledTransitionFilmPrompt = compileKeyframeNamedPrompt(localPrompt, rawStart, rawEnd, refMetaByUrl);
+    void handleGenerate(compiledTransitionFilmPrompt, VIVIX_AUTO_MODEL_ID, {
+      firstFrame: rawStart,
+      lastFrame: rawEnd || undefined,
+      duration: filmDur,
+      resolution: filmRes,
+      aspectRatio: filmAspect,
+      creditCost: calculatedCredits,
     });
   };
 
@@ -1880,17 +2052,17 @@ export function useSidePanelState(props) {
     const seed = magi2Seed.trim() === '' ? undefined : Number(magi2Seed);
     if (usesVivix) {
       if (magi2Images.length > cinemaReferenceLimits.images || magi2Videos.length > cinemaReferenceLimits.videos || magi2Audios.length > cinemaReferenceLimits.audios) {
-        showToast?.('Film supports up to 8 images, 4 videos, and 4 audio references.', 'error');
+        showToast?.('MAYA supports up to 8 images, 4 videos, and 4 audio references.', 'error');
         return;
       }
       if ([magi2Videos, magi2Audios].some((tracks) => (
         sumTrackDuration(tracks) > maxTrackTotal || tracks.some((track) => track?.duration > maxTrackDuration)
       ))) {
-        showToast?.('Film references must be 15s or shorter per clip, with up to 20s total each for video and audio.', 'error');
+        showToast?.('MAYA references must be 15s or shorter per clip, with up to 20s total each for video and audio.', 'error');
         return;
       }
       if (seed !== undefined && (!Number.isInteger(seed) || seed < 0 || seed > VIVIX_MAX_SEED)) {
-        showToast?.(`Film seed must be a whole number from 0 to ${VIVIX_MAX_SEED}.`, 'error');
+        showToast?.(`MAYA seed must be a whole number from 0 to ${VIVIX_MAX_SEED}.`, 'error');
         return;
       }
     }
@@ -1907,7 +2079,12 @@ export function useSidePanelState(props) {
     setActiveTab('video');
     setActiveEngine(cinemaEngine);
 
-    void handleGenerate(localPrompt, cinemaEngine, {
+    const magi2NamedEntries = buildNamedRefEntries(magi2Images, refMetaByUrl);
+    const compiledMagi2Prompt = compileNamedRefPrompt(localPrompt, magi2NamedEntries, {
+      mode: usesVivix ? 'vivix' : 'at_image',
+    });
+
+    void handleGenerate(compiledMagi2Prompt, cinemaEngine, {
       image_urls: magi2Images,
       video_urls: magi2Videos,
       audio_urls: magi2Audios,
@@ -1954,7 +2131,9 @@ export function useSidePanelState(props) {
     setPromptText(localPrompt);
     setActiveTab('video');
     setActiveEngine(engineToUse);
-    handleGenerate(localPrompt, engineToUse, {
+    const motionSubjectEntries = buildNamedRefEntries([rawSub], refMetaByUrl);
+    const compiledMotionPrompt = compileNamedRefPrompt(localPrompt, motionSubjectEntries, { mode: 'subject' });
+    handleGenerate(compiledMotionPrompt, engineToUse, {
       input_url: resolvedSub,
       video_url: resolvedVid,
       image: resolvedSub,
@@ -1976,7 +2155,7 @@ export function useSidePanelState(props) {
 
     const rawVid = motionRefVideo || motionRefVideoPreview || videoPreview || (seedanceVideos && seedanceVideos[0]);
     if (!rawVid) {
-      const msg = "Please upload or select a Source Video to Edit with Omni 1.2.";
+      const msg = "Please upload or select a Source Video to Edit.";
       if (showToast) showToast(msg, "error");
       else alert(msg);
       return;
@@ -1994,6 +2173,32 @@ export function useSidePanelState(props) {
       motionSubjectImage || motionSubjectPreview,
       ...(seedanceImages || []).slice(0, 3)
     ].filter(Boolean);
+    const remixNamedEntries = buildNamedRefEntries(rawImgs, refMetaByUrl);
+    const compiledRemixPrompt = compileNamedRefPrompt(finalPrompt, remixNamedEntries, { mode: 'at_image' });
+
+    if (isVivixVideoModel(remixEngine)) {
+      const clipDur = Number(motionRefVideoDuration) || 5;
+      if (clipDur >= 15.9) {
+        showToast?.('MAYA Video Edit supports clips up to 15s. Switch to Seedance 2.5 for 16–30s clips.', 'error');
+        return;
+      }
+      const mayaDur = clipDur <= 6 ? 5 : clipDur <= 11 ? 10 : 15;
+      const mayaRes = ['720p', '1080p', '1440p'].includes(resolution) ? resolution : '720p';
+      const mayaAspect = ['16:9', '9:16', '1:1', '4:3', '3:4'].includes(aspectRatio) ? aspectRatio : '16:9';
+      const compiledMayaRemixPrompt = compileNamedRefPrompt(finalPrompt, remixNamedEntries, { mode: 'vivix' });
+      startCooldown(8);
+      setPromptText(localPrompt);
+      setActiveTab('video');
+      setActiveEngine(VIVIX_AUTO_MODEL_ID);
+      return void handleGenerate(compiledMayaRemixPrompt, VIVIX_AUTO_MODEL_ID, {
+        video_urls: [rawVid],
+        image_urls: rawImgs,
+        duration: mayaDur,
+        resolution: mayaRes,
+        aspectRatio: mayaAspect,
+        creditCost: calculatedCredits,
+      });
+    }
 
     startCooldown(8);
     setPromptText(localPrompt);
@@ -2009,7 +2214,7 @@ export function useSidePanelState(props) {
       const editResolution = resolution === '4k' || resolution === '360p' ? '720p' : (resolution || '720p');
       setActiveTab('video');
       setActiveEngine('seedance-2.5');
-      return handleGenerate(finalPrompt, 'seedance-2.5', {
+      return handleGenerate(compiledRemixPrompt, 'seedance-2.5', {
         model: 'bytedance/seedance-2.5/omni-reference-to-video',
         reference_video_urls: [resolvedVid || rawVid].filter(Boolean),
         reference_image_urls: (resolvedImgs || []).filter(Boolean),
@@ -2027,7 +2232,7 @@ export function useSidePanelState(props) {
     if (handleOmniEditGenerate) {
       return handleOmniEditGenerate({
         sourceVideo: rawVid,
-        prompt: finalPrompt,
+        prompt: compiledRemixPrompt,
         images: rawImgs,
         duration: motionRefVideoDuration ? Math.max(4, Math.min(15, Math.round(motionRefVideoDuration))) : 5,
         resolution: resolution === '4k' ? '1080p' : (resolution || '720p'),
@@ -2304,20 +2509,32 @@ export function useSidePanelState(props) {
       { name: '<IMAGE_REF_4>', category: 'Reference 5', imageUrl: omniRefPreviews[4] }
     ];
 
+    const multiImgEntries = buildNamedRefEntries(omniMultiImages, refMetaByUrl, { preserveSlotIndex: true });
     const multiSlots = [
-      { name: 'image1', category: 'Image Ref 1', imageUrl: omniMultiImages[0] },
-      { name: 'image2', category: 'Image Ref 2', imageUrl: omniMultiImages[1] },
-      { name: 'image3', category: 'Image Ref 3', imageUrl: omniMultiImages[2] },
-      { name: 'image4', category: 'Image Ref 4', imageUrl: omniMultiImages[3] },
+      ...[0, 1, 2, 3].map((slotIdx) => {
+        const matched = multiImgEntries.find((e) => e.rawSlotIdx === slotIdx);
+        return matched
+          ? {
+              name: matched.tag.replace(/^@/, ''),
+              category: matched.isNamed ? `${matched.roleLabel} · Image ${slotIdx + 1}` : `Image Ref ${slotIdx + 1}`,
+              imageUrl: matched.url,
+            }
+          : { name: `image${slotIdx + 1}`, category: `Image Ref ${slotIdx + 1}`, imageUrl: omniMultiImages[slotIdx] };
+      }),
       { name: 'video1', category: 'Video Ref 1', isVideo: true, imageUrl: omniMultiVideos[0] },
       { name: 'video2', category: 'Video Ref 2', isVideo: true, imageUrl: omniMultiVideos[1] },
       { name: 'video3', category: 'Video Ref 3', isVideo: true, imageUrl: omniMultiVideos[2] },
     ];
 
+    const seedanceImgMentionEntries = buildNamedRefEntries(seedanceImages, refMetaByUrl, { preserveSlotIndex: true });
     const seedanceSlots = [
       ...(firstPreview ? [{ name: 'first_frame', category: 'Start Frame', imageUrl: firstPreview, isKeyframe: true }] : []),
       ...(lastPreview ? [{ name: 'last_frame', category: 'End Frame', imageUrl: lastPreview, isKeyframe: true }] : []),
-      ...seedanceImages.map((img, idx) => img ? { name: `image${idx + 1}`, category: `Image ${idx + 1}`, imageUrl: img } : null).filter(Boolean),
+      ...seedanceImgMentionEntries.map((entry) => ({
+        name: entry.tag.replace(/^@/, ''),
+        category: entry.isNamed ? `${entry.roleLabel} · Image ${entry.index}` : `Image ${entry.index}`,
+        imageUrl: entry.url,
+      })),
       ...seedanceVideos.map((vid, idx) => vid ? { name: `video${idx + 1}`, category: `Video ${idx + 1}`, isVideo: true, imageUrl: vid } : null).filter(Boolean),
       ...seedanceAudios.map((aud, idx) => aud ? { name: `audio${idx + 1}`, category: `Audio ${idx + 1}`, isAudio: true, imageUrl: aud } : null).filter(Boolean),
     ];
@@ -2341,17 +2558,26 @@ export function useSidePanelState(props) {
     if (panelTab === 'remix') {
       const vid = motionRefVideoPreview || motionRefVideo || videoPreview;
       const img1 = motionSubjectPreview || motionSubjectImage;
+      const remixImgEntries = buildNamedRefEntries([img1, ...(seedanceImages || []).slice(0, 3)], refMetaByUrl, { preserveSlotIndex: true });
       const remixSlots = [
         ...(vid ? [{ name: 'video1', category: 'Driving Video', isVideo: true, imageUrl: vid }] : []),
-        ...(img1 ? [{ name: 'image1', category: 'Image 1 (Subject)', imageUrl: img1 }] : []),
-        ...seedanceImages.map((img, idx) => img ? { name: `image${idx + 2}`, category: `Image ${idx + 2}`, imageUrl: img } : null).filter(Boolean)
+        ...remixImgEntries.map((entry) => ({
+          name: entry.tag.replace(/^@/, ''),
+          category: entry.isNamed ? `${entry.roleLabel} · Image ${entry.index}` : `Image ${entry.index}`,
+          imageUrl: entry.url,
+        })),
       ];
       return remixSlots;
     }
 
     if (panelTab === 'magi-2') {
+      const magi2ImgEntries = buildNamedRefEntries(magi2Images, refMetaByUrl);
       const magi2Slots = [
-        ...magi2Images.map((img, idx) => ({ name: `image${idx + 1}`, category: `Image ${idx + 1}`, imageUrl: img })),
+        ...magi2ImgEntries.map((entry) => ({
+          name: entry.tag.replace(/^@/, ''),
+          category: entry.isNamed ? `${entry.roleLabel} · Image ${entry.index}` : `Image ${entry.index}`,
+          imageUrl: entry.url,
+        })),
         ...magi2Videos.map((vid, idx) => ({ name: `video${idx + 1}`, category: `Video ${idx + 1}`, isVideo: true, imageUrl: typeof vid === 'string' ? vid : vid.url })),
         ...magi2Audios.map((aud, idx) => ({ name: `audio${idx + 1}`, category: `Audio ${idx + 1}`, isAudio: true, imageUrl: typeof aud === 'string' ? aud : aud.url })),
       ];
@@ -2393,7 +2619,7 @@ export function useSidePanelState(props) {
       ...(allRefItems || []),
       ...galleryHistoryItems
     ];
-  }, [panelTab, firstFramePreview, lastFramePreview, firstFrameImage, lastFrameImage, omniFirstFramePreview, omniLastFramePreview, omniFirstFrameImage, omniLastFrameImage, omniRefPreviews, videoPreview, omniMultiImages, omniMultiVideos, seedanceFirstFrame, seedanceLastFrame, seedanceImages, seedanceVideos, seedanceAudios, magi2Images, magi2Videos, magi2Audios, allRefItems, gallery, motionRefVideoPreview, motionRefVideo, motionSubjectPreview, motionSubjectImage]);
+  }, [panelTab, refMetaByUrl, firstFramePreview, lastFramePreview, firstFrameImage, lastFrameImage, omniFirstFramePreview, omniLastFramePreview, omniFirstFrameImage, omniLastFrameImage, omniRefPreviews, videoPreview, omniMultiImages, omniMultiVideos, seedanceFirstFrame, seedanceLastFrame, seedanceImages, seedanceVideos, seedanceAudios, magi2Images, magi2Videos, magi2Audios, allRefItems, gallery, motionRefVideoPreview, motionRefVideo, motionSubjectPreview, motionSubjectImage]);
 
   const handlePromptChange = useCallback((e) => {
     const val = e.target.value;
@@ -2516,14 +2742,17 @@ export function useSidePanelState(props) {
   ], []);
 
   const transitionModelOptions = useMemo(() => [
-    { value: 'seedance-2.5', label: 'Seedance 2.5', desc: 'Up to 30s · 480p / 720p / 1080p' },
-    { value: 'seedance-mini', label: 'Seedance Mini', desc: 'Up to 15s · 480p / 720p · Budget' }
+    { value: VIVIX_AUTO_MODEL_ID, label: 'MAYA', badge: 'Best & Budget', desc: 'Best value · Up to 15s · 720p / 1080p / 2K' },
+    { value: 'seedance-2.5', label: 'Seedance 2.5', badge: 'High Detail', desc: 'Premium realism · Higher cost · Up to 30s' },
+    { value: 'seedance-mini', label: 'Seedance Mini', badge: 'Fast', desc: 'Balanced speed & cost · Up to 15s · 720p' },
+    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash', badge: 'Quick', desc: 'Fast keyframe morph · Up to 15s · 720p' },
   ], []);
 
   const multiRefEngineOptions = useMemo(() => [
-    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash 1.2', desc: 'Google Omni 1.2 · Up to 15s · 8⚡/s HD' },
-    { value: 'vortex-3.0', label: 'Flash Pro', desc: 'Wan 3.0 · Up to 30s · Audio & Thinking' },
-    { value: 'seedance-2.5', label: 'Seedance 2.5', desc: 'Topview · Up to 30s · Multi-Ref & Audio' }
+    { value: VIVIX_AUTO_MODEL_ID, label: 'MAYA', badge: 'Best & Budget', desc: 'Best value · Up to 15s · 720p / 1080p / 2K' },
+    { value: 'seedance-2.5', label: 'Seedance 2.5', badge: 'High Detail', desc: 'Premium realism · Higher cost · Up to 30s' },
+    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash', badge: 'Fast', desc: 'Fast multi-ref · Up to 15s · 720p / 1080p' },
+    { value: 'vortex-3.0', label: 'Flash Pro', desc: 'Up to 30s · Audio & Multi-Ref' }
   ], []);
 
   const seedanceDurationOptions = useMemo(() => [
@@ -2674,6 +2903,7 @@ export function useSidePanelState(props) {
   return {
     DEFAULT_MOTION_PROMPT,
     activeSeedanceItems,
+    refMetaByUrl,
     addVideoToList,
     aspectOptions,
     autoTagIfMissing,
@@ -2886,6 +3116,7 @@ export function useSidePanelState(props) {
     transitionSubTab,
     triggerGenerateMotion,
     triggerGenerateMagi2,
+    triggerGenerateTransitionFilm,
     cinemaEngine,
     setCinemaEngine,
     usesVivix,

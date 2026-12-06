@@ -278,7 +278,8 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             const filters = [];
             if (nativeAudio) {
                 const hardCuts = storageOptions.hardCuts === true;
-                const joinedVideoLabel = closingLogoPath ? '[v_joined]' : '[v_out]';
+                const propertyLabel = storageOptions.propertyVisualization === true;
+                const joinedVideoLabel = closingLogoPath || propertyLabel ? '[v_joined]' : '[v_out]';
                 const videoLabels = [];
                 const audioLabels = [];
                 videoPaths.forEach((_, i) => {
@@ -344,7 +345,15 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     const margin = Math.round(shortEdge * 0.05);
                     const showFrom = Math.max(0, joinedDuration - 2).toFixed(3);
                     filters.push(`[${logoIdx}:v]format=rgba,scale=${logoSize}:${logoSize}:force_original_aspect_ratio=decrease[v_logo]`);
-                    filters.push(`${joinedVideoLabel}[v_logo]overlay=x=W-w-${margin}:y=H-h-${margin}:enable='gte(t,${showFrom})'[v_out]`);
+                    filters.push(`${joinedVideoLabel}[v_logo]overlay=x=W-w-${margin}:y=H-h-${margin}:enable='gte(t,${showFrom})'${propertyLabel ? '[v_branded]' : '[v_out]'}`);
+                }
+
+                if (propertyLabel) {
+                    const input = closingLogoPath ? '[v_branded]' : joinedVideoLabel;
+                    const inset = Math.round(shortEdge * 0.045);
+                    const fontSize = Math.round(shortEdge * 0.028);
+                    const boxPadding = Math.round(shortEdge * 0.012);
+                    filters.push(`${input}drawtext=fontfile=public/fonts/Montserrat.ttf:text='AI-generated visualization':fontsize=${fontSize}:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=${boxPadding}:x=${inset}:y=${inset}[v_out]`);
                 }
 
                 if (hasMusic || hasExternalVoiceTrack) {

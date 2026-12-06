@@ -1,16 +1,28 @@
 import { isVivixVideoModel } from '../../config/vivixVideo.js';
 
 export const PROPERTY_WALKTHROUGH = 'architectural-walkthrough';
+export const DIRECT_INTERIOR_TOUR = 'direct-interior-tour';
+export const CUSTOM_DIRECTOR = 'custom-prompt';
 export const WALKTHROUGH_CAMERAS = {
   push: {
-    label: 'Gimbal Push',
+    label: 'Gimbal Push-In',
     action: 'Move forward slowly on a straight line at eye level, at most one metre, then settle. Keep the horizon level.',
     endpoint: 'Move the same eye-level camera about one metre forward on the same axis. Keep the lens and heading fixed.',
   },
+  pull: {
+    label: 'Gimbal Pull-Out',
+    action: 'Glide slowly backward at eye level to reveal more of the room’s scale and architecture, then gently settle.',
+    endpoint: 'Move the same eye-level camera about one metre backward on the same axis. Keep the lens and heading fixed.',
+  },
   slide: {
-    label: 'Gimbal Slide',
+    label: 'Gimbal Slide Right',
     action: 'Slide a short distance to camera-right at eye level, maintaining the same heading and lens, then settle.',
     endpoint: 'Move the same camera half a metre to camera-right. Keep the same lens, height, and heading.',
+  },
+  'slide-left': {
+    label: 'Gimbal Slide Left',
+    action: 'Slide a short distance to camera-left at eye level, maintaining the same heading and lens, then settle.',
+    endpoint: 'Move the same camera half a metre to camera-left. Keep the same lens, height, and heading.',
   },
   locked: {
     label: 'Locked Shot',
@@ -18,7 +30,100 @@ export const WALKTHROUGH_CAMERAS = {
   },
 };
 
-export function walkthroughScope(seconds) {
+const CUSTOM_CAMERA_MOVES = [
+  'Slow, steady gimbal push-in at eye level toward the room’s focal point, then gently settle.',
+  'Smooth lateral gimbal slide across the room to reveal architectural depth and natural light.',
+  'Gentle backward pull-out at eye level to reveal the full scale and layout of the space.',
+  'Slow horizontal pan across finishes, fixtures, and natural light without rushing.',
+];
+
+const supportsMultiImagePass = (videoEngine) => (
+  isVivixVideoModel(videoEngine) || videoEngine === 'magi' || videoEngine === 'seedance'
+);
+
+function buildMultiImageSegments(pool, totalDuration, prefix, customShotPlan = null, references = []) {
+  const segDurations = [];
+  let rem = totalDuration;
+  while (rem > 0) {
+    if (rem <= 15) {
+      segDurations.push(rem);
+      rem = 0;
+    } else if (rem === 20) {
+      segDurations.push(10, 10);
+      rem = 0;
+    } else {
+      segDurations.push(15);
+      rem -= 15;
+    }
+  }
+
+  const segments = [];
+  let poolCursor = 0;
+  let timelineStart = 0;
+
+  for (let sIdx = 0; sIdx < segDurations.length; sIdx += 1) {
+    const segDur = segDurations[sIdx];
+    const defaultBeats = Math.max(1, Math.min(4, Math.round(segDur / 5)));
+    const maxBeatsForPass = segDur <= 15 ? 4 : 6;
+    const beatCount = Array.isArray(customShotPlan) && customShotPlan.length
+      ? Math.max(1, Math.min(maxBeatsForPass, Math.ceil(customShotPlan.length / segDurations.length)))
+      : Math.max(1, Math.min(maxBeatsForPass, pool.length >= defaultBeats ? Math.min(pool.length, maxBeatsForPass) : Math.max(1, pool.length)));
+
+    const beats = [];
+    let localTime = 0;
+    for (let bIdx = 0; bIdx < beatCount; bIdx += 1) {
+      const isLastBeat = bIdx === beatCount - 1;
+      const beatDur = isLastBeat ? (segDur - localTime) : Math.max(3, Math.round((segDur - localTime) / (beatCount - bIdx)));
+      const customItem = Array.isArray(customShotPlan) ? customShotPlan[poolCursor] : null;
+      const fallbackEntry = pool[poolCursor % Math.max(1, pool.length)] || { name: `Space ${poolCursor + 1}`, source: null };
+      const refIdx = Number.isInteger(customItem?.referenceIndex) ? customItem.referenceIndex : -1;
+      const resolvedSource = (refIdx >= 0 && references[refIdx] && references[refIdx].type !== 'application/pdf')
+        ? references[refIdx]
+        : fallbackEntry.source;
+      const roomName = String(customItem?.room || customItem?.label || fallbackEntry.name || `Space ${poolCursor + 1}`).trim();
+      beats.push({
+        key: `${prefix}-${sIdx + 1}-ref-${bIdx + 1}`,
+        room: roomName,
+        label: String(customItem?.label || roomName).trim(),
+        source: resolvedSource || null,
+        startSec: localTime,
+        endSec: localTime + beatDur,
+        movement: String(customItem?.movement || CUSTOM_CAMERA_MOVES[poolCursor % CUSTOM_CAMERA_MOVES.length]).trim(),
+        visualDirection: String(customItem?.visualDirection || '').trim(),
+      });
+      localTime += beatDur;
+      poolCursor += 1;
+    }
+
+    segments.push({
+      kind: 'multi-scene',
+      mode: 'references',
+      label: beats.map((b) => b.label).slice(0, 3).join(' → ') + (beats.length > 3 ? ` (+${beats.length - 3})` : ''),
+      room: beats[0]?.room || 'Property Tour',
+      source: beats[0]?.source || null,
+      duration: segDur,
+      first: beats[0]?.key || `${prefix}-${sIdx + 1}-ref-1`,
+      slot: `room-${sIdx + 1}`,
+      multiRefs: beats,
+      start: timelineStart,
+      closing: sIdx === segDurations.length - 1,
+      status: 'pending',
+    });
+    timelineStart += segDur;
+  }
+
+  return segments;
+}
+
+export function walkthroughScope(seconds, template = PROPERTY_WALKTHROUGH) {
+  if (template === DIRECT_INTERIOR_TOUR) {
+    const passes = seconds <= 15 ? 1 : Math.ceil(seconds / 15);
+    return `Direct Interior Tour · ${passes === 1 ? `1 continuous ${seconds}s film` : `${passes} continuous clips`} (no chalk reveal)`;
+  }
+  if (template === CUSTOM_DIRECTOR) {
+    const passes = seconds <= 15 ? 1 : Math.ceil(seconds / 15);
+    return `AI-Directed Film · ${passes === 1 ? `1 continuous ${seconds}s film` : `${passes} continuous clips`}`;
+  }
   if (seconds === 5) return 'Quick Aerial Reveal';
   if (seconds === 10) return 'Aerial Reveal and Hold';
   if (seconds === 15) return 'Chalk Plan, Walls Rise, Aerial Hold';
@@ -62,10 +167,155 @@ export function getPropertySources(analysis, references) {
   return { floorPlan, visuals: availableVisuals };
 }
 
-export function planPropertyShots({ duration, analysis, references, template, shotControls = {}, videoEngine }) {
+export function planPropertyShots({ duration, analysis, analysisApproved, references, template, shotControls = {}, videoEngine, customShotPlan = null }) {
   const walkthrough = template === PROPERTY_WALKTHROUGH;
+  const directInterior = template === DIRECT_INTERIOR_TOUR;
+  const customMode = template === CUSTOM_DIRECTOR;
   const { floorPlan, visuals } = getPropertySources(analysis, references);
   if (!floorPlan && !visuals.length) throw new Error('Add a clear floor plan, property render, or room photo.');
+
+  if (directInterior) {
+    const rooms = [];
+    for (const name of list(analysis?.rooms)) {
+      if (!rooms.some(({ name: known }) => normalize(known) === normalize(name))) {
+        const matched = visuals.filter((item) => matchesSpace(item.space, name));
+        const exact = matched.find((item) => normalize(item.space) === normalize(name) && /photo/i.test(item.type));
+        const source = exact || matched.find((item) => /photo/i.test(item.type)) || matched[0];
+        rooms.push({ name, source: source?.asset });
+      }
+    }
+    for (const visual of visuals) {
+      const name = typeof visual.space === 'string' ? visual.space.trim() : '';
+      if (name && !rooms.some((room) => matchesSpace(room.name, name))) {
+        rooms.push({ name, source: visual.asset });
+      }
+    }
+    if (!rooms.length) {
+      for (const { asset } of visuals) rooms.push({ name: 'Interior Space', source: asset });
+      if (!rooms.length && floorPlan) {
+        rooms.push({ name: 'Living Hall' }, { name: 'Kitchen' }, { name: 'Master Bedroom' }, { name: 'Veranda' });
+      }
+    }
+    if (!analysisApproved && rooms.length > 1) {
+      const rankRoom = (name) => {
+        const n = normalize(name);
+        if (/living|hall|lounge|drawing/.test(n)) return 0;
+        if (/kitchen|dining/.test(n)) return 1;
+        if (/master.*bed|primary.*bed|bedroom/.test(n)) return 2;
+        if (/veranda|balcony|terrace|sitout|deck/.test(n)) return 3;
+        if (/bath|washroom|toilet/.test(n)) return 4;
+        return 5;
+      };
+      rooms.sort((a, b) => rankRoom(a.name) - rankRoom(b.name));
+    }
+    if (supportsMultiImagePass(videoEngine)) {
+      return buildMultiImageSegments(rooms, duration, 'tour', null, references);
+    }
+    const targetCount = Math.max(1, Math.floor(duration / 5));
+    const planned = [];
+    let remainingTour = duration;
+    for (let i = 0; i < targetCount && remainingTour > 0; i += 1) {
+      const room = rooms[i % rooms.length];
+      const detail = i >= rooms.length;
+      const roomDur = i === targetCount - 1 ? remainingTour : Math.min(remainingTour, 5);
+      const slot = `room-${i + 1}`;
+      const control = shotControls[slot] || {};
+      const defaultCam = i % 2 === 0 ? 'push' : 'slide';
+      const baseShot = {
+        kind: 'room',
+        label: detail ? `${room.name} detail` : room.name,
+        room: room.name,
+        source: room.source,
+        duration: roomDur,
+        first: slot,
+        slot,
+        movement: detail ? ROOM_MOVES[2] : ROOM_MOVES[i % 2],
+      };
+      const configured = configureWalkthroughShot(baseShot, { camera: defaultCam, ...control }, references, videoEngine);
+      planned.push(configured);
+      remainingTour -= roomDur;
+    }
+    let start = 0;
+    return planned.map((shot, index) => {
+      const timed = { ...shot, start, closing: index === planned.length - 1, status: 'pending' };
+      start += shot.duration;
+      return timed;
+    });
+  }
+
+  if (customMode) {
+    const photoRefs = references.filter((asset) => asset.type !== 'application/pdf');
+    const pool = visuals.length
+      ? visuals.map((v, idx) => ({ name: v.space || `Space ${idx + 1}`, source: v.asset }))
+      : photoRefs.length
+        ? photoRefs.map((asset, idx) => ({ name: asset.name.replace(/\.[^.]+$/, '') || `Space ${idx + 1}`, source: asset }))
+        : list(analysis?.rooms).length
+          ? list(analysis.rooms).map((name) => ({ name, source: null }))
+          : [{ name: 'Property highlight', source: floorPlan }];
+    if (supportsMultiImagePass(videoEngine)) {
+      return buildMultiImageSegments(pool, duration, 'custom', customShotPlan, references);
+    }
+    const targetCount = Math.max(1, Math.round(duration / 5));
+    const planned = [];
+    if (Array.isArray(customShotPlan) && customShotPlan.length > 0) {
+      let remainingCustom = duration;
+      for (let i = 0; i < customShotPlan.length && remainingCustom > 0; i += 1) {
+        const item = customShotPlan[i] || {};
+        const isLast = i === customShotPlan.length - 1;
+        const shotDur = isLast ? remainingCustom : Math.min(remainingCustom, Math.max(5, Math.min(10, Math.round((Number(item.duration) || 5) / 5) * 5)));
+        const idx = Number.isInteger(item.referenceIndex) ? item.referenceIndex : -1;
+        const refAsset = (idx >= 0 && references[idx] && references[idx].type !== 'application/pdf')
+          ? references[idx]
+          : (visuals[i % Math.max(1, visuals.length)]?.asset || photoRefs[i % Math.max(1, photoRefs.length)] || null);
+        const roomName = String(item.room || item.label || visuals[i % Math.max(1, visuals.length)]?.space || `Scene ${i + 1}`).trim();
+        planned.push({
+          kind: 'custom',
+          label: String(item.label || roomName).trim(),
+          room: roomName,
+          source: refAsset,
+          duration: shotDur,
+          first: `custom-${i + 1}`,
+          slot: `room-${i + 1}`,
+          movement: String(item.movement || CUSTOM_CAMERA_MOVES[i % CUSTOM_CAMERA_MOVES.length]).trim(),
+          customDirection: String(item.visualDirection || '').trim(),
+        });
+        remainingCustom -= shotDur;
+      }
+    } else {
+      const pool = visuals.length
+        ? visuals.map((v, idx) => ({ name: v.space || `Space ${idx + 1}`, source: v.asset }))
+        : list(analysis?.rooms).length
+          ? list(analysis.rooms).map((name) => ({ name, source: null }))
+          : [{ name: 'Property highlight', source: floorPlan }];
+      let remainingCustom = duration;
+      for (let i = 0; i < targetCount && remainingCustom > 0; i += 1) {
+        const entry = pool[i % pool.length];
+        const shotDur = i === targetCount - 1 ? remainingCustom : Math.min(remainingCustom, 5);
+        planned.push({
+          kind: 'custom',
+          label: entry.name,
+          room: entry.name,
+          source: entry.source,
+          duration: shotDur,
+          first: `custom-${i + 1}`,
+          slot: `room-${i + 1}`,
+          movement: CUSTOM_CAMERA_MOVES[i % CUSTOM_CAMERA_MOVES.length],
+          customDirection: '',
+        });
+        remainingCustom -= shotDur;
+      }
+    }
+    let start = 0;
+    return planned.map((shot, index) => {
+      const control = shotControls[shot.slot] || {};
+      const hasOverride = Boolean(control.firstImage || control.firstImageId || control.lastImage || control.lastImageId || control.mode === 'references' || control.motionReference);
+      const configured = hasOverride ? configureWalkthroughShot(shot, control, references, videoEngine) : shot;
+      const timed = { ...configured, start, closing: index === planned.length - 1, status: 'pending' };
+      start += shot.duration;
+      return timed;
+    });
+  }
+
   const shots = [];
   if (floorPlan) {
     if (duration >= 15) {
@@ -100,20 +350,20 @@ export function planPropertyShots({ duration, analysis, references, template, sh
   for (const visual of visuals) {
     const name = typeof visual.space === 'string' ? visual.space.trim() : '';
     const exterior = /exterior|balcony|outdoor|terrace/i.test(name);
-    if (name && (!floorPlan || duration >= 40 || !exterior)
+    if ((!analysisApproved || !analysis?.rooms?.length) && name && (!floorPlan || duration >= 40 || !exterior)
       && !rooms.some((room) => matchesSpace(room.name, name)) && !/entrance|entry|foyer|front door/i.test(name)) {
       rooms.push({ name, source: visual.asset });
     }
   }
   // Start in the main living area, then use each available room once before adding detail shots.
-  rooms.sort((a, b) => Number(/living|lounge/i.test(b.name)) - Number(/living|lounge/i.test(a.name)));
+  if (!analysisApproved) rooms.sort((a, b) => Number(/living|lounge/i.test(b.name)) - Number(/living|lounge/i.test(a.name)));
   if (!rooms.length) {
     for (const { asset } of visuals) rooms.push({ name: 'Uploaded property view', source: asset });
     if (!rooms.length && floorPlan) rooms.push({ name: 'Furnished layout' });
   }
   const count = Math.max(Math.ceil(remaining / 10), Math.min(rooms.length, Math.floor(remaining / 5)));
   // When only one or two rooms fit, choose real rooms with supplied photos first.
-  const selected = [...rooms]
+  const selected = analysisApproved ? rooms.slice(0, count) : [...rooms]
     .sort((a, b) => Number(Boolean(b.source)) - Number(Boolean(a.source)))
     .slice(0, count)
     .sort((a, b) => rooms.indexOf(a) - rooms.indexOf(b));
@@ -151,9 +401,10 @@ export function configureWalkthroughShot(shot, control, references, videoEngine)
   const endSource = control.lastImage || findImage(control.lastImageId);
   const camera = Object.hasOwn(WALKTHROUGH_CAMERAS, control.camera) ? control.camera : 'push';
   const mode = control.mode === 'references' && isVivixVideoModel(videoEngine) ? 'references' : 'keyframes';
+  const hasManualLast = Boolean(endSource);
   return {
     ...shot, defaultSource, source, camera, mode, endSource,
-    last: mode === 'references' ? undefined : camera === 'locked' ? shot.first : `${shot.first}-end`,
+    last: mode === 'references' ? undefined : (hasManualLast && camera !== 'locked' ? `${shot.first}-end` : undefined),
     motionReference: mode === 'references' ? control.motionReference : undefined,
   };
 }
@@ -165,33 +416,78 @@ function presenterDirection(presenter, customReference) {
   return `One ${subject} realtor, with dark hair, a light taupe blazer, cream shirt, charcoal trousers, and an approachable expression.`;
 }
 
+export function floorPlanGeometryEvidence(analysis) {
+  if (!analysis) return '';
+  const walls = list(analysis.wallsAndOpenings).join('; ').slice(0, 320);
+  const windows = list(analysis.windowsAndDoors).join('; ').slice(0, 320);
+  const furniture = list(analysis.furniturePlacement).join('; ').slice(0, 280);
+  const dims = list(analysis.dimensions).join(', ').slice(0, 220);
+  return [
+    walls ? `Exact walls & openings from 2D plan: ${walls}.` : '',
+    windows ? `Exact windows & doors from 2D plan: ${windows}.` : '',
+    furniture ? `Furniture positions from plan: ${furniture}.` : '',
+    dims ? `Room dimensions: ${dims}.` : '',
+    'Maintain true residential ceiling height (~9.5–10 ft), plumb vertical walls, straight level horizon, and exact window/door placement from the 2D plan. Do NOT invent extra windows, doors, skylights, or distorted geometry.',
+  ].filter(Boolean).join(' ');
+}
+
+export function propertyStyleDirection(project) {
+  const finishes = [...list(project.analysis?.materials), ...list(project.analysis?.designCharacteristics)].join(', ').slice(0, 500);
+  const unknowns = list(project.analysis?.missingInformation).join(', ').slice(0, 300);
+  const proposed = project.style === 'Minimalist Indian'
+    ? 'warm ivory plaster, restrained natural teak and light stone in a contemporary Indian home'
+    : project.style;
+  return [
+    'Match the materials, furniture, and light in the supplied property images.',
+    finishes ? `Recorded finishes and design details: ${finishes}.` : '',
+    proposed ? `Use ${proposed} for unpictured finishes and keep those finishes consistent throughout the film.` : '',
+    unknowns ? `Keep these unverified features out of view where possible: ${unknowns}.` : '',
+  ].filter(Boolean).join(' ');
+}
+
 export function planPropertyKeyframes(project, shots) {
   const { floorPlan } = getPropertySources(project.analysis, project.references);
   const presenter = presenterDirection(project.presenter, project.presenterReference);
   const cast = project.presenter === 'custom' ? project.presenterReference : null;
-  const planGeometry = 'Reproduce the supplied floor plan’s wall paths, orientation, entry, and room relationships. The drawing is geometry evidence. Render a single realistic camera frame.';
+  const entrances = list(project.analysis?.entrancePositions).join(', ').slice(0, 400);
+  const planGeometry = 'Reproduce the supplied floor plan’s wall paths, orientation, entry, and room relationships. The drawing is geometry evidence. Render a single realistic camera frame.'
+    + (entrances ? ` Confirmed entrance: ${entrances}.` : '');
   const planNotes = typeof project.analysis?.layoutNotes === 'string' ? project.analysis.layoutNotes.slice(0, 900) : '';
-  const style = `Use the furnished master as the design authority. Apply the ${project.style} palette only where real reference photos do not establish an existing finish. ${planNotes}`;
+  const style = `Use the furnished master for consistent furnishings. ${propertyStyleDirection(project)} ${planNotes}`;
   const specs = new Map();
+  const hasRaisedFrame = shots.some((s) => s.kind === 'reveal' || s.first === 'raised');
   for (const shot of shots) {
+    if (shot.kind === 'multi-scene' && Array.isArray(shot.multiRefs)) {
+      const master = [hasRaisedFrame ? 'raised' : null, project.masterReference, floorPlan].filter(Boolean);
+      for (const beat of shot.multiRefs) {
+        if (specs.has(beat.key)) continue;
+        if (beat.source) {
+          specs.set(beat.key, { name: beat.label, source: beat.source });
+        } else {
+          specs.set(beat.key, {
+            name: beat.label,
+            refs: master,
+            prompt: `Single photorealistic eye-level interior architectural photograph of ${beat.room}. 28 mm rectilinear lens, true vertical walls, straight horizon, realistic ceiling height, natural daylight matching the floor plan orientation. ${beat.visualDirection ? `${beat.visualDirection} ` : ''}${floorPlanGeometryEvidence(project.analysis)} ${style} Pure real-world architectural photography, zero AI artifacts, no people, no text, no watermarks, no logos.`,
+          });
+        }
+      }
+      continue;
+    }
     if (shot.camera) {
-      const master = floorPlan ? ['raised', project.masterReference, floorPlan] : [];
+      const master = [hasRaisedFrame ? 'raised' : null, project.masterReference, floorPlan].filter(Boolean);
       const space = shot.kind === 'entry' ? 'the actual entrance on the floor plan' : `the ${shot.room} doorway shown on the floor plan`;
-      const framing = project.style === 'Minimalist Indian'
-        ? 'For unpictured finishes only, use warm ivory plaster, restrained natural teak and light stone in a contemporary Indian home.'
-        : style;
       specs.set(shot.first, {
         name: `${shot.label} opening`,
         source: shot.source,
         refs: master,
-        prompt: `Single photoreal architectural frame, eye-level view from ${space}, facing into that space. 28 mm rectilinear lens, vertical walls, straight horizon. Identify this location in the supplied finished top view and drawing and preserve its wall paths, doorways, windows, adjacent openings, furnishings and daylight. ${framing} Keep the frame free of people, labels and logos.`,
+        prompt: `Single photoreal architectural frame, eye-level view from ${space}, facing into that space. 28 mm rectilinear lens, vertical walls, straight horizon. Identify this location in the supplied finished top view and drawing and preserve its wall paths, doorways, windows, adjacent openings, furnishings and daylight. ${shot.kind === 'entry' && entrances ? `Confirmed entrance: ${entrances}. ` : ''}${style} Keep the frame free of people, labels and logos.`,
       });
       if (shot.last && shot.last !== shot.first) {
         specs.set(shot.last, {
           name: `${shot.label} closing`,
           source: shot.endSource,
           refs: [shot.first, ...master],
-          prompt: `Create the next camera pose of the same space. The first image controls the scene and the subsequent images locate it in the property. ${WALKTHROUGH_CAMERAS[shot.camera].endpoint} Preserve all wall, doorway, window and furniture positions and the exact lighting and materials. Only perspective changes. Show a single architecture still.`,
+          prompt: `Create the next camera pose of the same space. The first image controls the scene and the subsequent images locate it in the property. ${WALKTHROUGH_CAMERAS[shot.camera].endpoint} Preserve all wall, doorway, window and furniture positions and the exact lighting and materials. ${propertyStyleDirection(project)} Only perspective changes. Show a single architecture still.`,
         });
       }
       continue;
@@ -200,7 +496,7 @@ export function planPropertyKeyframes(project, shots) {
     if (shot.kind === 'hook' || shot.kind === 'reveal') {
       const hasPullback = shot.kind === 'hook';
       if (hasPullback) {
-        specs.set('hook', { name: 'Opening realtor frame', refs: [floorPlan, cast], prompt: `Medium-wide three-quarter view from the entry side of a flat, bare compacted-earth lot in soft morning light. The house footprint is drawn on the ground with matte white chalk. No structures. ${presenter} Place the realtor inside the footprint by its entrance, facing the camera with feet clear of the chalk line. ${planGeometry}` });
+        specs.set('hook', { name: cast || project.presenter !== 'none' ? 'Opening realtor frame' : 'Opening chalk-plan frame', refs: [floorPlan, cast], prompt: `Medium-wide three-quarter view from the entry side of a flat, bare compacted-earth lot in soft morning light. The house footprint is drawn on the ground with matte white chalk. No structures. ${presenter}${project.presenter !== 'none' ? ' Place the realtor inside the footprint by its entrance, facing the camera with feet clear of the chalk line.' : ''} ${planGeometry}` });
       }
       const aerialContinuity = hasPullback
         ? 'Match the opening lot, chalk, shadows and any realtor exactly. Any realtor is small in frame, at the same entrance position.'
@@ -218,6 +514,7 @@ export function planPropertyKeyframes(project, shots) {
       entry: 'Eye-level at the verified front entry, looking across the threshold into the first connected interior. Use the door location and orientation on the plan. Preserve the finishes and daylight of the furnished master. No people.',
       layout: 'Grounded oblique aerial view of the furnished layout, with the floor plan geometry plainly legible. Show only the existing footprint and available view. No people.',
       room: `Eye-level architectural frame of the confirmed ${shot.room}, looking in from its existing doorway. Use the plan and master to preserve this room’s openings, proportions, furniture and relative position. No people.`,
+      custom: `Photorealistic architectural frame of ${shot.room}. ${shot.customDirection || ''} Preserve the real geometry, finishes, lighting and proportions from the supplied property references. No people.`,
     }[shot.kind];
     specs.set(shot.first, {
       name: shot.label,
@@ -229,6 +526,22 @@ export function planPropertyKeyframes(project, shots) {
 }
 
 export function writePropertyShotPrompt(shot, project) {
+  if (shot.kind === 'multi-scene' && Array.isArray(shot.multiRefs) && shot.multiRefs.length) {
+    const beatLines = shot.multiRefs.map((beat, idx) => (
+      `- ${beat.startSec}–${beat.endSec}s (Reference image ${idx + 1} / @image${idx + 1} — ${beat.label}): ${beat.movement}${beat.visualDirection ? ` ${beat.visualDirection}` : ''}`
+    )).join('\n');
+    const userBrief = project.template === CUSTOM_DIRECTOR && String(project.customPrompt || '').trim()
+      ? `Director brief: ${String(project.customPrompt).trim().slice(0, 420)}`
+      : '';
+    return [
+      `${shot.duration} seconds continuous cinematic architectural property walkthrough at natural speed.`,
+      'Follow these timed beats in order, using each reference image faithfully for its room’s exact architecture, furniture, lighting, and finishes:',
+      beatLines,
+      userBrief,
+      propertyStyleDirection(project),
+      'Keep every camera move slow, stabilized, and eye-level with clean, smooth transitions between rooms. No blank frames, no black screens, no melting morphs, no text, no watermarks, and no people.',
+    ].filter(Boolean).join('\n');
+  }
   const walkthrough = project.template === PROPERTY_WALKTHROUGH;
   const speech = walkthrough || project.presenter === 'none'
     ? 'No dialogue.'
@@ -241,12 +554,15 @@ export function writePropertyShotPrompt(shot, project) {
         shot.endSource && shot.endSource.url !== shot.source?.url ? 'Use reference image 2 as a second view of the same space.' : '',
         shot.motionReference ? 'Copy only the stabilized camera path and pace from reference video 1. Use the property images for all visible architecture, room contents and light.' : movement,
       ].filter(Boolean).join(' ')
-      : `Start at the supplied opening composition. ${movement} Land at the supplied closing composition.`;
+      : shot.last
+        ? `Start at the supplied opening composition. ${movement} Land at the supplied closing composition.`
+        : `Start at the supplied opening composition. ${movement}`;
     return [
       `${shot.duration} seconds of one continuous architectural take at natural speed. ${inputs}`,
       shot.kind === 'entry' && shot.camera === 'push' && !shot.motionReference
         ? 'Follow the physical opening of the existing doorway and stop just inside the threshold.'
         : 'Compose inside the assigned space and keep its existing openings in their original positions.',
+      propertyStyleDirection(project),
       'Keep a level horizon, fixed focal length and consistent daylight. Keep all surfaces and furniture stable. No cuts, dialogue, music, people, or added rooms.',
     ].join('\n');
   }
@@ -261,7 +577,11 @@ export function writePropertyShotPrompt(shot, project) {
     layout: 'Glide gently across the furnished layout, preserving the complete footprint and the visible room relationships.',
     'property-hook': `Hold the supplied property composition. ${speech} Ease back slightly to establish the space.`,
     room: `Show only the ${shot.room} in the opening frame. ${shot.movement} Preserve the visible openings, layout, materials and furniture.`,
+    custom: `Show ${shot.room} starting from the supplied opening frame. ${shot.movement}${shot.customDirection ? ` ${shot.customDirection}` : ''} Preserve the real architecture, finishes, and furniture.`,
   }[shot.kind];
+  const userDirection = project.template === CUSTOM_DIRECTOR && String(project.customPrompt || '').trim()
+    ? `Director brief: ${String(project.customPrompt).trim().slice(0, 420)}`
+    : '';
   const atmosphere = shot.kind === 'reveal'
     ? 'Soft wind and subdued construction foley as each wall settles. No dialogue.'
     : 'Natural location ambience, with no added music.';
@@ -269,6 +589,8 @@ export function writePropertyShotPrompt(shot, project) {
     `${shot.duration} seconds, one continuous take at natural speed. Use the supplied opening frame as the exact starting composition.`,
     shot.last ? 'The first image is the opening frame. When a second image is attached, use it as the closing frame.' : '',
     action,
+    userDirection,
+    ['reveal', 'property-hook', 'entry', 'room', 'layout', 'custom'].includes(shot.kind) ? propertyStyleDirection(project) : '',
     atmosphere,
     shot.closing ? 'Hold the last composition for the final second.' : '',
     'Keep a consistent light direction. No flash cuts, drifting geometry, extra rooms, subtitles, or logos.',

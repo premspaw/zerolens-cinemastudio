@@ -13,6 +13,8 @@ import {
   Icon3DAdmin,
   Icon3DSettings,
   Icon3DRealEstate,
+  Icon3DAssets,
+  Icon3DMCP,
 } from './Sidebar3DIcons';
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
@@ -45,8 +47,10 @@ export function MobileNav({ activeTab, setActiveTab }) {
     { id: 'ugc', label: 'UGC', icon: Icon3DUGC, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
     { id: 'avatar', label: 'Character', icon: Icon3DAvatar, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
     { id: 'studio', label: 'Cinema', icon: Icon3DStudio, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
-    { id: 'real-estate-studio', label: 'Real Estate', icon: Icon3DRealEstate, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
-    { id: 'marketing', label: 'Marketing', icon: Icon3DMarketing, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
+    { id: 'real-estate-studio', label: 'Estate', icon: Icon3DRealEstate, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
+    { id: 'marketing', label: 'Market', icon: Icon3DMarketing, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.32)' },
+    { id: 'assets', label: 'Assets', icon: Icon3DAssets, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.30)' },
+    { id: 'mcp-connection', label: 'MCP', icon: Icon3DMCP, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.30)' },
     ...(isAdmin
       ? [{ id: 'admin', label: 'Admin', icon: Icon3DAdmin, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.38)' }]
       : []),

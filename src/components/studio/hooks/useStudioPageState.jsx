@@ -3,6 +3,8 @@ import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
+import { filmCredits, isVivixVideoModel, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_BYTES } from '../../../config/vivixVideo';
+import { buildCinemaVideoRequest } from '../../../config/cinemaVideoEngines';
 import { extractVideoFrame, downloadDirect, getVideoDuration } from '../../../lib/videoUtils';
 import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
@@ -754,8 +756,13 @@ export function useStudioPageState() {
     }
   };
 
-  // Credit calculation (aligned with omniRoutes.js and videoRoutes.js backend)
+  // Credit calculation (aligned with omniRoutes.js, videoRoutes.js, and realEstateVivixRoutes.js backend)
   const requiredCredits = useMemo(() => {
+    if (isVivixVideoModel(activeEngine)) {
+      const mayaRes = ['720p', '1080p', '1440p'].includes(resolution) ? resolution : '720p';
+      const mayaDur = [5, 10, 15].includes(Number(duration)) ? Number(duration) : 5;
+      return filmCredits(mayaRes, mayaDur);
+    }
     if (panelTab === 'motion' || activeEngine.includes('motion') || activeEngine.includes('kling')) {
       const rate = motionMode === 'pro' ? 9 : 7;
       const dur = Math.ceil(motionRefVideoDuration || duration || 5);
@@ -843,6 +850,160 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     console.debug('[StudioPage] removePendingStudioJob ignored:', err);
   }
 };
+
+  // Stage local/blob/base64 references as HTTPS URLs for MAYA (Vivix W1.2 Auto)
+  const stageStudioVivixReferences = useCallback(async (sources = [], kind) => {
+    const MIME_TYPES = {
+      'image/jpeg': ['image/jpeg', 'jpg'], 'image/png': ['image/png', 'png'], 'image/webp': ['image/webp', 'webp'],
+      'video/mp4': ['video/mp4', 'mp4'], 'video/quicktime': ['video/mp4', 'mp4'], 'video/webm': ['video/webm', 'webm'],
+      'audio/mpeg': ['audio/mpeg', 'mp3'], 'audio/mp3': ['audio/mpeg', 'mp3'],
+      'audio/wav': ['audio/wav', 'wav'], 'audio/x-wav': ['audio/wav', 'wav'], 'audio/wave': ['audio/wav', 'wav'],
+      'audio/mp4': ['audio/mp4', 'm4a'], 'audio/ogg': ['audio/ogg', 'ogg'], 'audio/webm': ['audio/webm', 'webm'],
+    };
+    const saved = [];
+    for (const source of (sources || []).filter(Boolean)) {
+      const rawUrl = typeof source === 'string' ? source : source?.url;
+      if (!rawUrl) continue;
+      const reference = await resolveBlobToBase64(rawUrl);
+      if (!reference) throw new Error(`A ${kind} reference could not be read.`);
+      if (/^https:\/\//i.test(reference)) {
+        saved.push(reference);
+        continue;
+      }
+      let dataUrl = reference;
+      if (!dataUrl.startsWith('data:')) {
+        const resp = await fetch(resolveUrl(reference));
+        if (!resp.ok) throw new Error(`The saved ${kind} reference could not be opened.`);
+        const objUrl = URL.createObjectURL(await resp.blob());
+        try {
+          dataUrl = await resolveBlobToBase64(objUrl);
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
+      }
+      const match = typeof dataUrl === 'string' && dataUrl.match(/^data:([^;]+);base64,(.+)$/i);
+      const format = match && MIME_TYPES[match[1].toLowerCase()];
+      if (!format || !format[0].startsWith(`${kind}/`)) throw new Error(`This ${kind} reference format is unsupported by MAYA.`);
+      const limit = kind === 'video' ? VIVIX_MAX_MOTION_BYTES : 10 * 1024 * 1024;
+      if (match[2].length > Math.ceil(limit / 3) * 4) throw new Error(`Each MAYA ${kind} reference must be ${limit / 1024 / 1024} MB or smaller.`);
+      const uploadRes = await fetch(getApiUrl('/api/upload-asset'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageData: `data:${format[0]};base64,${match[2]}`,
+          type: kind,
+          folder: 'reference',
+          filename: `studio-maya-${crypto.randomUUID()}.${format[1]}`,
+        }),
+      });
+      const uploaded = await uploadRes.json().catch(() => ({}));
+      if (!uploadRes.ok || !/^https:\/\//i.test(uploaded.url || '')) {
+        throw new Error(uploaded.error || 'MAYA references need a saved HTTPS URL.');
+      }
+      saved.push(uploaded.url);
+    }
+    return saved;
+  }, [resolveBlobToBase64]);
+
+  // Poll MAYA (Vivix W1.2 Auto) generation task until completed (persists across page refresh)
+  const pollVivixTask = async (jobId, activePrompt, activeRatio, tempId, { resumed = false } = {}) => {
+    const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
+    upsertPendingStudioJob(userId, {
+      kind: 'vivix',
+      jobId,
+      tempId,
+      prompt: activePrompt || 'MAYA Video',
+      aspectRatio: activeRatio || '16:9',
+      engine: 'MAYA',
+      projectId: targetProj,
+    });
+    for (let i = 0; i < 240; i++) {
+      await new Promise((r) => setTimeout(r, resumed && i === 0 ? 1200 : 5000));
+      try {
+        const res = await fetch(getApiUrl(`/api/cinema/vivix/jobs/${encodeURIComponent(jobId)}`));
+        if (res.status === 404) {
+          removePendingStudioJob(userId, tempId, jobId);
+          setGallery((prev) => prev.filter((item) => item.id !== tempId));
+          return;
+        }
+        if (!res.ok) continue;
+        const json = await res.json();
+        const st = String(json.status || '').toLowerCase();
+
+        if (st === 'queued' || st === 'processing') {
+          setGallery((prev) =>
+            prev.map((item) =>
+              item.id === tempId
+                ? { ...item, statusLabel: st === 'queued' ? 'MAYA Queued...' : 'MAYA Rendering...' }
+                : item
+            )
+          );
+        }
+
+        if (st === 'completed') {
+          const url = json.url || json.videoUrl;
+          if (url) {
+            removePendingStudioJob(userId, tempId, jobId);
+            const completedAsset = {
+              id: tempId || `maya_${Date.now()}`,
+              type: 'video',
+              url,
+              prompt: activePrompt || 'MAYA Video',
+              name: activePrompt?.slice(0, 30) || 'MAYA Video',
+              engine: 'MAYA',
+              aspectRatio: activeRatio,
+              aspect: activeRatio,
+              timestamp: Date.now(),
+              createdAt: Date.now(),
+              status: 'completed',
+              folder: 'studio',
+              category: 'generation',
+              projectId: targetProj,
+            };
+            setGallery((prev) => prev.map((item) => (item.id === tempId ? completedAsset : item)));
+            try {
+              fetch(getApiUrl('/api/save-asset'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  url: completedAsset.url,
+                  type: 'video',
+                  prompt: completedAsset.prompt,
+                  engine: 'MAYA',
+                  aspect: completedAsset.aspectRatio,
+                  projectId: targetProj,
+                  userId,
+                }),
+              }).catch(() => {});
+            } catch (err) {
+              console.debug('[StudioPage] MAYA save-asset fallback ignored:', err);
+            }
+            try { useAppStore.getState().addProjectAsset(completedAsset, targetProj); } catch (err) { console.debug(err); }
+            try { useAppStore.getState().addUnifiedAsset(completedAsset); } catch (err) { console.debug(err); }
+            if (typeof refreshShorts === 'function') refreshShorts(userId);
+            useAppStore.getState().showToast?.('MAYA video rendered!', 'success');
+            return;
+          }
+        }
+
+        if (st === 'failed' || st === 'canceled') {
+          removePendingStudioJob(userId, tempId, jobId);
+          const errMsg = sanitizeUserErrorMessage(json.error || 'MAYA generation failed.');
+          setGallery((prev) =>
+            prev.map((item) =>
+              item.id === tempId ? { ...item, loading: false, status: 'failed', error: errMsg } : item
+            )
+          );
+          if (typeof refreshShorts === 'function') refreshShorts(userId);
+          useAppStore.getState().showToast?.(errMsg, 'error');
+          return;
+        }
+      } catch (err) {
+        console.debug('[StudioPage] MAYA poll transient error:', err);
+      }
+    }
+    removePendingStudioJob(userId, tempId, jobId);
+  };
 
   // Poll MAGI-2 generation task until completed (persists across page refresh)
   const pollMagi2Task = async (jobId, activePrompt, activeRatio, tempId, { resumed = false } = {}) => {
@@ -1097,7 +1258,9 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     });
 
     toResume.forEach((job) => {
-      if (job.kind === 'magi2') {
+      if (job.kind === 'vivix') {
+        pollVivixTask(job.jobId, job.prompt, job.aspectRatio || '16:9', job.tempId, { resumed: true }).catch(() => {});
+      } else if (job.kind === 'magi2') {
         pollMagi2Task(job.jobId, job.prompt, job.aspectRatio || '16:9', job.tempId, { resumed: true }).catch(() => {});
       } else if (job.kind === 'seedance') {
         pollSeedanceTask(job.jobId, job.prompt, job.aspectRatio || '16:9', job.engine || 'seedance-2.5', job.tempId, { resumed: true }).catch(() => {});
@@ -1533,10 +1696,11 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     }
 
     const engineToUse = customEngine || activeEngine;
-    const isMagi2 = engineToUse === 'magi-2' || panelTab === 'magi-2';
-    const isRemix = !isMagi2 && (panelTab === 'remix' || engineToUse.includes('remix') || engineToUse.includes('genjutsu') || engineToUse.includes('motion-transfer'));
-    const isMotion = !isRemix && (panelTab === 'motion' || engineToUse.includes('motion') || engineToUse.includes('kling'));
-    const isFlashPro = !isRemix && !isMotion && (
+    const isVivix = isVivixVideoModel(engineToUse);
+    const isMagi2 = !isVivix && (engineToUse === 'magi-2' || panelTab === 'magi-2');
+    const isRemix = !isVivix && !isMagi2 && (panelTab === 'remix' || engineToUse.includes('remix') || engineToUse.includes('genjutsu') || engineToUse.includes('motion-transfer'));
+    const isMotion = !isVivix && !isRemix && (panelTab === 'motion' || engineToUse.includes('motion') || engineToUse.includes('kling'));
+    const isFlashPro = !isVivix && !isRemix && !isMotion && (
       engineToUse === 'vortex-3.0' || 
       engineToUse === 'vortex-3' || 
       engineToUse === 'flash-pro' || 
@@ -1545,13 +1709,13 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       engineToUse.includes('wan') || 
       (panelTab === 'omni-multi' && customOptions?.multiRefEngine === 'vortex-3.0')
     );
-    const isOmni = !isRemix && !isMotion && !isFlashPro && (
+    const isOmni = !isVivix && !isRemix && !isMotion && !isFlashPro && (
       engineToUse.includes('omni') || 
       engineToUse.includes('flash') || 
       panelTab === 'omni' || 
       panelTab === 'omni-multi'
     );
-    const isSeedance = !isRemix && !isMotion && !isOmni && (
+    const isSeedance = !isVivix && !isRemix && !isMotion && !isOmni && (
       panelTab === 'transition' || 
       panelTab === 'seedance' || 
       panelTab === 'seedance-2.5' || 
@@ -1632,7 +1796,9 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
       const tempId = 'gen_' + Date.now();
       const isKlingMotion = isMotion && (engineToUse === 'kling-motion' || customOptions?.motionEngine === 'kling');
-      const engineDisplayLabel = isRemix
+      const engineDisplayLabel = isVivix
+        ? 'MAYA'
+        : isRemix
         ? 'Genjutsu Motion Transfer'
         : isMotion 
         ? (isKlingMotion ? `Kling 3.0 (${motionMode === 'pro' ? 'Pro 1080p' : 'Std 720p'})` : 'Motion Control Easy (10s)')
@@ -1669,7 +1835,50 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       const submitLockTimer = setTimeout(() => setIsSubmitting(false), 8000);
 
       try {
-        if (isRemix) {
+        if (isVivix) {
+          const mayaDur = [5, 10, 15].includes(Number(activeDuration)) ? Number(activeDuration) : 5;
+          const mayaRes = ['720p', '1080p', '1440p'].includes(activeResolution) ? activeResolution : '720p';
+          const mayaAspect = ['16:9', '9:16', '1:1', '4:3', '3:4'].includes(activeRatio) ? activeRatio : '16:9';
+          const settings = {
+            sceneId: tempId,
+            duration: mayaDur,
+            resolution: mayaRes,
+            aspectRatio: mayaAspect,
+            seed: customOptions?.seed,
+            projectId: targetProj,
+          };
+          const hasKeyframes = Boolean(customOptions?.firstFrame);
+          if (hasKeyframes) {
+            const stagedFrames = await stageStudioVivixReferences([customOptions.firstFrame, customOptions.lastFrame].filter(Boolean), 'image');
+            settings.firstFrame = stagedFrames[0];
+            if (customOptions.lastFrame && stagedFrames[1]) settings.lastFrame = stagedFrames[1];
+          } else {
+            const rawImgs = customOptions?.image_urls || [];
+            const rawVids = customOptions?.video_urls || [];
+            const rawAuds = customOptions?.audio_urls || [];
+            if (rawImgs.length) settings.images = await stageStudioVivixReferences(rawImgs, 'image');
+            if (rawVids.length) settings.videos = await stageStudioVivixReferences(rawVids, 'video');
+            if (rawAuds.length) settings.audios = await stageStudioVivixReferences(rawAuds, 'audio');
+          }
+          const mayaPrompt = (promptToUse || '').trim() || (hasKeyframes
+            ? 'Smooth cinematic transition from the opening frame to the closing frame with natural motion.'
+            : 'Animate the supplied references as one coherent cinematic shot.');
+          const { path, body } = buildCinemaVideoRequest(VIVIX_AUTO_MODEL_ID, mayaPrompt, settings);
+          const resp = await fetch(getApiUrl(path), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          const result = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(result.error || 'MAYA generation failed.');
+          const jobId = result.jobId || result.taskId || result.requestId;
+          if (!jobId) throw new Error('MAYA did not return a job ID.');
+          setGallery((prev) =>
+            prev.map((item) => (item.id === tempId ? { ...item, statusLabel: 'MAYA Rendering...' } : item))
+          );
+          if (typeof refreshShorts === 'function') refreshShorts(userId);
+          void pollVivixTask(jobId, mayaPrompt, mayaAspect, tempId);
+        } else if (isRemix) {
           const videoUrl = customOptions?.video_url || motionRefVideo || motionRefVideoPreview;
           const rawImages = customOptions?.image_urls || (motionSubjectImage ? [motionSubjectImage] : [motionSubjectPreview]);
 

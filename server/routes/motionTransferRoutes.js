@@ -166,8 +166,18 @@ export default function createMotionTransferRouter(deps = {}) {
       });
       return res.json({ ok: true, scan });
     } catch (err) {
-      console.warn('[MOTION-TRANSFER] /scan-video error:', err?.message || err);
-      return res.status(500).json({ ok: false, error: err?.message || 'Could not scan video.' });
+      console.warn('[MOTION-TRANSFER] /scan-video skipped (non-fatal):', err?.message || err);
+      return res.json({
+        ok: true,
+        skipped: true,
+        scan: {
+          character_count: 1,
+          characters: [{ slot: 1, label: 'Character 1', description: 'Primary performer in video' }],
+          location_summary: '',
+          featured_object: '',
+          motion_summary: '',
+        },
+      });
     } finally {
       try { if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch (_) {}
     }
@@ -292,7 +302,8 @@ export default function createMotionTransferRouter(deps = {}) {
       ? 'location_swap'
       : (MOTION_TRANSFER_MODES.includes(req.body.mode) ? req.body.mode : 'motion_transfer');
 
-    const engine = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : 'seedance_pro';
+    const defaultEngine = process.env.VIVIX_API_KEY?.trim() ? 'vivix_film' : 'seedance_pro';
+    const engine = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : defaultEngine;
     const engineSpec = MOTION_TRANSFER_ENGINES[engine];
     if (engineSpec.retired) {
       cleanupUploadedDiskFiles(req.files);
@@ -301,7 +312,7 @@ export default function createMotionTransferRouter(deps = {}) {
     const isFilm = engine === 'vivix_film';
     if (isFilm && !process.env.VIVIX_API_KEY?.trim()) {
       cleanupUploadedDiskFiles(req.files);
-      return res.status(503).json({ ok: false, error: 'Film is unavailable because Vivix is not configured.' });
+      return res.status(503).json({ ok: false, error: 'MAYA is unavailable because Vivix is not configured.' });
     }
     const aspectRatio = String(req.body.aspect_ratio || 'auto').trim();
     const resolution = engineSpec.supportedResolutions.includes(req.body.resolution)
@@ -377,7 +388,7 @@ export default function createMotionTransferRouter(deps = {}) {
         computeFileSha256(sourcePath),
       ]);
 
-      if (meta.duration < MOTION_TRANSFER_LIMITS.MIN_DURATION_SEC || meta.duration > MOTION_TRANSFER_LIMITS.MAX_DURATION_SEC) {
+      if (meta.duration < MOTION_TRANSFER_LIMITS.MIN_DURATION_SEC - 0.1 || meta.duration >= MOTION_TRANSFER_LIMITS.MAX_DURATION_SEC + 0.9) {
         cleanupUploadedDiskFiles(req.files);
         worker.clearLocalJobFiles(jobId);
         return res.status(400).json({
@@ -390,7 +401,7 @@ export default function createMotionTransferRouter(deps = {}) {
       const maxDuration = getMotionTransferMaxDuration(engine);
       const outputDuration = getMotionTransferOutputDuration(engine, Number(req.body.duration) || meta.duration);
 
-      if (meta.duration < minDuration || meta.duration > maxDuration) {
+      if (meta.duration < minDuration - 0.1 || meta.duration >= maxDuration + 0.9) {
         cleanupUploadedDiskFiles(req.files);
         worker.clearLocalJobFiles(jobId);
         return res.status(400).json({
@@ -532,6 +543,7 @@ export default function createMotionTransferRouter(deps = {}) {
 
       return res.status(201).json({ ok: true, job });
     } catch (err) {
+      console.error('[MOTION-TRANSFER] POST /jobs error:', err?.message || err);
       cleanupUploadedDiskFiles(req.files);
       worker.clearLocalJobFiles(jobId);
       if (chargedShorts > 0 && typeof refundCredits === 'function') {
@@ -608,7 +620,7 @@ export default function createMotionTransferRouter(deps = {}) {
         return res.status(400).json({ ok: false, error: 'Seedance Fast is no longer available in Remix. Choose another model.' });
       }
       if (engineOverride === 'vivix_film' && !process.env.VIVIX_API_KEY?.trim()) {
-        return res.status(503).json({ ok: false, error: 'Film is unavailable because Vivix is not configured.' });
+        return res.status(503).json({ ok: false, error: 'MAYA is unavailable because Vivix is not configured.' });
       }
       const resolutionOverride = spec.supportedResolutions.includes(req.body.resolution)
         ? req.body.resolution
@@ -619,7 +631,7 @@ export default function createMotionTransferRouter(deps = {}) {
       const sourceDuration = Number(job.source_meta?.duration || job.duration_sec);
       const minDuration = getMotionTransferMinDuration(engineOverride);
       const maxDuration = getMotionTransferMaxDuration(engineOverride);
-      if (sourceDuration < minDuration || sourceDuration > maxDuration) {
+      if (sourceDuration < minDuration - 0.1 || sourceDuration >= maxDuration + 0.9) {
         return res.status(400).json({ ok: false, error: `This model supports source clips from ${minDuration} to ${maxDuration} seconds.` });
       }
 
@@ -675,7 +687,7 @@ export default function createMotionTransferRouter(deps = {}) {
 
       const engineOverride = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : job.engine;
       if (job.engine === 'vivix_film' || engineOverride === 'vivix_film') {
-        return res.status(400).json({ ok: false, error: 'Film renders the full reference clip. Use Re-Render to revise the result.' });
+        return res.status(400).json({ ok: false, error: 'MAYA renders the full reference clip. Use Re-Render to revise the result.' });
       }
       const spec = MOTION_TRANSFER_ENGINES[engineOverride];
       if (spec.retired) {

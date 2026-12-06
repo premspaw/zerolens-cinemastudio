@@ -111,7 +111,7 @@ export function CinemaJobsDialog({ jobs, onClose, onDownload }) {
         <div className="min-h-0 overflow-y-auto px-4 py-2">
           {visible.length === 0 && (
             <p className="py-10 text-center text-sm text-neutral-400">
-              {jobs.length ? 'No jobs match this filter.' : 'Generate a Film or Magic clip to see its job here.'}
+              {jobs.length ? 'No jobs match this filter.' : 'Generate a MAYA or Magic clip to see its job here.'}
             </p>
           )}
           <ul className="divide-y divide-white/10">

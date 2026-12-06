@@ -110,7 +110,12 @@ class MotionTransferJobQueue {
     );
 
     this.bullWorker.on('error', (err) => {
-      console.warn('[MOTION-TRANSFER-WORKER] BullMQ notice:', err?.message || err);
+      const msg = String(err?.message || err || '');
+      if (/max requests limit exceeded|max number of clients/i.test(msg)) {
+        void this._disableBullFallback(msg);
+        return;
+      }
+      console.warn('[MOTION-TRANSFER-WORKER] BullMQ notice:', msg);
     });
 
     this.bullActive = true;

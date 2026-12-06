@@ -42,7 +42,7 @@ export default function PromptBottomBarControls({
   const isCinemaPrompt = isFilm || isMagic;
   const videoEngines = [
     { id: MAGIC_VIDEO_MODEL, label: 'Magic', icon: <CinemaEngineIcon engine={MAGIC_VIDEO_MODEL} />, desc: 'Magic 2 · Text to video' },
-    { id: VIVIX_AUTO_MODEL_ID, label: 'Film', icon: <CinemaEngineIcon engine={VIVIX_AUTO_MODEL_ID} />, desc: 'Vivix · Text to video up to 2K' },
+    { id: VIVIX_AUTO_MODEL_ID, label: 'MAYA', icon: <CinemaEngineIcon engine={VIVIX_AUTO_MODEL_ID} />, desc: 'MAYA · Text to video up to 2K' },
     ...ENGINES,
   ];
   const engines = activeTab === 'image' ? IMAGE_ENGINES : videoEngines;

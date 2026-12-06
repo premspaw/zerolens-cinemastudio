@@ -23,14 +23,23 @@ function readShot(body = {}, cinema) {
   const base = { sceneId, prompt: prompt.trim(), duration, aspectRatio, resolution, quality };
   if (cinema) {
     const { referenceVideos = [], referenceAudios = [], seed } = body;
+    if (seed !== undefined && (!Number.isInteger(seed) || seed < 0 || seed > VIVIX_MAX_SEED)) {
+      throw routeError(400, `Use a whole-number seed from 0 to ${VIVIX_MAX_SEED}.`);
+    }
+    if (firstFrame !== undefined || lastFrame !== undefined) {
+      if (!isImage(firstFrame) || (lastFrame !== undefined && !isImage(lastFrame))) {
+        throw routeError(400, 'Start frame must be a valid image.');
+      }
+      if ((referenceImages && referenceImages.length) || referenceVideos.length || referenceAudios.length) {
+        throw routeError(400, 'Choose keyframes or references for this shot.');
+      }
+      return { ...base, firstFrame, lastFrame, referenceImages: [], referenceVideos: [], referenceAudios: [], seed };
+    }
     const images = referenceImages === undefined ? [] : referenceImages;
     for (const [kind, sources] of Object.entries({ images, videos: referenceVideos, audios: referenceAudios })) {
       if (!Array.isArray(sources) || sources.length > VIVIX_REFERENCE_LIMITS[kind] || !sources.every(isRemote)) {
         throw routeError(400, `Vivix accepts up to ${VIVIX_REFERENCE_LIMITS[kind]} saved reference ${kind}.`);
       }
-    }
-    if (seed !== undefined && (!Number.isInteger(seed) || seed < 0 || seed > VIVIX_MAX_SEED)) {
-      throw routeError(400, `Use a whole-number seed from 0 to ${VIVIX_MAX_SEED}.`);
     }
     return { ...base, referenceImages: images, referenceVideos, referenceAudios, seed };
   }

@@ -17,6 +17,11 @@ import { TalkingHeadSubtitleDrawer } from '../ZeroEdits/stages/talkinghead/compo
 import PipelineCStoryboard from './PipelineCStoryboard';
 import { VOICE_OPTIONS } from '../ZeroEdits/types';
 import { getApiUrl, getWsUrl } from '../../config/apiConfig';
+import {
+  filmCredits,
+  VIVIX_AUTO_MODEL_ID,
+  VIVIX_MODEL_ID,
+} from '../../config/vivixVideo';
 import { supabase } from '../../lib/supabase';
 import { useShorts } from '../../hooks/useShorts';
 
@@ -32,11 +37,48 @@ export const AUTO_MODE_KEY = 'zerolens.pipeline-c.auto-mode.v1';
 export const AGENT_MODE_KEY = 'zerolens.pipeline-c.agent-mode.v1';
 export const VOICE_MODE_KEY = 'zerolens.pipeline-c.voice-mode.v1';
 export const FILTERS = ['All assets', 'Images', 'Videos', 'Audio'];
-export const normalizeVideoEngine = (engineId) => (String(engineId || '').trim().toLowerCase() === 'magi-2' ? 'magi-2' : 'omni-flash-1.2');
+export const normalizeVideoEngine = (engineId) => {
+  const raw = String(engineId || '').trim().toLowerCase();
+  if (!raw || raw === 'maya' || raw === 'vivix' || raw === 'vivix-w1.2' || raw === 'vivix-w1.2-auto') {
+    return 'maya';
+  }
+  if (raw === 'magi-2' || raw === 'magi2' || raw === 'magic' || raw === 'magic-2') {
+    return 'magi-2';
+  }
+  return 'omni-flash-1.2';
+};
+export const isMayaEngine = (engineId) => normalizeVideoEngine(engineId) === 'maya';
 export const isMagi2Engine = (engineId) => normalizeVideoEngine(engineId) === 'magi-2';
-export const buildClientClipIdempotencyKey = (storyId = 'story', clipIndex = 1, promptText = '', engineId = 'omni-flash-1.2') => {
+export const videoEngineDisplayName = (engineId) => {
+  const norm = normalizeVideoEngine(engineId);
+  if (norm === 'maya') return 'MAYA';
+  if (norm === 'magi-2') return 'Magic';
+  return 'Omni Flash';
+};
+export const normalizeMayaResolution = (resolution = '720p') => {
+  const r = String(resolution || '720p').trim().toLowerCase();
+  if (r === '1440p' || r === '2k') return '1440p';
+  if (r === '1080p') return '1080p';
+  return '720p';
+};
+export const videoResolutionDisplayLabel = (resolution = '720p') => {
+  const r = String(resolution || '720p').trim().toLowerCase();
+  if (r === '1440p' || r === '2k') return '2K';
+  return resolution || '720p';
+};
+export const sanitizeEngineResolution = (engineId, resolution = '720p') => {
+  const norm = normalizeVideoEngine(engineId);
+  const r = String(resolution || '720p').trim().toLowerCase();
+  if (norm === 'maya') return normalizeMayaResolution(r);
+  if (norm === 'magi-2') return r === '1080p' || r === '1440p' || r === '2k' ? '1080p' : '720p';
+  if (r === '1440p' || r === '2k') return '1080p';
+  if (r === '360p' || r === '320p') return '360p';
+  if (r === '1080p') return '1080p';
+  return '720p';
+};
+export const buildClientClipIdempotencyKey = (storyId = 'story', clipIndex = 1, promptText = '', engineId = 'maya') => {
   const safeStory = String(storyId || 'story').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
-  const safeEngine = isMagi2Engine(engineId) ? 'magi2' : 'omni12';
+  const safeEngine = isMayaEngine(engineId) ? 'maya' : isMagi2Engine(engineId) ? 'magic' : 'omni12';
   let hash = 2166136261;
   const input = `${safeEngine}:${String(promptText || '')}`;
   for (let i = 0; i < input.length; i += 1) {
@@ -122,7 +164,7 @@ export const userFacingAssetBadge = (badge = '') => {
   if (value.includes('collage still')) return 'Collage frame';
   if (value.includes('keyframe')) return 'Scene image';
   if (value.includes('nano banana') || value === 'nano banana') return 'Visual guide';
-  if (value.includes('omni flash') || value.includes('omni audio') || value.includes('magi 2') || value.includes('collage assembly')) return 'Video clip';
+  if (value.includes('omni flash') || value.includes('omni audio') || value.includes('magi 2') || value.includes('magic') || value.includes('maya') || value.includes('collage assembly')) return 'Video clip';
   if (value === 'uploaded') return 'Uploaded';
   if (value.startsWith('saved')) return 'Saved';
   return badge || 'Asset';
@@ -553,7 +595,7 @@ export async function runMagi2PipelineClip({
   });
   const submitData = await submitRes.json().catch(() => ({}));
   if (!submitRes.ok) {
-    throw new Error(submitData.error || `Magi 2 (${resolvedRes}) request failed.`);
+    throw new Error(submitData.error || `Magic (${resolvedRes}) request failed.`);
   }
 
   let finalVideoUrl = submitData.videoUrl || submitData.url || '';
@@ -588,7 +630,7 @@ export async function runMagi2PipelineClip({
           }
         });
         const elapsedSec = Math.round((Date.now() - startTime) / 1000);
-        onProgress?.(`Rendering on Magi 2 (${resolvedRes} · ${elapsedSec}s)...`);
+        onProgress?.(`Rendering on Magic (${resolvedRes} · ${elapsedSec}s)...`);
         const pollRes = await fetch(getApiUrl(`/api/magi2/status/${encodeURIComponent(jobId)}`), {
           headers,
           signal,
@@ -596,14 +638,14 @@ export async function runMagi2PipelineClip({
         if (!pollRes.ok) continue;
         const pollData = await pollRes.json().catch(() => ({}));
         if (pollData.status === 'queued' && Number(pollData.queuePosition) > 0) {
-          onProgress?.(`Queued (#${pollData.queuePosition}) on Magi 2 (${resolvedRes})...`);
+          onProgress?.(`Queued (#${pollData.queuePosition}) on Magic (${resolvedRes})...`);
         }
         if (pollData.status === 'completed') {
           finalVideoUrl = pollData.videoUrl || pollData.url || '';
           break;
         }
         if (pollData.status === 'failed' || pollData.status === 'canceled') {
-          throw new Error(pollData.error || 'Magi 2 video generation failed.');
+          throw new Error(pollData.error || 'Magic video generation failed.');
         }
       }
     } finally {
@@ -612,13 +654,124 @@ export async function runMagi2PipelineClip({
   }
 
   if (!finalVideoUrl) {
-    throw new Error('Magi 2 video generation timed out or returned no video URL.');
+    throw new Error('Magic video generation timed out or returned no video URL.');
   }
   return { videoUrl: finalVideoUrl, creditsCharged: creditCost, durationSec: clampedDur };
 }
 
-export function videoRatePerSecondShorts(engine = 'omni-flash-1.2', resolution = '720p') {
+export async function runMayaPipelineClip({
+  sceneId,
+  prompt,
+  firstFrame,
+  lastFrame,
+  referenceImages = [],
+  duration = 10,
+  aspectRatio = '9:16',
+  resolution = '720p',
+  headers = { 'Content-Type': 'application/json' },
+  signal,
+  onProgress,
+}) {
+  const resolvedRes = normalizeMayaResolution(resolution);
+  const resLabel = videoResolutionDisplayLabel(resolvedRes);
+  const resolvedAspect = ['9:16', '16:9', '1:1', '4:3', '3:4'].includes(aspectRatio) ? aspectRatio : '9:16';
+  const clampedDur = Math.max(5, Math.min(15, Math.round(Number(duration) || 10)));
+  const safeSceneId = String(sceneId || `maya_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 90);
+
+  const hasKeyframes = Boolean(firstFrame);
+  const remoteRefs = hasKeyframes
+    ? []
+    : Array.from(new Set((referenceImages || []).filter((u) => typeof u === 'string' && /^https:\/\//i.test(u)))).slice(0, 8);
+
+  const cleanedPrompt = String(hasKeyframes
+    ? String(prompt || '').replace(/\s*\(@image\d+\)/gi, '').replace(/@image\d+/gi, 'the reference image')
+    : String(prompt || '').replace(/@image(\d+)/gi, 'reference image $1')
+  ).trim().slice(0, 9500);
+
+  const model = hasKeyframes ? VIVIX_MODEL_ID : VIVIX_AUTO_MODEL_ID;
+  const payload = {
+    sceneId: safeSceneId,
+    model,
+    prompt: cleanedPrompt || 'Cinematic realistic motion and natural lighting.',
+    duration: clampedDur,
+    aspectRatio: resolvedAspect,
+    resolution: resolvedRes,
+    ...(hasKeyframes
+      ? {
+          firstFrame,
+          ...(lastFrame && lastFrame !== firstFrame ? { lastFrame } : {}),
+        }
+      : {
+          referenceImages: remoteRefs,
+        }),
+  };
+
+  const submitRes = await fetch(getApiUrl('/api/cinema/vivix/jobs'), {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify(payload),
+  });
+  const submitData = await submitRes.json().catch(() => ({}));
+  if (!submitRes.ok) {
+    throw new Error(submitData.error || `MAYA (${resLabel}) request failed.`);
+  }
+
+  let finalVideoUrl = submitData.url || submitData.videoUrl || '';
+  const jobId = submitData.jobId;
+  const creditCost = filmCredits(resolvedRes, clampedDur, remoteRefs.length, 0, 0);
+
+  if (!finalVideoUrl && jobId) {
+    const startTime = Date.now();
+    const maxPollMs = 25 * 60 * 1000;
+    while (!finalVideoUrl && Date.now() - startTime < maxPollMs) {
+      await new Promise((resolve, reject) => {
+        const t = window.setTimeout(resolve, 4000);
+        if (signal) {
+          signal.addEventListener('abort', () => {
+            window.clearTimeout(t);
+            reject(new DOMException('Generation stopped by user.', 'AbortError'));
+          }, { once: true });
+        }
+      });
+      const elapsedSec = Math.round((Date.now() - startTime) / 1000);
+      onProgress?.(`Rendering on MAYA (${resLabel} · ${elapsedSec}s)...`);
+      const pollRes = await fetch(getApiUrl(`/api/cinema/vivix/jobs/${encodeURIComponent(jobId)}`), {
+        headers,
+        signal,
+      });
+      const pollData = await pollRes.json().catch(() => ({}));
+      if (!pollRes.ok) {
+        if (pollRes.status === 404 || pollRes.status === 401) {
+          throw new Error(pollData.error || `MAYA (${resLabel}) job check failed.`);
+        }
+        continue;
+      }
+      if (pollData.status === 'completed' && pollData.url) {
+        finalVideoUrl = pollData.url;
+        break;
+      }
+      if (pollData.status === 'failed' || pollData.status === 'canceled') {
+        throw new Error(pollData.error || `MAYA (${resLabel}) video generation failed.`);
+      }
+    }
+  }
+
+  if (!finalVideoUrl) {
+    throw new Error(`MAYA (${resLabel}) video generation timed out.`);
+  }
+  return { videoUrl: finalVideoUrl, creditsCharged: creditCost, durationSec: clampedDur };
+}
+
+export function videoRatePerSecondShorts(engine = 'maya', resolution = '720p') {
   const resNorm = String(resolution || '720p').toLowerCase();
+  if (isMayaEngine(engine)) {
+    if (resNorm === '1440p' || resNorm === '2k') return 300 / 15;
+    if (resNorm === '1080p') return 200 / 15;
+    return 100 / 15;
+  }
   if (isMagi2Engine(engine)) {
     return resNorm === '1080p' ? 18 : 6.5;
   }
@@ -631,14 +784,25 @@ export function estimateProjectShortsCost({
   durationSec = 10,
   beatCount = 0,
   mode = 'auto',
-  engine = 'omni-flash-1.2',
+  engine = 'maya',
   resolution = '720p',
   templateId = null,
 } = {}) {
   const safeDur = Math.max(4, Math.min(60, Number(durationSec) || 10));
   const resolvedBeats = beatCount > 0 ? beatCount : Math.max(1, Math.ceil(safeDur / 5));
-  const rate = videoRatePerSecondShorts(engine, resolution);
-  const videoCost = Math.ceil(safeDur * rate);
+  let videoCost = 0;
+  if (isMayaEngine(engine)) {
+    const mayaRes = normalizeMayaResolution(resolution);
+    let rem = safeDur;
+    while (rem > 0) {
+      const seg = Math.max(5, Math.min(15, rem));
+      videoCost += filmCredits(mayaRes, seg, 0, 0, 0);
+      rem -= Math.min(15, rem);
+    }
+  } else {
+    const rate = videoRatePerSecondShorts(engine, resolution);
+    videoCost = Math.ceil(safeDur * rate);
+  }
   const usesKeyframes = templateId === 'collageBroll' || mode !== 'agent';
   const lookImageCount = usesKeyframes ? resolvedBeats + 1 : 2;
   const planCost = mode === 'agent' ? 2 : 1;
@@ -648,13 +812,17 @@ export function estimateProjectShortsCost({
 export function estimateSingleBeatShortsCost({
   durationSec = 5,
   mode = 'auto',
-  engine = 'omni-flash-1.2',
+  engine = 'maya',
   resolution = '720p',
   templateId = null,
 } = {}) {
   const safeDur = Math.max(3, Math.min(15, Number(durationSec) || 5));
-  const rate = videoRatePerSecondShorts(engine, resolution);
   const usesKeyframes = templateId === 'collageBroll' || mode !== 'agent';
+  if (isMayaEngine(engine)) {
+    const mayaRes = normalizeMayaResolution(resolution);
+    return filmCredits(mayaRes, Math.max(5, safeDur), 0, 0, 0) + (usesKeyframes ? 1 : 0);
+  }
+  const rate = videoRatePerSecondShorts(engine, resolution);
   return Math.ceil(safeDur * rate) + (usesKeyframes ? 1 : 0);
 }
 

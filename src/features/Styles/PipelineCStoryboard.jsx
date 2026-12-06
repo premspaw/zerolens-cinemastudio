@@ -13,6 +13,12 @@ import {
   Icon3DUser,
 } from '../ZeroEdits/components/SketchDirectorIcons';
 import './PipelineCStoryboard.css';
+import {
+  isMagi2Engine,
+  isMayaEngine,
+  videoEngineDisplayName,
+  videoRatePerSecondShorts,
+} from './stylesHelpers';
 
 const TABS = [
   ['Workflow', Icon3DSparkles, 'border-violet-400/35 bg-violet-500/15 text-violet-200'],
@@ -132,11 +138,9 @@ export default function PipelineCStoryboard({
   const planTokens = workspace.planTokenUsage || null;
   const planShorts = Number(workspace.planCostBreakdown?.shortsDeducted || 0);
   const imageShorts = generatedImagesCount * 1;
-  const resNorm = String(workspace.resolution || '720p').toLowerCase();
-  const isMagi = String(workspace.videoEngine || '').toLowerCase() === 'magi-2';
-  const videoRatePerSec = isMagi
-    ? (resNorm === '1080p' ? 18 : 6.5)
-    : (resNorm === '1080p' ? 13 : (resNorm === '360p' || resNorm === '320p') ? 2.7 : 8);
+  const isMaya = isMayaEngine(workspace.videoEngine);
+  const isMagi = isMagi2Engine(workspace.videoEngine);
+  const videoRatePerSec = videoRatePerSecondShorts(workspace.videoEngine, workspace.resolution);
   const videoShorts = countedVideos.reduce(
     (sum, a) => sum + (Number(a.creditsCharged) > 0 ? Number(a.creditsCharged) : Math.ceil(videoRatePerSec * Math.max(0, Number(a.duration) || 0))),
     0
@@ -329,7 +333,7 @@ export default function PipelineCStoryboard({
             {workspace.activeStoryId && (
               <div className="mt-2.5 grid grid-cols-3 gap-1.5">
                 <div className="min-w-0 rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-1.5"><div className="text-[11px] uppercase tracking-wider text-white/40">Template</div><div className="mt-0.5 truncate text-[11px] font-semibold text-sky-200">{activeTemplate}</div></div>
-                <div className="min-w-0 rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-1.5"><div className="text-[11px] uppercase tracking-wider text-white/40">Engine</div><div className="mt-0.5 truncate text-[11px] font-semibold text-[#d2ff58]">{isMagi ? 'Magi 2' : 'Omni Flash'}</div></div>
+                <div className="min-w-0 rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-1.5"><div className="text-[11px] uppercase tracking-wider text-white/40">Engine</div><div className="mt-0.5 truncate text-[11px] font-semibold text-[#d2ff58]">{videoEngineDisplayName(workspace.videoEngine)}</div></div>
                 <div className="min-w-0 rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-1.5"><div className="text-[11px] uppercase tracking-wider text-white/40">Length</div><div className="mt-0.5 truncate text-[11px] font-semibold text-amber-200">{workspace.totalDuration || 0}s</div></div>
               </div>
             )}
@@ -509,7 +513,7 @@ export default function PipelineCStoryboard({
           {beats.length > 0 && <button type="button" disabled={busy || beats.every((beat) => !sceneEditFor(beat).include) || beats.some((beat) => sceneEditFor(beat).include && !(sceneEditFor(beat).end > sceneEditFor(beat).start))} onClick={applyStoryboardCuts} className="sticky bottom-0 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 px-3.5 py-2.5 text-xs font-bold text-white shadow-lg cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"><Icon3DScissors className="w-3.5 h-3.5"/>{busy ? 'Preparing final edit…' : 'Apply cuts & update final video'}</button>}
         </div>}
 
-        {boardTab === 'Audio' && <div className="space-y-2.5"><div className="rounded-xl border border-teal-400/25 bg-teal-500/[.06] p-3.5"><div className="flex items-center gap-1.5 text-xs font-semibold text-teal-200"><Icon3DSoundWave className="w-3.5 h-3.5"/><span>Voice &amp; Sound Continuity</span></div><p className="mt-1 text-[11px] leading-relaxed text-white/65">{isMagi ? (workspace.voiceReferenceUrl ? `Magi 2 synced to uploaded voiceover (${workspace.voiceReferenceFileName || 'Audio'})` : 'Magi 2 scene sound effects (Google TTS disabled on Magi 2 — upload audio to use a voice track)') : `Google Omni Flash · Voice: ${workspace.voice || 'GEMINI-KORE'} (${workspace.voiceMode === 'tts' ? 'Google TTS Single-Track Lock' : 'Omni Voice + Tempo & Seed Lock'}) · ${workspace.voiceEnabled === false ? 'Speech OFF' : 'Speech ON'}`}</p></div>{beats.map((beat) => <div key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="text-xs font-semibold text-teal-300">{beat.label}</div>{beat.narration && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.dialogue}</p>}<div className="mt-1 text-[11px] leading-relaxed text-white/45">{beat.audio || 'Scene-matched ambience and effects are included with the video.'}</div></div>)}</div>}
+        {boardTab === 'Audio' && <div className="space-y-2.5"><div className="rounded-xl border border-teal-400/25 bg-teal-500/[.06] p-3.5"><div className="flex items-center gap-1.5 text-xs font-semibold text-teal-200"><Icon3DSoundWave className="w-3.5 h-3.5"/><span>Voice &amp; Sound Continuity</span></div><p className="mt-1 text-[11px] leading-relaxed text-white/65">{isMagi ? (workspace.voiceReferenceUrl ? `Magic synced to uploaded voiceover (${workspace.voiceReferenceFileName || 'Audio'})` : 'Magic scene sound effects (upload audio to use a custom voice track)') : isMaya ? `MAYA · Native synchronized speech, dialogue & scene foley · ${workspace.voiceEnabled === false ? 'Speech OFF' : 'Speech ON'}` : `Google Omni Flash · Voice: ${workspace.voice || 'GEMINI-KORE'} (${workspace.voiceMode === 'tts' ? 'Google TTS Single-Track Lock' : 'Omni Voice + Tempo & Seed Lock'}) · ${workspace.voiceEnabled === false ? 'Speech OFF' : 'Speech ON'}`}</p></div>{beats.map((beat) => <div key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="text-xs font-semibold text-teal-300">{beat.label}</div>{beat.narration && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.dialogue}</p>}<div className="mt-1 text-[11px] leading-relaxed text-white/45">{beat.audio || 'Scene-matched ambience and effects are included with the video.'}</div></div>)}</div>}
       </div>
     </section>
   );

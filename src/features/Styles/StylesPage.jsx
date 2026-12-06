@@ -16,6 +16,8 @@ import {
   estimateScriptDurationSec,
   getTemplateById,
   TEMPLATES,
+  videoEngineDisplayName,
+  videoResolutionDisplayLabel,
 } from './stylesHelpers';
 import { useStylesPageState } from './hooks/useStylesPageState';
 import {
@@ -272,7 +274,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     [assets, workspace.activeStoryId]
   );
 
-  // Header settings summary chip: "Auto · Omni Flash · 9:16 · Product Ad"
+  // Header settings summary chip: "Auto · MAYA · 9:16 · Product Ad"
   const settingsSummaryLabel = useMemo(() => {
     const modeName =
       activeStudioMode === 'agent'
@@ -280,10 +282,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         : activeStudioMode === 'manual'
           ? 'Manual'
           : 'Auto';
-    const engName = isMagiSelected ? 'Magi 2' : 'Omni Flash';
+    const engName = videoEngineDisplayName(videoEngine);
     const tplName = selectedTemplate === null ? 'No Template' : (getTemplateById(selectedTemplate)?.name || 'No Template');
     return `${modeName} · ${engName} · ${videoAspectRatio} · ${tplName}`;
-  }, [activeStudioMode, isMagiSelected, videoAspectRatio, selectedTemplate]);
+  }, [activeStudioMode, videoEngine, videoAspectRatio, selectedTemplate]);
 
   const estimatedComposerShorts = useMemo(
     () =>
@@ -1516,7 +1518,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             </h2>
             <p className="mt-1 text-[12px] leading-relaxed text-white/55">
               Only Beat {pendingRecreateBeat.id} ({pendingRecreateBeat.duration}s) re-renders on{' '}
-              {isMagiSelected ? `Magi 2 ${videoResolution}` : `Omni Flash ${videoResolution}`}.
+              {`${videoEngineDisplayName(videoEngine)} ${videoResolutionDisplayLabel(videoResolution)}`}.
               Previous versions stay saved for instant 0⚡ Undo.
             </p>
             <textarea

@@ -456,7 +456,7 @@ export const useAppStore = create((set, get) => ({
     setExtensionPrompt: (prompt) => set({ extensionPrompt: prompt }),
 
     // Video Edit Engine (Omni 1.1)
-    remixEngine: 'omni',
+    remixEngine: 'vivix-w1.2-auto',
     setRemixEngine: (engine) => set({ remixEngine: engine }),
 
     clearSession: () => {

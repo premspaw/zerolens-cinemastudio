@@ -64,9 +64,10 @@ export async function generateCinemaEngine(ctx, engine, prompt, options) {
   const label = cinemaVideoEngineLabel(engine);
   const projectId = !ctx.activeProjectId || ctx.activeProjectId === 'all' ? 'default' : ctx.activeProjectId;
   const id = crypto.randomUUID();
-  const { resolution, duration, aspectRatio, generateAudio, image_urls, video_urls, audio_urls, seed, inputVideoDuration } = options;
+  const { resolution, duration, aspectRatio, generateAudio, firstFrame, lastFrame, image_urls, video_urls, audio_urls, seed, inputVideoDuration } = options;
+  const hasKeyframes = Boolean(firstFrame);
   const hasReferences = [image_urls, video_urls, audio_urls].some((sources) => sources?.length);
-  if (!prompt && !hasReferences) {
+  if (!prompt && !hasReferences && !hasKeyframes) {
     useAppStore.getState().showToast?.('Enter a scene prompt or attach a reference.', 'error');
     return;
   }
@@ -74,10 +75,12 @@ export async function generateCinemaEngine(ctx, engine, prompt, options) {
     useAppStore.getState().showToast?.(`This shot requires ${options.creditCost} Shorts.`, 'error');
     return;
   }
-  const activePrompt = prompt || 'Animate the supplied references as one coherent cinematic shot.';
+  const activePrompt = prompt || (hasKeyframes
+    ? 'Smooth cinematic transition from the opening frame to the closing frame with natural motion and continuous camera movement.'
+    : 'Animate the supplied references as one coherent cinematic shot.');
   const item = {
     id, type: 'video', loading: true, status: 'generating', prompt: activePrompt, engine: label, engineId: engine,
-    provider: vivix ? 'vivix' : 'tein', mode: hasReferences ? 'multi_reference' : 'text_to_video',
+    provider: vivix ? 'vivix' : 'tein', mode: hasKeyframes ? 'keyframe_transition' : hasReferences ? 'multi_reference' : 'text_to_video',
     aspect: aspectRatio, resolution, duration, ts: Date.now(), projectId,
   };
 
@@ -91,7 +94,11 @@ export async function generateCinemaEngine(ctx, engine, prompt, options) {
 
   try {
     const settings = { sceneId: id, duration, resolution, aspectRatio, generateAudio, seed, projectId, inputVideoDuration };
-    if (hasReferences) {
+    if (hasKeyframes && vivix) {
+      const stagedFrames = await stageVivixReferences([firstFrame, lastFrame].filter(Boolean), 'image');
+      settings.firstFrame = stagedFrames[0];
+      if (lastFrame && stagedFrames[1]) settings.lastFrame = stagedFrames[1];
+    } else if (hasReferences) {
       if (vivix) {
         settings.images = await stageVivixReferences(image_urls, 'image');
         settings.videos = await stageVivixReferences(video_urls, 'video');

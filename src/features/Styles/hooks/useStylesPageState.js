@@ -16,6 +16,7 @@ import {
   normalizeTemplateId,
   normalizeVideoEngine,
   isMagi2Engine,
+  sanitizeEngineResolution,
   getTemplateById,
   userFacingStoryError,
   fileAsDataUrl,
@@ -55,10 +56,9 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const [filter, setFilter] = useState('All assets');
   const [selected, setSelected] = useState(null);
   const [duration, setDuration] = useState(workspace.duration || '10 sec');
-  const [videoResolution, setVideoResolution] = useState(() => {
-    const res = workspace.resolution || '720p';
-    return isMagi2Engine(localStorage.getItem(VIDEO_ENGINE_KEY)) && res === '360p' ? '720p' : res;
-  });
+  const [videoResolution, setVideoResolution] = useState(() =>
+    sanitizeEngineResolution(localStorage.getItem(VIDEO_ENGINE_KEY), workspace.resolution || '720p')
+  );
   const [videoAspectRatio, setVideoAspectRatio] = useState(workspace.aspectRatio || '9:16');
   const [prompt, setPrompt] = useState('');
   const [z3dInput, setZ3dInput] = useState('');
@@ -470,7 +470,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       }
       if (restored?.totalDuration) setDuration(`${restored.totalDuration} sec`);
       if (restored?.resolution) {
-        const safeRes = isMagi2Engine(restored?.videoEngine || localStorage.getItem(VIDEO_ENGINE_KEY)) && restored.resolution === '360p' ? '720p' : restored.resolution;
+        const safeRes = sanitizeEngineResolution(restored?.videoEngine || localStorage.getItem(VIDEO_ENGINE_KEY), restored.resolution);
         setVideoResolution(safeRes);
       }
       if (restored?.aspectRatio) setVideoAspectRatio(restored.aspectRatio);
@@ -696,16 +696,14 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     setVideoEngineState(normalized);
     localStorage.setItem(VIDEO_ENGINE_KEY, normalized);
     const patch = { videoEngine: normalized };
-    if (isMagi2Engine(normalized)) {
-      if (activePopover === 'voice') setActivePopover(null);
-      setVideoResolution((prev) => {
-        if (prev === '360p') {
-          patch.resolution = '720p';
-          return '720p';
-        }
-        return prev;
-      });
+    if (isMagi2Engine(normalized) && activePopover === 'voice') {
+      setActivePopover(null);
     }
+    setVideoResolution((prev) => {
+      const safeRes = sanitizeEngineResolution(normalized, prev);
+      if (safeRes !== prev) patch.resolution = safeRes;
+      return safeRes;
+    });
     updateWorkspace(patch);
   }, [activePopover, updateWorkspace]);
 
@@ -1041,7 +1039,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         localStorage.setItem(VIDEO_ENGINE_KEY, nextEng);
       }
       if (restored.resolution) {
-        const safeRes = isMagi2Engine(restored.videoEngine || videoEngine) && restored.resolution === '360p' ? '720p' : restored.resolution;
+        const safeRes = sanitizeEngineResolution(restored.videoEngine || videoEngine, restored.resolution);
         setVideoResolution(safeRes);
       }
       if (restored.aspectRatio) setVideoAspectRatio(restored.aspectRatio);

@@ -1981,6 +1981,7 @@ import createOmniRouter from './server/routes/omniRoutes.js';
 import createSeedanceRouter from './server/routes/seedanceRoutes.js';
 import createMagi2Router from './server/routes/magi2Routes.js';
 import createVivixRouter from './server/routes/realEstateVivixRoutes.js';
+import createVivixMayaVoiceRouter from './server/routes/vivixMayaVoiceRoutes.js';
 import createProjectBoxRouter from './server/routes/projectBoxRoutes.js';
 import createBrandRouter from './server/routes/brandRoutes.js';
 import createMarketingDirectorRouter from './server/routes/marketingDirectorRoutes.js';
@@ -2142,6 +2143,7 @@ app.use('/api', createSeedanceRouter(deps));          // legacy: /api/seedance-*
 app.use('/api/magi2', createMagi2Router(deps));
 app.use('/api/real-estate/vivix', createVivixRouter(deps));
 app.use('/api/cinema/vivix', createVivixRouter(deps, { cinema: true }));
+app.use('/api/maya-voice', createVivixMayaVoiceRouter(deps));
 
 // ── Project Box (Cloud R2 per-movie reference images for Studio & Cinema Studio)
 app.use('/api/project-box', createProjectBoxRouter(deps));

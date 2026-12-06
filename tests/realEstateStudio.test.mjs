@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { segmentDurations } from '../src/features/RealEstateStudio/realEstatePlanning.js';
 import { collectWorkflowMedia, listEstateGallery } from '../src/features/RealEstateStudio/realEstateGallery.js';
-import { stopWorkflowAtCheckpoint, waitForNextPoll } from '../src/features/RealEstateStudio/realEstateWorkflow.js';
+import { resetPropertyKeyframe, stopWorkflowAtCheckpoint, updatePropertyAnalysis, waitForNextPoll } from '../src/features/RealEstateStudio/realEstateWorkflow.js';
 import {
   planPropertyKeyframes,
   planPropertyShots,
@@ -46,6 +46,52 @@ const property = {
   presenter: 'female',
   language: 'English',
 };
+
+test('confirmed room edits drive the plan and discard frames from the previous layout', () => {
+  const project = {
+    ...property,
+    duration: 30,
+    template: PROPERTY_WALKTHROUGH,
+    segments: [{ room: 'Living Room' }],
+    masterReference: { url: 'old-master.png' },
+    keyframes: { raised: { url: 'old-raised.png' } },
+  };
+  const confirmed = updatePropertyAnalysis(project, {
+    rooms: ['Bedroom', 'Kitchen'],
+    entrancePositions: ['East entrance'],
+    missingInformation: ['Ceiling height'],
+  });
+  const shots = planPropertyShots(confirmed);
+  assert.equal(confirmed.analysisApproved, true);
+  assert.equal(confirmed.masterReference, null);
+  assert.deepEqual(confirmed.keyframes, {});
+  assert.deepEqual(confirmed.segments, []);
+  assert.equal(shots.at(-1).room, 'Bedroom');
+  const specs = planPropertyKeyframes(confirmed, shots);
+  assert.match(specs.get('entry').prompt, /Confirmed entrance: East entrance/);
+  assert.match(writePropertyShotPrompt(shots.at(-1), confirmed), /Ceiling height/);
+});
+
+test('regenerating the master refreshes dependent views and keeps the real room photo', () => {
+  const project = {
+    ...property, analysisApproved: true, duration: 30, template: PROPERTY_WALKTHROUGH,
+    analysis: { ...property.analysis, rooms: ['Kitchen'] },
+    masterReference: { url: 'master.png' },
+    keyframesApproved: true,
+  };
+  project.segments = planPropertyShots(project);
+  project.keyframes = {
+    hook: { url: 'hook.png' }, chalk: { url: 'chalk.png' }, raised: { url: 'raised.png' },
+    entry: { url: 'entry.png' }, 'entry-end': { url: 'entry-end.png' },
+    'room-1': kitchen, 'room-1-end': { url: 'room-end.png' },
+  };
+  assert.equal(resetPropertyKeyframe(project, 'room-1'), project);
+  const revised = resetPropertyKeyframe(project, 'master');
+  assert.equal(revised.masterReference, null);
+  assert.equal(revised.keyframesApproved, false);
+  assert.deepEqual(Object.keys(revised.keyframes), ['hook', 'chalk', 'room-1']);
+  assert.equal(revised.keyframes['room-1'], kitchen);
+});
 
 test('keeps the 15-second cut to the realtor and construction reveal', () => {
   const shots = planPropertyShots({ ...property, duration: 15 });
