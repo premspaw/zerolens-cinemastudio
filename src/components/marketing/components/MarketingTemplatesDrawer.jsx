@@ -56,35 +56,10 @@ export function MarketingTemplatesDrawer({ studio }) {
           <span className="md:hidden">Back</span>
         </button>
 
-        {/* Inline Compact Image / Video Switcher */}
-        <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-neutral-900 border border-white/[0.08]">
-          <button
-            type="button"
-            onClick={() => setTemplateTab('image')}
-            className={cn(
-              'flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]',
-              templateTab === 'image'
-                ? 'bg-white/[0.14] text-white'
-                : 'text-neutral-400 hover:text-neutral-100'
-            )}
-          >
-            <ImageIcon className="size-3" />
-            <span>Image</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => { setTemplateTab('video'); setGenerateMode('video'); }}
-            className={cn(
-              'flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]',
-              templateTab === 'video'
-                ? 'bg-[#c8f135]/20 text-[#c8f135]'
-                : 'text-neutral-400 hover:text-neutral-100'
-            )}
-          >
-            <Video className="size-3" />
-            <span>Video</span>
-          </button>
-        </div>
+        {/* Drawer Title (Image & Carousel Templates) */}
+        <span className="text-xs font-bold tracking-tight text-neutral-100 truncate">
+          Templates
+        </span>
 
         <div className="flex items-center gap-1 shrink-0">
           {templateTab === 'image' && (

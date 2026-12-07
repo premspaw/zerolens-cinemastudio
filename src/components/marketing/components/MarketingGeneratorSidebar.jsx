@@ -205,7 +205,7 @@ export function MarketingGeneratorSidebar({ studio }) {
   ];
 
   const handleToggleTemplates = () => {
-    setTemplateTab(generateMode === 'video' ? 'video' : 'image');
+    setTemplateTab('image');
     setShowTemplatePanel(prev => !prev);
   };
 
@@ -220,7 +220,7 @@ export function MarketingGeneratorSidebar({ studio }) {
           : "hidden"
       )}
     >
-      {/* Image / Video Sub-mode Switcher (+ Left-side Credits Pill & Compact Mobile Vault Button) */}
+      {/* Top Bar: Credits Pill (desktop) + Templates Trigger + Compact Mobile Vault Button */}
       {workspaceMode === 'marketing' ? (
         <div className={cn(
           "px-3 py-2 border-b border-white/[0.07] bg-neutral-950/70 shrink-0",
@@ -235,34 +235,24 @@ export function MarketingGeneratorSidebar({ studio }) {
               <span>{userCredits}</span>
             </div>
 
-            <div className="grid flex-1 grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-900/90 border border-white/[0.08]">
-              <button
-                type="button"
-                onClick={() => setGenerateMode('image')}
-                className={cn(
-                  "flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
-                  generateMode === 'image'
-                    ? "bg-white/[0.12] text-white shadow-sm"
-                    : "text-neutral-400 hover:text-neutral-100"
-                )}
-              >
-                <ImageIcon className="size-3.5" />
-                <span>Image &amp; Carousels</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setGenerateMode('video')}
-                className={cn(
-                  "flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400",
-                  generateMode === 'video'
-                    ? "bg-rose-500/85 text-white shadow-sm"
-                    : "text-neutral-400 hover:text-neutral-100"
-                )}
-              >
-                <Video className="size-3.5" />
-                <span>Video Studio</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleToggleTemplates}
+              className={cn(
+                "flex-1 h-[38px] md:h-[34px] px-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+                showTemplatePanel || selectedTemplate
+                  ? "bg-[#c8f135]/12 border-[#c8f135]/45 text-[#e6ff70]"
+                  : "bg-neutral-900/90 border-white/[0.09] text-neutral-200 hover:border-white/25 hover:text-white"
+              )}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <LayoutGrid className="size-3.5 shrink-0 text-[#c8f135]" />
+                <span className="truncate">
+                  {selectedTemplate?.name || 'Browse Templates'}
+                </span>
+              </span>
+              <ChevronRight className={cn("size-3.5 shrink-0 text-neutral-400 transition-transform", showTemplatePanel && "rotate-180 text-[#c8f135]")} />
+            </button>
 
             <button
               type="button"
@@ -519,7 +509,7 @@ export function MarketingGeneratorSidebar({ studio }) {
               />
             </div>
           </>
-        ) : generateMode === 'image' ? (
+        ) : (
           <>
             {/* Reference Photos + Brand Logo + Optional Color Palette Card */}
             <div className="p-3 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-3">
@@ -1077,76 +1067,6 @@ export function MarketingGeneratorSidebar({ studio }) {
               </div>
             )}
           </>
-        ) : (
-          /* Video Mode Controls */
-          <>
-            <div className="space-y-2.5 p-3 rounded-2xl bg-neutral-900/75 border border-white/[0.08]">
-              <span className="text-xs font-semibold text-neutral-200 block">
-                Frame References
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <span className="text-[11px] font-medium text-neutral-400">First Frame</span>
-                  <button
-                    type="button"
-                    onClick={() => firstFrameRef.current?.click()}
-                    className={cn(
-                      "w-full aspect-video rounded-xl border border-dashed flex items-center justify-center overflow-hidden transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400",
-                      firstFrame ? "border-white/30 bg-neutral-950" : "border-white/20 bg-neutral-950/60 hover:border-white/35"
-                    )}
-                  >
-                    {firstFrame ? (
-                      <img src={resolveUrl(firstFrame)} alt="First frame reference" className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-[11px] text-neutral-400 font-medium">Add Start Frame</span>
-                    )}
-                  </button>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[11px] font-medium text-neutral-400">Last Frame</span>
-                  <button
-                    type="button"
-                    onClick={() => lastFrameRef.current?.click()}
-                    className={cn(
-                      "w-full aspect-video rounded-xl border border-dashed flex items-center justify-center overflow-hidden transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400",
-                      lastFrame ? "border-white/30 bg-neutral-950" : "border-white/20 bg-neutral-950/60 hover:border-white/35"
-                    )}
-                  >
-                    {lastFrame ? (
-                      <img src={resolveUrl(lastFrame)} alt="Last frame reference" className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-[11px] text-neutral-400 font-medium">Add End Frame</span>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-neutral-200 block">
-                  Video Motion Prompt
-                </label>
-                {isMobileKeyboardOpen && (
-                  <button
-                    type="button"
-                    onPointerDown={dismissMobileKeyboard}
-                    className="md:hidden px-2.5 py-0.5 rounded-full bg-[#c8f135] text-black text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Check className="size-2.5 stroke-[3]" />
-                    <span>Done</span>
-                  </button>
-                )}
-              </div>
-              <textarea
-                value={promptText}
-                onChange={e => setPromptText(e.target.value)}
-                placeholder="Describe camera movement, subject motion, and lighting"
-                rows={4}
-                className="w-full bg-neutral-950/85 border border-white/[0.08] focus:border-rose-400/70 rounded-xl p-3 text-[16px] md:text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none leading-relaxed transition-colors select-text touch-manipulation"
-              />
-            </div>
-          </>
         )}
       </div>
 
@@ -1215,29 +1135,8 @@ export function MarketingGeneratorSidebar({ studio }) {
           </div>
         ) : null}
 
-        {/* Compact Single-Line Pill Controls Row (Drop-Ups + Templates) */}
+        {/* Compact Single-Line Pill Controls Row (Drop-Ups) */}
         <div className="flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar">
-          {/* Templates Pill (in Marketing Mode) */}
-          {workspaceMode === 'marketing' && (
-            <button
-              type="button"
-              onClick={handleToggleTemplates}
-              aria-label={showTemplatePanel ? 'Close Templates' : 'Open Templates'}
-              className={cn(
-                "h-8 px-2 rounded-full border text-[11px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
-                showTemplatePanel || selectedTemplate
-                  ? "bg-[#c8f135]/15 border-[#c8f135]/45 text-[#d9ff52]"
-                  : "bg-neutral-900/95 border-white/[0.09] hover:border-white/25 text-neutral-200"
-              )}
-            >
-              <LayoutGrid className="size-3 shrink-0" />
-              <span>Templates</span>
-              {selectedTemplate && (
-                <span className="size-1.5 rounded-full bg-[#c8f135] shrink-0" />
-              )}
-            </button>
-          )}
-
           {/* Workspace Mode Pill (Campaign / Ads Studio) */}
           <DropUpSelect
             compact
@@ -1299,7 +1198,7 @@ export function MarketingGeneratorSidebar({ studio }) {
                 minMenuWidth={200}
               />
             </>
-          ) : generateMode === 'image' ? (
+          ) : (
             <>
               <DropUpSelect
                 compact
@@ -1367,51 +1266,6 @@ export function MarketingGeneratorSidebar({ studio }) {
                 minMenuWidth={220}
               />
             </>
-          ) : (
-            <>
-              <DropUpSelect
-                compact
-                value={videoEngine}
-                onChange={val => setVideoEngine(val)}
-                options={ENGINES.map(eng => ({
-                  ...eng,
-                  badge: `${eng.cost}/s`,
-                }))}
-                accentColor="pink"
-                menuTitle="Video Engine"
-                ariaLabel="Select Video Engine"
-                triggerIcon={<Video className="size-3 text-rose-400" />}
-                minMenuWidth={260}
-              />
-              <DropUpSelect
-                compact
-                value={videoDuration}
-                onChange={val => setVideoDuration(Number(val))}
-                options={activeDurationOptions.map(d => ({
-                  ...d,
-                  shortLabel: `${d.value}s`,
-                }))}
-                accentColor="cyan"
-                menuTitle="Duration"
-                ariaLabel="Select Video Duration"
-                triggerIcon={<Clock className="size-3 text-cyan-400" />}
-                minMenuWidth={200}
-              />
-              <button
-                type="button"
-                onClick={() => setGenerateAudio(!generateAudio)}
-                aria-label="Toggle Video Audio"
-                className={cn(
-                  "h-8 px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
-                  generateAudio
-                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                    : "bg-neutral-900/95 border-white/[0.09] text-neutral-400 hover:text-neutral-200"
-                )}
-              >
-                {generateAudio ? <Volume2 className="size-3" /> : <VolumeX className="size-3" />}
-                <span>{generateAudio ? 'Audio' : 'Muted'}</span>
-              </button>
-            </>
           )}
         </div>
 
@@ -1459,34 +1313,25 @@ export function MarketingGeneratorSidebar({ studio }) {
               "w-full h-12 px-5 rounded-2xl font-bold text-sm tracking-tight flex items-center justify-center gap-2.5 transition-all cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap",
               isGenerating
                 ? "bg-white/10 text-neutral-500 cursor-not-allowed"
-                : generateMode === 'video'
-                  ? "bg-rose-500 hover:bg-rose-400 text-white shadow-[0_8px_24px_rgba(244,63,94,0.28)]"
-                  : "bg-[#c8f135] hover:bg-[#d6f556] text-black shadow-[0_8px_24px_rgba(200,241,53,0.22)]"
+                : "bg-[#c8f135] hover:bg-[#d6f556] text-black shadow-[0_8px_24px_rgba(200,241,53,0.22)]"
             )}
           >
             {isGenerating ? (
               <>
                 <Loader2 className="size-4 shrink-0 animate-spin" />
                 <span className="truncate">
-                  {pollMsg || `Rendering ${generateMode === 'video' ? 'Video' : 'Image'}`}
+                  {pollMsg || 'Rendering Image'}
                 </span>
               </>
             ) : (
               <>
-                {generateMode === 'video' ? <Video className="size-4 shrink-0" /> : <Wand2 className="size-4 shrink-0" />}
+                <Wand2 className="size-4 shrink-0" />
                 <span>
-                  {generateMode === 'video'
-                    ? 'Generate Video'
-                    : effectiveSlideTotal > 1
-                      ? `Generate ${effectiveSlideTotal} ${slideUnitLabel}s`
-                      : 'Generate Image'}
+                  {effectiveSlideTotal > 1
+                    ? `Generate ${effectiveSlideTotal} ${slideUnitLabel}s`
+                    : 'Generate Image'}
                 </span>
-                <span
-                  className={cn(
-                    "px-2 py-0.5 rounded-full text-xs font-mono font-bold tabular-nums",
-                    generateMode === 'video' ? "bg-black/20 text-white" : "bg-black/15 text-black"
-                  )}
-                >
+                <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold tabular-nums bg-black/15 text-black">
                   {activeMarketingCredits}⚡
                 </span>
               </>

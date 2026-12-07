@@ -154,16 +154,49 @@ const matchesSpace = (left, right) => {
   return Boolean(a && b && (a === b || ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `)));
 };
 
-export function getPropertySources(analysis, references) {
+const isFloorPlanClassification = (item = {}) => (
+  /floor[ -]*plan|plan drawing|3d[ -]*plan|top[ -]*view|cutaway|dollhouse|blueprint|layout plan/i.test(
+    `${item.type || ''} ${item.space || ''}`,
+  )
+);
+
+const isFloorPlanAssetName = (asset = {}) => (
+  asset?.type === 'application/pdf' ||
+  /floor[-_ ]?plan|3d[-_ ]?plan|blueprint|cutaway|top[-_ ]?view|layout/i.test(String(asset?.name || ''))
+);
+
+export function getPropertySources(analysis, references, template = null) {
+  const safeRefs = Array.isArray(references) ? references : [];
   const classified = (Array.isArray(analysis?.references) ? analysis.references : [])
-    .filter((item) => Number.isInteger(item?.index) && references[item.index]?.url)
-    .map((item) => ({ ...item, asset: references[item.index] }));
-  const floorPlan = classified.find((item) => /floor[ -]*plan|plan drawing/i.test(item.type))?.asset
-    || references.find((item) => item.type === 'application/pdf') || null;
-  const visuals = classified.filter((item) => /photo|render/i.test(item.type));
+    .filter((item) => Number.isInteger(item?.index) && safeRefs[item.index]?.url)
+    .map((item) => ({ ...item, asset: safeRefs[item.index] }));
+  let floorPlan = classified.find((item) => isFloorPlanClassification(item))?.asset
+    || safeRefs.find((item) => isFloorPlanAssetName(item))
+    || null;
+
+  // In Template 1 (Floor Plan to Home), if the user uploaded a single 3D floor-plan panel or render
+  // that Gemini labeled generically as "render", treat it as the layout plan anchor so it turns
+  // into real marked land -> rising walls -> distinct interior rooms instead of repeating the same image.
+  if (!floorPlan && template === PROPERTY_WALKTHROUGH && safeRefs.length === 1 && safeRefs[0]?.url) {
+    floorPlan = safeRefs[0];
+  }
+
+  const isSameAsPlan = (asset) => Boolean(
+    floorPlan && asset && (
+      (floorPlan.id && asset.id === floorPlan.id) ||
+      (floorPlan.url && asset.url === floorPlan.url)
+    ),
+  );
+
+  // Never include the 2D/3D floor-plan image inside eye-level room `visuals` (prevents repeating the 3D plan across room shots).
+  const visuals = classified.filter(
+    (item) => /photo|render/i.test(item.type) && !isFloorPlanClassification(item) && !isSameAsPlan(item.asset),
+  );
   const availableVisuals = visuals.length || floorPlan || classified.length
     ? visuals
-    : references.filter((asset) => asset.type !== 'application/pdf').map((asset) => ({ asset }));
+    : safeRefs
+        .filter((asset) => asset.type !== 'application/pdf' && !isSameAsPlan(asset))
+        .map((asset) => ({ asset }));
   return { floorPlan, visuals: availableVisuals };
 }
 
@@ -171,7 +204,7 @@ export function planPropertyShots({ duration, analysis, analysisApproved, refere
   const walkthrough = template === PROPERTY_WALKTHROUGH;
   const directInterior = template === DIRECT_INTERIOR_TOUR;
   const customMode = template === CUSTOM_DIRECTOR;
-  const { floorPlan, visuals } = getPropertySources(analysis, references);
+  const { floorPlan, visuals } = getPropertySources(analysis, references, template);
   if (!floorPlan && !visuals.length) throw new Error('Add a clear floor plan, property render, or room photo.');
 
   if (directInterior) {
@@ -319,18 +352,15 @@ export function planPropertyShots({ duration, analysis, analysisApproved, refere
   const shots = [];
   if (floorPlan) {
     if (duration >= 15) {
-      shots.push({ kind: 'hook', label: walkthrough ? 'Chalk plan pullback' : 'Realtor and chalk plan', duration: 5, first: 'hook', last: 'chalk' });
+      shots.push({ kind: 'hook', label: walkthrough ? 'Marked land plot pullback' : 'Realtor and land markings', duration: 5, first: 'hook', last: 'chalk' });
     }
-    shots.push({ kind: 'reveal', label: 'Walls rise', duration: Math.min(10, duration), first: 'chalk', last: 'raised' });
+    const revealDur = duration === 15 ? 10 : Math.min(10, Math.max(5, duration - (duration >= 15 ? 5 : 0)));
+    shots.push({ kind: 'reveal', label: 'Walls rise on real land', duration: revealDur, first: 'chalk', last: 'raised' });
   } else {
     shots.push({ kind: 'property-hook', label: 'Property introduction', duration: duration < 15 ? duration : 5, source: visuals[0]?.asset, first: 'property-hook' });
   }
 
   let remaining = duration - shots.reduce((sum, shot) => sum + shot.duration, 0);
-  if (floorPlan && walkthrough && remaining >= 5) {
-    shots.push({ kind: 'overview', label: 'Finished top view', duration: 5, first: 'raised', still: true });
-    remaining -= 5;
-  }
   if (floorPlan && remaining >= (walkthrough ? 10 : 5)) {
     const entrance = visuals.find((item) => /entrance|entry|foyer|front door/i.test(item.space || ''));
     shots.push({ kind: 'entry', label: 'Through the entrance', duration: 5, source: entrance?.asset, first: 'entry', slot: 'entry' });
@@ -356,32 +386,39 @@ export function planPropertyShots({ duration, analysis, analysisApproved, refere
     }
   }
   // Start in the main living area, then use each available room once before adding detail shots.
-  if (!analysisApproved) rooms.sort((a, b) => Number(/living|lounge/i.test(b.name)) - Number(/living|lounge/i.test(a.name)));
+  if (!analysisApproved) rooms.sort((a, b) => Number(/living|lounge|hall/i.test(b.name)) - Number(/living|lounge|hall/i.test(a.name)));
   if (!rooms.length) {
-    for (const { asset } of visuals) rooms.push({ name: 'Uploaded property view', source: asset });
-    if (!rooms.length && floorPlan) rooms.push({ name: 'Furnished layout' });
+    for (const [idx, { asset }] of visuals.entries()) {
+      rooms.push({ name: idx === 0 ? 'Living Space' : `Interior Room ${idx + 1}`, source: asset });
+    }
+    if (!rooms.length && floorPlan) {
+      rooms.push({ name: 'Living Room' }, { name: 'Kitchen and Dining' }, { name: 'Master Bedroom' });
+    }
   }
-  const count = Math.max(Math.ceil(remaining / 10), Math.min(rooms.length, Math.floor(remaining / 5)));
-  // When only one or two rooms fit, choose real rooms with supplied photos first.
-  const selected = analysisApproved ? rooms.slice(0, count) : [...rooms]
-    .sort((a, b) => Number(Boolean(b.source)) - Number(Boolean(a.source)))
-    .slice(0, count)
-    .sort((a, b) => rooms.indexOf(a) - rooms.indexOf(b));
-  for (let i = 0; i < count; i += 1) {
-    const room = selected[i % selected.length];
-    const detail = i >= selected.length;
-    const roomDuration = Math.ceil(remaining / (count - i));
-    shots.push({
-      kind: room.name === 'Furnished layout' ? 'layout' : 'room',
-      label: detail ? `${room.name} detail` : room.name,
-      room: room.name,
-      source: room.source,
-      duration: roomDuration,
-      first: walkthrough ? `room-${i + 1}` : `room-${rooms.indexOf(room)}-${normalize(room.name)}`,
-      slot: `room-${i + 1}`,
-      movement: detail ? ROOM_MOVES[2] : ROOM_MOVES[i % 2],
-    });
-    remaining -= roomDuration;
+  if (remaining > 0) {
+    const count = Math.max(1, Math.max(Math.ceil(remaining / 10), Math.min(rooms.length, Math.floor(remaining / 5))));
+    // When only one or two rooms fit, choose real rooms with supplied photos first.
+    const selected = analysisApproved ? rooms.slice(0, count) : [...rooms]
+      .sort((a, b) => Number(Boolean(b.source)) - Number(Boolean(a.source)))
+      .slice(0, count)
+      .sort((a, b) => rooms.indexOf(a) - rooms.indexOf(b));
+    for (let i = 0; i < count && remaining > 0; i += 1) {
+      const room = selected[i % selected.length];
+      const detail = i >= selected.length;
+      const roomDuration = i === count - 1 ? remaining : Math.max(5, Math.ceil(remaining / (count - i)));
+      shots.push({
+        kind: room.name === 'Furnished layout' ? 'layout' : 'room',
+        label: detail ? `${room.name} alternate angle` : room.name,
+        room: room.name,
+        // Never reuse the identical uploaded photo twice in a row on a secondary/detail shot!
+        source: detail ? undefined : room.source,
+        duration: Math.min(remaining, roomDuration),
+        first: walkthrough ? `room-${i + 1}` : `room-${i + 1}-${normalize(room.name)}`,
+        slot: `room-${i + 1}`,
+        movement: detail ? ROOM_MOVES[2] : ROOM_MOVES[i % 2],
+      });
+      remaining -= Math.min(remaining, roomDuration);
+    }
   }
   let start = 0;
   return shots.map((shot, index) => {
@@ -446,7 +483,7 @@ export function propertyStyleDirection(project) {
 }
 
 export function planPropertyKeyframes(project, shots) {
-  const { floorPlan } = getPropertySources(project.analysis, project.references);
+  const { floorPlan } = getPropertySources(project.analysis, project.references, project.template);
   const presenter = presenterDirection(project.presenter, project.presenterReference);
   const cast = project.presenter === 'custom' ? project.presenterReference : null;
   const entrances = list(project.analysis?.entrancePositions).join(', ').slice(0, 400);
@@ -496,13 +533,25 @@ export function planPropertyKeyframes(project, shots) {
     if (shot.kind === 'hook' || shot.kind === 'reveal') {
       const hasPullback = shot.kind === 'hook';
       if (hasPullback) {
-        specs.set('hook', { name: cast || project.presenter !== 'none' ? 'Opening realtor frame' : 'Opening chalk-plan frame', refs: [floorPlan, cast], prompt: `Medium-wide three-quarter view from the entry side of a flat, bare compacted-earth lot in soft morning light. The house footprint is drawn on the ground with matte white chalk. No structures. ${presenter}${project.presenter !== 'none' ? ' Place the realtor inside the footprint by its entrance, facing the camera with feet clear of the chalk line.' : ''} ${planGeometry}` });
+        specs.set('hook', {
+          name: cast || project.presenter !== 'none' ? 'Opening realtor & marked land plot' : 'Opening marked real land plot',
+          refs: [floorPlan, cast],
+          prompt: `Photorealistic real-world architectural site photograph, medium-wide three-quarter view from the entrance side of an open, cleared real residential land plot in warm morning sunlight. Natural compacted earth and real soil texture with subtle grass edges and distant trees/sky along the plot boundary. The exact house foundation perimeter and interior room wall layout from the supplied plan are marked directly on the real bare ground using crisp poured white land-surveyor lime-powder lines (site layout marking powder) with small wooden corner survey stakes and taut builder's string lines at the corners. Extract ONLY the 2D geometric wall footprint from the reference image: show ZERO raised walls, ZERO 3D buildings, ZERO furniture, and ZERO text, dimensions, or paper graphics. ${presenter}${project.presenter !== 'none' ? ' Place the realtor standing naturally inside the plot entrance, clear of the white ground-marking lines.' : ''} ${planGeometry}`,
+        });
       }
       const aerialContinuity = hasPullback
-        ? 'Match the opening lot, chalk, shadows and any realtor exactly. Any realtor is small in frame, at the same entrance position.'
-        : `Show a flat, bare compacted-earth lot in soft morning light. ${cast ? 'Include the supplied person as a small, stationary figure beside the entrance, clear of the chalk lines.' : 'Keep the lot empty.'}`;
-      specs.set('chalk', { name: 'Aerial chalk plan', refs: [floorPlan, hasPullback ? 'hook' : cast], prompt: `High drone view, looking down at an angle of roughly 70 degrees, centered on the full chalk footprint with visible margin on all sides and the entrance at the bottom of frame. ${aerialContinuity} Every wall is still a chalk line on the earth. ${planGeometry}` });
-      specs.set('raised', { name: 'Raised walls and furnished home', refs: ['chalk', floorPlan, project.masterReference], prompt: `Edit the aerial chalk frame into the final state of the same shot. Match camera height, angle, scale, lot edge, sun direction, and any realtor position exactly. Raise exterior walls from the chalk perimeter and partitions from the inner chalk lines. Show the finished roofless home with floors, doors, windows and furnishings visible from above. ${planGeometry} ${style}` });
+        ? 'Match the opening real land plot, soil texture, grass plot borders, white surveyor lime-powder ground markings, corner pegs, shadows, and any realtor position 100%.'
+        : `Show an open, cleared real residential land plot with natural soil texture and grass margins in warm morning sunlight. ${cast ? 'Include the supplied person as a small stationary figure beside the entrance, clear of the white ground-marking lines.' : 'Keep the land plot completely free of people.'}`;
+      specs.set('chalk', {
+        name: 'Aerial marked real land plot',
+        refs: [floorPlan, hasPullback ? 'hook' : cast],
+        prompt: `Photorealistic high drone photograph looking down at roughly 68 degrees, centered on the complete real residential land plot with natural earth/grass margins visible on all four sides and the entrance at the bottom of frame. ${aerialContinuity} Every outer foundation line and inner room partition from the supplied plan is traced flat on the real bare soil in crisp poured white land-surveyor lime-powder lines with wooden corner stakes. Extract ONLY the 2D wall footprint onto the real soil: show ZERO raised walls, ZERO 3D models, ZERO furniture, and ZERO printed text or labels. ${planGeometry}`,
+      });
+      specs.set('raised', {
+        name: '3D cutaway home built on real land',
+        refs: ['chalk', floorPlan, project.masterReference],
+        prompt: `Transform the first image (the aerial marked real land plot) into the finished architectural 3D open-top cutaway home built directly on that exact same real land plot. Lock the exact ~68-degree drone camera height, lens, real surrounding earth and grass plot borders, sun direction, shadows, and any realtor position from the first image. Clean architectural exterior walls and interior room partitions have risen vertically directly out of the white ground-marking lines onto a finished foundation slab, revealing a photorealistic roofless 3D furnished home with real wood/stone floors, doors, windows, and styled furnishings inside every room. ${planGeometry} ${style} No text, no dimension lines, no watermarks.`,
+      });
       continue;
     }
     if (shot.source && (shot.kind !== 'property-hook' || project.presenter === 'none')) {
@@ -568,10 +617,10 @@ export function writePropertyShotPrompt(shot, project) {
   }
   if (shot.still) return 'Hold the finished top view of the complete home.';
   const revealAction = shot.duration === 5
-    ? '0–1 s: Lock the high drone camera on the full chalk footprint.\n1–4 s: Raise exterior walls and interior partitions from their chalk lines. Settle floors and furnishings into the rooms.\n4–5 s: Hold the finished roofless home in the supplied aerial composition.'
-    : '0–2 s: Locked high drone camera on the entire chalk footprint.\n2–5 s: Exterior walls rise vertically from the perimeter lines.\n5–7 s: Interior partitions rise on the inner lines, leaving the drawn doors and windows open.\n7–8 s: Floors and furnishings settle into the verified rooms.\n8–10 s: Hold the finished roofless home at the supplied aerial composition. Keep the camera fixed throughout; the home grows out of the ground at full scale.';
+    ? '0–1 s: Lock the high drone camera over the real land plot marked with white surveyor lime-powder lines.\n1–4 s: Concrete foundation slab, exterior walls, and interior room partitions rise smoothly and vertically out of the exact white ground-marking lines while real flooring and furnishings settle cleanly into the rooms.\n4–5 s: Hold the finished open-top 3D home sitting physically on the real land plot.'
+    : '0–2 s: Locked high drone camera over the real residential land plot showing the white surveyor lime-powder layout lines and corner stakes on bare earth.\n2–5 s: Concrete foundation slab and crisp exterior walls rise smoothly upward directly from the outer white ground-marking lines.\n5–7 s: Interior room partitions rise along the inner white lines with real doorways and windows intact.\n7–8.5 s: Real flooring, fixtures, and furnishings settle cleanly into each room.\n8.5–10 s: Hold the finished photorealistic open-top 3D home on the real land plot. Keep the drone camera locked and surrounding land plot unchanged throughout.';
   const action = {
-    hook: `0–3 s: The chalk layout is still flat on bare earth. ${speech}\n3–5 s: The camera cranes backward and up to the high drone composition. Preserve the chalk lines and the realtor’s placement. Hold the whole footprint at the end. The walls stay flat chalk throughout.`,
+    hook: `0–2.5 s: Low three-quarter view over the real open land plot with white surveyor lime-powder ground markings and corner pegs flat on bare earth. ${speech}\n2.5–5 s: Smooth stabilized drone camera cranes backward and upward into the ~68-degree aerial composition supplied in the closing frame. Keep all white land-marking lines, wooden corner pegs, and soil texture rock-solid and flat on the real ground with zero walls rising yet.`,
     reveal: revealAction,
     entry: 'Start at the actual entrance shown in the opening frame. Dolly slowly through that doorway into the first connected space and settle. Keep the existing geometry and surfaces.',
     layout: 'Glide gently across the furnished layout, preserving the complete footprint and the visible room relationships.',

@@ -552,7 +552,10 @@ export function createStylesProductionActions(ctxRef) {
       const uploadedReferenceAssets = storyAssetsAtReferenceStage.filter((asset) => asset.storyId === storyId && asset.badge === 'UPLOADED' && asset.kind === 'Images');
       const uploadedImageReferences = uploadedReferenceAssets.map((asset) => asset.url);
       const characterReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'character');
-      const productReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'product');
+      const explicitProductRefs = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'product');
+      const productReferenceAssets = explicitProductRefs.length > 0
+        ? explicitProductRefs
+        : (activeTemplate === 'productAd' ? uploadedReferenceAssets : []);
       const locationUploadedAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'location');
       const styleUploadedAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'style' || asset.referenceType === 'storyboard');
 

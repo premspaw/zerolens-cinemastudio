@@ -127,7 +127,23 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
   );
 }`;
 
-const CATEGORIES = ["Trending", "3D Motion", "Character & Story", "Editorial & Minimal", "High Impact", "Generative"];
+const CATEGORIES = ["Trending", "Character & Story", "Editorial & Minimal", "High Impact"];
+
+const CURATED_TEMPLATE_ORDER = [
+  "storyBeatReel",
+  "toon3d",
+  "stickman",
+  "clay3d",
+  "textMessage",
+  "minimal",
+  "mapStory",
+  "paperCard",
+  "vox",
+  "appleKeynote",
+  "kineticType",
+] as const;
+
+const CURATED_TEMPLATE_IDS = new Set<string>(CURATED_TEMPLATE_ORDER);
 
 // Module-level caches so reopening Templates or switching categories is instant
 let cachedTemplateCatalog: TemplateHouseItem[] | null = null;
@@ -144,7 +160,11 @@ function readCachedTrendingSnapshot(): { ids: Set<string>; updatedAtMs: number; 
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed?.ids)) {
       return {
-        ids: new Set(parsed.ids.map((x: any) => String(x || "").trim()).filter(Boolean)),
+        ids: new Set(
+          parsed.ids
+            .map((x: any) => String(x || "").trim())
+            .filter((id: string) => Boolean(id) && CURATED_TEMPLATE_IDS.has(id))
+        ),
         updatedAtMs: Number(parsed.updatedAtMs) || 0,
         pending: Boolean(parsed.pending),
       };
@@ -525,7 +545,14 @@ export default function TemplateHouseModal({
       });
       const json = await res.json().catch(() => null);
       if (json?.success && Array.isArray(json.data?.templates)) {
-        const serverList: TemplateHouseItem[] = json.data.templates;
+        const rawServerList: TemplateHouseItem[] = json.data.templates;
+        const serverList = rawServerList
+          .filter((t) => CURATED_TEMPLATE_IDS.has(String(t.id)))
+          .sort(
+            (a, b) =>
+              CURATED_TEMPLATE_ORDER.indexOf(String(a.id) as any) -
+              CURATED_TEMPLATE_ORDER.indexOf(String(b.id) as any)
+          );
         const serverUpdatedMs = json.data?.trendingUpdatedAt
           ? Date.parse(String(json.data.trendingUpdatedAt))
           : 0;
@@ -536,11 +563,9 @@ export default function TemplateHouseModal({
             serverUpdatedMs === 0 ||
             (Boolean(localSnap?.pending) && Date.now() - (localSnap?.updatedAtMs || 0) < 30_000));
 
-        const hasNewsroom = serverList.some((t) => t.id === "newsroom");
-        const baseList = hasNewsroom ? serverList : [NEWSROOM_CLIENT_FALLBACK_ITEM, ...serverList];
         const nextList = useLocalSnapshot && localSnap
-          ? baseList.map((t) => ({ ...t, trending: localSnap.ids.has(String(t.id)) }))
-          : baseList;
+          ? serverList.map((t) => ({ ...t, trending: localSnap.ids.has(String(t.id)) }))
+          : serverList;
 
         if (!useLocalSnapshot) {
           const serverTrendingIds = nextList.filter((t) => t.trending).map((t) => String(t.id));
@@ -551,25 +576,13 @@ export default function TemplateHouseModal({
         cachedTemplateCatalogAt = Date.now();
         setItems(nextList);
       } else if (!cachedTemplateCatalog) {
-        const localSnap = readCachedTrendingSnapshot();
-        setItems([
-          {
-            ...NEWSROOM_CLIENT_FALLBACK_ITEM,
-            trending: Boolean(localSnap?.ids.has("newsroom")),
-          },
-        ]);
-        setCatalogError("Could not load full template catalog. Showing Newsroom Print.");
+        setItems([]);
+        setCatalogError("Could not load template catalog. Please retry.");
       }
     } catch {
       if (!cachedTemplateCatalog) {
-        const localSnap = readCachedTrendingSnapshot();
-        setItems([
-          {
-            ...NEWSROOM_CLIENT_FALLBACK_ITEM,
-            trending: Boolean(localSnap?.ids.has("newsroom")),
-          },
-        ]);
-        setCatalogError("Could not reach template server. Showing Newsroom Print.");
+        setItems([]);
+        setCatalogError("Could not reach template server. Please retry.");
       }
     } finally {
       setLoading(false);

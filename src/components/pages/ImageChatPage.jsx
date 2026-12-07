@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, Layers, Loader2, Sparkles, Wand2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useImageTemplateRemix } from '../templates/hooks/useImageTemplateRemix';
 import { ImageTemplateTurnCard } from '../templates/components/ImageTemplateTurnCard';
 import { ImageTemplateComposer } from '../templates/components/ImageTemplateComposer';
@@ -19,25 +19,21 @@ const HERO_PHRASES = [
 const QUICK_STARTERS = [
   {
     label: 'Product Shot',
-    icon: Camera,
     prompt:
       'Luxury matte-black perfume bottle resting on wet dark volcanic stone, soft rim lighting, dramatic mist, ultra-clean commercial studio photography',
   },
   {
     label: 'Editorial Portrait',
-    icon: Sparkles,
     prompt:
       'Editorial close-up portrait in warm golden-hour window light, shallow depth of field, crisp film texture, natural skin detail, 85mm lens',
   },
   {
     label: '3D Concept',
-    icon: Layers,
     prompt:
       'Sleek translucent glass and brushed titanium wireless headphones floating in mid-air, soft lime accent rim glow, minimal dark studio backdrop, octane 3D render',
   },
   {
     label: 'Poster Art',
-    icon: Wand2,
     prompt:
       'Bold minimalist geometric art poster of a futuristic desert monolith under twin moons, high-contrast studio lighting, crisp gallery print aesthetic',
   },
@@ -316,20 +312,16 @@ export default function ImageChatPage() {
                     transition={{ duration: 0.42, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
                     className="mt-5 sm:mt-7 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 max-w-xl"
                   >
-                    {QUICK_STARTERS.map((starter) => {
-                      const StarterIcon = starter.icon;
-                      return (
-                        <button
-                          key={starter.label}
-                          type="button"
-                          onClick={() => handleApplyStarter(starter.prompt)}
-                          className="group inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-[#D5FF40]/10 border border-white/[0.09] hover:border-[#D5FF40]/45 text-[11px] sm:text-xs font-semibold text-neutral-200 hover:text-white transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
-                        >
-                          <StarterIcon className="size-3.5 text-[#D5FF40] transition-transform duration-200 group-hover:scale-110" />
-                          <span>{starter.label}</span>
-                        </button>
-                      );
-                    })}
+                    {QUICK_STARTERS.map((starter) => (
+                      <button
+                        key={starter.label}
+                        type="button"
+                        onClick={() => handleApplyStarter(starter.prompt)}
+                        className="group inline-flex items-center px-3 sm:px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-[#D5FF40]/10 border border-white/[0.09] hover:border-[#D5FF40]/45 text-[11px] sm:text-xs font-semibold text-neutral-200 hover:text-white transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                      >
+                        <span>{starter.label}</span>
+                      </button>
+                    ))}
                   </motion.div>
                 </div>
               )}

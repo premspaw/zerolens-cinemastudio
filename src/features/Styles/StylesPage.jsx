@@ -65,6 +65,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     setZ3dVoiceoverPlaying,
     productPhotoFile,
     productPhotoName,
+    productPhotoUrl,
     soundEffectsEnabled,
     setSoundEffectsEnabled,
     recreatingBeatId,
@@ -461,6 +462,63 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     ]
   );
 
+  // Launch Product Ad shoot when user picks option 1, 2, or 3 from ProductAdConceptsCard
+  const handleSelectProductAdConcept = useCallback(
+    (card, option) => {
+      if (!card || !option) return;
+      const staged = pendingLaunchesRef.current.get(card.id) || {};
+      const resolvedDuration = Number(card.durationSec) || parseInt(duration, 10) || 15;
+      const isAgent = activeStudioMode === 'agent';
+      const isManualMode = activeStudioMode === 'manual';
+
+      updateCardById(card.id, {
+        selectedOptionId: option.id,
+        launched: true,
+      });
+
+      const promptText = option.directionPrompt || option.summary || option.title;
+      const topicTitle = card.productSummary || option.title || 'Product Ad Shoot';
+
+      runProduction(promptText, {
+        storyId: workspace.activeStoryId || undefined,
+        topic: topicTitle,
+        templateId: 'productAd',
+        videoEngine,
+        totalDuration: resolvedDuration,
+        durations: beatDurationsFor(resolvedDuration),
+        userOverrides: {
+          directionPrompt: promptText,
+          selectedConceptTitle: option.title,
+          selectedConceptArchetype: option.archetype,
+        },
+        voice: z3dVoice,
+        voiceEnabled: isMagiSelected ? false : z3dVoiceEnabled,
+        voiceMode,
+        productPhotoFile: staged.productPhotoFile || undefined,
+        resolution: videoResolution,
+        aspectRatio: card.aspectRatio || videoAspectRatio || '9:16',
+        soundEffectsEnabled,
+        agentMode: isAgent,
+        stopAfterReferences: isManualMode ? true : undefined,
+      });
+    },
+    [
+      activeStudioMode,
+      duration,
+      isMagiSelected,
+      runProduction,
+      soundEffectsEnabled,
+      updateCardById,
+      videoAspectRatio,
+      videoEngine,
+      videoResolution,
+      voiceMode,
+      workspace.activeStoryId,
+      z3dVoice,
+      z3dVoiceEnabled,
+    ]
+  );
+
   // Handle one-tap "Wrong?" fix chips on the Understood-as card
   const handleFixUnderstoodChip = useCallback(
     (card, fix = {}) => {
@@ -671,6 +729,137 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       attachments: msgAttachments,
     });
 
+    // 3A. Product photo(s) + Product Ad (or product shoot request) with NO script/voiceover:
+    // Analyze all attached product photos (1 to 4 angles) and present 3 creative Instagram Reel concepts (1, 2, 3).
+    const hasUploadedProductRef = uploadedRefImages.some((r) => r.referenceType === 'product');
+    const hasProductImage = Boolean(
+      productPhotoFile ||
+      productPhotoName ||
+      hasUploadedProductRef ||
+      (selectedTemplate === 'productAd' && uploadedRefImages.length > 0)
+    );
+    const wantsProductAd = Boolean(
+      selectedTemplate === 'productAd' ||
+      productPhotoFile ||
+      productPhotoName ||
+      hasUploadedProductRef ||
+      /\b(product\s*(ad|shoot|commercial|reel|video)|packshot|turntable)\b/i.test(rawText)
+    );
+    const wordCount = rawText ? rawText.split(/\s+/).filter(Boolean).length : 0;
+    const hasOwnScriptOrVoice = Boolean(
+      attachedScript ||
+      hasUploadedVoice ||
+      storyboardImageFile ||
+      storyboardImageName ||
+      (wordCount >= 18 && /[.!?]["')\]]?\s+[A-Z]|[\n\r]/.test(rawText))
+    );
+
+    if (hasProductImage && wantsProductAd && !hasOwnScriptOrVoice) {
+      const conceptCardId = `prod-concepts-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const parsedDuration = parseInt(duration, 10) || 15;
+      const targetDuration = parsedDuration === 10 || parsedDuration === 15 ? parsedDuration : 15;
+      const photoFileForStage = productPhotoFile;
+      const refImageUrls = uploadedRefImages.map((r) => r.url).filter(Boolean).slice(0, 4);
+
+      pendingLaunchesRef.current.set(conceptCardId, {
+        rawText,
+        productPhotoFile: photoFileForStage,
+      });
+
+      upsertAssistantCard({
+        id: conceptCardId,
+        type: 'product_ad_concepts',
+        loading: true,
+        durationSec: targetDuration,
+        aspectRatio: videoAspectRatio || '9:16',
+        launched: false,
+      });
+
+      // Clear composer text cleanly (keep uploadedRefImages in workspace assets so runProduction uses all angles)
+      setComposerText('');
+      if (productPhotoFile) clearProductPhoto();
+
+      const readFileAsDataUrl = (file) =>
+        new Promise((resolve) => {
+          if (!file) {
+            resolve('');
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(file);
+        });
+
+      void (async () => {
+        try {
+          const imageDataUrl = photoFileForStage ? await readFileAsDataUrl(photoFileForStage) : '';
+          const allImages = [
+            ...(imageDataUrl ? [imageDataUrl] : []),
+            ...refImageUrls,
+          ].slice(0, 4);
+          const resp = await fetch(getApiUrl('/api/ugc/pipeline-c/product-ad-concepts'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              images: allImages,
+              imageDataUrl: imageDataUrl || undefined,
+              imageUrl: !imageDataUrl ? refImageUrls[0] : undefined,
+              durationSec: targetDuration,
+              aspectRatio: videoAspectRatio || '9:16',
+              userNotes: rawText,
+            }),
+          });
+          const data = resp.ok ? await resp.json() : null;
+          if (data?.ok && Array.isArray(data.options) && data.options.length > 0) {
+            updateCardById(conceptCardId, {
+              loading: false,
+              productSummary: data.productSummary || productPhotoName || 'Your product',
+              productCategory: data.productCategory || '',
+              options: data.options,
+            });
+          } else {
+            updateCardById(conceptCardId, {
+              loading: false,
+              productSummary: productPhotoName || 'Your product',
+              options: [
+                {
+                  id: '1',
+                  title: 'Minimalist Studio Luxury',
+                  styleTag: 'Minimalist Studio',
+                  archetype: 'Impossible Physics',
+                  hook: 'Eclipse rim-light sweep reveals the product silhouette in 0.5s.',
+                  summary: `${targetDuration}s ${videoAspectRatio || '9:16'} studio shoot on dark slate with macro detail & clean packshot.`,
+                  directionPrompt: `Create a ${targetDuration}s ${videoAspectRatio || '9:16'} Minimalist Studio Luxury Instagram Reel ad for this product. ${rawText}`,
+                },
+                {
+                  id: '2',
+                  title: 'Viral Crazy Elemental Ad',
+                  styleTag: 'Crazy Ad · Viral',
+                  archetype: 'Elemental Collision',
+                  hook: '1000 fps slow-motion drop triggers a radial splash/particle burst.',
+                  summary: `${targetDuration}s ${videoAspectRatio || '9:16'} high-energy Reel with 180° orbital spin, macro proof & bold payoff.`,
+                  directionPrompt: `Create a ${targetDuration}s ${videoAspectRatio || '9:16'} Viral Crazy Ad Instagram Reel with 1000fps elemental physics and 180° orbital spin. ${rawText}`,
+                },
+                {
+                  id: '3',
+                  title: 'Aesthetic Lifestyle & ASMR',
+                  styleTag: 'Lifestyle & ASMR',
+                  archetype: 'Making-Of / ASMR Craft',
+                  hook: 'Golden-hour window light + crisp tactile foley on first touch.',
+                  summary: `${targetDuration}s ${videoAspectRatio || '9:16'} warm editorial Reel showing real-world use & sensory sound cues.`,
+                  directionPrompt: `Create a ${targetDuration}s ${videoAspectRatio || '9:16'} Aesthetic Lifestyle & ASMR Instagram Reel in warm sunlight. ${rawText}`,
+                },
+              ],
+            });
+          }
+        } catch {
+          updateCardById(conceptCardId, { loading: false });
+        }
+      })();
+      return;
+    }
+
     const cardId = `understood-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const stagedPayload = {
       rawText,
@@ -714,6 +903,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     }
 
     // Verify classification asynchronously with backend matrix
+    const classifyRefs = [
+      ...(productPhotoFile || productPhotoName ? [{ kind: 'product', name: productPhotoName || productPhotoFile?.name || 'product' }] : []),
+      ...(storyboardImageFile || storyboardImageName ? [{ kind: 'storyboard', name: storyboardImageName || 'storyboard' }] : []),
+      ...uploadedRefImages.map((ref) => ({ kind: ref.referenceType || 'image', name: ref.title || 'ref' })),
+    ];
     void fetch(getApiUrl('/api/ugc/pipeline-c/classify'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -722,6 +916,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         templateId: selectedTemplate,
         audio: hasUploadedVoice ? { role: summary.audioRole, durationSec: z3dVoiceoverDuration } : { role: 'none' },
         voiceMode,
+        references: classifyRefs,
       }),
     })
       .then((r) => (r.ok ? r.json() : null))
@@ -787,11 +982,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         } else if (/\.(txt|md|fountain|json)$/i.test(name)) {
           void handleManualScriptFile({ target: { files: [file], value: '' } });
         } else if (type.startsWith('image/')) {
-          if (selectedTemplate === 'productAd' && !productPhotoName) {
-            handleProductPhotoFile(file);
-          } else {
-            void addReference({ target: { files: [file], value: '' } });
-          }
+          void addReference(
+            { target: { files: [file], value: '' } },
+            selectedTemplate === 'productAd' ? { referenceType: 'product' } : {}
+          );
         } else if (type.startsWith('video/')) {
           handleZ3DVoiceoverFile({ target: { files: [file], value: '' } });
         }
@@ -1234,7 +1428,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           onOpenSettings={() => setSettingsSheetOpen(true)}
           onFixUnderstoodChip={handleFixUnderstoodChip}
           onConfirmUnderstoodGo={executeUnderstoodLaunch}
-          onCancelUnderstoodCard={(card) => updateCardById(card.id, { launched: true })}
+          onCancelUnderstoodCard={(cardOrId) => {
+            const id = typeof cardOrId === 'string' ? cardOrId : cardOrId?.id;
+            if (id) updateCardById(id, { launched: true });
+          }}
+          onSelectProductAdConcept={handleSelectProductAdConcept}
           onStop={stopProduction}
           onApproveLook={() => {
             openPanelAtStage('shots', { mobileSnap: 'peek' });
@@ -1294,6 +1492,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             updateWorkspace({ voiceReferenceUrl: null, voiceReferenceFileName: null });
           }}
           productPhotoName={productPhotoName || ''}
+          productPhotoUrl={productPhotoUrl || ''}
           onClearProductPhoto={clearProductPhoto}
           attachedScriptText={manualScriptText}
           attachedScriptFileName={manualScriptFileName}
@@ -1308,8 +1507,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           onClearStoryboardImage={clearStoryboardImage}
           uploadedReferences={uploadedRefImages}
           onRemoveUploadedRef={removeUploadedAsset}
-          onPickReferenceImage={addReference}
-          onPickProductPhoto={handleProductPhotoFile}
+          onPickReferenceImage={(e) =>
+            addReference(e, selectedTemplate === 'productAd' ? { referenceType: 'product' } : {})
+          }
+          onPickProductPhoto={(e) => addReference(e, { referenceType: 'product' })}
           onPickVoiceoverAudio={handleZ3DVoiceoverFile}
           onPickVideoForVoice={handleZ3DVoiceoverFile}
           onOpenStoryboardModal={() => {

@@ -1209,10 +1209,17 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     setStoryboardImageUrl(previewUrl);
   }, []);
 
-  const removeUploadedAsset = useCallback((assetId) => {
-    if (!assetId) return;
+  const removeUploadedAsset = useCallback((assetOrId) => {
+    if (!assetOrId) return;
+    const targetId = typeof assetOrId === 'string' ? assetOrId : (assetOrId?.id || '');
+    const targetUrl = typeof assetOrId === 'object' ? (assetOrId?.url || '') : '';
+    if (!targetId && !targetUrl) return;
     const current = readWorkspace();
-    const nextAssets = (current.assets || []).filter((a) => a.id !== assetId);
+    const nextAssets = (current.assets || []).filter((a) => {
+      if (targetId && a.id === targetId) return false;
+      if (targetUrl && !targetId && a.url === targetUrl) return false;
+      return true;
+    });
     updateWorkspace({ assets: nextAssets });
   }, [updateWorkspace]);
 

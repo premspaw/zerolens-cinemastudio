@@ -254,6 +254,14 @@ export default function StudioInputConsole({
   const activeTimingObj =
     TIMING_OPTIONS.find((t) => t.id === timing) || TIMING_OPTIONS[0];
 
+  const mobileSettingsLabel = isAutoEdit
+    ? `${activeAutoEditTpl?.shortLabel || activeAutoEditTpl?.label || "Auto"} · ${
+        cuttingPace.charAt(0).toUpperCase() + cuttingPace.slice(1)
+      }`
+    : audioVoiceoverName
+      ? "Audio"
+      : activeTimingObj?.label || timing;
+
   const settingsSummaryLabel = isAutoEdit
     ? `${activeAutoEditTpl?.shortLabel || activeAutoEditTpl?.label || "Auto"} · ${
         cuttingPace.charAt(0).toUpperCase() + cuttingPace.slice(1)
@@ -318,42 +326,15 @@ export default function StudioInputConsole({
         ref={consoleContainerRef}
         className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} w-full max-w-[780px] space-y-2`}
       >
-        {/* Top Row: Compact Settings Pill + Mode Toggle + Templates */}
-        <div className="flex items-center justify-between gap-2 px-0.5">
+        {/* Top Row: Single compact row — Simple Mode Tab + Templates + Settings */}
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 px-0.5 min-w-0">
+          {/* Simple compact tab switch (anchored left so switching modes never shifts its position) */}
           <div className="flex min-w-0 items-center gap-1.5">
-            <button
-              ref={settingsBtnRef}
-              type="button"
-              onClick={() => {
-                setActivePopover(null);
-                setAttachOpen(false);
-                setSettingsOpen((prev) => !prev);
-              }}
-              aria-expanded={settingsOpen}
-              className={`inline-flex h-8 max-w-[60vw] sm:max-w-none items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-medium transition cursor-pointer ${
-                settingsOpen
-                  ? "border-[#D5FF40]/60 bg-[#D5FF40]/[0.12] text-white"
-                  : "border-white/[0.1] bg-[#131620] text-white/80 hover:border-[#D5FF40]/45 hover:text-white"
-              }`}
-            >
-              <Settings2 size={13} className="shrink-0 text-[#D5FF40]" />
-              <span className="truncate">{settingsSummaryLabel}</span>
-              <ChevronUp
-                size={12}
-                className={`shrink-0 text-white/50 transition-transform ${
-                  settingsOpen ? "rotate-180 text-[#D5FF40]" : ""
-                }`}
-              />
-            </button>
-            {leadingPills}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
             {!hideModeSwitch && (
               <div
                 role="tablist"
                 aria-label="Edits studio mode"
-                className="inline-flex h-8 items-center rounded-xl border border-white/[0.09] bg-[#11131B] p-0.5"
+                className="inline-flex h-8 shrink-0 items-center rounded-xl border border-white/[0.09] bg-[#11131B] p-0.5"
               >
                 <button
                   type="button"
@@ -363,7 +344,7 @@ export default function StudioInputConsole({
                     setStudioMode("create");
                     setActivePopover(null);
                   }}
-                  className={`h-full rounded-lg px-2.5 text-[11.5px] font-bold transition cursor-pointer whitespace-nowrap ${
+                  className={`h-full rounded-lg px-2 sm:px-2.5 text-[11px] sm:text-[11.5px] font-bold transition cursor-pointer whitespace-nowrap ${
                     !isAutoEdit
                       ? "bg-[#D5FF40] text-[#08090C]"
                       : "text-slate-400 hover:text-white"
@@ -379,7 +360,7 @@ export default function StudioInputConsole({
                     setStudioMode("autoEdit");
                     setActivePopover(null);
                   }}
-                  className={`h-full rounded-lg px-2.5 text-[11.5px] font-bold transition cursor-pointer whitespace-nowrap ${
+                  className={`h-full rounded-lg px-2 sm:px-2.5 text-[11px] sm:text-[11.5px] font-bold transition cursor-pointer whitespace-nowrap ${
                     isAutoEdit
                       ? "bg-[#D5FF40] text-[#08090C]"
                       : "text-slate-400 hover:text-white"
@@ -389,26 +370,56 @@ export default function StudioInputConsole({
                 </button>
               </div>
             )}
+            {leadingPills}
+          </div>
 
+          {/* Right controls: Templates (Z Animator only) + Compact Settings Pill (never stretches) */}
+          <div className="ml-auto flex min-w-0 items-center gap-1.5">
             {!isAutoEdit && onOpenTemplateHouse && (
               <button
                 type="button"
                 onClick={onOpenTemplateHouse}
                 title="Browse Template House (choose visual template)"
-                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[#D5FF40]/35 bg-[#131620] px-2.5 text-[11.5px] font-semibold text-white/90 hover:border-[#D5FF40]/70 hover:text-white transition cursor-pointer shrink-0"
+                className="inline-flex h-8 max-w-[108px] sm:max-w-none items-center gap-1 sm:gap-1.5 rounded-xl border border-[#D5FF40]/35 bg-[#131620] px-2 sm:px-2.5 text-[11px] sm:text-[11.5px] font-semibold text-white/90 hover:border-[#D5FF40]/70 hover:text-white transition cursor-pointer shrink-0"
               >
                 <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+                  className="h-2 w-2 sm:h-2.5 sm:w-2.5 shrink-0 rounded-full border border-white/25"
                   style={{ background: activeFormatObj?.swatch || "#D5FF40" }}
                 />
-                <LayoutGrid size={12} className="text-[#D5FF40] shrink-0" />
-                <span>
+                <LayoutGrid size={12} className="hidden sm:block text-[#D5FF40] shrink-0" />
+                <span className="truncate">
                   {format && format !== "auto"
                     ? activeFormatObj?.shortLabel || activeFormatObj?.label || "Templates"
                     : "Templates"}
                 </span>
               </button>
             )}
+
+            <button
+              ref={settingsBtnRef}
+              type="button"
+              onClick={() => {
+                setActivePopover(null);
+                setAttachOpen(false);
+                setSettingsOpen((prev) => !prev);
+              }}
+              aria-expanded={settingsOpen}
+              className={`inline-flex h-8 shrink-0 max-w-[140px] sm:max-w-none items-center gap-1 sm:gap-1.5 rounded-xl border px-2 sm:px-2.5 text-[11px] sm:text-[12px] font-medium transition cursor-pointer ${
+                settingsOpen
+                  ? "border-[#D5FF40]/60 bg-[#D5FF40]/[0.12] text-white"
+                  : "border-white/[0.1] bg-[#131620] text-white/80 hover:border-[#D5FF40]/45 hover:text-white"
+              }`}
+            >
+              <Settings2 size={13} className="shrink-0 text-[#D5FF40]" />
+              <span className="truncate sm:hidden">{mobileSettingsLabel}</span>
+              <span className="hidden truncate sm:inline">{settingsSummaryLabel}</span>
+              <ChevronUp
+                size={12}
+                className={`shrink-0 text-white/50 transition-transform ${
+                  settingsOpen ? "rotate-180 text-[#D5FF40]" : ""
+                }`}
+              />
+            </button>
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronDown,
   FileImage,
   Film,
@@ -53,16 +54,16 @@ const PROMPT_KEY = 'zerolens.real-estate.custom-prompt.v1';
 const ROOM_PHOTOS_KEY = 'zerolens.real-estate.room-photos.v1';
 const MAX_REFERENCES = 9;
 const FILM_TEMPLATES = [
-  { value: PROPERTY_WALKTHROUGH, label: 'Floor Plan to Home', badge: 'Part 1', desc: 'Chalk plan, walls rise, 3D top view & guided interior tour' },
-  { value: DIRECT_INTERIOR_TOUR, label: 'Direct Interior Tour', badge: 'Part 2', desc: 'Skips chalk reveal — tours rooms directly from 2D plan & 3D top view' },
+  { value: PROPERTY_WALKTHROUGH, label: 'Floor Plan to Home', badge: 'Part 1', desc: 'White land-plot markings on real land, walls rise into 3D home & interior tour' },
+  { value: DIRECT_INTERIOR_TOUR, label: 'Direct Interior Tour', badge: 'Part 2', desc: 'Skips land reveal, tours rooms directly from 2D/3D plan & room photos' },
   { value: CUSTOM_DIRECTOR, label: 'Custom Film (AI Prompt)', badge: 'No Template', desc: 'AI analyzes your photos & prompt to direct custom cinematic shots' },
 ];
 const DEFAULT_PROPERTY_BRAIN = 'gemini-4-neon';
 const FALLBACK_PROPERTY_BRAIN = 'gemini-4-hydrogen';
 const PANEL_OPTIONS = [
-  { value: 'property', label: 'Property', shortLabel: 'Property', desc: 'References, template, style & engines', icon: <Icon3DRealEstate className="size-4" active /> },
-  { value: 'rooms', label: 'Rooms', shortLabel: 'Rooms', desc: 'Analyze 2D plan & generate room photos', icon: <FileImage className="size-4 text-[#D5FF40]" /> },
-  { value: 'shots', label: 'Shots', shortLabel: 'Shots', desc: 'Per-room frames, camera moves & motion clip', icon: <Icon3DCinema className="size-4" active /> },
+  { value: 'property', label: 'Property', eyebrow: 'Real Estate Studio', shortLabel: 'Property', desc: 'Turn photos & plans into property films', renderIcon: (cls = 'size-8') => <Icon3DRealEstate className={cn(cls, 'shrink-0')} active /> },
+  { value: 'rooms', label: 'Rooms', eyebrow: '2D & 3D Floor Plan', shortLabel: 'Rooms', desc: 'Analyze floor plan & generate room photos', renderIcon: (cls = 'size-8') => <span className={cn(cls, 'grid shrink-0 place-items-center rounded-xl border border-[#D5FF40]/35 bg-[#1B2210] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]')}><FileImage className="size-4 text-[#D5FF40]" /></span> },
+  { value: 'shots', label: 'Shots', eyebrow: 'Camera & Keyframes', shortLabel: 'Shots', desc: 'Per-room frames, camera moves & motion clip', renderIcon: (cls = 'size-8') => <Icon3DCinema className={cn(cls, 'shrink-0')} active /> },
 ];
 const INTERIOR_STYLES = ['Minimalist Indian', 'Modern Luxury', 'Minimalist', 'Contemporary', 'Scandinavian', 'Modern Indian', 'Classic Luxury', 'Preserve Existing Design'];
 const SUPPORTED_BRAINS = [
@@ -237,7 +238,27 @@ export default function RealEstateStudioPage() {
   const [isGeneratingShot, setIsGeneratingShot] = useState(false);
   const [roomGenStatus, setRoomGenStatus] = useState('');
   const [sidebarSection, setSidebarSection] = useState('property');
+  const [panelMenuOpen, setPanelMenuOpen] = useState(false);
+  const panelMenuRef = useRef(null);
   const [refBundleOpen, setRefBundleOpen] = useState(false);
+
+  useEffect(() => {
+    if (!panelMenuOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (panelMenuRef.current && !panelMenuRef.current.contains(e.target)) {
+        setPanelMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setPanelMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [panelMenuOpen]);
   const [mobilePane, setMobilePane] = useState(() => workflow?.status === 'review' ? 'preview' : 'settings');
 
   const isBusy = workflow?.status === 'processing';
@@ -673,7 +694,7 @@ export default function RealEstateStudioPage() {
       const image = dataUrlParts(dataUrl);
       parts.push({ inlineData: { data: image.data, mimeType: image.mimeType } });
     }
-    parts.push({ text: 'Analyze every supplied real estate image against the JSON schema. Use the floor plan for layout, room names, connectivity, and openings. Use photographs for actual finishes, fixtures, and views. Classify each image by zero-based index as floor plan, property photograph, render, or other. For a photo or render, set space to the visible room name (use the plan’s name when supported) or Entrance, Exterior, or an empty string if unclear. List rooms in plausible walking order from the entrance. Record only evidence visible in the supplied references. Keep dimensions as written, and report unknowns in missingInformation.' });
+    parts.push({ text: 'Analyze every supplied real estate image against the JSON schema. IMPORTANT: Classify BOTH 2D architectural floor-plan drawings AND 3D floor plans / 3D cutaway top-view layouts / overhead dollhouse plans strictly as "floor plan" (never classify an overhead or cutaway 3D floor plan as an interior "render" or "property photograph"). Reserve "property photograph" and "render" strictly for eye-level or exterior room/building views. Use the floor plan (2D or 3D) for layout, room names, connectivity, and openings. Use eye-level photographs/renders for actual finishes, fixtures, and views. For an eye-level photo or render, set space to the visible room name (use the plan’s name when supported) or Entrance, Exterior, or an empty string if unclear. List rooms in plausible walking order from the entrance. Record only evidence visible in the supplied references. Keep dimensions as written, and report unknowns in missingInformation.' });
     const schema = {
       type: 'OBJECT',
       properties: {
@@ -1131,7 +1152,7 @@ export default function RealEstateStudioPage() {
 
       signal.throwIfAborted();
       if (current.segments[0]?.kind) {
-        const { floorPlan, visuals } = getPropertySources(current.analysis, current.references);
+        const { floorPlan, visuals } = getPropertySources(current.analysis, current.references, current.template);
         if (floorPlan && !current.masterReference) {
           commit({ ...current, phase: 'reference', statusLabel: 'Building the furnished view' });
           const masterReference = await renderImage('master', {
@@ -1545,64 +1566,113 @@ export default function RealEstateStudioPage() {
                   </button>
                 )}
               >
-                <div className="flex items-end justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      {sidebarSection === 'shots'
-                        ? <Icon3DCinema className="size-8 shrink-0" active />
-                        : <Icon3DRealEstate className="size-8 shrink-0" active />}
-                      <div className="min-w-0">
-                        <h2
-                          style={{ fontFamily: "'Outfit', Inter, system-ui, sans-serif" }}
-                          className="truncate text-[20px] font-extrabold leading-none tracking-[-0.02em] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]"
-                        >
-                          {sidebarSection === 'shots' ? 'Shots' : sidebarSection === 'rooms' ? 'Rooms' : 'Real Estate'}
-                        </h2>
-                        <p className="mt-1 truncate text-[11px] font-medium text-white/80 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
-                          {sidebarSection === 'shots'
-                            ? 'Room frames & camera moves'
-                            : sidebarSection === 'rooms'
-                              ? 'Generate room visuals from 2D plan'
-                              : 'Turn photos & plans into property films'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </PropertyBanner>
-            </div>
-            {/* 3D CSS Beveled 3-Tab Switcher: Property · Rooms · Shots */}
-            <div className="px-2 pt-2">
-              <div
-                role="tablist"
-                aria-label="Real Estate Studio tabs"
-                className="grid grid-cols-3 gap-1 rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#13161f] to-[#0a0c12] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_8px_20px_rgba(0,0,0,0.5)]"
-              >
-                {PANEL_OPTIONS.map((tab) => {
-                  const active = sidebarSection === tab.value;
+                {(() => {
+                  const activePanel = PANEL_OPTIONS.find((p) => p.value === sidebarSection) || PANEL_OPTIONS[0];
                   return (
-                    <button
-                      key={tab.value}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => {
-                        setSidebarSection(tab.value);
-                        settingsScrollRef.current?.scrollTo({ top: 0 });
-                      }}
-                      className={cn(
-                        'relative flex h-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold tracking-tight transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
-                        active
-                          ? 'border-[#D5FF40]/45 bg-gradient-to-b from-[#232837] via-[#181c28] to-[#11141e] text-[#e6ff70] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_16px_rgba(0,0,0,0.55),0_0_14px_rgba(213,255,64,0.12)]'
-                          : 'border-transparent bg-transparent text-white/60 hover:bg-white/[0.04] hover:text-white/90',
+                    <div ref={panelMenuRef} className="absolute inset-0 z-30">
+                      <button
+                        type="button"
+                        aria-haspopup="listbox"
+                        aria-expanded={panelMenuOpen}
+                        onClick={() => setPanelMenuOpen((prev) => !prev)}
+                        className={cn(
+                          'w-full h-full flex flex-col justify-between p-2.5 rounded-xl text-left transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]',
+                          panelMenuOpen
+                            ? 'ring-1 ring-[#c8f135]/70 bg-black/25'
+                            : 'hover:bg-black/15',
+                        )}
+                      >
+                        <div className="mt-auto flex items-end justify-between gap-2.5 min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {activePanel.renderIcon('size-11')}
+                            <div className="min-w-0">
+                              <h2
+                                style={{ fontFamily: "'Outfit', Inter, system-ui, sans-serif" }}
+                                className="text-[22px] font-extrabold tracking-[-0.02em] leading-none text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] truncate"
+                              >
+                                {activePanel.label}
+                              </h2>
+                              <p className="text-[11px] font-medium text-white/80 leading-snug mt-1 truncate drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                                {activePanel.desc}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={cn(
+                              'size-8 rounded-full border flex items-center justify-center shrink-0 backdrop-blur-md transition-all',
+                              panelMenuOpen
+                                ? 'bg-[#c8f135] border-[#c8f135] text-black'
+                                : 'bg-black/55 border-white/20 text-white/90',
+                            )}
+                          >
+                            <ChevronDown
+                              className={cn(
+                                'size-4 transition-transform duration-200',
+                                panelMenuOpen && 'rotate-180',
+                              )}
+                            />
+                          </span>
+                        </div>
+                      </button>
+
+                      {panelMenuOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="Real Estate Studio Modes"
+                          style={{ backgroundColor: '#0D0F14' }}
+                          className="absolute left-0 right-0 top-full mt-2 z-[300] rounded-2xl bg-[#0D0F14] border border-white/[0.15] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.95)] space-y-1"
+                        >
+                          {PANEL_OPTIONS.map((tab) => {
+                            const active = sidebarSection === tab.value;
+                            return (
+                              <button
+                                key={tab.value}
+                                type="button"
+                                role="option"
+                                aria-selected={active}
+                                onClick={() => {
+                                  setSidebarSection(tab.value);
+                                  setPanelMenuOpen(false);
+                                  settingsScrollRef.current?.scrollTo({ top: 0 });
+                                }}
+                                className={cn(
+                                  'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer border',
+                                  active
+                                    ? 'bg-gradient-to-r from-[#232B14] to-[#161B0D] border-[#c8f135]/45'
+                                    : 'bg-transparent border-transparent hover:bg-white/[0.06] hover:border-white/[0.08]',
+                                )}
+                              >
+                                {tab.renderIcon('size-8')}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      style={{ fontFamily: "'Outfit', Inter, system-ui, sans-serif" }}
+                                      className={cn(
+                                        'text-[13px] font-bold tracking-tight',
+                                        active ? 'text-[#e6ff70]' : 'text-neutral-100',
+                                      )}
+                                    >
+                                      {tab.label}
+                                    </span>
+                                    <span className="text-[9.5px] font-medium text-neutral-500 truncate">
+                                      {tab.eyebrow}
+                                    </span>
+                                  </div>
+                                  <p className="text-[10.5px] text-neutral-400 leading-snug mt-0.5 truncate">
+                                    {tab.desc}
+                                  </p>
+                                </div>
+                                {active && <Check className="size-3.5 text-[#d9ff52] shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
-                    >
-                      <span className="shrink-0">{tab.icon}</span>
-                      <span className="truncate">{tab.shortLabel}</span>
-                    </button>
+                    </div>
                   );
-                })}
-              </div>
+                })()}
+              </PropertyBanner>
             </div>
           </div>
           <section ref={settingsScrollRef} id="estate-settings-pane" aria-label="Film Settings" className={cn(

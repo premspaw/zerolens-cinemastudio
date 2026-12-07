@@ -22,7 +22,7 @@ import { redisSetJson, redisGetJson } from '../lib/redisConfig.js';
 import { fetchAllowedProxyResource } from '../utils/safeProxy.js';
 import { isValidUuid } from '../utils/validateUuid.js';
 import { validateExportInput } from '../utils/exportTemp.js';
-import { planPipelineCStory } from '../pipeline-c/argonPlanner.js';
+import { planPipelineCStory, PRODUCT_AD_SKILL_PROMPT } from '../pipeline-c/argonPlanner.js';
 import {
     classifyPipelineCInput,
     estimateLanguageSpeakingDuration,
@@ -1932,14 +1932,171 @@ Return ONLY valid JSON.`
         const estimatedScriptDurationSec = rawInput
             ? Math.min(60, Math.max(5, Math.ceil(estimateLanguageSpeakingDuration(rawInput, body.language || 'en'))))
             : 0;
-        const ambiguous = !rawInput && (!body.audio || body.audio.role === 'none') && !(Array.isArray(body.references) && body.references.length > 0);
+        const refs = Array.isArray(body.references) ? body.references : [];
+        const hasRefs = refs.length > 0;
+        const ambiguous = !rawInput && (!body.audio || body.audio.role === 'none') && !hasRefs;
+        const isProductAdWithRef = normalizePipelineCTemplateId(body.templateId) === 'productAd' && hasRefs;
         return res.json({
             ok: true,
             classified,
             inferredInputType,
             estimatedScriptDurationSec,
-            confidence: ambiguous ? 'low' : (classified.valid ? 'high' : 'low'),
+            confidence: ambiguous ? 'low' : ((classified.valid || isProductAdWithRef) ? 'high' : 'low'),
         });
+    });
+
+    router.post('/pipeline-c/product-ad-concepts', localUgcAiAuth, async (req, res) => {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const durationSec = Math.max(5, Math.min(60, Number(body.durationSec) || 15));
+        const aspectRatio = String(body.aspectRatio || '9:16').trim() || '9:16';
+        const userNotes = String(body.userNotes || '').trim();
+        const buildFallbackConcepts = (summaryText = 'Uploaded product') => ({
+            productSummary: summaryText,
+            productCategory: 'Commercial Product',
+            options: [
+                {
+                    id: '1',
+                    title: 'Minimalist Studio Luxury',
+                    styleTag: 'Minimalist Studio',
+                    archetype: 'Impossible Physics',
+                    hook: 'Eclipse rim-light sweep reveals the silhouette from pitch-black shadow in 0.5s.',
+                    summary: `${durationSec}s ${aspectRatio} Apple/Dyson-grade studio shoot: dark obsidian slate, moving strip-box reflections, probe-lens macro texture sweep, and clean hero packshot.`,
+                    directionPrompt: `Create a ${durationSec}s ${aspectRatio} Minimalist Studio Luxury Instagram Reel commercial for ${summaryText}. Big Idea: Eclipse rim-light reveal on wet obsidian slate with moving strip-box reflections, 24mm probe-lens macro surface sweep, and crisp hero packshot with clean negative space for callouts.${userNotes ? ` Extra user direction: ${userNotes}` : ''}`,
+                },
+                {
+                    id: '2',
+                    title: 'Viral Crazy Elemental Ad',
+                    styleTag: 'Crazy Ad · Viral',
+                    archetype: 'Elemental Collision',
+                    hook: '1000 fps slow-motion pedestal drop triggers a radial burst of droplets/particles.',
+                    summary: `${durationSec}s ${aspectRatio} high-energy Nike/Gentle Monster-style Reel: dramatic impact reveal, continuous 180° orbital spin, macro material proof, and bold packshot payoff.`,
+                    directionPrompt: `Create a ${durationSec}s ${aspectRatio} high-energy "Crazy Ad" Instagram Reel commercial for ${summaryText}. Big Idea: Elemental Collision — 1000 fps Phantom-style pedestal drop with radial micro-droplet shockwave, smooth 180° orbital turntable spin, ultra-macro hero detail, and punchy commercial packshot.${userNotes ? ` Extra user direction: ${userNotes}` : ''}`,
+                },
+                {
+                    id: '3',
+                    title: 'Aesthetic Lifestyle & ASMR',
+                    styleTag: 'Lifestyle & ASMR',
+                    archetype: 'Making-Of / ASMR Craft',
+                    hook: 'Golden-hour window light + crisp tactile foley on the first touch.',
+                    summary: `${durationSec}s ${aspectRatio} warm editorial Reel: natural hand interaction, sunlit travertine/architectural surface, sensory ASMR sound cues, and effortless packshot.`,
+                    directionPrompt: `Create a ${durationSec}s ${aspectRatio} Aesthetic Lifestyle & Tactile ASMR Instagram Reel commercial for ${summaryText}. Big Idea: Sensory craft in warm hard-sun window light — natural single-hand interaction, macro texture/detail glide, rich tactile foley cues, and sunlit hero packshot.${userNotes ? ` Extra user direction: ${userNotes}` : ''}`,
+                },
+            ],
+        });
+
+        const rawImages = [
+            ...(Array.isArray(body.images) ? body.images : []),
+            ...(body.imageDataUrl ? [body.imageDataUrl] : []),
+            ...(body.imageUrl ? [body.imageUrl] : []),
+        ]
+            .map((v) => String(v || '').trim())
+            .filter(Boolean)
+            .filter((v, idx, arr) => arr.indexOf(v) === idx)
+            .slice(0, 4);
+
+        const imageParts = [];
+        for (const rawImage of rawImages) {
+            const dataMatch = rawImage.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+            if (dataMatch) {
+                imageParts.push({ inlineData: { mimeType: dataMatch[1], data: dataMatch[2] } });
+            } else if (/^https?:\/\//i.test(rawImage)) {
+                try {
+                    const fetched = await fetchAllowedProxyResource(rawImage, { timeoutMs: 8000, maxBytes: 6 * 1024 * 1024 });
+                    if (fetched?.buffer?.length) {
+                        imageParts.push({
+                            inlineData: {
+                                mimeType: fetched.contentType || 'image/jpeg',
+                                data: fetched.buffer.toString('base64'),
+                            },
+                        });
+                    }
+                } catch {
+                    // skip unreachable image cleanly
+                }
+            }
+        }
+
+        if (imageParts.length === 0) {
+            return res.json({ ok: true, ...buildFallbackConcepts(userNotes || 'Your product') });
+        }
+
+        try {
+            const promptText = [
+                'You are the Executive Commercial Director for ZeroLens Pipeline C (Instagram Reels productAd).',
+                `Analyze ALL ${imageParts.length} attached product photo(s) carefully (front, back, side, or detail angles): identify the exact product type, silhouette, colorway, surface materials, hero craft details, and visible branding.`,
+                `Then design EXACTLY 3 distinct, scroll-stopping, ultra-creative ${durationSec}-second (${aspectRatio} vertical Instagram Reel) product ad shoot concepts tailored specifically to THIS product.`,
+                userNotes ? `User notes: "${userNotes}".` : 'No script or voiceover was provided — invent the complete visual & sensory concept yourself.',
+                'Concept 1 must be Minimalist Studio Luxury (clean sculptural pedestal, precision rim lighting, macro craft).',
+                'Concept 2 must be a Viral "Crazy Ad" (Impossible Physics, Elemental Collision, Reverse Assembly, or Scale Shift — 1000fps Phantom look, scroll-stopping spectacle).',
+                'Concept 3 must be Aesthetic Lifestyle & Tactile ASMR (real-world sensory use, motivated sunlight/environment, rich foley).',
+                'Keep titles 3-5 words, hooks punchy (first 0.5-2s), summaries concrete and 2 lines max, and directionPrompt rich with exact product details, lighting rig, camera movement, and sound cues so our video planner can execute it immediately. Never fabricate prices, discounts, or medical claims.',
+            ].join('\n');
+
+            const responseSchema = {
+                type: 'OBJECT',
+                required: ['productSummary', 'productCategory', 'options'],
+                properties: {
+                    productSummary: { type: 'STRING' },
+                    productCategory: { type: 'STRING' },
+                    options: {
+                        type: 'ARRAY',
+                        items: {
+                            type: 'OBJECT',
+                            required: ['id', 'title', 'styleTag', 'archetype', 'hook', 'summary', 'directionPrompt'],
+                            properties: {
+                                id: { type: 'STRING' },
+                                title: { type: 'STRING' },
+                                styleTag: { type: 'STRING' },
+                                archetype: { type: 'STRING' },
+                                hook: { type: 'STRING' },
+                                summary: { type: 'STRING' },
+                                directionPrompt: { type: 'STRING' },
+                            },
+                        },
+                    },
+                },
+            };
+
+            const aiResult = await runGeminiVertexFirst({
+                req,
+                userId: req.user?.id,
+                label: 'PRODUCT-AD-CONCEPTS',
+                payload: {
+                    contents: [{ role: 'user', parts: [...imageParts, { text: promptText }] }],
+                    config: {
+                        ...(PRODUCT_AD_SKILL_PROMPT
+                            ? { systemInstruction: PRODUCT_AD_SKILL_PROMPT }
+                            : {}),
+                        responseMimeType: 'application/json',
+                        responseSchema,
+                    },
+                },
+            });
+
+            const rawText = aiResult?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+            const parsed = JSON.parse(rawText);
+            const options = Array.isArray(parsed?.options) ? parsed.options.slice(0, 3) : [];
+            if (options.length < 3) {
+                return res.json({ ok: true, ...buildFallbackConcepts(parsed?.productSummary || userNotes || 'Uploaded product') });
+            }
+            return res.json({
+                ok: true,
+                productSummary: String(parsed.productSummary || 'Uploaded product').trim(),
+                productCategory: String(parsed.productCategory || 'Commercial Product').trim(),
+                options: options.map((opt, idx) => ({
+                    id: String(opt?.id || idx + 1),
+                    title: String(opt?.title || `Concept ${idx + 1}`).trim(),
+                    styleTag: String(opt?.styleTag || ['Minimalist Studio', 'Crazy Ad · Viral', 'Lifestyle & ASMR'][idx]).trim(),
+                    archetype: String(opt?.archetype || '').trim(),
+                    hook: String(opt?.hook || '').trim(),
+                    summary: String(opt?.summary || '').trim(),
+                    directionPrompt: String(opt?.directionPrompt || opt?.summary || '').trim(),
+                })),
+            });
+        } catch (err) {
+            console.warn('[PRODUCT-AD-CONCEPTS] Vision analysis fallback:', err?.message || err);
+            return res.json({ ok: true, ...buildFallbackConcepts(userNotes || 'Uploaded product') });
+        }
     });
 
     router.post('/pipeline-c/plan-story/start', localUgcAiAuth, async (req, res) => {

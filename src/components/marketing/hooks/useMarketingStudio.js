@@ -362,7 +362,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         const draft = consumeMarketingGuestDraft();
         if (!draft) return;
         if (draft.workspaceMode) setWorkspaceMode(draft.workspaceMode);
-        if (draft.generateMode) setGenerateMode(draft.generateMode);
+        if (draft.generateMode === 'image') setGenerateMode('image');
         if (draft.activeCategory) setActiveCategory(draft.activeCategory);
         if (draft.selectedTemplate) setSelectedTemplate(draft.selectedTemplate);
         if (typeof draft.promptText === 'string') setPromptText(draft.promptText);

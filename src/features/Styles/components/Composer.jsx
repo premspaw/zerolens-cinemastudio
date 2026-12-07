@@ -40,6 +40,7 @@ export default function Composer({
   onToggleVoiceoverPlay,
   onClearVoiceover,
   productPhotoName = '',
+  productPhotoUrl = '',
   onClearProductPhoto,
   attachedScriptText = '',
   attachedScriptFileName = '',
@@ -134,12 +135,9 @@ export default function Composer({
         ref={prodImgInputRef}
         type="file"
         accept="image/*"
+        multiple
         className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = '';
-          if (f) onPickProductPhoto?.(f);
-        }}
+        onChange={(e) => onPickProductPhoto?.(e)}
       />
       <input
         ref={voiceAudioInputRef}
@@ -191,14 +189,23 @@ export default function Composer({
             )}
 
             {productPhotoName && (
-              <span className="inline-flex min-h-[30px] items-center gap-1.5 rounded-full border border-[#2E3448] bg-[#141722] pl-2.5 pr-1.5 text-[12px] text-white">
-                <Package size={12} className="text-[#D5FF40]" />
+              <span className="inline-flex min-h-[30px] items-center gap-1.5 rounded-full border border-[#2E3448] bg-[#141722] pl-1.5 pr-1.5 text-[12px] text-white">
+                {productPhotoUrl ? (
+                  <img
+                    src={productPhotoUrl}
+                    alt=""
+                    className="h-5 w-5 rounded-full object-cover border border-[#D5FF40]/40"
+                  />
+                ) : (
+                  <Package size={12} className="text-[#D5FF40]" />
+                )}
                 <span className="max-w-[140px] truncate font-medium">{productPhotoName}</span>
                 <button
                   type="button"
-                  onClick={onClearProductPhoto}
+                  onClick={() => onClearProductPhoto?.()}
                   aria-label="Remove product photo"
-                  className="grid h-5 w-5 place-items-center rounded-full text-white/55 hover:bg-rose-500 hover:text-white cursor-pointer"
+                  title="Remove product photo"
+                  className="grid h-5 w-5 place-items-center rounded-full text-white/65 hover:bg-rose-500 hover:text-white cursor-pointer"
                 >
                   <X size={11} />
                 </button>

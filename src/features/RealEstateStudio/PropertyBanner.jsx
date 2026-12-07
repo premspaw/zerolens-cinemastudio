@@ -38,9 +38,9 @@ export default function PropertyBanner({ children, topRightAction = null }) {
   }, []);
 
   return (
-    <div className="shrink-0 relative z-40 px-2 pt-2 pb-1.5 border-b border-white/[0.08] bg-neutral-950/95">
-      <div className="relative isolate h-[125px] rounded-xl border border-white/[0.14] bg-[#14100d] shadow-[0_10px_28px_rgba(0,0,0,0.55)]">
-        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
+    <div className="shrink-0 relative z-40 px-2.5 pt-2.5 pb-1.5 border-b border-white/[0.08] bg-neutral-950/95">
+      <div className="relative isolate h-[128px] rounded-xl border border-white/[0.14] bg-[#0B0F17] shadow-[0_10px_28px_rgba(0,0,0,0.55)]">
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl bg-[#0e0c0a]">
           <video
             ref={videoRef}
             src={`${BANNER_PATH}.mp4`}
@@ -51,19 +51,17 @@ export default function PropertyBanner({ children, topRightAction = null }) {
             playsInline
             preload="metadata"
             aria-hidden="true"
-            className="absolute inset-0 size-full object-cover object-[50%_30%] scale-[1.12]"
+            className="absolute inset-x-0 top-1.5 h-[calc(100%-0.375rem)] w-full object-cover object-top"
           />
-          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/25" />
+          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent" />
           <div aria-hidden="true" className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
         </div>
+        {children}
         {topRightAction && (
-          <div className="absolute right-2.5 top-2.5 z-30 md:hidden">
+          <div className="absolute right-2.5 top-2.5 z-40 md:hidden">
             {topRightAction}
           </div>
         )}
-        <div className="relative z-20 flex h-full flex-col justify-end p-2.5 text-white">
-          {children}
-        </div>
       </div>
     </div>
   );

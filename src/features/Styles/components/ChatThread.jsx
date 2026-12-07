@@ -325,6 +325,125 @@ function UnderstoodCard({
   );
 }
 
+function ProductAdConceptsCard({ card, busy, onSelectConcept, onCancelCard }) {
+  const options = Array.isArray(card.options) ? card.options : [];
+  const selectedId = card.selectedOptionId || null;
+
+  if (card.loading) {
+    return (
+      <div className="w-full max-w-[540px] rounded-2xl border border-[#D5FF40]/25 bg-[#111318] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
+        <div className="flex items-center gap-2.5 text-[13px] font-semibold text-white">
+          <Loader2 size={16} className="shrink-0 animate-spin text-[#D5FF40]" />
+          <span>Analyzing your product photo for {card.durationSec || 15}s Instagram Reel concepts</span>
+        </div>
+        <p className="mt-1.5 text-[12px] text-white/55">
+          Checking silhouette, materials, lighting &amp; building 3 creative shoot options (Minimalist, Crazy Ad, Lifestyle).
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full max-w-[560px] rounded-2xl border border-white/[0.1] bg-[#111318] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Sparkles size={14} className="shrink-0 text-[#D5FF40]" />
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-white/60">
+            Choose your Reel Shoot
+          </span>
+        </div>
+        <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#D5FF40]">
+          {card.durationSec || 15}s · {card.aspectRatio || '9:16'}
+        </span>
+      </div>
+
+      {card.productSummary && (
+        <p className="mt-1.5 text-[12px] text-white/65">
+          Detected: <span className="font-medium text-white/90">{card.productSummary}</span>
+        </p>
+      )}
+
+      <div className="mt-3 space-y-2">
+        {options.map((opt, idx) => {
+          const isChosen = selectedId === opt.id;
+          const disabled = busy || Boolean(card.launched);
+          return (
+            <button
+              key={opt.id || idx}
+              type="button"
+              disabled={disabled}
+              onClick={() => onSelectConcept?.(card, opt)}
+              className={`group w-full rounded-xl border p-3 text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:cursor-not-allowed ${
+                isChosen
+                  ? 'border-[#D5FF40] bg-[#D5FF40]/10'
+                  : 'border-white/[0.09] bg-white/[0.025] hover:border-[#D5FF40]/55 hover:bg-white/[0.05]'
+              } ${disabled && !isChosen ? 'opacity-50' : ''}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-bold ${
+                      isChosen
+                        ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                        : 'bg-white/[0.08] text-white/80 group-hover:bg-[#D5FF40] group-hover:text-[#0A0B0E]'
+                    }`}
+                  >
+                    {idx + 1}
+                  </span>
+                  <span className="truncate text-[13px] font-bold text-white">
+                    {opt.title}
+                  </span>
+                </div>
+                <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.05] px-2 py-0.5 text-[10px] font-semibold text-white/70">
+                  {opt.styleTag}
+                </span>
+              </div>
+              {opt.hook && (
+                <div className="mt-1.5 text-[11px] font-medium text-[#D5FF40]/90">
+                  Hook: {opt.hook}
+                </div>
+              )}
+              <p className="mt-1 text-[12px] leading-relaxed text-white/65">
+                {opt.summary}
+              </p>
+              <div className="mt-2 flex items-center justify-end">
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#D5FF40]">
+                  {isChosen && card.launched ? (
+                    <>
+                      <Check size={12} />
+                      <span>Started this shoot</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play size={11} fill="currentColor" />
+                      <span>Create Product Shoot</span>
+                    </>
+                  )}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {!card.launched && (
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
+          <span className="text-[11px] text-white/45">
+            Tap 1, 2, or 3 to start, or type your own script below.
+          </span>
+          <button
+            type="button"
+            onClick={() => onCancelCard?.(card.id)}
+            className="text-[11px] font-medium text-white/55 hover:text-white cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StageCard({
   card,
   busy,
@@ -740,6 +859,7 @@ export default function ChatThread({
   onFixUnderstoodChip,
   onConfirmUnderstoodGo,
   onCancelUnderstoodCard,
+  onSelectProductAdConcept,
   onStop,
   onApproveLook,
   onGenerateFromPlan,
@@ -894,20 +1014,16 @@ export default function ChatThread({
                 transition={{ duration: 0.42, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 className="mt-5 sm:mt-7 flex max-w-xl flex-wrap items-center justify-center gap-2 sm:gap-2.5"
               >
-                {VIDEO_QUICK_STARTERS.map((starter) => {
-                  const StarterIcon = starter.icon;
-                  return (
-                    <button
-                      key={starter.label}
-                      type="button"
-                      onClick={() => onApplyStarter?.(starter.prompt)}
-                      className="group inline-flex items-center gap-1.5 sm:gap-2 rounded-xl border border-white/[0.09] bg-white/[0.04] px-3 sm:px-3.5 py-2 text-[12px] font-semibold text-neutral-200 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D5FF40]/45 hover:bg-[#D5FF40]/10 hover:text-white active:scale-[0.98] cursor-pointer touch-manipulation"
-                    >
-                      <StarterIcon className="size-3.5 text-[#D5FF40] transition-transform duration-200 group-hover:scale-110" />
-                      <span>{starter.label}</span>
-                    </button>
-                  );
-                })}
+                {VIDEO_QUICK_STARTERS.map((starter) => (
+                  <button
+                    key={starter.label}
+                    type="button"
+                    onClick={() => onApplyStarter?.(starter.prompt)}
+                    className="group inline-flex items-center rounded-xl border border-white/[0.09] bg-white/[0.04] px-3 sm:px-3.5 py-2 text-[12px] font-semibold text-neutral-200 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D5FF40]/45 hover:bg-[#D5FF40]/10 hover:text-white active:scale-[0.98] cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                  >
+                    <span>{starter.label}</span>
+                  </button>
+                ))}
               </motion.div>
             </div>
           </div>
@@ -942,7 +1058,15 @@ export default function ChatThread({
                   </div>
                 ) : null}
                 {cards.map((card) =>
-                  card.type === 'understood' ? (
+                  card.type === 'product_ad_concepts' ? (
+                    <ProductAdConceptsCard
+                      key={card.id}
+                      card={card}
+                      busy={busy}
+                      onSelectConcept={onSelectProductAdConcept}
+                      onCancelCard={onCancelUnderstoodCard}
+                    />
+                  ) : card.type === 'understood' ? (
                     <UnderstoodCard
                       key={card.id}
                       card={card}

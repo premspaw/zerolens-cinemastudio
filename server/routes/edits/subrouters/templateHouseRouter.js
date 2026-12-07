@@ -48,19 +48,37 @@ function writeR2ManifestEntry(id, r2Url) {
 const TRENDING_PATH = path.join(DEMO_STORAGE_DIR, 'trending.json');
 const TRENDING_R2_KEY = 'template-demos/trending.json';
 
+// Curated Template House catalog (all 3D Motion, 3D Mascot, and unused templates hidden for everyone).
+// All 11 curated templates are included in Trending by default.
+const CURATED_TEMPLATE_ORDER = [
+  'storyBeatReel',
+  'toon3d',
+  'stickman',
+  'clay3d',
+  'textMessage',
+  'minimal',
+  'mapStory',
+  'paperCard',
+  'vox',
+  'appleKeynote',
+  'kineticType',
+];
+const CURATED_TEMPLATE_IDS = new Set(CURATED_TEMPLATE_ORDER);
+const DEFAULT_TRENDING_IDS = [...CURATED_TEMPLATE_ORDER];
+
 function readLocalTrendingRecord() {
   try {
     if (fs.existsSync(TRENDING_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(TRENDING_PATH, 'utf-8'));
       if (Array.isArray(parsed?.ids)) {
         return {
-          ids: new Set(parsed.ids.map(sanitizeDemoId).filter(Boolean)),
+          ids: new Set(parsed.ids.map(sanitizeDemoId).filter((id) => CURATED_TEMPLATE_IDS.has(id))),
           updatedAt: parsed.updatedAt || null,
         };
       }
     }
   } catch (_) {}
-  return { ids: new Set(), updatedAt: null };
+  return { ids: new Set(DEFAULT_TRENDING_IDS), updatedAt: null };
 }
 
 function writeLocalTrendingRecord(set, updatedAt = new Date().toISOString()) {
@@ -837,7 +855,9 @@ function getAllCatalogItems() {
   const custom = getRegisteredTemplateManifests().filter(
     (m) => !TEMPLATE_HOUSE_CATALOG.some((c) => c.id === m.id)
   );
-  return [...TEMPLATE_HOUSE_CATALOG, ...custom];
+  return [...TEMPLATE_HOUSE_CATALOG, ...custom]
+    .filter((item) => CURATED_TEMPLATE_IDS.has(item.id))
+    .sort((a, b) => CURATED_TEMPLATE_ORDER.indexOf(a.id) - CURATED_TEMPLATE_ORDER.indexOf(b.id));
 }
 
 function findTemplateItem(id) {
@@ -1032,7 +1052,9 @@ export function createTemplateHouseRouter(ctx) {
         if (rawR2) {
           const parsed = typeof rawR2 === 'string' ? JSON.parse(rawR2) : rawR2;
           if (Array.isArray(parsed?.ids)) {
-            const r2Set = new Set(parsed.ids.map(sanitizeDemoId).filter(Boolean));
+            const r2Set = new Set(
+              parsed.ids.map(sanitizeDemoId).filter((id) => CURATED_TEMPLATE_IDS.has(id))
+            );
             const r2Time = parsed.updatedAt ? Date.parse(parsed.updatedAt) : 0;
             const localTime = localRec.updatedAt ? Date.parse(localRec.updatedAt) : 0;
             // If local disk has a strictly newer timestamp (e.g. written while R2 was unreachable), sync local -> R2

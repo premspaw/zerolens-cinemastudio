@@ -53,7 +53,8 @@ const loadSkillContent = (relativeSkillPath) => {
   }
 };
 
-const PRODUCT_AD_SKILL_PROMPT = loadSkillContent('.agents/skills/product-ad-commercial-director/SKILL.md');
+export const PRODUCT_AD_SKILL_PROMPT = loadSkillContent('.agents/skills/product-ad-commercial-director/SKILL.md');
+const FILM_STORYTELLER_SKILL_PROMPT = loadSkillContent('.agents/skills/film-storyteller/SKILL.md');
 const COLLAGE_BROLL_SKILL_PROMPT = [
   loadSkillContent('.agents/skills/zerolens-collage-broll/SKILL.md'),
   loadSkillContent('.agents/skills/zerolens-collage-broll/references/editorial-craft-and-timing.md'),
@@ -63,7 +64,7 @@ const COLLAGE_BROLL_SKILL_PROMPT = [
 export const PIPELINE_C_TEMPLATES = Object.freeze({
   zack3d: Object.freeze({ id: 'zack3d', name: 'Zack D 3D', style: 'curiosity-led educational explainer; stylized expressive 3D, tactile clay/plastic materials, warm key light, contrasting rim light, macro depth of field, accurate cutaways when relevant' }),
   collageBroll: Object.freeze({ id: 'collageBroll', name: 'Collage B-Roll', style: PIPELINE_C_PROMPTS.templates.collageBroll.style, settings: PIPELINE_C_PROMPTS.templates.collageBroll.settings, skill: '.agents/skills/zerolens-collage-broll/SKILL.md' }),
-  microDrama: Object.freeze({ id: 'microDrama', name: 'Micro Drama', style: 'character-led cinematic short with a clear want, obstacle, rising stakes, turning point and visible payoff; grounded photoreal human appearance, natural skin texture and tone, restrained emotionally specific acting, physically correct anatomy, stable faces/wardrobe/locations, motivated camera and lighting' }),
+  microDrama: Object.freeze({ id: 'microDrama', name: 'Micro Drama', style: 'character-led cinematic short with a clear want, obstacle, rising stakes, turning point and visible payoff; grounded photoreal human appearance, natural skin texture and tone, restrained emotionally specific acting, physically correct anatomy, stable faces/wardrobe/locations, motivated camera and lighting', skill: '.agents/skills/film-storyteller/SKILL.md' }),
   productAd: Object.freeze({ id: 'productAd', name: 'Product Ad', style: PIPELINE_C_PROMPTS.templates.productAd.style, settings: PIPELINE_C_PROMPTS.templates.productAd.settings, skill: '.agents/skills/product-ad-commercial-director/SKILL.md' }),
 });
 
@@ -93,7 +94,12 @@ export const getPipelineCArgonSystemPrompt = (templateId, { contentSource = 'bri
   return [
     ...PIPELINE_C_PROMPTS.baseSystemPrompt,
     ...(PIPELINE_C_PROMPTS.templates[normalized]?.systemPrompt || []),
-    ...(normalized === 'productAd' && PRODUCT_AD_SKILL_PROMPT ? [PRODUCT_AD_SKILL_PROMPT] : []),
+    ...(normalized === 'productAd' && PRODUCT_AD_SKILL_PROMPT
+      ? [`=== AUTHORITATIVE SKILL SET: PRODUCT AD COMMERCIAL DIRECTOR (Use as craft guidance; invent an original, product-specific commercial) ===\n${PRODUCT_AD_SKILL_PROMPT}`]
+      : []),
+    ...(normalized === 'microDrama' && FILM_STORYTELLER_SKILL_PROMPT
+      ? [`=== AUTHORITATIVE SKILL SET: FILM STORYTELLER (Use as storycraft guidance; write an original, specific micro-drama tailored to the user's brief — never copy examples) ===\n${FILM_STORYTELLER_SKILL_PROMPT}`]
+      : []),
     ...(normalized === 'collageBroll' && COLLAGE_BROLL_SKILL_PROMPT ? [`=== AUTHORITATIVE SKILL SET: ZEROLENS COLLAGE B-ROLL ===\n${COLLAGE_BROLL_SKILL_PROMPT}`] : []),
     ...(cineBlock ? [cineBlock] : []),
   ].join('\n\n');
