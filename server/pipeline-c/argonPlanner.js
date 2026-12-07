@@ -582,7 +582,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       ? 'Explicit userTimestampCues were provided by the user. Honor the user\'s timestamp windows and scene transitions faithfully across the beats (splitting only at 15s clip boundaries when required) so beats are contiguous and sum exactly to clip.durationSec.'
       : normalizedTemplateId === 'collageBroll'
         ? 'Choose crisp editorial paper-collage B-roll beat durations between 3s and 5s per beat (fitting wholly inside each clip and summing exactly to clip.durationSec) so each beat has ~0.35s empty color field, ~2.2s stop-motion cutout assembly, and ~1.0s final hold.'
-        : 'Dynamically decide variable beat durations between 1s and 4s (1s, 2s, 3s, or 4s MAX — NEVER exceed 4 seconds per beat) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be 1s–4s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.',
+        : 'Dynamically decide variable beat durations (anywhere from 1s up to clip.durationSec, e.g. 1–2s punchy hooks/macros, 3–6s product demos or story beats, 2–4s reveals/packshots) purely based on what is happening visually in the product, story, prompt, and pacing—NEVER force every beat into a standard 3s or 4s duration. Every beat must be >= 1s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.',
     suggestedBaselineBeats: schedule.beats,
     references,
     attachedVisualInspectionCount: resolvedRefParts.length,
@@ -826,8 +826,10 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       clipRawBeats = clipRawBeats.slice(0, maxBeatsInClip);
     }
 
-    // Compute AI-chosen raw durations (1s..5s for collageBroll, 1s..4s otherwise) and normalize to clip.durationSec.
-    const MAX_BEAT_SEC = normalizedTemplateId === 'collageBroll' ? 5 : 4;
+    // Preserve AI-chosen dynamic beat durations (1s..5s for collageBroll, 1s..clip.durationSec otherwise)
+    // so the LLM decides pacing per product/story/visual action instead of forcing a rigid 4s cap.
+    const targetClipDur = Math.max(1, Math.round(clip.durationSec));
+    const MAX_BEAT_SEC = normalizedTemplateId === 'collageBroll' ? 5 : targetClipDur;
     const rawDurs = clipRawBeats.map((b) => {
       const localSpan = Number(b.endSec) - Number(b.startSec);
       const globalSpan = Number(b.globalEndSec) - Number(b.globalStartSec);
@@ -839,8 +841,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       return Math.max(1, Math.min(MAX_BEAT_SEC, Math.round(dur)));
     });
 
-    // Ensure enough beats in this clip so no beat ever has to exceed 4s.
-    const targetClipDur = Math.max(1, Math.round(clip.durationSec));
+    // Ensure enough beats in this clip when MAX_BEAT_SEC < targetClipDur (e.g. collageBroll 5s cap).
     const minBeatsNeeded = Math.ceil(targetClipDur / MAX_BEAT_SEC);
     while (clipRawBeats.length < minBeatsNeeded && clipRawBeats.length < targetClipDur) {
       let splitIdx = 0;

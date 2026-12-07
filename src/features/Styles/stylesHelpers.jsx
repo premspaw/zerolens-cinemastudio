@@ -66,6 +66,16 @@ export const videoResolutionDisplayLabel = (resolution = '720p') => {
   if (r === '1440p' || r === '2k') return '2K';
   return resolution || '720p';
 };
+export const resolvePlayableMediaUrl = (rawUrl = '', useProxy = false) => {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  let resolved = trimmed.startsWith('/api/') ? getApiUrl(trimmed) : trimmed;
+  resolved = resolved.replace(/pub-05a4fe33e706492e8d437c36f9a8aa94\.r2\.dev/g, 'cdn.zerolens.in');
+  if (useProxy && /^https?:\/\//i.test(resolved) && !resolved.includes('/api/proxy-image')) {
+    return getApiUrl(`/api/proxy-image?url=${encodeURIComponent(resolved)}&cors=1`);
+  }
+  return resolved;
+};
 export const sanitizeEngineResolution = (engineId, resolution = '720p') => {
   const norm = normalizeVideoEngine(engineId);
   const r = String(resolution || '720p').trim().toLowerCase();

@@ -80,12 +80,12 @@ Rule: **one impossible element maximum per clip.** Do not stack levitation + liq
 
 ---
 
-## 4. Runtime, Aspect Ratio & Fast ~3s Keyframe Pacing (Mandatory Step 3)
+## 4. Runtime, Aspect Ratio & Dynamic Visual-Driven Pacing (Mandatory Step 3)
 
 - **Aspect ratio**: default 9:16 vertical for Reels/Shorts. If the brief asks for 1:1 or 16:9, recompose (do not just crop) and keep the packshot callout space.
-- **High-Engagement ~3s Keyframe Pacing**: Do NOT lock the ad into a slow 5-seconds-per-scene template. Use the exact `timedBeats` schedule supplied in the request (~3 seconds per beat: e.g., 3 beats for 10s, 5 beats for 15s, 10 beats for 30s, 15 beats for 45s, 18 beats for 55s). Every 3-second beat gets its own dedicated commercial keyframe so longer ads (30s–55s) stay visually rich and fast-paced.
+- **Dynamic Story & Visual-Driven Beat Durations (No Fixed 3s/4s Grid)**: Do NOT force every beat into a uniform 3-second or 4-second template. Let each beat's duration match what is actually happening visually in the product story and prompt (e.g., a 1–2s punchy hook or macro hit, a 4–6s turntable spin or lifestyle demo, a 2–3s closing packshot hold), summing cleanly to `totalDurationSec` inside each clip boundary.
 - **One clear camera movement per beat** (zoom-in, zoom-out, push-in, pull-back, dolly pan, or smooth orbital arc).
-- Hold the final packshot clean at the end so callout text can be read.
+- Hold the final packshot clean at the end so kinetic callout/offer text can be read.
 
 ---
 

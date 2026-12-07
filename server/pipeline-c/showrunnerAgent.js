@@ -159,9 +159,9 @@ export const AGENT_STUDIO_EXPORT_HEADERS = Object.freeze({
 });
 
 export const CREATIVE_DIRECTOR_CANDIDATE_MODELS = Object.freeze([
-  process.env.PIPELINE_C_CREATIVE_DIRECTOR_MODEL || process.env.CARBON_MODEL || 'gemini-4-carbon',
-  process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+  process.env.PIPELINE_C_CREATIVE_DIRECTOR_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
   process.env.CODER_MODEL || 'gemini-4-neon',
+  process.env.CARBON_MODEL || 'gemini-4-carbon',
 ]);
 
 export const ZERO_LENS_AI_SHOWRUNNER_INSTRUCTION = `You are the ZeroLens AI Showrunner, the central autonomous production orchestrator inside the ZeroLens application.
@@ -644,9 +644,9 @@ export async function gatherAgentProductKnowledge({
   ];
 
   const knowledgeModels = [
-    process.env.PIPELINE_C_SHOWRUNNER_KNOWLEDGE_MODEL || process.env.CARBON_MODEL || 'gemini-4-carbon',
-    process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+    process.env.PIPELINE_C_SHOWRUNNER_KNOWLEDGE_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
     process.env.CODER_MODEL || 'gemini-4-neon',
+    process.env.CARBON_MODEL || 'gemini-4-carbon',
   ];
 
   for (const model of knowledgeModels) {

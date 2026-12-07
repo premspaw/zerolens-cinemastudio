@@ -190,6 +190,21 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const voiceFileInputBridgeRef = useRef(null);
   const settingsBtnRef = useRef(null);
   const [mobileKeyboardOpen, setMobileKeyboardOpen] = React.useState(false);
+  const [isDesktopViewport, setIsDesktopViewport] = React.useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const sync = () => setIsDesktopViewport(mq.matches);
+    sync();
+    if (mq.addEventListener) {
+      mq.addEventListener('change', sync);
+      return () => mq.removeEventListener('change', sync);
+    }
+    mq.addListener(sync);
+    return () => mq.removeListener(sync);
+  }, []);
   const [desktopChatsOpen, setDesktopChatsOpen] = React.useState(() => {
     try {
       return localStorage.getItem('zerolens.pipeline-c.desktop-chats-open.v1') !== 'false';
@@ -1111,11 +1126,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       activeStage={activeStage}
       onSelectStage={(st) => openPanelAtStage(st)}
       onClose={() => {
-        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-          setMobileSheetSnap('closed');
-        } else {
-          setPanelOpen(false);
-        }
+        setMobileSheetSnap('closed');
+        setPanelOpen(false);
       }}
       busy={busy}
       onStop={stopProduction}
@@ -1530,7 +1542,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       </main>
 
       {/* ═══════════════ COLUMN 3 (DESKTOP ≥1024px): PROJECT PANEL ═══════════════ */}
-      {panelOpen && (
+      {isDesktopViewport && panelOpen && (
         <div className="hidden lg:flex h-full w-[350px] xl:w-[390px] shrink-0 border-l border-white/[0.08]">
           {projectPanelElement}
         </div>
@@ -1568,13 +1580,15 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       )}
 
       {/* ═══════════════ MOBILE (<1024px): BOTTOM SHEET PROJECT PANEL ═══════════════ */}
-      <BottomSheet
-        snap={mobileSheetSnap}
-        onChangeSnap={setMobileSheetSnap}
-        mobileKeyboardOpen={mobileKeyboardOpen}
-      >
-        {projectPanelElement}
-      </BottomSheet>
+      {!isDesktopViewport && (
+        <BottomSheet
+          snap={mobileSheetSnap}
+          onChangeSnap={setMobileSheetSnap}
+          mobileKeyboardOpen={mobileKeyboardOpen}
+        >
+          {projectPanelElement}
+        </BottomSheet>
+      )}
 
       {/* ═══════════════ UNIFIED SETTINGS DROP-UP (⚙) ═══════════════ */}
       <SettingsSheet

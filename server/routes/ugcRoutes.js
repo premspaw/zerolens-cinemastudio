@@ -919,7 +919,7 @@ Return ONLY valid JSON.`
     router.post('/compile-ad', async (req, res) => {
         try {
             const user=await requireAuth(req);
-            const { script, sceneVideos, bgMusicPath, bgMusicUrl, voiceTrackUrl, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p', hardCuts, closingLogoUrl, propertyVisualization } = req.body;
+            const { script, sceneVideos, bgMusicPath, bgMusicUrl, voiceTrackUrl, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p', hardCuts, closingLogoUrl, propertyVisualization, kineticEndCard } = req.body;
             const validAspectRatio = ['16:9', '1:1'].includes(aspectRatio) ? aspectRatio : '9:16';
             const rawExportRes = String(resolution || '720p').toLowerCase().trim();
             const validResolution = ['720p', '1080p', '1440p'].includes(rawExportRes)
@@ -956,6 +956,18 @@ Return ONLY valid JSON.`
                 return res.status(400).json({ error: 'Sound effects audio must be a valid audio file smaller than 20 MB.' });
             }
 
+            const sanitizedKineticEndCard = (kineticEndCard && typeof kineticEndCard === 'object' && !Array.isArray(kineticEndCard))
+                ? {
+                    badge: String(kineticEndCard.badge || '').trim().slice(0, 32),
+                    headline: String(kineticEndCard.headline || '').trim().slice(0, 64),
+                    subline: String(kineticEndCard.subline || '').trim().slice(0, 80),
+                    durationSec: Math.max(1.5, Math.min(5, Number(kineticEndCard.durationSec) || 2.8)),
+                }
+                : null;
+            const validKineticEndCard = sanitizedKineticEndCard && (sanitizedKineticEndCard.headline || sanitizedKineticEndCard.subline)
+                ? sanitizedKineticEndCard
+                : null;
+
             const taskId = `ugc-export-${nodeId || Date.now()}`;
             await deps.updateJobStatus?.(taskId,'processing',{userId:user.id});
 
@@ -984,6 +996,7 @@ Return ONLY valid JSON.`
                         hardCuts: hardCuts === true,
                         closingLogoUrl,
                         propertyVisualization: propertyVisualization === true,
+                        kineticEndCard: validKineticEndCard,
                     }
                 ),
                 {

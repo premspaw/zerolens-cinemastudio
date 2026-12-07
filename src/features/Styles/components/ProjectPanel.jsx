@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -35,7 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import CaptionLayerOverlay from '../../ZeroEdits/components/CaptionLayerOverlay';
-import { formatClock } from '../stylesHelpers';
+import { formatClock, resolvePlayableMediaUrl } from '../stylesHelpers';
 
 const STAGES = [
   { id: 'plan', num: '①', label: 'Plan' },
@@ -109,6 +109,8 @@ export default function ProjectPanel({
   const [recutOpen, setRecutOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [useProxyFallback, setUseProxyFallback] = useState(false);
+  const [playbackError, setPlaybackError] = useState('');
   const lookRefInputRef = useRef(null);
   const replaceAudioInputRef = useRef(null);
   const slotInputRefs = useRef({});
@@ -200,6 +202,77 @@ export default function ProjectPanel({
     currentVideo?.url ||
     (activePreviewItem?.kind === 'Videos' ? activePreviewItem.url : '');
 
+  useEffect(() => {
+    setUseProxyFallback(false);
+    setPlaybackError('');
+  }, [videoUrlToPlay]);
+
+  const playableVideoUrl = resolvePlayableMediaUrl(videoUrlToPlay, useProxyFallback);
+
+  const togglePanelVideoPlay = () => {
+    const v = previewVideoRef?.current;
+    if (!v) return;
+    if (v.paused) {
+      setPlaybackError('');
+      const p = v.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch((err) => {
+          if (err?.name === 'NotAllowedError' && !v.muted) {
+            v.muted = true;
+            setPreviewMuted?.(true);
+            v.play().catch(() => setPlaybackError('Tap Play to start video.'));
+          } else if (!useProxyFallback && videoUrlToPlay && /^https?:\/\//i.test(videoUrlToPlay)) {
+            setUseProxyFallback(true);
+          } else {
+            setPlaybackError('Could not play preview here. Try Retry or Export.');
+          }
+        });
+      }
+    } else {
+      v.pause();
+    }
+  };
+
+  // Compact single-line overall progress across Plan -> Look -> Shots -> Video
+  const readyBeatCount = timedBeats.filter((b) => b.status === 'ready').length;
+  const totalBeatCount = timedBeats.length;
+  const pipeStage = String(workspace?.pipelineStage || workspace?.status || '').toLowerCase();
+  const progressPercent = hasVideo || pipeStage === 'complete'
+    ? 100
+    : pipeStage === 'voice'
+      ? 92
+      : pipeStage === 'motion' || hasAnyShotReady
+        ? totalBeatCount > 0
+          ? Math.min(88, Math.round(55 + (readyBeatCount / totalBeatCount) * 33))
+          : 70
+        : hasLook || pipeStage === 'keyframes' || pipeStage === 'character'
+          ? (busy ? 42 : 50)
+          : hasPlan
+            ? 25
+            : busy
+              ? 12
+              : 0;
+  const progressLabel = busy
+    ? (workspace?.stageMessage || 'Working on your video…')
+    : hasVideo || pipeStage === 'complete'
+      ? 'Video ready'
+      : hasAnyShotReady
+        ? `Shots ${readyBeatCount}/${totalBeatCount}`
+        : hasLook
+          ? 'Look ready'
+          : hasPlan
+            ? 'Plan ready'
+            : 'Ready to start';
+
+  const maxShotSec =
+    settings.engine === 'magi-2' && settings.resolution === '1080p' ? 30 : 15;
+  const uniqueShotUrls = new Set(timedBeats.map((b) => b.videoUrl).filter(Boolean));
+  const plannedShotCount =
+    settings.template === 'collageBroll'
+      ? timedBeats.length
+      : Math.max(1, Math.ceil(totalTimelineSec / maxShotSec));
+  const displayShotCount = uniqueShotUrls.size > 0 ? uniqueShotUrls.size : plannedShotCount;
+
   const comparePrevVersion =
     videoVersions.length >= 2
       ? videoVersions.find((v) => v.version !== currentVideo?.version) || videoVersions[videoVersions.length - 2]
@@ -252,12 +325,12 @@ export default function ProjectPanel({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {busy && onStop && (
             <button
               type="button"
               onClick={onStop}
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-2.5 text-[12px] font-semibold text-rose-200 hover:bg-rose-500/25 cursor-pointer"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-2.5 text-[12px] font-semibold text-rose-200 hover:bg-rose-500/25 cursor-pointer"
             >
               <Square size={11} fill="currentColor" />
               <span>Stop</span>
@@ -267,7 +340,7 @@ export default function ProjectPanel({
             <button
               type="button"
               onClick={onResume}
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-[12px] font-bold text-[#0A0B0E] hover:brightness-105 cursor-pointer"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-[12px] font-bold text-[#0A0B0E] hover:brightness-105 cursor-pointer"
             >
               <Play size={11} fill="currentColor" />
               <span>Resume</span>
@@ -276,14 +349,60 @@ export default function ProjectPanel({
           {onClose && (
             <button
               type="button"
-              onClick={onClose}
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose();
+              }}
+              title="Close project panel"
               aria-label="Close project panel"
-              className="grid h-9 w-9 lg:h-8 lg:w-8 place-items-center rounded-xl text-white/55 hover:bg-white/[0.06] hover:text-white cursor-pointer"
+              className="grid h-9 w-9 lg:h-8 lg:w-8 shrink-0 place-items-center rounded-xl border border-white/[0.1] bg-white/[0.04] text-white/75 transition hover:bg-white/[0.12] hover:text-white active:scale-95 cursor-pointer"
             >
               <X size={17} />
             </button>
           )}
         </div>
+      </div>
+
+      {/* Compact One-Line Progress Bar */}
+      <div className="flex shrink-0 items-center gap-2.5 border-b border-white/[0.06] bg-[#0B0D12] px-3.5 py-1.5">
+        <span className="flex min-w-0 max-w-[46%] items-center gap-1.5 text-[11px] font-medium text-white/65">
+          {busy ? (
+            <Loader2 size={11} className="shrink-0 animate-spin text-[#D5FF40]" />
+          ) : (
+            <span
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                progressPercent >= 100
+                  ? 'bg-emerald-400'
+                  : progressPercent > 0
+                    ? 'bg-[#D5FF40]'
+                    : 'bg-white/25'
+              }`}
+            />
+          )}
+          <span className="truncate">{progressLabel}</span>
+        </span>
+        <div
+          role="progressbar"
+          aria-label="Project progress"
+          aria-valuenow={progressPercent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/[0.08]"
+        >
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${
+              progressPercent >= 100
+                ? 'bg-emerald-400'
+                : busy
+                  ? 'bg-[#D5FF40] animate-pulse'
+                  : 'bg-[#D5FF40]'
+            }`}
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+        <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-white/65">
+          {progressPercent}%
+        </span>
       </div>
 
       {/* 4-Stage Stepper (Always in exact order: Plan -> Look -> Shots -> Video) */}
@@ -1119,6 +1238,17 @@ export default function ProjectPanel({
         {/* ═══════════════════════════ ③ SHOTS ═══════════════════════════ */}
         {activeStage === 'shots' && (
           <div className="space-y-2.5">
+            {timedBeats.length > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0A0B0E] px-3 py-2 text-[11.5px] text-white/65">
+                <span className="truncate">
+                  <strong className="text-white">{displayShotCount}</strong>{' '}
+                  {displayShotCount === 1 ? 'generation shot' : 'generation shots'} · {Math.round(totalTimelineSec)}s total ({timedBeats.length} beats)
+                </span>
+                <span className="shrink-0 font-mono text-[11px] text-[#D5FF40]">
+                  {settings.engineLabel || 'MAYA'} · ≤{maxShotSec}s/shot
+                </span>
+              </div>
+            )}
             {timedBeats.length === 0 ? (
               <div className="rounded-2xl border border-white/[0.08] bg-[#0A0B0E] p-6 text-center text-[12px] text-white/45">
                 Shot rows appear here once your plan is ready.
@@ -1267,10 +1397,11 @@ export default function ProjectPanel({
                     {isPreviewing && beat.videoUrl && (
                       <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.1] bg-black">
                         <video
-                          src={beat.videoUrl}
+                          src={resolvePlayableMediaUrl(beat.videoUrl)}
                           controls
                           autoPlay
                           playsInline
+                          preload="metadata"
                           className="max-h-64 w-full object-contain"
                         />
                       </div>
@@ -1376,17 +1507,16 @@ export default function ProjectPanel({
                     >
                       <video
                         ref={previewVideoRef}
-                        key={videoUrlToPlay}
-                        src={videoUrlToPlay}
+                        key={playableVideoUrl}
+                        src={playableVideoUrl}
                         playsInline
+                        preload="metadata"
                         muted={previewMuted}
-                        onClick={() => {
-                          const v = previewVideoRef?.current;
-                          if (!v) return;
-                          if (v.paused) v.play().catch(() => {});
-                          else v.pause();
+                        onClick={togglePanelVideoPlay}
+                        onPlay={() => {
+                          setIsPreviewPlaying?.(true);
+                          setPlaybackError('');
                         }}
-                        onPlay={() => setIsPreviewPlaying?.(true)}
                         onPause={() => setIsPreviewPlaying?.(false)}
                         onTimeUpdate={(e) => setPreviewTime?.(e.currentTarget.currentTime)}
                         onLoadedMetadata={(e) => {
@@ -1394,10 +1524,55 @@ export default function ProjectPanel({
                             e.currentTarget.duration || Number(currentVideo?.durationSec) || 0
                           );
                           setPreviewTime?.(0);
+                          setPlaybackError('');
+                        }}
+                        onError={() => {
+                          if (!useProxyFallback && videoUrlToPlay && /^https?:\/\//i.test(videoUrlToPlay)) {
+                            setUseProxyFallback(true);
+                          } else {
+                            setPlaybackError('Preview stream failed to load.');
+                          }
                         }}
                         onEnded={() => setIsPreviewPlaying?.(false)}
                         className="h-full w-full cursor-pointer object-contain"
                       />
+                      {!isPreviewPlaying && !playbackError && (
+                        <button
+                          type="button"
+                          onClick={togglePanelVideoPlay}
+                          aria-label="Play video"
+                          className="absolute inset-0 m-auto grid h-12 w-12 place-items-center rounded-full border border-white/25 bg-black/60 text-[#D5FF40] shadow-lg backdrop-blur-xs transition hover:scale-105 hover:bg-black/75 cursor-pointer"
+                        >
+                          <Play size={20} fill="currentColor" className="translate-x-0.5" />
+                        </button>
+                      )}
+                      {playbackError && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 p-4 text-center">
+                          <p className="text-[12px] text-white/80">{playbackError}</p>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPlaybackError('');
+                                setUseProxyFallback((prev) => !prev);
+                              }}
+                              className="rounded-lg bg-[#D5FF40] px-3 py-1.5 text-[11.5px] font-bold text-[#08090C] cursor-pointer"
+                            >
+                              Retry
+                            </button>
+                            {videoUrlToPlay && (
+                              <a
+                                href={resolvePlayableMediaUrl(videoUrlToPlay, true)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[11.5px] font-semibold text-white/85 hover:text-white"
+                              >
+                                Open Video
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
                       <CaptionLayerOverlay
                         words={aiStudioCaptionWords}
                         currentTime={previewTime}
@@ -1432,12 +1607,7 @@ export default function ProjectPanel({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              const v = previewVideoRef?.current;
-                              if (!v) return;
-                              if (v.paused) v.play().catch(() => {});
-                              else v.pause();
-                            }}
+                            onClick={togglePanelVideoPlay}
                             aria-label={isPreviewPlaying ? 'Pause' : 'Play'}
                             className="grid h-9 w-9 place-items-center rounded-xl bg-[#D5FF40] text-[#0A0B0E] hover:brightness-105 cursor-pointer"
                           >

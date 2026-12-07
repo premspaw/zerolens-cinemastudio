@@ -279,7 +279,11 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             if (nativeAudio) {
                 const hardCuts = storageOptions.hardCuts === true;
                 const propertyLabel = storageOptions.propertyVisualization === true;
-                const joinedVideoLabel = closingLogoPath || propertyLabel ? '[v_joined]' : '[v_out]';
+                const kineticEndCard = storageOptions.kineticEndCard && (storageOptions.kineticEndCard.headline || storageOptions.kineticEndCard.subline)
+                    ? storageOptions.kineticEndCard
+                    : null;
+                const hasPostVideoOverlays = Boolean(closingLogoPath || propertyLabel || kineticEndCard);
+                const joinedVideoLabel = hasPostVideoOverlays ? '[v_joined]' : '[v_out]';
                 const videoLabels = [];
                 const audioLabels = [];
                 videoPaths.forEach((_, i) => {
@@ -337,23 +341,74 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     filters.push(`${audioLabels[0]} acopy [a_native]`);
                 }
 
+                let currentVideoLabel = joinedVideoLabel;
+                const joinedDuration = probedClipDurations.reduce((sum, seconds) => sum + seconds, 0)
+                    - (hardCuts ? 0 : XFADE_SEC * Math.max(0, videoLabels.length - 1));
+
                 if (closingLogoPath) {
                     const logoIdx = videoPaths.length + Number(hasMusic) + Number(hasExternalVoiceTrack) + Number(Boolean(soundEffectsPath));
-                    const joinedDuration = probedClipDurations.reduce((sum, seconds) => sum + seconds, 0)
-                        - (hardCuts ? 0 : XFADE_SEC * (videoLabels.length - 1));
                     const logoSize = Math.round(shortEdge * 0.2);
                     const margin = Math.round(shortEdge * 0.05);
                     const showFrom = Math.max(0, joinedDuration - 2).toFixed(3);
+                    const nextLabel = (propertyLabel || kineticEndCard) ? '[v_branded]' : '[v_out]';
                     filters.push(`[${logoIdx}:v]format=rgba,scale=${logoSize}:${logoSize}:force_original_aspect_ratio=decrease[v_logo]`);
-                    filters.push(`${joinedVideoLabel}[v_logo]overlay=x=W-w-${margin}:y=H-h-${margin}:enable='gte(t,${showFrom})'${propertyLabel ? '[v_branded]' : '[v_out]'}`);
+                    filters.push(`${currentVideoLabel}[v_logo]overlay=x=W-w-${margin}:y=H-h-${margin}:enable='gte(t,${showFrom})'${nextLabel}`);
+                    currentVideoLabel = nextLabel;
                 }
 
                 if (propertyLabel) {
-                    const input = closingLogoPath ? '[v_branded]' : joinedVideoLabel;
                     const inset = Math.round(shortEdge * 0.045);
                     const fontSize = Math.round(shortEdge * 0.028);
                     const boxPadding = Math.round(shortEdge * 0.012);
-                    filters.push(`${input}drawtext=fontfile=public/fonts/Montserrat.ttf:text='AI-generated visualization':fontsize=${fontSize}:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=${boxPadding}:x=${inset}:y=${inset}[v_out]`);
+                    const nextLabel = kineticEndCard ? '[v_proplabel]' : '[v_out]';
+                    filters.push(`${currentVideoLabel}drawtext=fontfile=public/fonts/Montserrat.ttf:text='AI-generated visualization':fontsize=${fontSize}:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=${boxPadding}:x=${inset}:y=${inset}${nextLabel}`);
+                    currentVideoLabel = nextLabel;
+                }
+
+                if (kineticEndCard) {
+                    const escapeDrawtext = (str) => String(str || '')
+                        .replace(/\\/g, '\\\\')
+                        .replace(/'/g, "\\'")
+                        .replace(/:/g, '\\:')
+                        .replace(/%/g, '\\%')
+                        .replace(/\r?\n/g, ' ')
+                        .trim();
+                    const endCardDur = Math.max(1.5, Math.min(Math.max(1.5, joinedDuration * 0.45), Number(kineticEndCard.durationSec) || 2.8));
+                    const showFrom = Math.max(0, +(joinedDuration - endCardDur).toFixed(3));
+                    const badgeText = escapeDrawtext(kineticEndCard.badge);
+                    const headlineText = escapeDrawtext(kineticEndCard.headline);
+                    const sublineText = escapeDrawtext(kineticEndCard.subline);
+                    const headlineSize = Math.round(shortEdge * 0.056);
+                    const sublineSize = Math.round(shortEdge * 0.032);
+                    const badgeSize = Math.round(shortEdge * 0.026);
+                    const slidePx = Math.round(shortEdge * 0.045);
+                    const baseY = Math.round(targetH * 0.72);
+                    const drawSteps = [];
+                    if (badgeText) {
+                        const badgeY = Math.round(baseY - headlineSize * 1.15);
+                        const boxPad = Math.round(shortEdge * 0.014);
+                        drawSteps.push(
+                            `drawtext=fontfile=public/fonts/Montserrat.ttf:text='${badgeText}':fontsize=${badgeSize}:fontcolor=0x0A0B0E:box=1:boxcolor=0xD5FF40@0.96:boxborderw=${boxPad}:x=(w-text_w)/2:y='${badgeY}+${slidePx}*(1-min(1,(t-${showFrom})/0.35))':alpha='min(1,max(0,(t-${showFrom})/0.25))':enable='gte(t,${showFrom})'`
+                        );
+                    }
+                    if (headlineText) {
+                        const boxPad = Math.round(shortEdge * 0.02);
+                        drawSteps.push(
+                            `drawtext=fontfile=public/fonts/Montserrat.ttf:text='${headlineText}':fontsize=${headlineSize}:fontcolor=white:borderw=2:bordercolor=black@0.75:box=1:boxcolor=black@0.58:boxborderw=${boxPad}:x=(w-text_w)/2:y='${baseY}+${slidePx}*(1-min(1,(t-${showFrom})/0.42))':alpha='min(1,max(0,(t-${showFrom})/0.30))':enable='gte(t,${showFrom})'`
+                        );
+                    }
+                    if (sublineText) {
+                        const subY = Math.round(baseY + (headlineText ? headlineSize * 1.45 : 0));
+                        const boxPad = Math.round(shortEdge * 0.014);
+                        drawSteps.push(
+                            `drawtext=fontfile=public/fonts/Montserrat.ttf:text='${sublineText}':fontsize=${sublineSize}:fontcolor=0xD5FF40:borderw=1:bordercolor=black@0.7:box=1:boxcolor=black@0.55:boxborderw=${boxPad}:x=(w-text_w)/2:y='${subY}+${slidePx}*(1-min(1,(t-${(showFrom + 0.12).toFixed(3)})/0.42))':alpha='min(1,max(0,(t-${(showFrom + 0.12).toFixed(3)})/0.30))':enable='gte(t,${(showFrom + 0.12).toFixed(3)})'`
+                        );
+                    }
+                    if (drawSteps.length > 0) {
+                        filters.push(`${currentVideoLabel}${drawSteps.join(',')}[v_out]`);
+                    } else {
+                        filters.push(`${currentVideoLabel}copy[v_out]`);
+                    }
                 }
 
                 if (hasMusic || hasExternalVoiceTrack) {
@@ -371,7 +426,7 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
 
                     const mixInputs = [];
                     if (hasExternalVoiceTrack) {
-                        filters.push(`${joinedNativeLabel} volume=0.30 [a_bed]`);
+                        filters.push(`${joinedNativeLabel} volume=0.18 [a_bed]`);
                         mixInputs.push('[a_bed]');
                         if (hasMusic) {
                             filters.push(`[${voiceInputIdx}:a] ${audioNormFilter},asplit=2[a_voice_main][a_voice_sc]`);

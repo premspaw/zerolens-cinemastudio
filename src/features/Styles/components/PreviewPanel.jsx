@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import CaptionLayerOverlay from '../../ZeroEdits/components/CaptionLayerOverlay';
-import { formatClock } from '../stylesHelpers';
+import { formatClock, resolvePlayableMediaUrl } from '../stylesHelpers';
 
 export default function PreviewPanel({
   project,
@@ -46,6 +46,8 @@ export default function PreviewPanel({
   const [muted, setMuted] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [useProxyFallback, setUseProxyFallback] = useState(false);
+  const [playbackError, setPlaybackError] = useState('');
 
   const settings = project?.settings || {};
   const videoVersions = project?.videoVersions || [];
@@ -104,7 +106,14 @@ export default function PreviewPanel({
   useEffect(() => {
     setIsPlaying(false);
     setCurrentTime(0);
+    setUseProxyFallback(false);
+    setPlaybackError('');
   }, [activeMedia?.url]);
+
+  const playableVideoUrl = useMemo(
+    () => (activeMedia?.kind === 'video' ? resolvePlayableMediaUrl(activeMedia.url, useProxyFallback) : ''),
+    [activeMedia?.kind, activeMedia?.url, useProxyFallback]
+  );
 
   useEffect(() => {
     if (!isPlaying) return undefined;
@@ -199,8 +208,25 @@ export default function PreviewPanel({
   const togglePlay = () => {
     const v = localVideoRef.current;
     if (!v) return;
-    if (v.paused) v.play().catch(() => {});
-    else v.pause();
+    if (v.paused) {
+      setPlaybackError('');
+      const playPromise = v.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err) => {
+          if (err?.name === 'NotAllowedError' && !v.muted) {
+            v.muted = true;
+            setMuted(true);
+            v.play().catch(() => setPlaybackError('Tap Play to start video.'));
+          } else if (!useProxyFallback && activeMedia?.url && /^https?:\/\//i.test(activeMedia.url)) {
+            setUseProxyFallback(true);
+          } else {
+            setPlaybackError('Could not play preview here. Try Retry or Export.');
+          }
+        });
+      }
+    } else {
+      v.pause();
+    }
   };
 
   return (
@@ -253,10 +279,13 @@ export default function PreviewPanel({
           {onClose && (
             <button
               type="button"
-              onClick={onClose}
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose();
+              }}
               title="Hide preview panel"
               aria-label="Hide preview panel"
-              className="grid h-8 w-8 place-items-center rounded-xl text-white/55 hover:bg-white/[0.06] hover:text-white cursor-pointer"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-white/[0.08] bg-white/[0.03] text-white/65 hover:bg-white/[0.1] hover:text-white cursor-pointer"
             >
               <X size={16} />
             </button>
@@ -371,21 +400,70 @@ export default function PreviewPanel({
               <div className={`relative mx-auto overflow-hidden rounded-xl border border-white/[0.08] bg-black ${aspectClass}`}>
                 <video
                   ref={localVideoRef}
-                  key={activeMedia.url}
-                  src={activeMedia.url}
+                  key={playableVideoUrl}
+                  src={playableVideoUrl}
                   playsInline
+                  preload="metadata"
                   muted={muted}
                   onClick={togglePlay}
-                  onPlay={() => setIsPlaying(true)}
+                  onPlay={() => {
+                    setIsPlaying(true);
+                    setPlaybackError('');
+                  }}
                   onPause={() => setIsPlaying(false)}
                   onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
                   onLoadedMetadata={(e) => {
                     setDuration(e.currentTarget.duration || Number(currentVideo?.durationSec) || 0);
                     setCurrentTime(0);
+                    setPlaybackError('');
+                  }}
+                  onError={() => {
+                    if (!useProxyFallback && activeMedia?.url && /^https?:\/\//i.test(activeMedia.url)) {
+                      setUseProxyFallback(true);
+                    } else {
+                      setPlaybackError('Preview stream failed to load.');
+                    }
                   }}
                   onEnded={() => setIsPlaying(false)}
                   className="h-full w-full cursor-pointer object-cover"
                 />
+                {!isPlaying && !playbackError && (
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label="Play preview video"
+                    className="absolute inset-0 m-auto grid h-12 w-12 place-items-center rounded-full border border-white/25 bg-black/60 text-[#D5FF40] shadow-lg backdrop-blur-xs transition hover:scale-105 hover:bg-black/75 cursor-pointer"
+                  >
+                    <Play size={20} fill="currentColor" className="translate-x-0.5" />
+                  </button>
+                )}
+                {playbackError && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 p-4 text-center">
+                    <p className="text-[12px] text-white/80">{playbackError}</p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlaybackError('');
+                          setUseProxyFallback((prev) => !prev);
+                        }}
+                        className="rounded-lg bg-[#D5FF40] px-3 py-1.5 text-[11.5px] font-bold text-[#08090C] cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                      {activeMedia?.url && (
+                        <a
+                          href={resolvePlayableMediaUrl(activeMedia.url, true)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[11.5px] font-semibold text-white/85 hover:text-white"
+                        >
+                          Open Video
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {!activeMedia.isExplicitSelection && (
                   <CaptionLayerOverlay
                     words={aiStudioCaptionWords}

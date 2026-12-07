@@ -604,6 +604,22 @@ export function createStylesProductionActions(ctxRef) {
               addAsset({ kind: 'Images', title: `Location - ${location.locationId}`, url: image, prompt: locationPrompt, locationId: location.locationId, assetRole: 'location-reference', badge: 'LOCATION REFERENCE · NANO BANANA 2' });
             }
           }
+          // In Agent Mode (Reference-to-Video, no per-beat keyframes), also generate a canonical
+          // Hero Product/Prop reference plate when the story centers on a prop/product and no photo was uploaded.
+          if (isAgentMode && productReferenceAssets.length === 0 && Array.isArray(plan.props) && plan.props.length > 0) {
+            const heroProp = plan.props[0];
+            const propDesc = heroProp?.description || heroProp?.name || '';
+            if (propDesc) {
+              const previousPropSheet = options.reuseReferences
+                ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.assetRole === 'product-reference')
+                : null;
+              const propPrompt = `Create a clean canonical hero product/prop continuity reference plate for "${plan.title || effectiveTopic}". Visual direction: ${agentVisualStyle}. Subject: ${propDesc}. Show exact silhouette, materials, colors, surface finishes, and proportions on a clean neutral studio surface with motivated key and rim lighting so every video shot preserves identical product identity. No people, no text, no watermark.`;
+              const propImage = previousPropSheet?.url || await imageRequest(propPrompt, [], { assetRole: 'product-reference', assetTitle: `Hero Prop - ${heroProp.name || heroProp.propId || 'Product'}` });
+              if (!previousPropSheet && propImage) {
+                addAsset({ kind: 'Images', title: `Hero Prop - ${heroProp.name || heroProp.propId || 'Product'}`, url: propImage, prompt: propPrompt, assetRole: 'product-reference', referenceType: 'product', badge: 'PRODUCT REF · AGENT' });
+              }
+            }
+          }
         }
       }
 
@@ -732,7 +748,7 @@ export function createStylesProductionActions(ctxRef) {
           segments.push({ frames: [frame], duration: clampedDur });
         }
       } else {
-        const maxSegSec = 15;
+        const maxSegSec = useMagi2 && activeResolution === '1080p' ? 30 : 15;
         let segment = { frames: [], duration: 0 };
         for (const frame of frames) {
           if (segment.duration && segment.duration + frame.beat.duration > maxSegSec) { segments.push(segment); segment = { frames: [], duration: 0 }; }
@@ -796,12 +812,15 @@ export function createStylesProductionActions(ctxRef) {
             : beat.narration ? [{ speakerId: 'narrator', text: beat.narration, delivery: 'Natural continuous flow' }] : [])
           : [];
         const prevLastLine = prevSegmentLines.length ? prevSegmentLines[prevSegmentLines.length - 1] : null;
-        const voiceFlowContinuityCue = index > 0 && effectiveVoiceEnabled
+        const engineSpeechName = useMaya ? 'MAYA' : 'Omni Flash';
+        const voiceFlowContinuityCue = index > 0 && effectiveVoiceEnabled && !isExternalVoiceTrack
           ? ` [CONTINUOUS VOICE FLOW FROM CLIP ${index}: This clip continues IMMEDIATELY after Clip ${index}${prevLastLine ? ` (which ended on ${prevLastLine.speakerId} saying "${prevLastLine.text}" with ${prevLastLine.delivery || 'natural continuous flow'})` : ''}. ${priorHandoff?.audio ? `Audio handoff spec: ${priorHandoff.audio}. ` : ''}STRICTLY LOCK THE EXACT SAME VOICE FLOW as Clip 1 and Clip ${index}: keep identical vocal timbre, pitch register, speaking speed/WPM, cadence, warmth, breath rhythm, accent, microphone proximity, and room tone. Do NOT reset vocal energy, do NOT sound like a new narrator or fresh take, and continue seamlessly mid-flow on the exact next thought.]`
           : '';
-        const audioDirection = !effectiveVoiceEnabled
-          ? `Generate this clip's audio natively together with its video: silent performance with location-appropriate ambience${options.soundEffectsEnabled === false ? ' and no foreground effects' : ' plus restrained, realistic sound effects only when a visible action triggers them'}. No speech, voiceover track, or music.`
-          : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use ${voiceDirection} consistently across every line and clip: lock vocal identity, timbre, pitch range, accent, cadence, and pronunciation to Google prebuilt voice "${googlePrebuiltVoice}" and seed=${storyVoiceSeed}; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.${voiceFlowContinuityCue}`;
+        const audioDirection = isExternalVoiceTrack
+          ? `An external user-supplied voiceover track will be synced in post-production. Generate ZERO speech, ZERO narration, and ZERO spoken dialogue in this ${engineSpeechName} clip${options.soundEffectsEnabled === false ? '; keep audio silent.' : '; generate ONLY subtle, restrained visual-synced foley and quiet location ambience so the external voiceover plays cleanly.'}`
+          : !effectiveVoiceEnabled
+            ? `Generate this clip's audio natively together with its video: silent performance with location-appropriate ambience${options.soundEffectsEnabled === false ? ' and no foreground effects' : ' plus restrained, realistic sound effects only when a visible action triggers them'}. No speech, voiceover track, or music.`
+            : `Generate all speech and sound natively as part of this ${engineSpeechName} video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use ${voiceDirection} consistently across every line and clip: lock vocal identity, timbre, pitch range, accent, cadence, and pronunciation to Google prebuilt voice "${googlePrebuiltVoice}" and seed=${storyVoiceSeed}; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.${voiceFlowContinuityCue}`;
         const hasAgentOmniSpec = isAgentMode && Boolean(plan.clips?.[index]?.omniFlashPrompt);
         const visualDirection = hasAgentOmniSpec
           ? plan.clips[index].omniFlashPrompt
@@ -821,8 +840,10 @@ export function createStylesProductionActions(ctxRef) {
         const lockedCharacterSheets = individualCharacterSheets.length ? individualCharacterSheets : (character ? [{ url: character, role: 'cast bible' }] : []);
         const usesRefToVideoFlow = skipKeyframes;
         if (usesRefToVideoFlow) {
-          if (productReferenceAssets.length) {
-            omniReferences.push({ url: productReferenceAssets[0].url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'exact product appearance' });
+          const generatedPropRef = currentStoryAssets.find((asset) => asset.assetRole === 'product-reference');
+          const primaryProductUrl = productReferenceAssets[0]?.url || generatedPropRef?.url || '';
+          if (primaryProductUrl) {
+            omniReferences.push({ url: primaryProductUrl, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'exact product appearance' });
           }
           if (lockContinuity) for (const sheet of lockedCharacterSheets) {
             const identity = characters.find((item) => String(item.id) === String(sheet.characterId));
@@ -989,7 +1010,7 @@ export function createStylesProductionActions(ctxRef) {
         const baseMotionPrompt = isCollageClip
           ? `Paper-collage stop-motion assembly, using <START_FRAME> as the exact empty first frame and <END_FRAME> as the exact completed last frame. In one continuous locked-off ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'} shot, open on the empty flat ${collageBeatColor.colorName} (${collageBeatColor.hex}) paper field. Assemble the scene piece by piece with crisp physical stop-motion timing: ${collageAssemblySequence}. End by holding the supplied completed composition in <END_FRAME> steadily for the final second. Preserve the exact ${activeAspectRatio} framing, ${collageBeatColor.hex} color field, ${collageBeatColor.accents.join(', ')} colored cardstock accents, uncoated paper grain, B&W halftone dots, thin warm-cream (#F5EBD6) keylines, crisp cut edges and soft physical drop shadows. Restrained tactile 2D paper craft only. Single continuous shot, no scene cuts, no camera movement, no zoom, no morphing, no new objects, no text, no letters, no numbers, no logos, no watermark, no UI.${collageSpokenCue}`
           : compiledClipPrompt
-            ? `${compiledClipPrompt}\n${cappedReferenceDirection}\n[Audio: ${effectiveAudioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`
+            ? `${compiledClipPrompt}\nClip ${index + 1} of ${segments.length}.${priorHandoff ? ` LLM continuity handoff from Clip ${index}: ${JSON.stringify(priorHandoff)}.` : ''}\n${cappedReferenceDirection}\n[Audio: ${effectiveAudioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`
             : `${visualDirection}\nTopic: ${effectiveTopic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${cappedReferenceDirection}\n[Audio: ${effectiveAudioDirection}]\n${firstAction} ${omniPhysicsAndAnatomyLock} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. Do not add captions, logos, or watermark.`;
         const task = isCollageClip || Boolean(startKeyframeUrl && endKeyframeUrl)
           ? 'reference_to_video'
@@ -1061,12 +1082,13 @@ export function createStylesProductionActions(ctxRef) {
           const magiHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
           const magiMaxSide = activeResolution === '1080p' ? 8 : 7;
           const magiSideUrls = sortedOmniRefs.slice(0, magiMaxSide).map((r) => r.url).filter(Boolean);
+          const magiMaxDur = activeResolution === '1080p' ? 30 : 15;
           const magiRes = await runMagi2PipelineClip({
             prompt: finalUsedPrompt,
             firstFrame: startKeyframeUrl,
             lastFrame: endKeyframeUrl,
             referenceImages: endKeyframeUrl ? [] : magiSideUrls,
-            duration: Math.max(4, Math.round(segmentPlan.duration)),
+            duration: Math.max(4, Math.min(magiMaxDur, Math.round(segmentPlan.duration))),
             aspectRatio: activeAspectRatio,
             resolution: activeResolution,
             generateAudio: shouldGenerateClipAudio,
@@ -1205,11 +1227,33 @@ export function createStylesProductionActions(ctxRef) {
       const postMixVoiceUrl = (plan.inputClassification?.audioRole === 'voice' || (ttsAudioPayload?.role === 'voice' && ttsAudioPayload?.url))
         ? (ttsAudioPayload?.url || options.audio?.url || voiceReference || '')
         : '';
-      const needsCompilePass = !existingFinalAsset && (clips.length > 1 || Boolean(postMixMusicUrl) || Boolean(postMixVoiceUrl));
+
+      // Kinetic end-card typography for Product Ad packshot / user-supplied sale, offer, or CTA
+      let kineticEndCard = null;
+      if (activeTemplate === 'productAd') {
+        const userBriefText = `${topic || ''} ${plannerInput || ''}`.trim();
+        const saleMatch = userBriefText.match(/\b(\d{1,2}\s*%\s*off|flat\s*\d{1,2}\s*%|buy\s*\d+\s*get\s*\d+|flash\s*sale|mega\s*sale|summer\s*sale|winter\s*sale|festive\s*sale|diwali\s*sale|black\s*friday|limited\s*(?:time\s*)?offer|launch\s*offer|special\s*offer|free\s*shipping|(?:₹|rs\.?|\$|€|£)\s*\d[\d,]*(?:\.\d{1,2})?)/i);
+        const ctaMsg = String(plan.adStrategy?.ctaStrategy?.message || plan.copy?.headline || '').trim();
+        const ctaAction = String(plan.adStrategy?.ctaStrategy?.action || plan.copy?.cta || '').trim();
+        const lastBeatCallout = String(beats[beats.length - 1]?.callout || plan.scenes?.[plan.scenes.length - 1]?.callout || '').trim();
+        const badge = saleMatch ? saleMatch[1].replace(/\s+/g, ' ').toUpperCase().slice(0, 30) : '';
+        const headline = (badge && !ctaMsg ? badge : (ctaMsg || lastBeatCallout || badge)).slice(0, 60);
+        const subline = (ctaAction && ctaAction.toLowerCase() !== headline.toLowerCase() ? ctaAction : (lastBeatCallout && lastBeatCallout.toLowerCase() !== headline.toLowerCase() ? lastBeatCallout : '')).slice(0, 76);
+        if (headline || subline) {
+          kineticEndCard = {
+            badge: badge && badge.toLowerCase() !== headline.toLowerCase() ? badge : '',
+            headline,
+            subline,
+            durationSec: Math.min(3.2, Math.max(2.0, Number(beats[beats.length - 1]?.duration) || 2.8)),
+          };
+        }
+      }
+
+      const needsCompilePass = !existingFinalAsset && (clips.length > 1 || Boolean(postMixMusicUrl) || Boolean(postMixVoiceUrl) || Boolean(kineticEndCard));
       if (needsCompilePass) {
         throwIfStopped();
-        setStage('voice', clips.length > 1 ? `Joining ${clips.length} video sections into one final video...` : 'Mixing voiceover audio track onto video...');
-        const response = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ script: { fullScript: plan.voiceover || beats.map((beat) => beat.dialogue).join(' ') || effectiveTopic }, sceneVideos: clips, ...(postMixMusicUrl ? { bgMusicUrl: postMixMusicUrl } : {}), ...(postMixVoiceUrl ? { voiceTrackUrl: postMixVoiceUrl } : {}), nodeId: `pipeline_c_${activeTemplate}_export_${Date.now()}`, storyId, duration: total, nativeAudio: true, aspectRatio: activeAspectRatio, resolution: activeResolution }) });
+        setStage('voice', clips.length > 1 ? `Joining ${clips.length} video sections${kineticEndCard ? ' with kinetic packshot text' : ''} into one final video...` : kineticEndCard ? 'Adding kinetic end-card typography to your product packshot...' : 'Mixing voiceover audio track onto video...');
+        const response = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ script: { fullScript: plan.voiceover || beats.map((beat) => beat.dialogue).join(' ') || effectiveTopic }, sceneVideos: clips, ...(postMixMusicUrl ? { bgMusicUrl: postMixMusicUrl } : {}), ...(postMixVoiceUrl ? { voiceTrackUrl: postMixVoiceUrl } : {}), ...(kineticEndCard ? { kineticEndCard } : {}), nodeId: `pipeline_c_${activeTemplate}_export_${Date.now()}`, storyId, duration: total, nativeAudio: true, aspectRatio: activeAspectRatio, resolution: activeResolution }) });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.taskId) throw new Error(data.error || 'Could not stitch the audiovisual segments.');
         const finalVideo = await waitForExport(data.taskId, (message) => updateWorkspace({ stageMessage: message }), productionController.signal);
