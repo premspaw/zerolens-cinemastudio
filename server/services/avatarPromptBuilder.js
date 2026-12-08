@@ -22,9 +22,9 @@ Rich architectural and environmental detail, realistic materials, natural spatia
 Completely empty environment with NO people, NO characters, NO crowds, and NO split panels.
 ${NO_TEXT_GUARD}`,
 
-    OBJECT: `High-resolution studio prop photograph isolated on a seamless neutral light gray studio background.
-Soft three-point studio lighting with a subtle natural floor shadow, crisp edges, and detailed material textures.
-Completely isolated object with NO human hands, NO people, and NO multiple panels.
+    OBJECT: `High-resolution studio prop reference sheet photograph isolated cleanly on a pure seamless white studio background (#FFFFFF).
+Analyze the exact object in the uploaded reference image and reproduce it with 100% fidelity (exact silhouette, proportions, materials, colors, and details). Remove all background clutter, hands, people, surfaces, and distractions.
+Soft three-point studio lighting with a subtle natural contact shadow, crisp edges, and authentic material textures. Completely isolated object with NO human hands, NO people, and NO extra props.
 ${NO_TEXT_GUARD}`,
 
     POSE: `Clean multi-angle full-body character pose study on a seamless neutral light gray studio background, preserving identical facial features, hair, proportions, and outfit across all poses.
@@ -51,7 +51,7 @@ export function buildBoardPrompt(boardType, additionalContext = '', model = 'ban
 
     if (boardType === 'OBJECT') {
         if (trimmedContext) {
-            return `Photorealistic studio prop photography of ${trimmedContext}, isolated on a seamless neutral light gray studio background with soft studio lighting and subtle floor shadow. No human hands, no people, no split panels. ${NO_TEXT_GUARD}`;
+            return `Photorealistic studio prop reference photograph of ${trimmedContext}, isolated cleanly on a pure seamless white studio background (#FFFFFF) with all background distractions removed, soft studio lighting, and a subtle contact shadow. No human hands, no people, no split panels. ${NO_TEXT_GUARD}`;
         }
         return BOARDS.OBJECT;
     }

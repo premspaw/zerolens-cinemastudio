@@ -1,6 +1,7 @@
 import React from 'react';
 import { Loader2, Play, Pause } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
+import BrandPlayButton from '../../../common/BrandPlayButton';
 import { resolveUrl } from '../../../../config/apiConfig';
 
 export function LightboxMediaViewer({
@@ -126,13 +127,11 @@ export function LightboxMediaViewer({
           {/* Center Play/Pause Animated Indicator */}
           {showPlayPauseIndicator && (
             <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center animate-in fade-in zoom-in-75 duration-200">
-              <div className="w-18 h-18 p-5 rounded-full bg-black/80 backdrop-blur-md border border-[#D5FF40]/50 flex items-center justify-center text-[#D5FF40] shadow-[0_0_30px_rgba(213,255,64,0.3)] transition-all">
-                {showPlayPauseIndicator === 'pause' ? (
-                  <Pause size={32} className="fill-current" />
-                ) : (
-                  <Play size={32} className="fill-current ml-1" />
-                )}
-              </div>
+              <BrandPlayButton
+                size="lg"
+                as="span"
+                isPlaying={showPlayPauseIndicator === 'pause'}
+              />
             </div>
           )}
 

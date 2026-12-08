@@ -372,6 +372,7 @@ export function useImageTemplateRemix({ template, onClose }) {
       const editRefs = [snap.reEditTarget.url, ...photoUrls].slice(0, MAX_USER_REFERENCE_IMAGES);
       const { expandedPrompt: expandedReEdit } = expandSlashPrompt(trimmedInput, {
         hasReferenceImage: true,
+        referenceImageCount: editRefs.length,
         scope: 'personal',
       });
       const editInstruction = expandedReEdit
@@ -405,10 +406,19 @@ export function useImageTemplateRemix({ template, onClose }) {
       }
     }
 
-    const { expandedPrompt: expandedInput } = expandSlashPrompt(trimmedInput, {
+    const { expandedPrompt: expandedInput, matchedCommand } = expandSlashPrompt(trimmedInput, {
       hasReferenceImage: photoUrls.length > 0 || hasTemplateRef,
+      referenceImageCount: photoUrls.length || (hasTemplateRef ? 1 : 0),
       scope: 'personal',
     });
+
+    const isStudioSheetCommand =
+      matchedCommand?.command === '/character-sheet' ||
+      matchedCommand?.command === '/product-sheet';
+    const finalAdvancedFields =
+      !isNanoBanana2 && isStudioSheetCommand
+        ? { ...advancedFields, background: 'opaque' }
+        : advancedFields;
 
     let finalPrompt = expandedInput;
     if (template) {
@@ -444,7 +454,7 @@ export function useImageTemplateRemix({ template, onClose }) {
       aspect_ratio: ratioObj.value,
       size: ratioObj.size,
       quality: resolvedQuality,
-      ...advancedFields,
+      ...finalAdvancedFields,
       ...(combinedRefs[0] ? { image: combinedRefs[0] } : {}),
       referenceImages: combinedRefs,
       folder: template ? 'remix' : 'image-chat',

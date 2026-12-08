@@ -770,7 +770,10 @@ export default function PreviewCard({
               const d = e.currentTarget.duration;
               if (Number.isFinite(d) && d > 0) setFinalizedDur(d);
             }}
-            onTimeUpdate={(e) => setFinalizedTime(e.currentTarget.currentTime || 0)}
+            onTimeUpdate={(e) => {
+              const nextT = e.currentTarget.currentTime || 0;
+              setFinalizedTime((prev) => (Math.abs(prev - nextT) >= 0.2 || nextT === 0 ? nextT : prev));
+            }}
             onPlay={() => setFinalizedPlaying(true)}
             onPause={() => setFinalizedPlaying(false)}
             onError={() => setFinalizedVideoFailed(true)}

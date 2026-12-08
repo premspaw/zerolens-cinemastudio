@@ -103,46 +103,61 @@ export function useAvatarStudio(userId = 'anon') {
             setPreview = setRightProfileRefPreview;
             setUrl = setRightProfileRefUrl;
             setUploading = setUploadingRightProfile;
+        } else if (type === 'location') {
+            setPreview = () => {};
+            setUrl = () => {};
+            setUploading = () => {};
         }
 
         if (!file) {
             setUrl('');
             setPreview('');
-            return;
+            return '';
         }
         setUploading(true);
         setError('');
-        
-        // Show immediate local preview
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-            const base64 = e.target.result;
-            setPreview(base64);
 
-            try {
-                const resp = await fetch(getApiUrl('/api/avatar/upload-ref'), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ image: base64, userId })
-                });
-
-                const result = await resp.json();
-                if (!resp.ok) throw new Error(result.error || 'Failed to upload photo.');
-                
-                if (result.url) {
-                    setUrl(result.url);
-                    console.log(`[Avatar Studio] R2 ${type} photo saved:`, result.url);
-                } else {
-                    setUrl(base64);
+        return new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                const base64 = e.target?.result || '';
+                if (!base64) {
+                    setUploading(false);
+                    resolve('');
+                    return;
                 }
-            } catch (err) {
-                console.warn(`[Avatar upload-ref fallback to base64 for ${type}]:`, err);
-                setUrl(base64);
-            } finally {
+                setPreview(base64);
+
+                try {
+                    const resp = await fetch(getApiUrl('/api/avatar/upload-ref'), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image: base64, userId })
+                    });
+
+                    const result = await resp.json();
+                    if (!resp.ok) throw new Error(result.error || 'Failed to upload photo.');
+
+                    const finalUrl = result.url || base64;
+                    setUrl(finalUrl);
+                    if (result.url) {
+                        console.log(`[Avatar Studio] R2 ${type} photo saved:`, result.url);
+                    }
+                    resolve(finalUrl);
+                } catch (err) {
+                    console.warn(`[Avatar upload-ref fallback to base64 for ${type}]:`, err);
+                    setUrl(base64);
+                    resolve(base64);
+                } finally {
+                    setUploading(false);
+                }
+            };
+            reader.onerror = () => {
                 setUploading(false);
-            }
-        };
-        reader.readAsDataURL(file);
+                resolve('');
+            };
+            reader.readAsDataURL(file);
+        });
     };
 
     // --- GENERATE BOARD ---

@@ -150,10 +150,11 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
             } catch {
                 // Ignore storage errors in private browsing
             }
+            const currentReturnUrl = `${window.location.origin}${window.location.pathname}${window.location.search}`;
             const { error: oauthError } = await supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
-                    redirectTo: window.location.origin,
+                    redirectTo: currentReturnUrl,
                     queryParams: {
                         prompt: 'select_account',
                     },
@@ -407,7 +408,7 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                                         color: T.lime,
                                         textTransform: 'uppercase',
                                     }}>
-                                        SIGN IN OR SIGN UP · FREE CREDITS
+                                        MAKE YOUR FIRST VIDEO FREE
                                     </span>
                                     <span style={{
                                         fontFamily: "'DM Mono',monospace",
@@ -418,7 +419,7 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                                         borderRadius: 999,
                                         fontWeight: 700,
                                     }}>
-                                        60⚡ FREE
+                                        FREE
                                     </span>
                                 </div>
                                 <p style={{
@@ -428,7 +429,7 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                                     color: 'rgba(240,237,232,0.9)',
                                     margin: 0,
                                 }}>
-                                    Get <strong style={{ color: T.lime }}>10⚡ free image credits</strong> (try <strong>3+ free generations on NB2 2.1</strong> + 2 GPT trials) and <strong style={{ color: T.lime }}>50⚡</strong> for 1 free AI video.
+                                    Sign in or create a free account to <strong style={{ color: T.lime }}>make your first video free</strong>.
                                     {authReturnTarget?.label ? ` You'll return straight to ${authReturnTarget.label}.` : ''}
                                 </p>
                                 {!isModal && authReturnTarget?.tab && (

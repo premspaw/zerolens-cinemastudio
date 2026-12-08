@@ -13,12 +13,13 @@ import {
   Icon3DClapper,
   Icon3DEditStudio,
   Icon3DLayers,
+  Icon3DScissors,
   Icon3DShare,
   Icon3DUser,
   Icon3DZee,
 } from "./SketchDirectorIcons";
 
-export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "capsule" | "post";
+export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "table" | "capsule" | "post";
 
 export interface DockTabItem {
   id: HeaderTab;
@@ -126,6 +127,21 @@ export const DOCK_TABS: DockTabItem[] = [
           isActive
             ? "size-[19px] scale-110 drop-shadow-[0_2px_8px_rgba(213,255,64,0.45)]"
             : "size-[16px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+        }`}
+      />
+    ),
+    accent: "#D5FF40",
+  },
+  {
+    id: "table",
+    label: "Table",
+    sublabel: "Pinpoint AI Edit Table",
+    icon: (isActive) => (
+      <Icon3DScissors
+        className={`shrink-0 transition-transform duration-200 ${
+          isActive
+            ? "size-[18px] scale-110 drop-shadow-[0_2px_8px_rgba(213,255,64,0.5)]"
+            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),

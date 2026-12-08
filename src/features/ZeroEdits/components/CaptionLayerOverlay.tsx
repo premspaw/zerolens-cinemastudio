@@ -116,7 +116,7 @@ export default function CaptionLayerOverlay({
 
   // Sizing relative to standard 9:16 mobile container
   // Base width 360px in preview card, 1080px in full HD
-  const fsEm = Math.max(0.65, Math.min(2.4, cfg.sizeRatio * 18 * sizeScale));
+  const fsEm = Math.max(0.35, Math.min(2.4, cfg.sizeRatio * 18 * sizeScale));
 
   const activeIdx = page.words.reduce(
     (a, w, i) => (currentTime >= w.start ? i : a),

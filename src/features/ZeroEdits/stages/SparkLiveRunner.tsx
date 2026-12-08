@@ -149,7 +149,9 @@ export default function SparkLiveRunner({
     return `muse-spark-layer-positions-${hash >>> 0}`;
   }, [code]);
   const hasExternalClock = playbackTime !== undefined || typeof onRegisterSeek === "function";
-  const targetFps = typeof window !== "undefined" && window.innerWidth < 768 ? 30 : 60;
+  // Live interactive preview runs at 30fps so complex 1080x1920 animations never starve main-thread UI clicks;
+  // MP4 export still renders deterministically at full FPS via VideoExportModal.
+  const targetFps = 30;
   const srcDoc = useMemo(() => createSparkPreviewDocument({
     code,
     duration: totalVideoDuration,
@@ -319,7 +321,13 @@ export default function SparkLiveRunner({
           iframeRef.current?.contentWindow?.postMessage({ type: "SET_PLAYING", previewId, isPlaying: false }, "*");
           return;
         }
-        if (Number.isFinite(event.data.currentTime)) setCurrentTime(event.data.currentTime);
+        if (Number.isFinite(event.data.currentTime)) {
+          setCurrentTime((prev) =>
+            Math.abs(prev - event.data.currentTime) >= 0.12 || event.data.currentTime === 0
+              ? event.data.currentTime
+              : prev
+          );
+        }
         if (!recentlyToggled && typeof event.data.isPlaying === "boolean") {
           setIsPlaying(event.data.isPlaying);
         }

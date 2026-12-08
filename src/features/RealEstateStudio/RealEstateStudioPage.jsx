@@ -77,11 +77,11 @@ const IMAGE_MODELS = [
   { value: 'gemini-3.1-flash-image', label: 'Gemini 3.1 Flash Image', desc: 'Fast lightweight staging references' },
 ];
 const VIDEO_ENGINES = [
-  { value: VIVIX_MODEL_ID, label: 'Zero CineFast', badge: 'Default', desc: 'Good quality · Fast balanced property walkthroughs up to 2K' },
-  { value: VIVIX_AUTO_MODEL_ID, label: 'Zero CineFast Auto', desc: 'Good quality · Auto-paced architectural motion & lighting' },
-  { value: 'magi', label: 'Zero Magic', badge: 'Best', desc: 'Best cinema quality · Ultra-detailed luxury realism & native sound' },
-  { value: 'seedance', label: 'Zero Seedance', desc: 'High quality · Smooth wide-angle sweeps & room transitions' },
-  { value: 'omni', label: 'Zero Omni', desc: 'Fast quality · Quick architectural previews & simple camera moves' },
+  { value: VIVIX_MODEL_ID, label: 'MAYA', badge: 'Default', desc: 'Good quality · Budget-friendly property walkthroughs up to 2K' },
+  { value: VIVIX_AUTO_MODEL_ID, label: 'Seedance Fast', desc: 'Fast quality · Auto-paced architectural motion & balanced lighting' },
+  { value: 'magi', label: 'Magic', badge: 'Best', desc: 'Best cinema quality · Ultra-detailed luxury realism & native sound' },
+  { value: 'seedance', label: 'Seedance', desc: 'High quality · Smooth wide-angle sweeps & cinematic room transitions' },
+  { value: 'omni', label: 'Omni', desc: 'Quick previews · Fast architectural drafts & clean camera moves' },
 ];
 const VIDEO_QUALITIES = VIVIX_VIDEO_QUALITIES.map(({ resolution, label }) => ({ value: resolution, label: resolution, desc: label }));
 const ASPECT_RATIOS = ['9:16', '16:9', '1:1'];

@@ -52,7 +52,7 @@ export function MarketingGeneratorSidebar({ studio }) {
     setShowGeneratorPanel,
     showTemplatePanel, setShowTemplatePanel,
     generationHistory = [],
-    setTemplateTab,
+    templateTab, setTemplateTab,
     workspaceMode, setWorkspaceMode,
     generateMode, setGenerateMode,
     adsPrompt, setAdsPrompt,
@@ -161,7 +161,15 @@ export function MarketingGeneratorSidebar({ studio }) {
     !activeCampaignSlashCmd &&
     activeCategory !== 'realestate' &&
     activeCategory !== 'medical';
-  const effectiveSlideTotal = isDirectedImageRun ? Math.max(1, campaignSlideCount || 1) : 1;
+  const selectedCarouselSlideCount =
+    generateMode === 'image' &&
+    selectedTemplate &&
+    (selectedTemplate.kind === 'carousel' || (Array.isArray(selectedTemplate.slides) && selectedTemplate.slides.length > 1))
+      ? selectedTemplate.slides.length
+      : 0;
+  const effectiveSlideTotal = selectedCarouselSlideCount > 1
+    ? selectedCarouselSlideCount
+    : (isDirectedImageRun ? Math.max(1, campaignSlideCount || 1) : 1);
   const activeMarketingCredits =
     getRequiredCredits(generateMode === 'image' ? imageEngine : videoEngine) * effectiveSlideTotal;
   const [expandedPlanSlide, setExpandedPlanSlide] = useState(0);
@@ -204,9 +212,13 @@ export function MarketingGeneratorSidebar({ studio }) {
     },
   ];
 
-  const handleToggleTemplates = () => {
-    setTemplateTab('image');
-    setShowTemplatePanel(prev => !prev);
+  const openTemplatesTab = (tab) => {
+    if (showTemplatePanel && templateTab === tab) {
+      setShowTemplatePanel(false);
+    } else {
+      setTemplateTab(tab);
+      setShowTemplatePanel(true);
+    }
   };
 
   return (
@@ -235,24 +247,34 @@ export function MarketingGeneratorSidebar({ studio }) {
               <span>{userCredits}</span>
             </div>
 
-            <button
-              type="button"
-              onClick={handleToggleTemplates}
-              className={cn(
-                "flex-1 h-[38px] md:h-[34px] px-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
-                showTemplatePanel || selectedTemplate
-                  ? "bg-[#c8f135]/12 border-[#c8f135]/45 text-[#e6ff70]"
-                  : "bg-neutral-900/90 border-white/[0.09] text-neutral-200 hover:border-white/25 hover:text-white"
-              )}
-            >
-              <span className="flex items-center gap-2 min-w-0">
+            <div className="grid flex-1 grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-900/90 border border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => openTemplatesTab('image')}
+                className={cn(
+                  "h-8 px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135] truncate",
+                  (showTemplatePanel && templateTab !== 'carousel') || (selectedTemplate && selectedTemplate.kind !== 'carousel')
+                    ? "bg-[#c8f135]/18 text-[#e6ff70]"
+                    : "text-neutral-300 hover:bg-white/[0.06] hover:text-white"
+                )}
+              >
                 <LayoutGrid className="size-3.5 shrink-0 text-[#c8f135]" />
-                <span className="truncate">
-                  {selectedTemplate?.name || 'Browse Templates'}
-                </span>
-              </span>
-              <ChevronRight className={cn("size-3.5 shrink-0 text-neutral-400 transition-transform", showTemplatePanel && "rotate-180 text-[#c8f135]")} />
-            </button>
+                <span className="truncate">Browse Templates</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openTemplatesTab('carousel')}
+                className={cn(
+                  "h-8 px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135] truncate",
+                  (showTemplatePanel && templateTab === 'carousel') || selectedTemplate?.kind === 'carousel'
+                    ? "bg-[#c8f135] text-black font-bold"
+                    : "text-neutral-300 hover:bg-white/[0.06] hover:text-white"
+                )}
+              >
+                <Layers className="size-3.5 shrink-0" />
+                <span className="truncate">Carousels</span>
+              </button>
+            </div>
 
             <button
               type="button"
@@ -1328,7 +1350,7 @@ export function MarketingGeneratorSidebar({ studio }) {
                 <Wand2 className="size-4 shrink-0" />
                 <span>
                   {effectiveSlideTotal > 1
-                    ? `Generate ${effectiveSlideTotal} ${slideUnitLabel}s`
+                    ? `Generate ${effectiveSlideTotal} ${selectedCarouselSlideCount > 1 ? 'Slides' : `${slideUnitLabel}s`}`
                     : 'Generate Image'}
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold tabular-nums bg-black/15 text-black">

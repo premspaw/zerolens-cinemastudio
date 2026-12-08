@@ -40,6 +40,7 @@ import {
   VIDEO_TEMPLATES,
   LS_KEY
 } from '../marketingConstants';
+import { LOCAL_CAROUSEL_TEMPLATES, rasterizeLocalCarouselPreview } from '../localCarouselTemplates';
 
 export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const userProfile = useAppStore(state => state.userProfile);
@@ -597,6 +598,9 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
                         imageUrl,
                         prompt: row.prompt,
                         aspect: row.aspect,
+                        kind: row.kind || (Array.isArray(row.slides) && row.slides.length > 0 ? 'carousel' : 'image'),
+                        slides: Array.isArray(row.slides) ? row.slides : [],
+                        tags: Array.isArray(row.tags) ? row.tags : [],
                         subcategory: row.subcategory || null,
                         maxItems: row.maxItems || row.supports?.max_items || null,
                         hint: row.hint || null,
@@ -612,9 +616,16 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     }, []);
 
     const handleAddTemplate = async (tpl) => {
+        const targetCategory = tpl.category || activeCategory;
+        const normalizedTpl = {
+            ...tpl,
+            category: targetCategory,
+            kind: tpl.kind || (Array.isArray(tpl.slides) && tpl.slides.length > 0 ? 'carousel' : 'image'),
+            slides: Array.isArray(tpl.slides) ? tpl.slides : [],
+        };
         const updated = (prev) => ({
             ...prev,
-            [activeCategory]: [...(prev[activeCategory] || []), tpl]
+            [targetCategory]: [...(prev[targetCategory] || []), normalizedTpl]
         });
         setCustomTemplates(prev => {
             const next = updated(prev);
@@ -625,9 +636,16 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                id: tpl.id, name: tpl.name, image_url: tpl.imageUrl,
-                prompt: tpl.prompt, aspect: tpl.aspect,
-                category: activeCategory, user_id: currentUserId,
+                id: normalizedTpl.id,
+                name: normalizedTpl.name,
+                image_url: normalizedTpl.imageUrl,
+                prompt: normalizedTpl.prompt,
+                aspect: normalizedTpl.aspect,
+                kind: normalizedTpl.kind,
+                slides: normalizedTpl.slides,
+                tags: normalizedTpl.tags || [],
+                category: targetCategory,
+                user_id: currentUserId,
             })
         }).catch(() => {}); // localStorage is source of truth; DB sync is best-effort
     };
@@ -643,12 +661,17 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
 
     const allTemplates = [
         ...(TEMPLATES[activeCategory] || []),
+        ...LOCAL_CAROUSEL_TEMPLATES.filter(t => activeCategory === 'restaurant' ? t.category === 'food' : t.category === activeCategory),
         ...(customTemplates[activeCategory] || [])
     ];
     console.log('[GALLERY] Custom templates for', activeCategory, ':', customTemplates[activeCategory]?.map(t => ({ name: t.name, url: t.imageUrl?.slice(0, 60) })));
 
-    const allTags = [...new Set(allTemplates.flatMap(t => t.tags || []))];
-    const filteredTemplates = allTemplates.filter(t => {
+    const isCarouselItem = (t) => t?.kind === 'carousel' || (Array.isArray(t?.slides) && t.slides.length > 1);
+    const tabTemplates = allTemplates.filter(t => (
+        templateTab === 'carousel' ? isCarouselItem(t) : !isCarouselItem(t)
+    ));
+    const allTags = [...new Set(tabTemplates.flatMap(t => t.tags || []))];
+    const filteredTemplates = tabTemplates.filter(t => {
         const matchSearch = !gallerySearch || t.name.toLowerCase().includes(gallerySearch.toLowerCase());
         const matchTag = !activeTag || (t.tags || []).includes(activeTag);
         return matchSearch && matchTag;
@@ -895,6 +918,14 @@ Any written text, characters, letters, numbers, and labels inside the image must
     const handleTemplateSelect = (template) => {
         setSelectedTemplate(template);
         setCampaignPlan(null);
+        if (template?.kind === 'carousel' || (Array.isArray(template?.slides) && template.slides.length > 0)) {
+            const sizes = getAvailableSizes();
+            const threeFour = sizes.find((s) => s.ratio === '3:4' || s.value === '3:4');
+            if (threeFour) setImageSize(threeFour.value);
+            if (template.slides?.length) {
+                setCampaignSlideCount(Math.min(7, Math.max(1, template.slides.length)));
+            }
+        }
         // Keep image template master prompt hidden behind the payload so the prompt box stays clean for optional user input
         if (generateMode === 'video') {
             setPromptText(toVideoPrompt(template.prompt, template.name));
@@ -1816,6 +1847,178 @@ Any written text, characters, letters, numbers, and labels inside the image must
             const finalPrompt = isOpenAIModel
                 ? [marketingSystemPrompt, textPrompt].filter(Boolean).join('\n\n').trim()
                 : [textPrompt, colorPaletteDirective].filter(Boolean).join('\n\n').trim();
+
+            let carouselTemplateSlides = (selectedTemplate?.kind === 'carousel' || (Array.isArray(selectedTemplate?.slides) && selectedTemplate.slides.length > 1))
+                ? selectedTemplate.slides.filter(Boolean)
+                : [];
+
+            if (carouselTemplateSlides.length > 1) {
+                if (selectedTemplate.localPreview) {
+                    carouselTemplateSlides = await Promise.all(carouselTemplateSlides.map(rasterizeLocalCarouselPreview));
+                }
+                setPollMsg(`Analyzing ${carouselTemplateSlides.length}-slide carousel & your product...`);
+                let plannedCarouselSlides = [];
+                try {
+                    const planResp = await fetch(getApiUrl('/api/marketing/plan-campaign'), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            campaignType: 'carousel',
+                            prompt: selectedTemplate.localPreview
+                                ? [templateEnglish, userInstruction].filter(Boolean).join('\n\n')
+                                : userInstruction || templateEnglish || selectedTemplate?.name || '',
+                            aspectRatio: '3:4',
+                            slideCount: carouselTemplateSlides.length,
+                            templateSlides: carouselTemplateSlides,
+                            referenceImages: userRefUrls,
+                            logoImage: logoImage || null,
+                            colorPaletteImage: colorPaletteImage || null,
+                            referenceRole: referenceRole || 'product',
+                            brandIdentity: useBrandVault ? savedBrandIdentity : null,
+                            brandColors: selectedBrandColors,
+                            selectedStyle,
+                        }),
+                    });
+                    const planData = await planResp.json().catch(() => ({}));
+                    if (planResp.ok && planData?.success && Array.isArray(planData?.plan?.slides)) {
+                        plannedCarouselSlides = planData.plan.slides;
+                        setCampaignPlan(planData.plan);
+                    }
+                } catch {
+                    // Fall back cleanly to direct per-slide recreation prompts
+                }
+
+                for (let idx = 0; idx < carouselTemplateSlides.length; idx++) {
+                    const slideRefUrl = carouselTemplateSlides[idx];
+                    const directedSlide = plannedCarouselSlides[idx] || null;
+                    setPollMsg(`Recreating carousel slide ${idx + 1} of ${carouselTemplateSlides.length}...`);
+
+                    const slideOrderedRefs = Array.from(new Set([
+                        slideRefUrl,
+                        ...userRefUrls,
+                        logoImage,
+                        colorPaletteImage,
+                    ].filter(Boolean)));
+
+                    const slideLogoIdx = logoImage ? slideOrderedRefs.indexOf(logoImage) + 1 : -1;
+                    const slideLogoNote = logoImage && slideLogoIdx > 0
+                        ? `IMAGE ${slideLogoIdx} is the client's official brand logo — place it cleanly and proportionally without distorting it.`
+                        : '';
+                    const userProductNote = userRefUrls.length > 0
+                        ? `IMAGE 2${userRefUrls.length > 1 ? `–IMAGE ${1 + userRefUrls.length}` : ''} shows the client's exact product. Replace the product/subject from IMAGE 1 with the client's exact product, preserving its exact shape, packaging, label text, colors, and proportions.`
+                        : 'Adapt the slide concept cleanly to the brief.';
+                    const directedTextOverlay = directedSlide?.headline
+                        ? `On-image typography copy (render crisp, legible, zero typos): Headline "${directedSlide.headline}"${directedSlide.support ? ` · Support "${directedSlide.support}"` : ''}.`
+                        : '';
+
+                    const carouselSlidePrompt = directedSlide?.image_prompt
+                        ? [
+                            directedSlide.image_prompt,
+                            directedTextOverlay,
+                            directedSlide.layout_notes ? `Composition & Layout: ${directedSlide.layout_notes}` : '',
+                            'Use IMAGE 1 strictly for layout, framing, and visual structure while featuring the exact client product from IMAGE 2+.',
+                            slideLogoNote,
+                            colorPaletteDirective,
+                        ].filter(Boolean).join('\n\n')
+                        : [
+                            `Recreate Carousel Slide ${idx + 1} of ${carouselTemplateSlides.length} in 3:4 vertical Instagram carousel format.`,
+                            'Use IMAGE 1 as the strict visual style, composition, camera framing, typography placement, and lighting authority.',
+                            userProductNote,
+                            templateEnglish ? `Template creative direction: ${templateEnglish}` : '',
+                            userInstruction ? `Client brief / copy notes: ${userInstruction}` : '',
+                            slideLogoNote,
+                            colorPaletteDirective,
+                            'Keep typography crisp, legible, and free of typos or watermarks.',
+                        ].filter(Boolean).join('\n\n');
+
+                    const slideFinalPrompt = isOpenAIModel
+                        ? [marketingSystemPrompt, carouselSlidePrompt].filter(Boolean).join('\n\n').trim()
+                        : carouselSlidePrompt;
+
+                    const slideNb2Res =
+                        quality === 'high' || quality === 'xhigh'
+                            ? '4K'
+                            : quality === 'medium'
+                                ? '2K'
+                                : '1K';
+                    const slidePayload = {
+                        model: imageEngine,
+                        prompt: slideFinalPrompt,
+                        systemInstruction: marketingSystemPrompt,
+                        quality: quality || 'low',
+                        aspectRatio: '3:4',
+                        aspect_ratio: '3:4',
+                        size: isOpenAIModel ? (openAISizeMap[imageSize] || '1024x1536') : imageSize,
+                        userId: currentUserId,
+                        image: slideRefUrl,
+                        secondImage: userRefUrls[0] || logoImage || undefined,
+                        logoImage: logoImage || undefined,
+                        colorPaletteImage: colorPaletteImage || undefined,
+                        referenceImages: slideOrderedRefs,
+                        folder: 'marketing',
+                        campaignType: 'carousel',
+                        ...(isNanoBanana2 ? {
+                            imageSize: slideNb2Res,
+                            resolution: slideNb2Res,
+                        } : {
+                            output_format: imageFormat,
+                            background: imageBackground,
+                        }),
+                    };
+
+                    let data = null;
+                    let lastSlideErr = null;
+                    for (let attempt = 0; attempt < 2; attempt++) {
+                        try {
+                            const resp = await fetch(getApiUrl('/api/generate-image'), {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(slidePayload),
+                            });
+                            let parsedResp;
+                            try { parsedResp = await resp.json(); }
+                            catch { throw new Error(`Server returned non-JSON (status ${resp.status})`); }
+                            if (!resp.ok) throw new Error(parsedResp?.error || parsedResp?.message || `Server error ${resp.status}`);
+                            if (!parsedResp?.url && !parsedResp?.imageUrl) throw new Error('No image URL in response');
+                            data = parsedResp;
+                            break;
+                        } catch (slideErr) {
+                            lastSlideErr = slideErr;
+                            if (attempt === 0) {
+                                setPollMsg(`Retrying carousel slide ${idx + 1} of ${carouselTemplateSlides.length}...`);
+                            }
+                        }
+                    }
+                    if (!data) throw lastSlideErr || new Error(`Slide ${idx + 1} failed to generate.`);
+
+                    const newUrl = data.url || data.imageUrl;
+
+                    setGeneratedImage(newUrl);
+                    const imgAsset = {
+                        url: newUrl,
+                        ts: Date.now() + idx,
+                        size: imageSize,
+                        aspect: '3:4',
+                        type: 'image',
+                        folder: 'marketing',
+                        prompt: carouselSlidePrompt,
+                        slideIndex: idx + 1,
+                        slideTotal: carouselTemplateSlides.length,
+                        campaignType: 'carousel',
+                    };
+                    useAppStore.getState().addUnifiedAsset(imgAsset);
+                    setGenerationHistory(prev => {
+                        const next = [imgAsset, ...prev.filter(x => x.url !== newUrl)].slice(0, 50);
+                        try { if (mktLSKey) localStorage.setItem(mktLSKey, JSON.stringify(next)); } catch (_) { /* ignore */ }
+                        return next;
+                    });
+                }
+
+                if (window.innerWidth < 768) {
+                    setShowGeneratorPanel(false);
+                }
+                return;
+            }
 
             if (shouldUseSkillDirector) {
                 let renderedCount = 0;

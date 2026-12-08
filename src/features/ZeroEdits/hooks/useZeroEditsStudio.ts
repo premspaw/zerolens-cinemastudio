@@ -440,6 +440,7 @@ export function useZeroEditsStudio() {
           targetTab === "script" ||
           targetTab === "director" ||
           targetTab === "edit" ||
+          targetTab === "table" ||
           targetTab === "capsule" ||
           targetTab === "post")
       ) {

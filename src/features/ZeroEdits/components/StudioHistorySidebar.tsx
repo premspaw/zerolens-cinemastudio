@@ -19,6 +19,51 @@ import {
   Icon3DUpload,
 } from "./SketchDirectorIcons";
 
+function LazySidebarVideoThumb({
+  src,
+  onError,
+}: {
+  src: string;
+  onError: () => void;
+}) {
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const [isVisible, setIsVisible] = React.useState(false);
+
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setIsVisible(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry?.isIntersecting) {
+          setIsVisible(true);
+        }
+      },
+      { rootMargin: "120px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={containerRef} className="h-full w-full bg-[#0E1118]">
+      {isVisible && (
+        <video
+          src={`${src}#t=0.1`}
+          muted
+          playsInline
+          preload="metadata"
+          onError={onError}
+          className="h-full w-full object-cover"
+        />
+      )}
+    </div>
+  );
+}
+
 function formatShortHistoryTitle(message: ChatMessageItem): string {
   const explicitTitle =
     message.storyboard?.title ||
@@ -373,13 +418,9 @@ export default function StudioHistorySidebar({
                       }`}
                     >
                       {thumbVideoUrl && !failedThumbUrls[thumbVideoUrl] ? (
-                        <video
-                          src={`${thumbVideoUrl}#t=0.1`}
-                          muted
-                          playsInline
-                          preload="metadata"
+                        <LazySidebarVideoThumb
+                          src={thumbVideoUrl}
                           onError={() => markThumbDead(thumbVideoUrl)}
-                          className="h-full w-full object-cover"
                         />
                       ) : firstSceneImg && !failedThumbUrls[firstSceneImg] ? (
                         <img

@@ -150,8 +150,8 @@ export default function createRouter(deps) {
                 return res.status(400).json({ error: 'Board type is required.' });
             }
 
-            // 1. Charge credits conditionally (5 cr Nano Banana Pro, 4 cr Seedream 5, 2 cr Nano Banana 2.1 / 2.6 Flare, 3 cr 2.6 Sunburst / GPT Image 2)
-            const modelLower = String(model || 'gpt2').toLowerCase();
+            // 1. Charge credits conditionally (5 cr Nano Banana Pro, 4 cr Seedream 5, 3.5 cr 2.6 Sunburst, 2.5 cr 2.6 Flare, 2 cr Nano Banana 2.1)
+            const modelLower = String(model || 'banana2').toLowerCase();
             const isBananaPro = modelLower === 'banana' || modelLower === 'banana-pro' || modelLower === 'gemini-3-pro-image-preview';
             const isBanana2 = modelLower === 'banana2' || modelLower === 'banana-2' || modelLower === 'nb2' || modelLower === 'nano-banana-2.1' || modelLower === 'gemini-nano-banana-2.1' || modelLower === 'nano-banana-2-lite';
             const isSeedream = modelLower === 'seedream5' || modelLower === 'seedream-5-pro';
@@ -163,7 +163,17 @@ export default function createRouter(deps) {
                 ? 'gpt-image-2.6-flare'
                 : 'gpt-image-2';
             const isRawPrompt = boardType === 'CUSTOM' || Boolean(boardMeta?.rawPrompt);
-            const requiredCredits = isSeedream ? 4 : isBananaPro ? 5 : (isBanana2 || isGpt26Flare) ? 2 : 3;
+            const requiredCredits = isSeedream
+                ? 4
+                : isBananaPro
+                ? 5
+                : isGpt26Sunburst
+                ? 3.5
+                : isGpt26Flare
+                ? 2.5
+                : isBanana2
+                ? 2
+                : 3;
 
             const seedreamRefs = [refImageUrl, leftProfileRefUrl, rightProfileRefUrl, wardrobeRefUrl, propRefUrl]
                 .filter((u) => u && !['null', 'undefined', 'none'].includes(String(u).trim().toLowerCase()));
@@ -397,13 +407,25 @@ export default function createRouter(deps) {
 
                 await Promise.all(urlsToFetch.map(async (item) => {
                     try {
-                        console.log(`[Avatar Board] Downloading ${item.type} to pass to Gemini: ${item.url}`);
-                        const {buffer,contentType}=await fetchAllowedProxyResource(item.url,{maxBytes:25*1024*1024});
-                        imageParts.push({inlineData:{mimeType:contentType,data:buffer.toString('base64')}});
+                        console.log(`[Avatar Board] Resolving ${item.type} to pass to Gemini: ${String(item.url).slice(0, 120)}`);
+                        const resolved = await resolveImageToBuffer(item.url);
+                        if (!resolved?.buffer) {
+                            throw new Error('Resolved image buffer was empty');
+                        }
+                        imageParts.push({
+                            inlineData: {
+                                mimeType: resolved.mimeType || 'image/png',
+                                data: resolved.buffer.toString('base64')
+                            }
+                        });
                     } catch (fetchErr) {
-                        console.warn(`[Avatar Board] Warning: Failed to download ${item.type} image for Gemini:`, fetchErr.message);
+                        console.warn(`[Avatar Board] Warning: Failed to resolve ${item.type} image for Gemini:`, fetchErr.message);
                     }
                 }));
+
+                if (urlsToFetch.length > 0 && imageParts.length === 0) {
+                    throw new Error('Failed to load the uploaded reference image(s). Please re-upload your reference photo and try again.');
+                }
 
                 // Only prepend reference anchoring notes for guided (non-raw) prompts
                 if (!isRawPrompt) {
@@ -411,7 +433,7 @@ export default function createRouter(deps) {
                     if (boardType === 'LOCATION') {
                         if (refImageUrl) multiRefNotes += `- The reference image represents the architectural style, environmental atmosphere, lighting mood, and color grade of the location.\n`;
                     } else if (boardType === 'OBJECT') {
-                        if (propRefUrl || refImageUrl) multiRefNotes += `- The reference image represents the product prop design, materials, geometry, and surface finishes.\n`;
+                        if (propRefUrl || refImageUrl) multiRefNotes += `- The reference image is the EXACT prop/object to reproduce. Analyze its exact silhouette, proportions, materials, colors, and details, remove all background clutter/hands/distractions, and isolate it cleanly on a pure seamless white studio background.\n`;
                     } else {
                         if (refImageUrl) multiRefNotes += `- The main face image represents the character's facial likeness, identity, and features from the front.\n`;
                         if (leftProfileRefUrl) multiRefNotes += `- The left profile image represents the character's facial likeness and features from the left profile side.\n`;
@@ -424,14 +446,15 @@ export default function createRouter(deps) {
                         if (boardType === 'LOCATION') {
                             prompt = `[Visual Atmosphere Reference Notes:\n${multiRefNotes}Match the architectural styling, environmental lighting, and aesthetic mood of the reference image for this location scene. Keep the scene empty with no people and no text.]\n\n${prompt}`;
                         } else if (boardType === 'OBJECT') {
-                            prompt = `[Visual Prop Reference Notes:\n${multiRefNotes}Match the prop design, materials, and form factor of the reference image. Isolated on a neutral light gray studio background with no text or hands.]\n\n${prompt}`;
+                            prompt = `[Visual Prop Reference Notes:\n${multiRefNotes}Reproduce the exact prop from the reference image with 100% fidelity on a pure seamless white studio background with all background distractions removed, no hands, and no text.]\n\n${prompt}`;
                         } else {
                             prompt = `[Dynamic Visual Source Anchoring Guidelines:\n${multiRefNotes}Maintain the exact character identity, outfit, and prop aesthetics shown in the reference images across all panels, with zero text or labels.]\n\n${prompt}`;
                         }
                     }
                 }
 
-                const parts = [...imageParts, { text: modelPrompt }];
+                const geminiModelPrompt = `${prompt}\n\nIMPORTANT: Do NOT render any text, words, letters, numbers, captions, banners, camera/lens labels, titles, or watermarks anywhere on the image.`;
+                const parts = [...imageParts, { text: geminiModelPrompt }];
 
                 const safetySettings = [
                     { category: "HARM_CATEGORY_IMAGE_HATE", threshold: "OFF" },
@@ -648,7 +671,7 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                 } else if (!isRawPrompt && boardType === 'LOCATION' && refImageUrl) {
                     prompt = `[Atmosphere Reference Guidance: Use the architectural mood, lighting, and environmental tone of the attached image as inspiration for the location. Maintain an empty environment with no people and no text.]\n\n${prompt}`;
                 } else if (!isRawPrompt && boardType === 'OBJECT' && (propRefUrl || refImageUrl)) {
-                    prompt = `[Prop Reference Guidance: Use the prop design, materials, and form factor of the attached image. Present isolated on a seamless neutral light gray background with soft floor shadow, no text.]\n\n${prompt}`;
+                    prompt = `[Prop Reference Guidance: Analyze and reproduce the EXACT prop/object from the attached reference image with 100% fidelity (exact shape, colors, materials, and details). Remove all background distractions, hands, and clutter, and present it cleanly isolated on a pure seamless white studio background with soft natural floor shadow and zero text.]\n\n${prompt}`;
                 }
 
                 const sizeMap = {
@@ -661,37 +684,29 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                 let response;
                 if (hasRefImage) {
                     const { toFile } = await import('openai');
-                    const resolved = await resolveImageToBuffer(refImageUrl || leftProfileRefUrl || rightProfileRefUrl || wardrobeRefUrl || propRefUrl);
-                    if (!resolved) throw new Error('Failed to resolve reference image to buffer.');
-                    const { buffer: rawBuf } = resolved;
-                    const imageFile = await toFile(rawBuf, 'reference.png', { type: 'image/png' });
+                    const orderedRefSpecs = [
+                        { url: refImageUrl, name: 'reference.png', label: 'primary reference' },
+                        { url: leftProfileRefUrl, name: 'left_profile.png', label: 'left profile' },
+                        { url: rightProfileRefUrl, name: 'right_profile.png', label: 'right profile' },
+                        { url: wardrobeRefUrl, name: 'wardrobe.png', label: 'wardrobe' },
+                        { url: propRefUrl, name: 'prop.png', label: 'prop' },
+                    ].filter((spec) => isValidImageUrl(spec.url));
 
-                    const imagesList = [imageFile];
-                    
-                    if (leftProfileRefUrl) {
+                    const imagesList = [];
+                    for (const spec of orderedRefSpecs) {
                         try {
-                            const resL = await resolveImageToBuffer(leftProfileRefUrl);
-                            if (resL) imagesList.push(await toFile(resL.buffer, 'left_profile.png', { type: 'image/png' }));
-                        } catch (e) { console.warn('[Avatar Board] Failed to add left profile to edit list:', e.message); }
+                            const resolved = await resolveImageToBuffer(spec.url);
+                            if (resolved?.buffer) {
+                                imagesList.push(await toFile(resolved.buffer, spec.name, { type: resolved.mimeType || 'image/png' }));
+                            }
+                        } catch (e) {
+                            console.warn(`[Avatar Board] Failed to add ${spec.label} to OpenAI edit list:`, e.message);
+                        }
                     }
-                    if (rightProfileRefUrl) {
-                        try {
-                            const resR = await resolveImageToBuffer(rightProfileRefUrl);
-                            if (resR) imagesList.push(await toFile(resR.buffer, 'right_profile.png', { type: 'image/png' }));
-                        } catch (e) { console.warn('[Avatar Board] Failed to add right profile to edit list:', e.message); }
+                    if (imagesList.length === 0) {
+                        throw new Error('Failed to resolve reference image to buffer.');
                     }
-                    if (wardrobeRefUrl) {
-                        try {
-                            const resW = await resolveImageToBuffer(wardrobeRefUrl);
-                            if (resW) imagesList.push(await toFile(resW.buffer, 'wardrobe.png', { type: 'image/png' }));
-                        } catch (e) { console.warn('[Avatar Board] Failed to add wardrobe to edit list:', e.message); }
-                    }
-                    if (propRefUrl) {
-                        try {
-                            const resP = await resolveImageToBuffer(propRefUrl);
-                            if (resP) imagesList.push(await toFile(resP.buffer, 'prop.png', { type: 'image/png' }));
-                        } catch (e) { console.warn('[Avatar Board] Failed to add prop to edit list:', e.message); }
-                    }
+                    const imageFile = imagesList[0];
 
                     console.log(`[Avatar Board] Querying OpenAI ${openaiImageModel} (Edits/Reference)...`);
                     response = await openai.images.edit({

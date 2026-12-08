@@ -143,16 +143,11 @@ async function transcribeWithWhisper(buf, apiKey, onLog, contentType = 'audio/mp
 
 /**
  * Transcribes the RAW video with word-level timestamps.
- * Primary: Deepgram Nova-3 (`DEEPGRAM_API_KEY`). Fallback: OpenAI Whisper (`OPENAI_API_KEY`).
- * Uses preExtractedWavPath (16 kHz mono WAV from ingest) when available to avoid double FFmpeg decoding.
+ * Primary: Deepgram Nova-3 (`DEEPGRAM_API_KEY`). Fallback: Gemini (`gemini-3.5-transcribe` / `gemini-4-hydrogen`).
+ * OpenAI Whisper is disabled by default to avoid extra paid API charges.
  */
 export async function transcribeWords({ videoPath, preExtractedWavPath = null, runDir, onLog = () => {} }) {
   const deepgramKey = process.env.DEEPGRAM_API_KEY;
-  const openAiKey = process.env.OPENAI_API_KEY;
-  if (!deepgramKey && !openAiKey) {
-    onLog('ASR_UNCONFIGURED', { reason: 'DEEPGRAM_API_KEY and OPENAI_API_KEY missing' });
-    return { words: [], text: '', source: 'none' };
-  }
   const usePreExtractedWav = Boolean(
     preExtractedWavPath &&
     fs.existsSync(preExtractedWavPath) &&
@@ -190,16 +185,8 @@ export async function transcribeWords({ videoPath, preExtractedWavPath = null, r
     } catch (gmErr) {
       onLog('ASR_GEMINI_REGIONAL_FAILED', { error: gmErr.message });
     }
-    if (openAiKey) {
-      try {
-        const wh = await transcribeWithWhisper(buf, openAiKey, onLog, contentType);
-        if (wh.words.length > 0) return wh;
-      } catch (whErr) {
-        if (!dgCandidate) throw whErr;
-      }
-    }
     if (dgCandidate) return dgCandidate;
-    throw new Error('No ASR provider returned word timestamps');
+    throw new Error('No ASR provider (Deepgram Nova-3 / Gemini) returned word timestamps');
   } catch (err) {
     onLog('ASR_FAILED', { error: err.message });
     console.warn('[WORD-ASR] transcription failed:', err.message);

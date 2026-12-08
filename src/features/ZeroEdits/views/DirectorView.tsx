@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import Pip from "../components/Pip";
+import PrompterCartoonStage from "./director/PrompterCartoonStage";
 import {
   Icon3DBeats,
   Icon3DBook,
@@ -695,7 +696,7 @@ export default function DirectorView({
 
   return (
     <div className="oks-dotted-stage flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#080A0F] text-white">
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2.5 px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 lg:pt-[68px] sm:px-4 sm:pb-3">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2.5 px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 sm:pb-3">
         {/* MOBILE ONLY (< lg): RECESSED 3D TOP HEADER BAR ALIGNED NEXT TO TOP-LEFT APPLE DOCK */}
         <div className="flex shrink-0 items-center gap-2 pl-[56px] lg:hidden">
           <div className="grid h-[40px] flex-1 grid-cols-2 gap-1 rounded-2xl border border-white/[0.1] bg-[#0B0D14] p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)]">
@@ -1281,6 +1282,15 @@ export default function DirectorView({
                   </button>
                 </div>
               </div>
+
+              {/* Live 2D Cartoon Character Stage showing framing, eye-line & active beat */}
+              <PrompterCartoonStage
+                templateId={templateId}
+                activeLine={activeBeat?.spokenLine}
+                activeCue={customCues[simActiveIndex] ?? activeLearnedCue?.instruction ?? activeBeat?.deliveryCue}
+                waitingForPhone={waitingForPhone}
+                analyzingRef={analyzingRef}
+              />
 
               {/* Extracted or Default Guiding Skill Matrix with 3D Beveled Cards */}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

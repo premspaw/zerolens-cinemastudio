@@ -66,9 +66,7 @@ export function AvatarEngineBar({
                       type="button"
                       onClick={() => {
                         handleSelectEngine(eng.id);
-                        if (isAdmin || eng.id !== 'gpt2') {
-                          setIsEngineMenuOpen(false);
-                        }
+                        setIsEngineMenuOpen(false);
                       }}
                       className={cn(
                         'w-full flex items-center justify-between p-2 rounded-lg text-left transition-colors cursor-pointer border',

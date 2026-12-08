@@ -8,6 +8,7 @@ import YouView from "./views/YouView";
 import PostView from "./views/PostView";
 import ScriptRoom from "./views/ScriptRoom";
 import DirectorView from "./views/DirectorView";
+import EditTableView from "./views/EditTableView";
 import NewStudioReelModal from "./components/NewStudioReelModal";
 import VideoExportModal from "./components/VideoExportModal";
 import StudioMobileDrawer from "./components/StudioMobileDrawer";
@@ -591,7 +592,9 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
   const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
   const isFixedMobileStudio =
-    studio.activeHeaderTab === "edit" || studio.activeHeaderTab === "director";
+    studio.activeHeaderTab === "edit" ||
+    studio.activeHeaderTab === "director" ||
+    studio.activeHeaderTab === "table";
 
   return (
     <div
@@ -709,9 +712,11 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
         isAdmin={isAdmin}
       />
 
-      <div className="lg:fixed lg:inset-x-0 lg:top-[env(safe-area-inset-top,0px)] z-[9999] lg:flex lg:justify-center pointer-events-none">
-        <AppleDockNav activeTab={studio.activeHeaderTab} onTabChange={studio.setActiveHeaderTab} isAdmin={isAdmin} />
-      </div>
+      {studio.activeHeaderTab !== "table" && (
+        <div className="lg:fixed lg:inset-x-0 lg:top-[env(safe-area-inset-top,0px)] z-[9999] lg:flex lg:justify-center pointer-events-none">
+          <AppleDockNav activeTab={studio.activeHeaderTab} onTabChange={studio.setActiveHeaderTab} isAdmin={isAdmin} />
+        </div>
+      )}
 
       {/* Main Viewport: Z vs U vs Script vs Edit vs Post */}
       {studio.activeHeaderTab === "z" ? (
@@ -796,6 +801,17 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
             onSwitchToTab={studio.setActiveHeaderTab}
           />
         </div>
+      ) : studio.activeHeaderTab === "table" ? (
+        <EditTableView
+          recentPipelineBRunId={
+            studio.activeMessage?.pipelineBRunId ||
+            studio.activeMessage?.editPlan?.runId ||
+            studio.activeMessage?.videoUrl?.match(/\/api\/pipeline-b\/media\/([^/?#]+)/)?.[1] ||
+            null
+          }
+          onTriggerDownload={studio.triggerUserDownload}
+          onBackToStudio={() => studio.setActiveHeaderTab("edit")}
+        />
       ) : studio.activeHeaderTab === "capsule" ? (
         <CapsuleMotionLabModal
           embeddedAsTab

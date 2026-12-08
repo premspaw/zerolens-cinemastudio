@@ -3,6 +3,7 @@ import {
   Film, Play, Loader2, Image as ImageIcon, Download, Zap, Maximize2, Trash2, Video
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import BrandPlayButton from '../../common/BrandPlayButton';
 import { resolveUrl } from '../../../config/apiConfig';
 import { LazyVideo } from '../LazyVideo';
 import { LOADING_MESSAGES } from '../cinemaConstants';
@@ -124,13 +125,13 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
         )}
         {/* Play or view overlay */}
         <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-          <div className="w-10 h-10 bg-white/20 backdrop-blur-md rounded-full flex items-center justify-center border border-white/20">
-            {item.type === 'image' ? (
+          {item.type === 'image' ? (
+            <div className="w-10 h-10 bg-white/20 backdrop-blur-md rounded-full flex items-center justify-center border border-white/20">
               <Maximize2 size={16} className="text-white" />
-            ) : (
-              <Play size={16} className="text-white ml-0.5" fill="white" />
-            )}
-          </div>
+            </div>
+          ) : (
+            <BrandPlayButton size="sm" as="span" />
+          )}
         </div>
         {/* Top Left Badges Group */}
         <div className="absolute top-2 left-2 flex items-center gap-1.5 z-20 pointer-events-none">
@@ -162,9 +163,15 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
         </p>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="text-[7px] font-mono text-gray-600">
-              {new Date(item.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </span>
+            {(() => {
+              const d = item.ts ? new Date(item.ts) : null;
+              const label = d && !Number.isNaN(d.getTime())
+                ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : '';
+              return label ? (
+                <span className="text-[7px] font-mono text-gray-600">{label}</span>
+              ) : null;
+            })()}
             {item.type === 'image' && onSetFirstFrame && (
               <button
                 onClick={(e) => {

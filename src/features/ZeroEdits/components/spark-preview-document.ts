@@ -136,8 +136,15 @@ export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
         if(extSync){callRender(0);}
         else{
           lastTs=performance.now();
+          var lastPostTs=0;
           function pulse(now){
-            if(playing){curT=(curT+Math.max(0,(now-lastTs)/1000))%dur;if(window.parent){window.parent.postMessage({type:'SPARK_TIME_UPDATE',previewId:pid,currentTime:curT,isPlaying:playing},'*');}}
+            if(playing){
+              curT=(curT+Math.max(0,(now-lastTs)/1000))%dur;
+              if(window.parent && now-lastPostTs>=150){
+                lastPostTs=now;
+                window.parent.postMessage({type:'SPARK_TIME_UPDATE',previewId:pid,currentTime:curT,isPlaying:playing},'*');
+              }
+            }
             lastTs=now;
             hostRAF(pulse);
           }
@@ -952,48 +959,60 @@ window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/thr
   }
 
   let lastNormalizedTopEl = null;
-  let lastStageScrubAt = -Infinity;
+  let lastRenderCostMs = 0;
+  let lastTickRenderAt = 0;
 
-  function renderFrame() {
+  function renderFrame(forceSync) {
     if (previewFailed || !rootInstance) return;
     try {
+      const t0 = performance.now();
       const safeTime = Number.isFinite(currentTime) && currentTime >= 0 ? Math.min(TOTAL_DURATION, currentTime) : 0;
       const safeFrame = Math.floor(safeTime * FPS);
-      ReactDOM.flushSync(function() {
-        rootInstance.render(React.createElement(RuntimeBoundary, null,
-          React.createElement(ComponentToRender, {
-            duration: TOTAL_DURATION,
-            currentTime: safeTime,
-            time: safeTime,
-            fps: FPS,
-            frame: safeFrame,
-            width: COMP_WIDTH,   // Exactly 1080px virtual composition
-            height: COMP_HEIGHT, // Exactly 1920px virtual composition
-            isPlaying: isPlaying
-          })
-        ));
-      });
-      const nowPerf = performance.now();
+      const element = React.createElement(RuntimeBoundary, null,
+        React.createElement(ComponentToRender, {
+          duration: TOTAL_DURATION,
+          currentTime: safeTime,
+          time: safeTime,
+          fps: FPS,
+          frame: safeFrame,
+          width: COMP_WIDTH,   // Exactly 1080px virtual composition
+          height: COMP_HEIGHT, // Exactly 1920px virtual composition
+          isPlaying: isPlaying
+        })
+      );
+      if (forceSync && window.ReactDOM && typeof window.ReactDOM.flushSync === 'function') {
+        ReactDOM.flushSync(function() {
+          rootInstance.render(element);
+        });
+      } else {
+        rootInstance.render(element);
+      }
       const topEl = rootEl ? rootEl.firstElementChild : null;
-      if (topEl !== lastNormalizedTopEl || nowPerf - lastStageScrubAt >= 350) {
+      if (topEl && topEl !== lastNormalizedTopEl) {
         lastNormalizedTopEl = topEl;
-        lastStageScrubAt = nowPerf;
         normalizeFullBleedStage();
       }
       applyLayerOffsets();
+      lastRenderCostMs = performance.now() - t0;
     } catch (error) { failPreview(error); }
   }
 
   function tick(now) {
     if (previewFailed) return;
     if (!EXTERNAL_SYNC && isPlaying) {
-      const delta = Math.max(0, now - lastTime) / 1000;
-      currentTime = (currentTime + delta) % TOTAL_DURATION;
-      if (!Number.isFinite(currentTime) || currentTime < 0) currentTime = 0;
-      renderFrame();
-      if (now - lastMessageTime >= 100) { sendTime(); lastMessageTime = now; }
+      const minInterval = Math.max(1000 / Math.max(1, Math.min(30, FPS)), Math.min(120, lastRenderCostMs * 1.6));
+      if (now - lastTickRenderAt >= minInterval) {
+        const delta = Math.max(0, now - lastTime) / 1000;
+        currentTime = (currentTime + delta) % TOTAL_DURATION;
+        if (!Number.isFinite(currentTime) || currentTime < 0) currentTime = 0;
+        lastTime = now;
+        lastTickRenderAt = now;
+        renderFrame(false);
+        if (now - lastMessageTime >= 150) { sendTime(); lastMessageTime = now; }
+      }
+    } else {
+      lastTime = now;
     }
-    lastTime = now;
     if (!previewFailed && !EXTERNAL_SYNC) animationFrameId = requestAnimationFrame(tick);
   }
 
@@ -1020,7 +1039,7 @@ window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/thr
       ComponentToRender = animationModule.exports.default || animationModule.exports.SparkStoryReel || animationModule.exports.GeneratedComponent || animationModule.exports.GeneratedReel || animationModule.exports.FullReel;
       if (!ComponentToRender) throw new Error('No exported animation component was found. Retry Spark.');
       rootInstance = ReactDOM.createRoot(rootEl);
-      renderFrame();
+      renderFrame(true);
       if (!previewFailed) {
         updateScale();
         sendPreviewMessage('SPARK_MOUNTED');
@@ -1190,7 +1209,7 @@ window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/thr
         isPlaying = false;
         currentTime = Math.max(0, Math.min(TOTAL_DURATION, targetFrame / FPS));
         lastTime = performance.now();
-        renderFrame();
+        renderFrame(true);
         sendPreviewMessage('FRAME_RENDERED', { frame: targetFrame, currentTime: currentTime });
       }
     } else if (event.data.type === 'CAPTURE_FRAME') {
@@ -1205,9 +1224,9 @@ window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/thr
       // Flush synchronously so rootEl reflects the exact target frame before serialization.
       if (window.ReactDOM && typeof window.ReactDOM.flushSync === 'function') {
         try {
-          window.ReactDOM.flushSync(function() { renderFrame(); });
+          renderFrame(true);
         } catch (_) {
-          renderFrame();
+          renderFrame(false);
         }
         sendPreviewMessage('SPARK_FRAME_CAPTURED', {
           frame: targetFrame,

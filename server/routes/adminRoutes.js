@@ -1334,6 +1334,9 @@ export default function createRouter(deps) {
                                 prompt: meta.prompt || '',
                                 aspect: meta.aspect || '16/9',
                                 category: meta.category || 'other',
+                                kind: meta.kind || (Array.isArray(meta.slides) && meta.slides.length > 0 ? 'carousel' : 'image'),
+                                slides: Array.isArray(meta.slides) ? meta.slides : [],
+                                tags: Array.isArray(meta.tags) ? meta.tags : [],
                                 subcategory: meta.subcategory || null,
                                 maxItems: meta.maxItems || meta.supports?.max_items || null,
                                 hint: meta.hint || null,
@@ -1361,6 +1364,9 @@ export default function createRouter(deps) {
                                 prompt: meta.prompt || '',
                                 aspect: meta.aspect || '16/9',
                                 category: meta.category || 'other',
+                                kind: meta.kind || (Array.isArray(meta.slides) && meta.slides.length > 0 ? 'carousel' : 'image'),
+                                slides: Array.isArray(meta.slides) ? meta.slides : [],
+                                tags: Array.isArray(meta.tags) ? meta.tags : [],
                                 subcategory: meta.subcategory || null,
                                 maxItems: meta.maxItems || meta.supports?.max_items || null,
                                 hint: meta.hint || null,
@@ -1387,7 +1393,10 @@ export default function createRouter(deps) {
                                 image_url: a.url,
                                 prompt: meta.prompt || a.prompt || '',
                                 aspect: meta.aspect || '16/9',
-                                category: meta.category || 'other'
+                                category: meta.category || 'other',
+                                kind: meta.kind || (Array.isArray(meta.slides) && meta.slides.length > 0 ? 'carousel' : 'image'),
+                                slides: Array.isArray(meta.slides) ? meta.slides : [],
+                                tags: Array.isArray(meta.tags) ? meta.tags : [],
                             });
                         }
                     });
@@ -1418,17 +1427,30 @@ export default function createRouter(deps) {
     router.post('/marketing/templates', async (req, res) => {
         try {
             await requireAdmin(req);
-            const { id, name, image_url, prompt, aspect, category, user_id } = req.body;
-            if (!image_url || !name || !prompt) {
+            const { id, name, image_url, prompt, aspect, category, user_id, kind, slides, tags } = req.body;
+            const normalizedSlides = Array.isArray(slides)
+                ? slides.map((s) => (typeof s === 'string' ? s : s?.imageUrl || s?.url || '')).filter(Boolean)
+                : [];
+            const coverImage = image_url || normalizedSlides[0];
+            const resolvedKind = kind === 'carousel' || normalizedSlides.length > 0 ? 'carousel' : 'image';
+            const resolvedPrompt = String(prompt || '').trim() || (
+                resolvedKind === 'carousel'
+                    ? 'Recreate this 3:4 Instagram carousel layout, typography hierarchy, and visual style for the client product.'
+                    : ''
+            );
+            if (!coverImage || !name || !resolvedPrompt) {
                 return res.status(400).json({ error: 'Missing required template fields' });
             }
 
             const meta = JSON.stringify({
                 id, // Store client-side ID in the JSON metadata
                 name,
-                prompt,
-                aspect: aspect || '16/9',
+                prompt: resolvedPrompt,
+                aspect: aspect || (resolvedKind === 'carousel' ? '3/4' : '16/9'),
                 category: category || 'other',
+                kind: resolvedKind,
+                ...(normalizedSlides.length > 0 ? { slides: normalizedSlides } : {}),
+                ...(Array.isArray(tags) && tags.length > 0 ? { tags } : {}),
                 isTemplate: true
             });
 
@@ -1445,7 +1467,7 @@ export default function createRouter(deps) {
                 localAssets.unshift({
                     id,
                     name: meta,
-                    url: image_url,
+                    url: coverImage,
                     type: 'marketing_template',
                     user_id: user_id || 'local_user',
                     created_at: new Date().toISOString()
@@ -1463,7 +1485,7 @@ export default function createRouter(deps) {
                     const isUuid = user_id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user_id);
                     const payload = {
                         name: meta,
-                        url: image_url,
+                        url: coverImage,
                         type: 'image', // Use 'image' to bypass constraint while we filter using isTemplate flag
                         user_id: isUuid ? user_id : null,
                         created_at: new Date().toISOString()

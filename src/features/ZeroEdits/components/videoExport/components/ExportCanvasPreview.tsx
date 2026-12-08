@@ -1,5 +1,5 @@
 import React from "react";
-import { Play } from "lucide-react";
+import BrandPlayButton from "../../../../../components/common/BrandPlayButton";
 import SparkLiveRunner from "@zeroedits/stages/SparkLiveRunner";
 
 interface ExportCanvasPreviewProps {
@@ -61,9 +61,7 @@ export const ExportCanvasPreview: React.FC<ExportCanvasPreviewProps> = ({
       {aspectRatio === "16:9" && <div className="absolute inset-x-0 top-[34.18%] bottom-[34.18%] border-y border-white/30 pointer-events-none" aria-hidden="true" />}
       {!isExporting && !exportComplete && (
         <div className="absolute inset-0 bg-black/40 hover:bg-black/30 transition backdrop-blur-[1px] flex flex-col items-center justify-center text-white text-center p-4">
-          <div className="w-11 h-11 rounded-full bg-[#18181B]/80 backdrop-blur-md grid place-items-center mb-2 shadow-sm border border-white/10">
-            <Play size={22} className="text-[#D5FF40] ml-0.5" fill="currentColor" />
-          </div>
+          <BrandPlayButton size="md" as="span" className="mb-2" />
           <span className="text-[10px] font-bold uppercase tracking-wider drop-shadow-sm text-white">
             Ready to Download
           </span>

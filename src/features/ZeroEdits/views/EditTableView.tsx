@@ -1,0 +1,1966 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  Download,
+  Film,
+  Loader2,
+  MessageSquare,
+  Sparkles,
+} from "lucide-react";
+import { getApiUrl } from "../../../config/apiConfig";
+import { useAppStore } from "../../../store";
+import { cn } from "../../../lib/utils";
+import { Icon3DScissors } from "../components/SketchDirectorIcons";
+import EditTableAnimationModal from "./edit-table/EditTableAnimationModal";
+import EditTableLeftDrawer, {
+  type HtmlOverlayTemplateId,
+  type LeftDrawerTab,
+  type MayaEditRequest,
+  type MayaJobState,
+} from "./edit-table/EditTableLeftDrawer";
+import EditTableStageCanvas from "./edit-table/EditTableStageCanvas";
+import EditTableTimeline from "./edit-table/EditTableTimeline";
+import EditTableHydrogenChat from "./edit-table/EditTableHydrogenChat";
+import { buildMotionSuggestions, buildSpokenHeadlineAt, type MotionSuggestion } from "./edit-table/editTableMotionMatcher";
+import {
+  pollEditTableJob,
+  uploadEditTableClips,
+  waitForPendingR2Sync,
+} from "./edit-table/editTableUploadClient";
+import {
+  type AnimationTemplateId,
+  type CameraStylePresetId,
+  type CapsuleMotionTelemetry,
+  type CaptionStyleId,
+  type EditTableSnapshot,
+  type HydrogenChatMessage,
+  type HydrogenOperation,
+  type PinpointRange,
+  type SamBgPresetId,
+  type SilenceInterval,
+  type SourceClipMeta,
+  applyCameraMotionPreset,
+  applyHydrogenOperations,
+  applyMayaVideoClip,
+  applyPinpointSplit,
+  applySliceMutation,
+  computeTimelineLayout,
+  editTimeToRawTime,
+  formatTimecode,
+  mapWordsToEditedTimeline,
+  nextTableId,
+} from "./edit-table/editTableTypes";
+
+export interface EditTableViewProps {
+  recentPipelineBRunId?: string | null;
+  onTriggerDownload?: (url: string, filename: string, label?: string) => void;
+  onBackToStudio?: () => void;
+}
+
+const PREFS_STORAGE_KEY = "zeroedits_edit_table_prefs_v1";
+
+function loadSavedPrefs(): Partial<Pick<EditTableSnapshot, "captionStyle" | "captionSizeScale" | "captionYPercent">> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return {
+      ...(parsed?.captionStyle ? { captionStyle: parsed.captionStyle } : {}),
+      ...(typeof parsed?.captionSizeScale === "number" ? { captionSizeScale: parsed.captionSizeScale } : {}),
+      ...(typeof parsed?.captionYPercent === "number" ? { captionYPercent: parsed.captionYPercent } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+const INITIAL_SNAPSHOT: EditTableSnapshot = {
+  clips: [],
+  animations: [],
+  backgrounds: [],
+  sfxCues: [],
+  rawWords: [],
+  captionsEnabled: true,
+  captionStyle: "hormozi",
+  captionSizeScale: 1.0,
+  captionYPercent: 80,
+  colorGrade: "none",
+};
+
+function nowClockLabel(): string {
+  const d = new Date();
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export default function EditTableView({
+  recentPipelineBRunId = null,
+  onTriggerDownload,
+  onBackToStudio,
+}: EditTableViewProps) {
+  const userProfile = useAppStore((s: any) => s.userProfile);
+  const currentUserId = String(userProfile?.id || "guest");
+  const [runId, setRunId] = useState<string | null>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [aspectRatio, setAspectRatio] = useState<"9:16" | "16:9">("9:16");
+  const [sourceClips, setSourceClips] = useState<SourceClipMeta[]>([]);
+  const [silences, setSilences] = useState<SilenceInterval[]>([]);
+  const [pendingEditorialCuts, setPendingEditorialCuts] = useState<
+    Array<{ start: number; end: number; type?: string; reason?: string }>
+  >([]);
+  const [capsuleMotion, setCapsuleMotion] = useState<CapsuleMotionTelemetry | null>(null);
+
+  const [snapshot, setSnapshot] = useState<EditTableSnapshot>(() => ({
+    ...INITIAL_SNAPSHOT,
+    ...loadSavedPrefs(),
+  }));
+
+  // Persist creator's Caption Studio preferences across sessions (project memory)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(
+        PREFS_STORAGE_KEY,
+        JSON.stringify({
+          captionStyle: snapshot.captionStyle,
+          captionSizeScale: snapshot.captionSizeScale,
+          captionYPercent: snapshot.captionYPercent,
+        })
+      );
+    } catch {}
+  }, [snapshot.captionStyle, snapshot.captionSizeScale, snapshot.captionYPercent]);
+  const [undoStack, setUndoStack] = useState<EditTableSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<EditTableSnapshot[]>([]);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playheadSec, setPlayheadSec] = useState(0);
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [selectedRange, setSelectedRange] = useState<PinpointRange | null>(null);
+
+  const [isIngesting, setIsIngesting] = useState(false);
+  const [ingestStepText, setIngestStepText] = useState("");
+  const [isAssistantThinking, setIsAssistantThinking] = useState(false);
+  const [isRenderingMp4, setIsRenderingMp4] = useState(false);
+  const [burnSubtitlesOnExport, setBurnSubtitlesOnExport] = useState(true);
+  const [renderedDownloadUrl, setRenderedDownloadUrl] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [mobilePane, setMobilePane] = useState<"editor" | "chat">("editor");
+  const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState<boolean>(true);
+  const [leftDrawerTab, setLeftDrawerTab] = useState<LeftDrawerTab>("clips");
+  const [isAnimModalOpen, setIsAnimModalOpen] = useState<boolean>(false);
+  const [isGeneratingOverlays, setIsGeneratingOverlays] = useState<boolean>(false);
+  const [mayaJob, setMayaJob] = useState<MayaJobState | null>(null);
+  const [autoEditFx, setAutoEditFx] = useState<{
+    active: boolean;
+    currentIndex: number;
+    total: number;
+    currentLabel: string;
+    currentEditSec: number;
+    snipFlashKey: number;
+  } | null>(null);
+
+  const [chatMessages, setChatMessages] = useState<HydrogenChatMessage[]>([
+    {
+      id: "welcome-assistant",
+      role: "assistant",
+      text: "Drop 1 to 5 raw clips (up to 5 minutes) onto the center stage. Ask me to auto-clean mistakes, add 3D motion graphics, speed up a section, or switch Caption Studio styles.",
+      timestamp: nowClockLabel(),
+    },
+  ]);
+
+  const hasMedia = Boolean(videoUrl && snapshot.clips.length > 0);
+
+  const layout = useMemo(() => computeTimelineLayout(snapshot.clips), [snapshot.clips]);
+  const editedWords = useMemo(
+    () => mapWordsToEditedTimeline(snapshot.rawWords, layout.activeClips),
+    [snapshot.rawWords, layout.activeClips]
+  );
+  const motionSuggestions = useMemo(
+    () => buildMotionSuggestions(editedWords, layout.totalEditDuration),
+    [editedWords, layout.totalEditDuration]
+  );
+
+  const activeBgPreset: SamBgPresetId = useMemo(() => {
+    const found = snapshot.backgrounds.find(
+      (b) => playheadSec >= b.startSec && playheadSec <= b.endSec
+    );
+    return found?.preset || snapshot.backgrounds[0]?.preset || "none";
+  }, [snapshot.backgrounds, playheadSec]);
+
+  const commitSnapshot = useCallback(
+    (updater: (prev: EditTableSnapshot) => EditTableSnapshot) => {
+      setSnapshot((prev) => {
+        const next = updater(prev);
+        setUndoStack((u) => [...u.slice(-24), prev]);
+        setRedoStack([]);
+        setRenderedDownloadUrl(null);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((u) => {
+      if (u.length === 0) return u;
+      const previous = u[u.length - 1];
+      setSnapshot((curr) => {
+        setRedoStack((r) => [...r, curr]);
+        return previous;
+      });
+      return u.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((r) => {
+      if (r.length === 0) return r;
+      const restored = r[r.length - 1];
+      setSnapshot((curr) => {
+        setUndoStack((u) => [...u, curr]);
+        return restored;
+      });
+      return r.slice(0, -1);
+    });
+  }, []);
+
+  // Delete / Clear all uploaded videos cleanly
+  const handleClearAllMedia = useCallback(() => {
+    setIsPlaying(false);
+    setVideoUrl((prev) => {
+      if (prev && prev.startsWith("blob:")) {
+        try {
+          URL.revokeObjectURL(prev);
+        } catch {}
+      }
+      return null;
+    });
+    setRunId(null);
+    setSourceClips([]);
+    setSilences([]);
+    setPendingEditorialCuts([]);
+    setCapsuleMotion(null);
+    setSnapshot(INITIAL_SNAPSHOT);
+    setUndoStack([]);
+    setRedoStack([]);
+    setPlayheadSec(0);
+    setSelectedClipId(null);
+    setSelectedRange(null);
+    setRenderedDownloadUrl(null);
+    setStatusBanner(null);
+  }, []);
+
+  // Delete a single uploaded clip from the project
+  const handleDeleteSourceClip = useCallback(
+    (sourceId: string) => {
+      const remainingSources = sourceClips.filter((s) => s.id !== sourceId);
+      if (remainingSources.length === 0) {
+        handleClearAllMedia();
+        return;
+      }
+      setSourceClips(remainingSources);
+      commitSnapshot((prev) => {
+        const nextClips = prev.clips.filter((c) => c.sourceId !== sourceId);
+        return {
+          ...prev,
+          clips: nextClips,
+        };
+      });
+      setPlayheadSec(0);
+    },
+    [sourceClips, handleClearAllMedia, commitSnapshot]
+  );
+
+  // Hydrate an existing Studio Reel in 1 click
+  const handleLoadExistingRun = useCallback(async (targetRunId: string) => {
+    setIsIngesting(true);
+    setIngestStepText("Loading your project onto the timeline");
+    try {
+      const res = await fetch(
+        getApiUrl(`/api/edit-table/from-run/${encodeURIComponent(targetRunId)}`)
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || "Could not load project");
+      }
+      const st = data.state || {};
+      const dur = Number(st?.metadata?.duration || st?.editPlan?.cleanDuration || 30);
+      const edl = Array.isArray(st?.editPlan?.edlSegments) ? st.editPlan.edlSegments : [];
+
+      const loadedClips =
+        edl.length > 0
+          ? edl.map((seg: any, idx: number) => ({
+              id: `clip-${idx + 1}`,
+              sourceId: "src-1",
+              label: `Clip ${idx + 1}`,
+              rawStart: Number(seg.rawStart ?? 0),
+              rawEnd: Number(seg.rawEnd ?? dur),
+              playbackRate: 1.0,
+              zoom: Number(seg.zoom || 1.0),
+              enabled: true,
+            }))
+          : [
+              {
+                id: "clip-1",
+                sourceId: "src-1",
+                label: "Main Clip",
+                rawStart: 0,
+                rawEnd: dur,
+                playbackRate: 1.0,
+                zoom: 1.0,
+                enabled: true,
+              },
+            ];
+
+      const words = Array.isArray(data.words)
+        ? data.words.map((w: any) => ({
+            word: String(w.word || w.text || ""),
+            start: Number(w.sourceStart ?? w.start ?? 0),
+            end: Number(w.sourceEnd ?? w.end ?? 0),
+          }))
+        : [];
+
+      setRunId(targetRunId);
+      setVideoUrl(getApiUrl(data.rawVideoUrl || `/api/pipeline-b/media/${targetRunId}/raw`));
+      setSourceClips([
+        {
+          id: "src-1",
+          name: `Project_${targetRunId.slice(0, 8)}.mp4`,
+          duration: dur,
+          rawStart: 0,
+          rawEnd: dur,
+          sizeBytes: 0,
+          hasAudio: true,
+        },
+      ]);
+      setSnapshot({
+        ...INITIAL_SNAPSHOT,
+        clips: loadedClips,
+        rawWords: words,
+      });
+      setUndoStack([]);
+      setRedoStack([]);
+      setPlayheadSec(0);
+    } catch (err: any) {
+      setStatusBanner(err?.message || "Could not load project");
+    } finally {
+      setIsIngesting(false);
+      setIngestStepText("");
+    }
+  }, [currentUserId]);
+
+  // Multi-clip Drop / Select Ingest Handler (1..5 clips, up to 5 minutes)
+  const handleIngestFiles = useCallback(async (files: File[]) => {
+    if (files.length === 0) return;
+    const chosen = files.slice(0, 5);
+    setIsIngesting(true);
+    setIsPlaying(false);
+    setIngestStepText(
+      `Uploading ${chosen.length} clip${chosen.length > 1 ? "s" : ""} and syncing captions`
+    );
+
+    try {
+      const data = await uploadEditTableClips({
+        files: chosen,
+        userId: currentUserId,
+        onProgressText: setIngestStepText,
+      });
+
+      const isHorizontal = (data.metadata?.width || 1080) > (data.metadata?.height || 1920);
+      setAspectRatio(isHorizontal ? "16:9" : "9:16");
+      setRunId(data.runId);
+      const remoteRawUrl =
+        typeof data.rawVideoUrl === "string" && /^https?:\/\//i.test(data.rawVideoUrl)
+          ? data.rawVideoUrl
+          : getApiUrl(data.rawVideoUrl);
+      const localUrl = chosen.length === 1 ? URL.createObjectURL(chosen[0]) : remoteRawUrl;
+      setVideoUrl(localUrl);
+      setSourceClips(data.sourceClips || []);
+      setSilences(data.silences || []);
+      const detected = Array.isArray(data.editorialCuts) ? data.editorialCuts : [];
+      setPendingEditorialCuts(detected);
+      setCapsuleMotion(data.capsuleMotion || null);
+
+      const words = Array.isArray(data.words)
+        ? data.words
+            .map((w: any) => ({
+              word: String(w.word || w.text || "").trim(),
+              start: Number(w.start ?? 0),
+              end: Number(w.end ?? 0),
+            }))
+            .filter((w: any) => w.word && Number.isFinite(w.start))
+        : [];
+
+      setSnapshot({
+        ...INITIAL_SNAPSHOT,
+        ...loadSavedPrefs(),
+        clips: data.clips || [],
+        rawWords: words,
+      });
+      setUndoStack([]);
+      setRedoStack([]);
+      setPlayheadSec(0);
+      setSelectedClipId(data.clips?.[0]?.id || null);
+      setSelectedRange(null);
+      setRenderedDownloadUrl(null);
+
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: nextTableId("msg"),
+          role: "assistant",
+          text: `Loaded ${chosen.length} clip${chosen.length > 1 ? "s" : ""} (${formatTimecode(
+            data.metadata?.duration || 0
+          )}) untouched.${
+            detected.length > 0
+              ? ` Found ${detected.length} fillers, double words, retakes, or pauses ready to clean. Click Auto-Clean above the timeline or ask me here when ready.`
+              : " Timeline is ready for your instructions."
+          }`,
+          timestamp: nowClockLabel(),
+        },
+      ]);
+    } catch (err: any) {
+      if (chosen.length === 1) {
+        const fallbackUrl = URL.createObjectURL(chosen[0]);
+        const probeDur = await new Promise<number>((resolve) => {
+          const v = document.createElement("video");
+          v.preload = "metadata";
+          v.onloadedmetadata = () => resolve(Number.isFinite(v.duration) ? v.duration : 30);
+          v.onerror = () => resolve(30);
+          v.src = fallbackUrl;
+        });
+        if (probeDur <= 300.5) {
+          setVideoUrl(fallbackUrl);
+          setSourceClips([
+            {
+              id: "src-1",
+              name: chosen[0].name,
+              duration: probeDur,
+              rawStart: 0,
+              rawEnd: probeDur,
+              sizeBytes: chosen[0].size,
+              hasAudio: true,
+            },
+          ]);
+          setSnapshot({
+            ...INITIAL_SNAPSHOT,
+            clips: [
+              {
+                id: "clip-1",
+                sourceId: "src-1",
+                label: chosen[0].name,
+                rawStart: 0,
+                rawEnd: +probeDur.toFixed(2),
+                playbackRate: 1.0,
+                zoom: 1.0,
+                enabled: true,
+              },
+            ],
+          });
+          setStatusBanner("Loaded local video preview. Restart server on port 3002 for auto-cut and export.");
+          return;
+        }
+      }
+      setStatusBanner(err?.message || "Upload failed");
+    } finally {
+      setIsIngesting(false);
+      setIngestStepText("");
+    }
+  }, [currentUserId]);
+
+  const handleSplitAt = useCallback(
+    (editSec: number) => {
+      commitSnapshot((prev) => ({
+        ...prev,
+        clips: applyPinpointSplit(prev.clips, editSec),
+      }));
+    },
+    [commitSnapshot]
+  );
+
+  const handlePinpointCutRange = useCallback(
+    (startSec: number, endSec: number, reason = "Pinpoint Scissor") => {
+      commitSnapshot((prev) =>
+        applyHydrogenOperations(
+          prev,
+          [{ tool: "pinpoint_cut", startSec, endSec, reason }],
+          silences
+        )
+      );
+      setSelectedRange(null);
+    },
+    [commitSnapshot, silences]
+  );
+
+  const handleCutClipOrRange = useCallback(() => {
+    if (selectedRange) {
+      handlePinpointCutRange(selectedRange.start, selectedRange.end, "Range Cut");
+      return;
+    }
+    if (selectedClipId) {
+      commitSnapshot((prev) => {
+        const activeCount = prev.clips.filter((c) => c.enabled).length;
+        if (activeCount <= 1) {
+          // Deleting the last remaining clip clears the stage cleanly
+          window.setTimeout(() => handleClearAllMedia(), 0);
+          return prev;
+        }
+        return {
+          ...prev,
+          clips: prev.clips.map((c) =>
+            c.id === selectedClipId ? { ...c, enabled: false, cutReason: "Removed Clip" } : c
+          ),
+        };
+      });
+      setSelectedClipId(null);
+    }
+  }, [selectedRange, selectedClipId, handlePinpointCutRange, commitSnapshot, handleClearAllMedia]);
+
+  const handleTrimClipRawEdge = useCallback(
+    (clipId: string, edge: "left" | "right", deltaSec: number) => {
+      setSnapshot((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) => {
+          if (c.id !== clipId) return c;
+          const speed = c.playbackRate || 1.0;
+          const rawDelta = deltaSec * speed;
+          if (edge === "left") {
+            const nextStart = Math.max(
+              0,
+              Math.min(c.rawEnd - 0.15, +(c.rawStart + rawDelta).toFixed(2))
+            );
+            return { ...c, rawStart: nextStart };
+          }
+          const nextEnd = Math.max(c.rawStart + 0.15, +(c.rawEnd + rawDelta).toFixed(2));
+          return { ...c, rawEnd: nextEnd };
+        }),
+      }));
+    },
+    []
+  );
+
+  const handleSetSpeed = useCallback(
+    (rate: number) => {
+      if (selectedRange) {
+        commitSnapshot((prev) => ({
+          ...prev,
+          clips: applySliceMutation(prev.clips, selectedRange.start, selectedRange.end, (s) => ({
+            ...s,
+            playbackRate: rate,
+          })),
+        }));
+        return;
+      }
+      const targetId =
+        selectedClipId ||
+        layout.activeClips.find((c) => playheadSec >= c.editStart && playheadSec <= c.editEnd)?.id;
+      if (!targetId) return;
+      commitSnapshot((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) => (c.id === targetId ? { ...c, playbackRate: rate } : c)),
+      }));
+    },
+    [selectedRange, selectedClipId, layout.activeClips, playheadSec, commitSnapshot]
+  );
+
+  const handleToggleZoomPunch = useCallback(() => {
+    if (selectedRange) {
+      commitSnapshot((prev) => ({
+        ...prev,
+        clips: applySliceMutation(prev.clips, selectedRange.start, selectedRange.end, (s) => ({
+          ...s,
+          zoom: s.zoom > 1.05 ? 1.0 : 1.18,
+        })),
+      }));
+      return;
+    }
+    const targetId =
+      selectedClipId ||
+      layout.activeClips.find((c) => playheadSec >= c.editStart && playheadSec <= c.editEnd)?.id;
+    if (!targetId) return;
+    commitSnapshot((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) =>
+        c.id === targetId ? { ...c, zoom: c.zoom > 1.05 ? 1.0 : 1.18 } : c
+      ),
+    }));
+  }, [selectedRange, selectedClipId, layout.activeClips, playheadSec, commitSnapshot]);
+
+  // Play crisp Web Audio scissor-snip & completion chime during autonomous editing animation
+  const playEditFxTone = useCallback((kind: "snip" | "done") => {
+    if (typeof window === "undefined") return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      if (kind === "snip") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(1180, now);
+        osc.frequency.exponentialRampToValueAtTime(240, now + 0.065);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.075);
+      } else {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.08);
+        osc.frequency.setValueAtTime(783.99, now + 0.16);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      }
+      setTimeout(() => {
+        void ctx.close().catch(() => {});
+      }, 450);
+    } catch {}
+  }, []);
+
+  // Manual Trigger: Autonomous live-editing movie animation that glides to each mistake and snips it out one by one!
+  const handleApplyDetectedCuts = useCallback(async () => {
+    if (pendingEditorialCuts.length === 0) {
+      setStatusBanner("No pending fillers, double words, or pauses left to clean.");
+      return;
+    }
+    if (autoEditFx?.active) return;
+
+    setIsPlaying(false);
+    const sorted = [...pendingEditorialCuts].sort((a, b) => a.start - b.start);
+    const stepDelayMs = Math.max(220, Math.min(460, Math.round(2800 / Math.max(1, sorted.length))));
+
+    // Save one clean Undo checkpoint before the autonomous pass begins
+    setUndoStack((u) => [...u.slice(-24), snapshot]);
+    setRedoStack([]);
+    setRenderedDownloadUrl(null);
+    setPendingEditorialCuts([]);
+
+    let workingClips = [...snapshot.clips];
+
+    for (let i = 0; i < sorted.length; i++) {
+      const cut = sorted[i];
+      // Locate where this raw cut sits on the current shrinking edited timeline
+      const currentLayout = computeTimelineLayout(workingClips);
+      const host = currentLayout.activeClips.find(
+        (c) => cut.start >= c.rawStart - 0.1 && cut.start <= c.rawEnd + 0.1
+      );
+      const targetEditSec = host
+        ? +(host.editStart + Math.max(0, cut.start - host.rawStart) / (host.playbackRate || 1)).toFixed(2)
+        : 0;
+
+      // Step A: Glide playhead & animated scissors right onto this mistake
+      setPlayheadSec(targetEditSec);
+      setAutoEditFx({
+        active: true,
+        currentIndex: i + 1,
+        total: sorted.length,
+        currentLabel: cut.reason || "Dead Pause",
+        currentEditSec: targetEditSec,
+        snipFlashKey: i + 1,
+      });
+
+      await new Promise((r) => setTimeout(r, Math.round(stepDelayMs * 0.58)));
+
+      // Step B: Snip! Fire scissor sound and physically collapse this slice out of Track 3
+      playEditFxTone("snip");
+      const rebuilt: typeof workingClips = [];
+      for (const c of workingClips) {
+        if (!c.enabled || cut.end <= c.rawStart + 0.05 || cut.start >= c.rawEnd - 0.05) {
+          rebuilt.push(c);
+          continue;
+        }
+        const cs = Math.max(c.rawStart, cut.start);
+        const ce = Math.min(c.rawEnd, cut.end);
+        if (cs - c.rawStart >= 0.08) {
+          rebuilt.push({ ...c, id: nextTableId("clip"), rawEnd: +cs.toFixed(3) });
+        }
+        rebuilt.push({
+          ...c,
+          id: nextTableId("clip"),
+          label: cut.reason || "Trimmed",
+          rawStart: +cs.toFixed(3),
+          rawEnd: +ce.toFixed(3),
+          enabled: false,
+          cutReason: cut.reason || "Trimmed",
+        });
+        if (c.rawEnd - ce >= 0.08) {
+          rebuilt.push({ ...c, id: nextTableId("clip"), rawStart: +ce.toFixed(3) });
+        }
+      }
+      workingClips = rebuilt;
+      setSnapshot((prev) => ({ ...prev, clips: workingClips }));
+
+      await new Promise((r) => setTimeout(r, Math.round(stepDelayMs * 0.42)));
+    }
+
+    // Finale: subtle chime, clear FX, rewind to 00:00 ready to play!
+    playEditFxTone("done");
+    setAutoEditFx(null);
+    setPlayheadSec(0);
+
+    const beforeDur = computeTimelineLayout(snapshot.clips).totalEditDuration;
+    const afterDur = computeTimelineLayout(workingClips).totalEditDuration;
+    const savedSec = Math.max(0, +(beforeDur - afterDur).toFixed(1));
+    const savedPct = beforeDur > 0.1 ? Math.round((savedSec / beforeDur) * 100) : 0;
+    const removedLabel =
+      savedSec >= 60
+        ? `${Math.floor(savedSec / 60)}m ${(savedSec % 60).toFixed(1)}s`
+        : `${savedSec.toFixed(1)}s`;
+
+    const summary = sorted
+      .slice(0, 4)
+      .map((c) => `${c.reason || "Pause"} (${c.start.toFixed(1)}s)`)
+      .join(", ");
+
+    setStatusBanner(
+      `Cleaned ${sorted.length} cuts — removed ${removedLabel} (${formatTimecode(beforeDur)} → ${formatTimecode(afterDur)}).`
+    );
+
+    setChatMessages((prev) => [
+      ...prev,
+      {
+        id: nextTableId("a"),
+        role: "assistant",
+        text: `Cleaned ${sorted.length} moments — removed ${removedLabel} of dead air, fillers & retakes (saved ${savedPct}% · ${formatTimecode(beforeDur)} → ${formatTimecode(afterDur)}). Trimmed: ${summary}${sorted.length > 4 ? ` +${sorted.length - 4} more` : ""}.`,
+        timestamp: nowClockLabel(),
+        operations: sorted.map((c) => ({
+          tool: "pinpoint_cut" as const,
+          startSec: c.start,
+          endSec: c.end,
+          reason: c.reason,
+        })),
+      },
+    ]);
+  }, [pendingEditorialCuts, autoEditFx?.active, snapshot, playEditFxTone]);
+
+  // AI Beat-Matched Transparent HTML/SVG Overlay Generator (video-use + Z Animator patterns)
+  const handleGenerateHtmlOverlays = useCallback(
+    async (opts: {
+      templateId: HtmlOverlayTemplateId;
+      mode: "full" | "beat";
+      userInstruction?: string;
+    }) => {
+      if (!hasMedia || isGeneratingOverlays) return;
+      setIsGeneratingOverlays(true);
+      setStatusBanner("Analyzing your spoken script and generating beat-matched HTML overlays...");
+      try {
+        const targetStartSec =
+          opts.mode === "beat"
+            ? selectedRange
+              ? selectedRange.start
+              : playheadSec
+            : null;
+        const targetEndSec =
+          opts.mode === "beat"
+            ? selectedRange
+              ? selectedRange.end
+              : Math.min(layout.totalEditDuration, playheadSec + 3.6)
+            : null;
+
+        const res = await fetch(getApiUrl("/api/edit-table/generate-overlays"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            runId,
+            words: editedWords.map((w) => ({
+              word: w.word,
+              start: w.editStart,
+              end: w.editEnd,
+            })),
+            durationSec: layout.totalEditDuration,
+            templateId: opts.templateId,
+            targetStartSec,
+            targetEndSec,
+            userInstruction: opts.userInstruction || "",
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success || !Array.isArray(data.overlays)) {
+          throw new Error(data?.error || "Overlay generation failed");
+        }
+
+        const ops: HydrogenOperation[] = data.overlays.map((ov: any) => ({
+          tool: "add_animation",
+          startSec: Number(ov.startSec) || 0,
+          endSec: Number(ov.endSec) || 3.5,
+          template: ov.template || opts.templateId,
+          headline: ov.headline || "Key Concept",
+          metric: ov.metric || undefined,
+          subtext: ov.subtext || undefined,
+          placement: ov.placement || "above_head",
+          htmlOverlay: ov.htmlOverlay,
+          imageUrl: ov.imageUrl ? getApiUrl(ov.imageUrl) : undefined,
+        }));
+
+        if (ops.length > 0) {
+          commitSnapshot((prev) => applyHydrogenOperations(prev, ops, silences));
+          const firstStart = Number(ops[0].startSec) || 0;
+          setPlayheadSec(+Math.min(layout.totalEditDuration, firstStart + 0.5).toFixed(2));
+        }
+
+        setStatusBanner(data.summary || `Added ${ops.length} beat-matched HTML overlay(s).`);
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: nextTableId("ov"),
+            role: "assistant",
+            text: data.summary || `Added ${ops.length} beat-matched HTML overlay(s) to Track 01.`,
+            timestamp: nowClockLabel(),
+            operations: ops,
+          },
+        ]);
+      } catch (err: any) {
+        setStatusBanner(err?.message || "Could not generate beat-matched overlays.");
+      } finally {
+        setIsGeneratingOverlays(false);
+      }
+    },
+    [
+      hasMedia,
+      isGeneratingOverlays,
+      selectedRange,
+      playheadSec,
+      layout.totalEditDuration,
+      runId,
+      editedWords,
+      commitSnapshot,
+      silences,
+    ]
+  );
+
+  // Maya AI (Vivix W1.2) Video-to-Video Generator (Background Swap, Camera Move, Multi-Angle)
+  const handleRunMayaVideoEdit = useCallback(
+    async (
+      req: MayaEditRequest & { startSec?: number; endSec?: number }
+    ) => {
+      if (!hasMedia) return;
+      if (!runId) {
+        setMayaJob({
+          active: false,
+          label: req.label,
+          statusText: "Upload required",
+          error: "Upload a video while connected to the server to run Maya AI edits.",
+        });
+        return;
+      }
+
+      const startEditSec =
+        typeof req.startSec === "number"
+          ? req.startSec
+          : selectedRange
+          ? selectedRange.start
+          : Math.max(0, Math.min(Math.max(0, layout.totalEditDuration - 1), playheadSec));
+      const requestedSpan =
+        typeof req.endSec === "number" && req.endSec > startEditSec
+          ? req.endSec - startEditSec
+          : selectedRange
+          ? selectedRange.end - selectedRange.start
+          : req.durationSec;
+      const apiDuration = Math.max(4, Math.min(15, Math.round(requestedSpan || req.durationSec || 5)));
+      const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + requestedSpan).toFixed(2);
+      const rawStart = editTimeToRawTime(startEditSec, layout.activeClips).rawSec;
+      const rawEnd = Math.min(
+        Math.max(rawStart + 1.5, rawStart + Math.min(15, requestedSpan)),
+        sourceClips.reduce((mx, sc) => Math.max(mx, sc.rawEnd), rawStart + apiDuration)
+      );
+
+      setIsPlaying(false);
+      setMayaJob({
+        active: true,
+        label: req.label,
+        statusText: "Preparing clip for Maya AI...",
+        error: null,
+      });
+
+      try {
+        const sceneId = `et_${runId.slice(-16)}_${Date.now().toString(36)}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+        const startRes = await fetch(getApiUrl("/api/edit-table/vivix/jobs"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sceneId,
+            prompt: req.prompt,
+            duration: apiDuration,
+            aspectRatio,
+            resolution: req.resolution || "720p",
+            runId,
+            rawStart,
+            rawEnd,
+          }),
+        });
+        const startJson = await startRes.json().catch(() => ({}));
+        if (!startRes.ok || !startJson?.jobId) {
+          throw new Error(startJson?.error || `Maya AI failed to start (${startRes.status})`);
+        }
+
+        const jobId = String(startJson.jobId);
+        let finalUrl = startJson.url || "";
+        let status = String(startJson.status || "queued");
+
+        const deadline = Date.now() + 6 * 60 * 1000;
+        while (!finalUrl && Date.now() < deadline) {
+          setMayaJob({
+            active: true,
+            label: req.label,
+            statusText: status === "processing" ? `Rendering "${req.label}"...` : "Maya AI queued...",
+            error: null,
+          });
+          await new Promise((r) => setTimeout(r, 3200));
+          const pollRes = await fetch(getApiUrl(`/api/edit-table/vivix/jobs/${encodeURIComponent(jobId)}`));
+          const pollJson = await pollRes.json().catch(() => ({}));
+          if (!pollRes.ok) {
+            throw new Error(pollJson?.error || "Could not check Maya AI render status.");
+          }
+          status = String(pollJson.status || "processing");
+          if (status === "failed") {
+            throw new Error(pollJson?.error || "Maya AI generation failed (credits refunded).");
+          }
+          if (status === "completed" && pollJson?.url) {
+            finalUrl = pollJson.url;
+            break;
+          }
+        }
+
+        if (!finalUrl) {
+          throw new Error("Maya AI render timed out. Check your account credits or try a 5s slice.");
+        }
+
+        // Cache locally into the run folder for fast playback + free FFmpeg export
+        setMayaJob({
+          active: true,
+          label: req.label,
+          statusText: "Syncing onto timeline...",
+          error: null,
+        });
+        let usableUrl = finalUrl;
+        try {
+          const cacheRes = await fetch(getApiUrl("/api/edit-table/maya-cache"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ runId, videoUrl: finalUrl }),
+          });
+          const cacheJson = await cacheRes.json().catch(() => null);
+          if (cacheRes.ok && cacheJson?.localAssetUrl) {
+            usableUrl = getApiUrl(cacheJson.localAssetUrl);
+          }
+        } catch {}
+
+        commitSnapshot((prev) => ({
+          ...prev,
+          clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, req.label),
+        }));
+        setPlayheadSec(+Math.min(layout.totalEditDuration, startEditSec + 0.1).toFixed(2));
+        setMayaJob(null);
+        setStatusBanner(`Maya AI "${req.label}" applied from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)}.`);
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: nextTableId("maya"),
+            role: "assistant",
+            text: `Applied Maya AI (${req.label}) from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)} while keeping your speech in sync.`,
+            timestamp: nowClockLabel(),
+          },
+        ]);
+      } catch (err: any) {
+        const msg = err?.message || "Maya AI edit failed.";
+        setMayaJob({
+          active: false,
+          label: req.label,
+          statusText: "Failed",
+          error: msg,
+        });
+        setStatusBanner(msg);
+      }
+    },
+    [hasMedia, runId, selectedRange, layout.totalEditDuration, layout.activeClips, playheadSec, sourceClips, aspectRatio, commitSnapshot]
+  );
+
+  // Free FFmpeg Camera Motion & Beast Fast-Cut Pacing
+  const handleApplyCameraPreset = useCallback(
+    (preset: CameraStylePresetId) => {
+      if (!hasMedia) return;
+      const targetId = preset === "beast_fast" || preset === "reset" ? null : selectedClipId;
+      commitSnapshot((prev) => applyCameraMotionPreset(prev, preset, targetId));
+      const label =
+        preset === "beast_fast"
+          ? "Applied Beast fast-paced cuts & punch-in zooms across your timeline."
+          : preset === "zoom_in"
+          ? "Added smooth slow push-in zoom."
+          : preset === "zoom_out"
+          ? "Added smooth pull-back zoom."
+          : preset === "pan_sweep"
+          ? "Added smooth horizontal cinema pan."
+          : "Reset camera motion and zoom back to 1.0x.";
+      setStatusBanner(label);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: nextTableId("msg"),
+          role: "assistant",
+          text: label,
+          timestamp: nowClockLabel(),
+        },
+      ]);
+    },
+    [hasMedia, selectedClipId, commitSnapshot]
+  );
+
+  // On-demand ElevenLabs SFX Director (only runs when user explicitly asks for sound effects)
+  const handlePlanElevenLabsSfx = useCallback(
+    async (userInstruction = "") => {
+      if (!runId) {
+        setStatusBanner("Upload a video first to add sound effects.");
+        return;
+      }
+      setIsAssistantThinking(true);
+      setStatusBanner("Planning & generating ElevenLabs sound effects...");
+      try {
+        const res = await fetch(getApiUrl("/api/edit-table/plan-sfx"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            runId,
+            words: editedWords,
+            animations: snapshot.animations,
+            durationSec: Math.max(3, layout.totalEditDuration || 20),
+            userInstruction,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || "Could not generate sound effects.");
+        }
+        const cues = (Array.isArray(data.cues) ? data.cues : []).map((c: any) => ({
+          id: String(c.id || nextTableId("sfx")),
+          timeSec: Number(c.timeSec) || 0,
+          kind: (c.type === "pop" || c.type === "ding" || c.type === "hit" || c.type === "riser" ? c.type : "whoosh") as "whoosh" | "pop" | "ding" | "hit" | "riser",
+          label: String(c.label || "SFX"),
+          audioUrl: c.audioUrl || undefined,
+          filePath: c.filePath || undefined,
+          volume: typeof c.volume === "number" ? c.volume : 0.2,
+          prompt: c.prompt || undefined,
+        }));
+        commitSnapshot((prev) => ({
+          ...prev,
+          sfxCues: cues,
+        }));
+        setStatusBanner(data.summary || `Added ${cues.length} ElevenLabs sound effects.`);
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: nextTableId("msg"),
+            role: "assistant",
+            text: data.summary || `Added ${cues.length} ElevenLabs sound effects synced to your edits and overlays. They will mix cleanly under your voice on export.`,
+            timestamp: nowClockLabel(),
+          },
+        ]);
+      } catch (err: any) {
+        setStatusBanner(err?.message || "Sound effect generation failed.");
+      } finally {
+        setIsAssistantThinking(false);
+      }
+    },
+    [runId, editedWords, snapshot.animations, layout.totalEditDuration, commitSnapshot]
+  );
+
+  // Right-Side Edit Assistant Handler (Backend AI first, instant local timeline engine fallback if server unavailable)
+  const handleSendAssistantMessage = useCallback(
+    async (text: string) => {
+      const userMsg: HydrogenChatMessage = {
+        id: nextTableId("u"),
+        role: "user",
+        text,
+        timestamp: nowClockLabel(),
+      };
+      setChatMessages((prev) => [...prev, userMsg]);
+
+      // Direct trigger from chat for Free FFmpeg Camera Motion & Beast Fast Cuts
+      if (/\b(beast\s*(edit|cut|cuts|zoom|pace)|fast[- ]?paced?\s*cut|punch[- ]?in|zoom[- ]?in|zoom[- ]?out|pull[- ]?back|cinema pan|camera pan|reset camera)\b/i.test(text) && !/\bmaya\b/i.test(text)) {
+        const preset: CameraStylePresetId = /reset camera/i.test(text)
+          ? "reset"
+          : /zoom[- ]?out|pull[- ]?back/i.test(text)
+          ? "zoom_out"
+          : /pan/i.test(text)
+          ? "pan_sweep"
+          : /beast|fast[- ]?paced?|punch[- ]?in/i.test(text)
+          ? "beast_fast"
+          : "zoom_in";
+        handleApplyCameraPreset(preset);
+        return;
+      }
+
+      // Direct trigger from chat for ElevenLabs SFX Director (talking-head sparse mode)
+      if (/\b(sfx|sound effect|sound effects|elevenlabs|whoosh|foley|audio accent)\b/i.test(text)) {
+        void handlePlanElevenLabsSfx(text);
+        return;
+      }
+
+      // Direct trigger from chat for Paper Card, Manim Studio, or Story Art motion graphics
+      if (
+        /\b(paper card|manim|story art|motion graphic|edu|educational|chalkboard|diagram|illustrated|overlays matched|beat[- ]?matched)\b/i.test(
+          text
+        )
+      ) {
+        const tpl: HtmlOverlayTemplateId = /manim|chalk|blackboard|3blue1brown|3b1b|formula|vector|geometry/i.test(text)
+          ? "chalkboard_edu"
+          : /story art|illustrat|image|picture|artwork/i.test(text)
+          ? "illustrated_card"
+          : "minimal_edu";
+        const isSingle = /\b(here|this beat|at \d|selected)\b/i.test(text);
+        void handleGenerateHtmlOverlays({
+          templateId: tpl,
+          mode: isSingle ? "beat" : "full",
+          userInstruction: text,
+        });
+        return;
+      }
+
+      // Direct trigger from chat for pending filler / double-word / retake / pause auto-clean
+      if (
+        pendingEditorialCuts.length > 0 &&
+        /\b(auto[- ]?clean|clean|filler|uhh|um|double word|repeat|retake|silence|pause|dead air|auto[- ]?edit)\b/i.test(
+          text
+        )
+      ) {
+        handleApplyDetectedCuts();
+        return;
+      }
+
+      setIsAssistantThinking(true);
+
+      const buildLocalFallback = (): { reply: string; operations: HydrogenOperation[] } => {
+        const lower = text.toLowerCase();
+        const maxDur = Math.max(1, layout.totalEditDuration);
+        const parseTok = (tok: string) => {
+          if (tok.includes(":")) {
+            const [m, s] = tok.split(":");
+            return Number(m) * 60 + Number(s);
+          }
+          return Number(tok.replace(/s$/i, ""));
+        };
+        let s = selectedRange ? selectedRange.start : Math.max(0, Math.min(maxDur - 1, playheadSec));
+        let e = selectedRange ? selectedRange.end : Math.min(maxDur, s + 3.5);
+        const rm = lower.match(/(\d+:\d+(?:\.\d+)?|\d+(?:\.\d+)?s?)\s*(?:to|and|-|until)\s*(\d+:\d+(?:\.\d+)?|\d+(?:\.\d+)?s?)/i);
+        if (rm) {
+          const ps = parseTok(rm[1]);
+          const pe = parseTok(rm[2]);
+          if (Number.isFinite(ps) && Number.isFinite(pe) && pe > ps) {
+            s = Math.max(0, ps);
+            e = Math.min(maxDur, pe);
+          }
+        }
+        if (/\b(restore|undo)\b/.test(lower)) {
+          return { reply: "Restored pruned slices back onto your timeline.", operations: [{ tool: "restore_cut", all: true }] };
+        }
+        if (/\b(silence|pause|dead air)\b/.test(lower)) {
+          return { reply: "Trimmed dead-air pauses across your timeline.", operations: [{ tool: "auto_clean_dead_air", aggressiveness: "tight" }] };
+        }
+        if (/\b(speed|hyperlapse|fast|slow|2x|3x|4x)\b/.test(lower)) {
+          const m = lower.match(/(\d+(?:\.\d+)?)\s*x/);
+          const rate = m ? Math.max(0.5, Math.min(8, Number(m[1]))) : lower.includes("slow") ? 0.5 : 2;
+          return {
+            reply: `Set speed to ${rate}x from ${formatTimecode(s)} to ${formatTimecode(e)}.`,
+            operations: [{ tool: "set_speed", startSec: s, endSec: e, rate }],
+          };
+        }
+        if (/\b(caption|subtitle|hormozi|beast|neon|pill|editorial|clean|whisper|trailer|pinterest)\b/.test(lower)) {
+          const style: CaptionStyleId = lower.includes("beast")
+            ? "beast"
+            : lower.includes("neon")
+            ? "neon"
+            : lower.includes("pill")
+            ? "pill"
+            : lower.includes("editorial")
+            ? "editorial"
+            : lower.includes("clean")
+            ? "clean"
+            : lower.includes("whisper")
+            ? "whisper"
+            : lower.includes("trailer")
+            ? "trailer"
+            : lower.includes("pinterest")
+            ? "pinterest"
+            : "hormozi";
+          const hide = /\b(hide|off|remove caption)\b/.test(lower);
+          return {
+            reply: hide ? "Hidden captions on preview." : `Switched Caption Studio to ${style}.`,
+            operations: [{ tool: "update_captions", style, enabled: !hide }],
+          };
+        }
+        if (/\b(maya|vivix|multi[- ]?angle|side angle|camera angle|camera movement|orbit|dolly|over[- ]?the[- ]?shoulder|change.*background|replace.*background)\b/.test(lower)) {
+          const mode: "background" | "camera" | "multi_angle" = /\b(angle|side|close[- ]?up|over[- ]?the[- ]?shoulder|reframe)\b/.test(lower)
+            ? "multi_angle"
+            : /\b(orbit|dolly|camera|pan|tilt|handheld|pull[- ]?back|tracking|push[- ]?in)\b/.test(lower)
+            ? "camera"
+            : "background";
+          const mayaEnd = Math.min(maxDur, Math.max(s + 5, Math.min(s + 15, e < s + 4.5 ? s + 5 : e)));
+          return {
+            reply: `Starting Maya AI ${mode.replace("_", " ")} edit for ${formatTimecode(s)} to ${formatTimecode(mayaEnd)}.`,
+            operations: [{
+              tool: "maya_video_edit",
+              startSec: s,
+              endSec: mayaEnd,
+              mode,
+              prompt: text.replace(/^(please\s+)?(maya(\s+ai)?|vivix)\s*[:,-]?\s*/i, "").trim() || text,
+              label: mode === "multi_angle" ? "Multi-Angle" : mode === "camera" ? "Camera Move" : "AI Scene",
+            }],
+          };
+        }
+        if (/\b(background|backdrop|bg|color)\b/.test(lower)) {
+          const preset: SamBgPresetId = lower.includes("cream")
+            ? "soft_cream"
+            : lower.includes("emerald") || lower.includes("green")
+            ? "deep_emerald"
+            : lower.includes("warm") || lower.includes("espresso")
+            ? "warm_espresso"
+            : lower.includes("indigo") || lower.includes("blue")
+            ? "royal_indigo"
+            : lower.includes("none") || lower.includes("off")
+            ? "none"
+            : "midnight_slate";
+          return {
+            reply: preset === "none" ? "Removed background frame." : `Applied ${preset.replace("_", " ")} backdrop.`,
+            operations: [{ tool: "set_background_sam", startSec: 0, endSec: maxDur, preset }],
+          };
+        }
+        if (/\b(zoom|punch)\b/.test(lower)) {
+          return {
+            reply: `Added 1.18x zoom from ${formatTimecode(s)} to ${formatTimecode(e)}.`,
+            operations: [{ tool: "set_zoom", startSec: s, endSec: e, zoom: 1.18 }],
+          };
+        }
+        if (/\b(cut|remove|trim|delete)\b/.test(lower)) {
+          return {
+            reply: `Trimmed ${formatTimecode(s)} to ${formatTimecode(e)} from your timeline.`,
+            operations: [{ tool: "pinpoint_cut", startSec: s, endSec: e, reason: "Pinpoint Cut" }],
+          };
+        }
+        const spokenAtBeat = buildSpokenHeadlineAt(editedWords, s, "KEY HIGHLIGHT");
+        const matchedSug = motionSuggestions.find(
+          (sug) => Math.abs(sug.startSec - s) < 2.2
+        );
+        const tpl: AnimationTemplateId =
+          lower.includes("gold") || lower.includes("coin") || lower.includes("emblem") || (lower.includes("3d") && lower.includes("badge"))
+            ? "three_gold_badge"
+            : lower.includes("orbit") || lower.includes("ring") || lower.includes("gyro")
+            ? "three_orbit_rings"
+            : lower.includes("titanium") || lower.includes("plaque") || (lower.includes("3d") && lower.includes("stat"))
+            ? "three_titanium_card"
+            : lower.includes("chart") || lower.includes("bar")
+            ? "three_3d_bars"
+            : matchedSug
+            ? matchedSug.template
+            : lower.includes("3d") || lower.includes("motion")
+            ? "three_titanium_card"
+            : "callout_pill";
+        const useS = matchedSug && !lower.includes("3d") ? matchedSug.startSec : s;
+        const useE = matchedSug && !lower.includes("3d") ? matchedSug.endSec : e;
+        const defHeadline = matchedSug ? matchedSug.headline : spokenAtBeat.headline;
+        const defMetric = matchedSug ? matchedSug.metric : spokenAtBeat.metric;
+        return {
+          reply: `Added ${defHeadline} animation at ${formatTimecode(useS)} to ${formatTimecode(useE)}.`,
+          operations: [{
+            tool: "add_animation",
+            startSec: useS,
+            endSec: useE,
+            template: tpl,
+            headline: defHeadline,
+            metric: defMetric,
+            subtext: "Matched Point",
+            placement: "above_head",
+          }],
+        };
+      };
+
+      try {
+        const res = await fetch(getApiUrl("/api/edit-table/hydrogen-agent"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            runId,
+            message: text,
+            playheadSec,
+            editDuration: layout.totalEditDuration,
+            selectedRange,
+            clips: snapshot.clips,
+            animations: snapshot.animations,
+            backgrounds: snapshot.backgrounds,
+            words: editedWords.map((w) => ({ word: w.word, start: w.editStart, end: w.editEnd })),
+            silences,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || `HTTP ${res.status}`);
+        }
+
+        const ops: HydrogenOperation[] = Array.isArray(data.operations) ? data.operations : [];
+        const mayaOp = ops.find((o) => o.tool === "maya_video_edit");
+        const overlayOp = ops.find((o) => o.tool === "generate_motion_overlays");
+        const sfxPlanOp = ops.find((o) => o.tool === "plan_elevenlabs_sfx");
+        const standardOps = ops.filter(
+          (o) =>
+            o.tool !== "maya_video_edit" &&
+            o.tool !== "generate_motion_overlays" &&
+            o.tool !== "plan_elevenlabs_sfx"
+        );
+        if (standardOps.length > 0) {
+          commitSnapshot((prev) => applyHydrogenOperations(prev, standardOps, silences));
+        }
+
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: nextTableId("a"),
+            role: "assistant",
+            text: data.reply || "Updated your timeline.",
+            timestamp: nowClockLabel(),
+            operations: ops,
+          },
+        ]);
+
+        if (overlayOp) {
+          void handleGenerateHtmlOverlays({
+            templateId: overlayOp.overlayTemplate || "minimal_edu",
+            mode: overlayOp.overlayMode || "full",
+            userInstruction: overlayOp.prompt || text,
+          });
+        }
+        if (sfxPlanOp) {
+          void handlePlanElevenLabsSfx(sfxPlanOp.prompt || text);
+        }
+        if (mayaOp && mayaOp.prompt) {
+          const span = Math.max(4, Number(mayaOp.durationSec || (Number(mayaOp.endSec || 5) - Number(mayaOp.startSec || 0)) || 5));
+          const dur = Math.max(4, Math.min(15, Math.round(span)));
+          void handleRunMayaVideoEdit({
+            prompt: mayaOp.prompt,
+            label: mayaOp.label || "Maya AI",
+            mode: mayaOp.mode || "background",
+            resolution: "720p",
+            durationSec: dur,
+            startSec: mayaOp.startSec,
+            endSec: mayaOp.endSec,
+          });
+        }
+      } catch {
+        const local = buildLocalFallback();
+        const mayaOp = local.operations.find((o) => o.tool === "maya_video_edit");
+        const standardOps = local.operations.filter((o) => o.tool !== "maya_video_edit");
+        if (standardOps.length > 0) {
+          commitSnapshot((prev) => applyHydrogenOperations(prev, standardOps, silences));
+        }
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: nextTableId("a"),
+            role: "assistant",
+            text: local.reply,
+            timestamp: nowClockLabel(),
+            operations: local.operations,
+          },
+        ]);
+        if (mayaOp && mayaOp.prompt) {
+          const span = Math.max(5, Number(mayaOp.endSec || 5) - Number(mayaOp.startSec || 0));
+          void handleRunMayaVideoEdit({
+            prompt: mayaOp.prompt,
+            label: mayaOp.label || "Maya AI",
+            mode: mayaOp.mode || "background",
+            resolution: "720p",
+            durationSec: span > 11 ? 15 : span > 6.5 ? 10 : 5,
+            startSec: mayaOp.startSec,
+            endSec: mayaOp.endSec,
+          });
+        }
+      } finally {
+        setIsAssistantThinking(false);
+      }
+    },
+    [
+      runId,
+      playheadSec,
+      layout.totalEditDuration,
+      selectedRange,
+      snapshot,
+      editedWords,
+      silences,
+      pendingEditorialCuts.length,
+      handleApplyDetectedCuts,
+      handleApplyCameraPreset,
+      handleGenerateHtmlOverlays,
+      handlePlanElevenLabsSfx,
+      handleRunMayaVideoEdit,
+      commitSnapshot,
+    ]
+  );
+
+  const handleAddTemplateAnimation = useCallback(
+    (template: AnimationTemplateId, headline: string, metric: string) => {
+      const s = selectedRange ? selectedRange.start : playheadSec;
+      const e = selectedRange
+        ? selectedRange.end
+        : Math.min(Math.max(3.6, layout.totalEditDuration), s + 3.6);
+      commitSnapshot((prev) =>
+        applyHydrogenOperations(prev, [
+          {
+            tool: "add_animation",
+            startSec: s,
+            endSec: e,
+            template,
+            headline,
+            metric,
+            subtext: "Highlight",
+            placement: "above_head",
+          },
+        ])
+      );
+    },
+    [selectedRange, playheadSec, layout.totalEditDuration, commitSnapshot]
+  );
+
+  const applyMotionSuggestions = (suggestions: MotionSuggestion[]) => {
+    if (!suggestions.length) return;
+    const operations = suggestions.map(({ startSec, endSec, template, headline, metric, quote }): HydrogenOperation => ({
+      tool: "add_animation",
+      startSec,
+      endSec,
+      template,
+      headline,
+      metric,
+      subtext: template === "checklist" ? quote.split(/\s+/).slice(0, 6).join(" ") : "Matched Point",
+    }));
+    commitSnapshot((prev) => applyHydrogenOperations(prev, operations));
+  };
+
+  const applySuggestion = (suggestion: MotionSuggestion) => {
+    applyMotionSuggestions([suggestion]);
+    setPlayheadSec(
+      +Math.min(Math.max(0, layout.totalEditDuration - 0.1), suggestion.startSec + 0.35).toFixed(2)
+    );
+  };
+  const applyAllSuggestions = () => {
+    applyMotionSuggestions(motionSuggestions);
+    if (motionSuggestions[0]) {
+      setPlayheadSec(
+        +Math.min(Math.max(0, layout.totalEditDuration - 0.1), motionSuggestions[0].startSec + 0.35).toFixed(2)
+      );
+    }
+  };
+
+  // Multi-Take Best-Take Assembler (keeps cleanest delivery of each repeated beat)
+  const handlePickBestTakes = useCallback(async () => {
+    if (!snapshot.rawWords.length) {
+      setStatusBanner("Upload talking clips with speech first to pick best takes.");
+      return;
+    }
+    try {
+      const res = await fetch(getApiUrl("/api/edit-table/best-takes"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ words: snapshot.rawWords, sourceClips }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || "Could not compare takes");
+      const rejected = Array.isArray(data.rejectedCuts) ? data.rejectedCuts : [];
+      if (rejected.length === 0) {
+        setStatusBanner("No duplicate takes found. Every beat is already unique.");
+        return;
+      }
+      commitSnapshot((prev) =>
+        applyHydrogenOperations(
+          prev,
+          rejected.map((r: any) => ({
+            tool: "pinpoint_cut" as const,
+            startSec: r.start,
+            endSec: r.end,
+            reason: r.reason || "Alternate Take",
+          })),
+          silences
+        )
+      );
+      setStatusBanner(`Kept the cleanest takes and trimmed ${rejected.length} duplicate take${rejected.length > 1 ? "s" : ""}.`);
+    } catch (err: any) {
+      setStatusBanner(err?.message || "Best-take check failed");
+    }
+  }, [snapshot.rawWords, sourceClips, commitSnapshot, silences]);
+
+  // Export MP4 (bakes cuts, speed, zoom, backdrop color, callout cards, ElevenLabs SFX, 30ms fades, -14 LUFS & styled captions)
+  const handleRenderAndExportMp4 = useCallback(async () => {
+    if (!runId) {
+      setStatusBanner("Please upload your video with the backend running to export MP4.");
+      return;
+    }
+    setIsRenderingMp4(true);
+    setStatusBanner("Checking cloud video sync...");
+    try {
+      await waitForPendingR2Sync(runId);
+      const res = await fetch(getApiUrl("/api/edit-table/render-ffmpeg"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          runId,
+          userId: currentUserId,
+          async: true,
+          clips: snapshot.clips,
+          aspectRatio,
+          hasAudio: true,
+          grade: snapshot.colorGrade,
+          burnSubtitles: burnSubtitlesOnExport && snapshot.captionsEnabled && editedWords.length > 0,
+          editedWords,
+          loudnorm: true,
+          animations: snapshot.animations,
+          backgrounds: snapshot.backgrounds,
+          sfxCues: snapshot.sfxCues,
+          captionStyle: snapshot.captionStyle,
+          captionSizeScale: snapshot.captionSizeScale,
+          captionYPercent: snapshot.captionYPercent,
+        }),
+      });
+      let data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || "Video export failed");
+      }
+      if (data.async && data.jobId) {
+        setStatusBanner("Export queued in cloud...");
+        data = await pollEditTableJob(data.jobId, (step) => setStatusBanner(step));
+      }
+      const dlUrl =
+        typeof data.downloadUrl === "string" && /^https?:\/\//i.test(data.downloadUrl)
+          ? data.downloadUrl
+          : getApiUrl(data.downloadUrl);
+      setRenderedDownloadUrl(dlUrl);
+      const qaTag = data?.qa
+        ? ` · Audio ${data.qa.integratedLufs} LUFS (${data.qa.passed ? "Verified" : "Check Levels"})`
+        : "";
+      setStatusBanner(`Video exported (${data.duration}s${qaTag}).`);
+      if (onTriggerDownload) {
+        onTriggerDownload(dlUrl, `ZeroEdits_${runId}.mp4`, "Edited Video");
+      }
+    } catch (err: any) {
+      setStatusBanner(err?.message || "Video export failed");
+    } finally {
+      setIsRenderingMp4(false);
+    }
+  }, [
+    runId,
+    currentUserId,
+    snapshot.clips,
+    snapshot.animations,
+    snapshot.backgrounds,
+    snapshot.sfxCues,
+    snapshot.colorGrade,
+    snapshot.captionsEnabled,
+    snapshot.captionStyle,
+    snapshot.captionSizeScale,
+    snapshot.captionYPercent,
+    burnSubtitlesOnExport,
+    editedWords,
+    aspectRatio,
+    onTriggerDownload,
+  ]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!hasMedia) return;
+      const el = document.activeElement;
+      if (
+        el instanceof HTMLElement &&
+        el.matches('input, textarea, select, [contenteditable="true"]')
+      ) {
+        return;
+      }
+      if (e.code === "Space") {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (e.key === "s" || e.key === "S") {
+        e.preventDefault();
+        handleSplitAt(playheadSec);
+      } else if (e.key === "Backspace" || e.key === "Delete") {
+        if (selectedClipId || selectedRange) {
+          e.preventDefault();
+          handleCutClipOrRange();
+        }
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    hasMedia,
+    playheadSec,
+    selectedClipId,
+    selectedRange,
+    handleSplitAt,
+    handleCutClipOrRange,
+    handleUndo,
+    handleRedo,
+  ]);
+
+  return (
+    <div className="w-full h-dvh pt-0 bg-[#0A0B0E] text-white flex flex-col overflow-hidden">
+      {/* Flush Top Header Bar (Zero Gap at Top) */}
+      <header className="h-12 px-3.5 sm:px-5 border-b border-white/[0.08] bg-gradient-to-b from-[#161924] to-[#10131B] flex items-center justify-between gap-3 shrink-0 shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {onBackToStudio && (
+            <button
+              type="button"
+              onClick={onBackToStudio}
+              className="h-8 px-2.5 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#202534] to-[#141823] hover:border-[#D5FF40]/50 inline-flex items-center gap-1.5 text-xs font-bold text-[#C0C2B8] hover:text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_0_#090B10] active:translate-y-[1px] transition cursor-pointer"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span>Studio</span>
+            </button>
+          )}
+
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="size-7 rounded-xl border border-[#EAFF8A]/45 bg-gradient-to-b from-[#232938] to-[#141822] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] grid place-items-center shrink-0">
+              <Icon3DScissors className="size-3.5" />
+            </div>
+            <h1 className="text-sm font-extrabold tracking-tight text-white truncate">
+              Edit Table
+            </h1>
+            {hasMedia && (
+              <span className="hidden sm:inline-flex rounded-lg border border-white/[0.08] bg-[#0B0D13] px-2 py-0.5 mono tabular-nums text-[10px] font-bold text-[#C0C2B8]">
+                {sourceClips.length} {sourceClips.length === 1 ? "Clip" : "Clips"} ·{" "}
+                {formatTimecode(layout.totalEditDuration)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Right Header Actions */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobilePane(mobilePane === "editor" ? "chat" : "editor")}
+            className="lg:hidden h-8 px-2.5 rounded-xl border border-white/[0.1] bg-[#181C26] inline-flex items-center gap-1.5 text-xs font-bold text-white cursor-pointer"
+          >
+            {mobilePane === "editor" ? (
+              <>
+                <MessageSquare className="size-3.5 text-[#D5FF40]" />
+                <span>Assistant</span>
+              </>
+            ) : (
+              <>
+                <Film className="size-3.5 text-[#D5FF40]" />
+                <span>Timeline</span>
+              </>
+            )}
+          </button>
+
+          {renderedDownloadUrl && !onTriggerDownload && (
+            <a
+              href={renderedDownloadUrl}
+              download
+              className="h-8 px-3 rounded-xl border border-[#00FF87]/50 bg-[#00FF87]/15 inline-flex items-center gap-1.5 text-xs font-extrabold text-[#00FF87]"
+            >
+              <Download className="size-3.5" />
+              <span>Download</span>
+            </a>
+          )}
+
+          <button
+            type="button"
+            disabled={!hasMedia || isRenderingMp4}
+            onClick={() => void handleRenderAndExportMp4()}
+            className="h-8 px-4 rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-xs font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_2px_0_#597505] hover:brightness-105 active:translate-y-[1px] disabled:opacity-40 transition cursor-pointer"
+          >
+            {isRenderingMp4 ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin" />
+                <span>Exporting</span>
+              </>
+            ) : (
+              <>
+                <Download className="size-3.5 stroke-[2.4]" />
+                <span>Export Video</span>
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Clean Status Banner */}
+      {statusBanner && (
+        <div className="px-4 py-1.5 bg-[#141722] border-b border-white/[0.08] flex items-center justify-between gap-2 text-xs text-[#D5FF40] shrink-0">
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <Sparkles className="size-3.5 shrink-0" />
+            <span className="truncate">{statusBanner}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setStatusBanner(null)}
+            className="mono text-[10px] text-[#C0C2B8] hover:text-white cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Main 3-Column Body */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <EditTableLeftDrawer
+          isOpen={isLeftDrawerOpen}
+          onToggleOpen={setIsLeftDrawerOpen}
+          activeTab={leftDrawerTab}
+          onChangeTab={setLeftDrawerTab}
+          hasMedia={hasMedia}
+          sourceClips={sourceClips}
+          capsuleMotion={capsuleMotion}
+          editedWords={editedWords}
+          playheadSec={playheadSec}
+          onSeekTo={setPlayheadSec}
+          onReplaceFiles={handleIngestFiles}
+          onDeleteSourceClip={handleDeleteSourceClip}
+          onClearAllMedia={handleClearAllMedia}
+          onPickBestTakes={() => void handlePickBestTakes()}
+          onPinpointCutRange={handlePinpointCutRange}
+          onAddTemplateAnimation={handleAddTemplateAnimation}
+          motionSuggestions={motionSuggestions}
+          onApplySuggestion={applySuggestion}
+          onApplyAllSuggestions={applyAllSuggestions}
+          onApplySamBgPreset={(preset: SamBgPresetId) => {
+            commitSnapshot((prev) =>
+              applyHydrogenOperations(prev, [
+                {
+                  tool: "set_background_sam",
+                  startSec: selectedRange ? selectedRange.start : 0,
+                  endSec: selectedRange ? selectedRange.end : layout.totalEditDuration,
+                  preset,
+                },
+              ])
+            );
+          }}
+          activeBgPreset={activeBgPreset}
+          captionsEnabled={snapshot.captionsEnabled}
+          onToggleCaptions={() =>
+            commitSnapshot((prev) => ({ ...prev, captionsEnabled: !prev.captionsEnabled }))
+          }
+          captionStyle={snapshot.captionStyle}
+          onChangeCaptionStyle={(style: CaptionStyleId) =>
+            commitSnapshot((prev) => ({ ...prev, captionStyle: style }))
+          }
+          captionSizeScale={snapshot.captionSizeScale}
+          onChangeCaptionSizeScale={(scale: number) =>
+            setSnapshot((prev) => ({ ...prev, captionSizeScale: scale }))
+          }
+          captionYPercent={snapshot.captionYPercent}
+          onChangeCaptionYPercent={(yPct: number) =>
+            setSnapshot((prev) => ({ ...prev, captionYPercent: yPct }))
+          }
+          burnSubtitlesOnExport={burnSubtitlesOnExport}
+          onToggleBurnSubtitles={() => setBurnSubtitlesOnExport((v) => !v)}
+          onRunMayaVideoEdit={(req) => void handleRunMayaVideoEdit(req)}
+          mayaJob={mayaJob}
+          onGenerateHtmlOverlays={(opts) => void handleGenerateHtmlOverlays(opts)}
+          isGeneratingOverlays={isGeneratingOverlays}
+          onApplyCameraPreset={handleApplyCameraPreset}
+        />
+
+        {/* Center Stage + Timeline */}
+        <div
+          className={cn(
+            "flex-1 min-w-0 min-h-0 flex-col overflow-hidden",
+            mobilePane === "chat" ? "hidden lg:flex" : "flex"
+          )}
+        >
+          <EditTableStageCanvas
+            hasMedia={hasMedia}
+            videoUrl={videoUrl}
+            aspectRatio={aspectRatio}
+            onAspectRatioChange={setAspectRatio}
+            isIngesting={isIngesting}
+            ingestStepText={ingestStepText}
+            onDropFiles={handleIngestFiles}
+            onClearAllMedia={handleClearAllMedia}
+            onOpenAnimationsShowcase={() => setIsAnimModalOpen(true)}
+            recentPipelineBRunId={recentPipelineBRunId}
+            onLoadRecentRun={handleLoadExistingRun}
+            isPlaying={isPlaying}
+            setIsPlaying={setIsPlaying}
+            playheadSec={playheadSec}
+            setPlayheadSec={setPlayheadSec}
+            totalEditDuration={layout.totalEditDuration}
+            activeClips={layout.activeClips}
+            animations={snapshot.animations}
+            backgrounds={snapshot.backgrounds}
+            editedWords={editedWords}
+            captionsEnabled={snapshot.captionsEnabled}
+            captionStyle={snapshot.captionStyle}
+            captionSizeScale={snapshot.captionSizeScale}
+            captionYPercent={snapshot.captionYPercent}
+            colorGrade={snapshot.colorGrade}
+            sfxCues={snapshot.sfxCues}
+            autoEditFx={autoEditFx}
+          />
+
+          <EditTableTimeline
+            hasMedia={hasMedia}
+            isPlaying={isPlaying}
+            setIsPlaying={setIsPlaying}
+            playheadSec={playheadSec}
+            setPlayheadSec={setPlayheadSec}
+            totalEditDuration={layout.totalEditDuration}
+            prunedDuration={layout.prunedDuration}
+            computedClips={layout.computed}
+            activeClips={layout.activeClips}
+            selectedClipId={selectedClipId}
+            setSelectedClipId={setSelectedClipId}
+            selectedRange={selectedRange}
+            setSelectedRange={setSelectedRange}
+            animations={snapshot.animations}
+            backgrounds={snapshot.backgrounds}
+            editedWords={editedWords}
+            captionsEnabled={snapshot.captionsEnabled}
+            onToggleCaptions={() =>
+              commitSnapshot((prev) => ({ ...prev, captionsEnabled: !prev.captionsEnabled }))
+            }
+            sfxCues={snapshot.sfxCues}
+            capsuleMotion={capsuleMotion}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onSplitAt={handleSplitAt}
+            onCutClipOrRange={handleCutClipOrRange}
+            pendingAutoCutsCount={pendingEditorialCuts.length}
+            onTriggerAutoClean={() => void handleApplyDetectedCuts()}
+            autoEditFx={autoEditFx}
+            onRestoreSingleClip={(clipId) =>
+              commitSnapshot((prev) => ({
+                ...prev,
+                clips: prev.clips.map((c) =>
+                  c.id === clipId ? { ...c, enabled: true, cutReason: undefined } : c
+                ),
+              }))
+            }
+            onRestoreAllCuts={() =>
+              commitSnapshot((prev) => ({
+                ...prev,
+                clips: prev.clips.map((c) => ({ ...c, enabled: true, cutReason: undefined })),
+              }))
+            }
+            onTrimClipRawEdge={handleTrimClipRawEdge}
+            onSetSpeed={handleSetSpeed}
+            onToggleZoomPunch={handleToggleZoomPunch}
+            onQuickAddAnimation={() => setIsAnimModalOpen(true)}
+            onDeleteAnimation={(animId) =>
+              commitSnapshot((prev) => ({
+                ...prev,
+                animations: prev.animations.filter((a) => a.id !== animId),
+              }))
+            }
+            onMoveAnimation={(animId, newStartSec) =>
+              setSnapshot((prev) => ({
+                ...prev,
+                animations: prev.animations.map((a) => {
+                  if (a.id !== animId) return a;
+                  const dur = a.endSec - a.startSec;
+                  const clampedStart = Math.max(
+                    0,
+                    Math.min(layout.totalEditDuration - dur, newStartSec)
+                  );
+                  return {
+                    ...a,
+                    startSec: +clampedStart.toFixed(2),
+                    endSec: +(clampedStart + dur).toFixed(2),
+                  };
+                }),
+              }))
+            }
+            onQuickAddSamBg={() => {
+              const s = selectedRange ? selectedRange.start : 0;
+              const e = selectedRange ? selectedRange.end : layout.totalEditDuration;
+              commitSnapshot((prev) =>
+                applyHydrogenOperations(prev, [
+                  {
+                    tool: "set_background_sam",
+                    startSec: s,
+                    endSec: e,
+                    preset: "midnight_slate",
+                  },
+                ])
+              );
+            }}
+            onDeleteSamBg={(bgId) =>
+              commitSnapshot((prev) => ({
+                ...prev,
+                backgrounds: prev.backgrounds.filter((b) => b.id !== bgId),
+              }))
+            }
+            onQuickAddSfx={() =>
+              commitSnapshot((prev) =>
+                applyHydrogenOperations(prev, [
+                  {
+                    tool: "add_sfx",
+                    timeSec: playheadSec,
+                    kind: "whoosh",
+                    label: "Whoosh",
+                  },
+                ])
+              )
+            }
+            onDeleteSfx={(sfxId) =>
+              commitSnapshot((prev) => ({
+                ...prev,
+                sfxCues: prev.sfxCues.filter((s) => s.id !== sfxId),
+              }))
+            }
+            onRevertMayaClip={(clipId) =>
+              commitSnapshot((prev) => ({
+                ...prev,
+                clips: prev.clips.map((c) =>
+                  c.id === clipId ? { ...c, aiVideoUrl: undefined, aiVideoLabel: undefined } : c
+                ),
+              }))
+            }
+            onApplyCameraPreset={handleApplyCameraPreset}
+          />
+        </div>
+
+        {/* Right Panel: AI Edit Assistant */}
+        <div
+          className={cn(
+            "h-full min-h-0 shrink-0",
+            mobilePane === "chat" ? "flex w-full lg:w-auto" : "hidden lg:flex"
+          )}
+        >
+          <EditTableHydrogenChat
+            hasMedia={hasMedia}
+            messages={chatMessages}
+            isThinking={isAssistantThinking}
+            playheadSec={playheadSec}
+            selectedRange={selectedRange}
+            onClearSelectedRange={() => setSelectedRange(null)}
+            onSeekTo={setPlayheadSec}
+            onSendMessage={handleSendAssistantMessage}
+            motionSuggestions={motionSuggestions}
+            onApplySuggestion={applySuggestion}
+            canUndo={undoStack.length > 0}
+            onUndo={handleUndo}
+          />
+        </div>
+      </div>
+
+      {/* Pop-Up AI Beat-Matched HTML Overlays Showcase */}
+      <EditTableAnimationModal
+        isOpen={isAnimModalOpen}
+        onClose={() => setIsAnimModalOpen(false)}
+        playheadSec={playheadSec}
+        isGenerating={isGeneratingOverlays}
+        onGenerateOverlays={(opts) => void handleGenerateHtmlOverlays(opts)}
+      />
+    </div>
+  );
+}

@@ -127,7 +127,7 @@ export function consumeMarketingGuestDraft() {
  */
 export function redirectToAuthForGeneration({
   returnTab = null,
-  message = 'Sign in or create a free account to get 60 Free Shorts ⚡ (includes 3+ free NB2 2.1 images)!',
+  message = 'Sign in or create a free account to make your first video free!',
   reason = 'free_credits',
   silentToast = false,
 } = {}) {
@@ -155,7 +155,7 @@ export function ensureSignedInOrRedirect({
   userProfile = undefined,
   isAdmin = undefined,
   returnTab = null,
-  message = 'Sign in or create a free account to get 60 Free Shorts ⚡ (includes 3+ free NB2 2.1 images)!',
+  message = 'Sign in or create a free account to make your first video free!',
   reason = 'free_credits',
 } = {}) {
   const store = useAppStore.getState();

@@ -64,7 +64,6 @@ export function LocationModePanel({
                 onClick={() => {
                   setLocationRefPreview('');
                   setLocationRefUrl('');
-                  studio.uploadRef(null, 'character');
                 }}
                 aria-label="Remove location reference"
                 className="size-7 rounded-md bg-black/80 hover:bg-red-600 text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer"

@@ -110,14 +110,15 @@ if (R2_CONFIGURED) {
             console.warn(`[R2] ⚠️ Could not verify lifecycle rules on ${bucketName}:`, lcErr.message);
         }
     };
-    const videoExpiryRule = (id, prefix) => ({ ID: id, Filter: { Prefix: prefix }, Status: 'Enabled', Expiration: { Days: 30 } });
+    const videoExpiryRule = (id, prefix, days = 30) => ({ ID: id, Filter: { Prefix: prefix }, Status: 'Enabled', Expiration: { Days: days } });
     ensureR2ExpiryRules(R2_BUCKET, [
-        videoExpiryRule('pipeline-b-30d-expiry', 'pipeline-b/'),
-        videoExpiryRule('zeroedits-uploads-30d-expiry', 'zeroedits/uploads/'),
+        videoExpiryRule('pipeline-b-30d-expiry', 'pipeline-b/', 30),
+        videoExpiryRule('zeroedits-uploads-7d-expiry', 'zeroedits/uploads/', 7),
+        videoExpiryRule('zeroedits-exports-30d-expiry', 'zeroedits/exports/', 30),
     ]);
     if (REELS_PRIVATE_R2_BUCKET) {
         ensureR2ExpiryRules(REELS_PRIVATE_R2_BUCKET, [
-            videoExpiryRule('zeroedits-uploads-30d-expiry', 'zeroedits/uploads/'),
+            videoExpiryRule('zeroedits-uploads-7d-expiry', 'zeroedits/uploads/', 7),
         ]);
     }
     if (REELS_PRIVATE_R2_BUCKET) {

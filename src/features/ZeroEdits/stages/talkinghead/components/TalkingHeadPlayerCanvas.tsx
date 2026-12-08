@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Play, RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw } from "lucide-react";
+import BrandPlayButton from "../../../../../components/common/BrandPlayButton";
 import CaptionLayerOverlay from "@zeroedits/components/CaptionLayerOverlay";
 import SparkLiveRunner from "@zeroedits/stages/SparkLiveRunner";
 import { type TalkingHeadStudio } from "../hooks/useTalkingHeadStudio";
@@ -490,11 +491,7 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
             onClick={togglePlay}
             className="absolute inset-0 z-25 flex items-center justify-center cursor-pointer bg-black/25 hover:bg-black/35 transition-colors"
           >
-            <div
-              className="w-13 h-13 rounded-full flex items-center justify-center shadow-2xl bg-[#D5FF40] text-[#0A0B0E] transform active:scale-90 transition-transform"
-            >
-              <Play size={22} className="ml-0.5 fill-[#0A0B0E]" />
-            </div>
+            <BrandPlayButton size="md" as="span" />
           </div>
         )}
 

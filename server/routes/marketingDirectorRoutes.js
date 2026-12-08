@@ -78,8 +78,20 @@ async function imageInputToInlinePart(src) {
   const trimmed = src.trim();
   if (!trimmed) return null;
 
+  // Unwrap relative /api/proxy-image?url=... into its underlying HTTPS URL
+  let normalizedSrc = trimmed;
+  if (normalizedSrc.startsWith('/api/proxy-image')) {
+    try {
+      const dummy = new URL(normalizedSrc, 'https://zerolens.in');
+      const inner = dummy.searchParams.get('url');
+      if (inner) normalizedSrc = inner;
+    } catch {
+      // ignore malformed proxy URL
+    }
+  }
+
   // Case 1: data URL
-  const dataMatch = trimmed.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+  const dataMatch = normalizedSrc.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
   if (dataMatch) {
     const mimeType = dataMatch[1].toLowerCase();
     const data = dataMatch[2].replace(/\s+/g, '');
@@ -90,9 +102,9 @@ async function imageInputToInlinePart(src) {
   }
 
   // Case 2: public HTTPS URL (SSRF-guarded)
-  if (/^https?:\/\//i.test(trimmed)) {
+  if (/^https?:\/\//i.test(normalizedSrc)) {
     try {
-      const parsed = new URL(trimmed);
+      const parsed = new URL(normalizedSrc);
       if (!['http:', 'https:'].includes(parsed.protocol) || isBlockedHost(parsed.hostname)) {
         return null;
       }
@@ -389,6 +401,7 @@ export default function createMarketingDirectorRouter(deps = {}) {
         prompt = '',
         aspectRatio = '4:5',
         slideCount: rawSlideCount,
+        templateSlides = [],
         referenceImages = [],
         logoImage = null,
         colorPaletteImage = null,
@@ -415,17 +428,35 @@ export default function createMarketingDirectorRouter(deps = {}) {
         Math.min(skillMeta.maxSlides, Number(rawSlideCount) || skillMeta.defaultSlides)
       );
 
-      // Convert uploaded images into multimodal Gemini parts for real visual scanning
+      const templateSlideList = Array.isArray(templateSlides) ? templateSlides.slice(0, 10) : [];
+      const effectiveSlideCount = templateSlideList.length > 0
+        ? Math.max(1, Math.min(skillMeta.maxSlides, templateSlideList.length))
+        : slideCount;
+
+      // Convert uploaded images & optional carousel template slides into multimodal Gemini parts
       const refList = Array.isArray(referenceImages) ? referenceImages.slice(0, 4) : [];
-      const [refParts, logoPart, palettePart] = await Promise.all([
+      const [refParts, templateSlideParts, logoPart, palettePart] = await Promise.all([
         Promise.all(refList.map((img) => imageInputToInlinePart(typeof img === 'string' ? img : img?.base64 || img?.url))),
+        Promise.all(templateSlideList.map((img) => imageInputToInlinePart(typeof img === 'string' ? img : img?.imageUrl || img?.url))),
         logoImage ? imageInputToInlinePart(logoImage) : Promise.resolve(null),
         colorPaletteImage ? imageInputToInlinePart(colorPaletteImage) : Promise.resolve(null),
       ]);
 
       const validRefs = refParts.filter(Boolean);
+      const validTemplateSlides = templateSlideParts.filter(Boolean);
       const hasLogo = Boolean(logoPart);
       const hasPaletteImg = Boolean(palettePart);
+
+      const templateRecreationRules = validTemplateSlides.length > 0
+        ? [
+            '',
+            `CAROUSEL TEMPLATE RECREATION MODE (${validTemplateSlides.length} TEMPLATE SLIDES ATTACHED):`,
+            `- You are given ${validTemplateSlides.length} reference slides from an existing Carousel Template AND ${validRefs.length} client product photo(s).`,
+            `- Produce EXACTLY ${effectiveSlideCount} slides matching Slide 1..${effectiveSlideCount} of the template.`,
+            '- For each Slide i, keep the template slide\'s exact visual composition, camera framing, typography hierarchy/placement, lighting, and color mood, while REPLACING the template\'s product/subject and copy with the client\'s exact product from the uploaded product photo(s) and brief.',
+            '- Never copy the template\'s old brand name, old product label, or old logo — swap in the client\'s product and brand cleanly.',
+          ].join('\n')
+        : '';
 
       const systemInstruction = [
         'You are the Senior Marketing Creative Director inside ZeroLens Studio.',
@@ -439,13 +470,14 @@ export default function createMarketingDirectorRouter(deps = {}) {
         '1. If any images are attached (product photo, logo, color palette image, or meme/style reference), you MUST visually scan every attached image first.',
         '2. Extract exact visual details into a top-level `scanned_assets` JSON object:',
         '   `scanned_assets: { "product_summary": "...", "material_and_packaging": "...", "exact_label_text": "...", "extracted_palette": ["#HEX1", "#HEX2", "#HEX3"], "logo_detected": true/false, "reference_mode": "mode_a_text_only | mode_b_locked_assets | mode_c_meme_or_style_ref", "lighting_and_mood": "..." }`',
-        `3. Produce EXACTLY ${slideCount} ${campaignType === 'product' ? 'shots' : campaignType === 'brand_story' ? 'beats' : 'slides'} matching the requested count (${slideCount}).`,
+        `3. Produce EXACTLY ${effectiveSlideCount} ${campaignType === 'product' ? 'shots' : campaignType === 'brand_story' ? 'beats' : 'slides'} matching the requested count (${effectiveSlideCount}).`,
         `4. Target aspect ratio for every image_prompt: ${aspectRatio}.`,
         '5. Every `image_prompt` MUST be a self-contained, richly detailed, production-ready commercial image generation prompt (camera angle, lens, lighting, surface, exact locked product description from the scan, exact hex palette, typography placement / clean copy space, and negative constraints).',
         '6. When a product image or logo is attached, explicitly lock its exact shape, packaging, label text, and colors in every `image_prompt` ("exact product from reference image 1, unchanged label and proportions").',
         '7. Never invent fake discounts, fake prices, fake certifications, or fake statistics. Use user-provided facts or clearly bracketed placeholders like [OFFER] and note them in `assumptions`.',
         '8. Never mention internal model names or internal skill names in user-facing copy.',
-      ].join('\n');
+        templateRecreationRules,
+      ].filter(Boolean).join('\n');
 
       const brandContextLines = [];
       if (brandIdentity && typeof brandIdentity === 'object') {
@@ -463,7 +495,7 @@ export default function createMarketingDirectorRouter(deps = {}) {
 
       const briefLines = [
         `CAMPAIGN FORMAT: ${skillMeta.label} (${campaignType})`,
-        `REQUESTED COUNT: ${slideCount} ${slideCount === 1 ? 'single high-impact visual' : 'coordinated slides/shots'}`,
+        `REQUESTED COUNT: ${effectiveSlideCount} ${effectiveSlideCount === 1 ? 'single high-impact visual' : 'coordinated slides/shots'}`,
         `ASPECT RATIO: ${aspectRatio}`,
         selectedStyle ? `VISUAL STYLE PREFERENCE: ${selectedStyle}` : '',
         `REFERENCE UPLOAD ROLE HINT: ${referenceRole}`,
@@ -474,9 +506,16 @@ export default function createMarketingDirectorRouter(deps = {}) {
 
       const userParts = [{ text: briefLines.join('\n') }];
 
+      validTemplateSlides.forEach((part, idx) => {
+        userParts.push({
+          text: `[CAROUSEL TEMPLATE SLIDE ${idx + 1} of ${validTemplateSlides.length} — extract layout, typography placement, lighting, and visual structure for Slide ${idx + 1}.]`,
+        });
+        userParts.push(part);
+      });
+
       validRefs.forEach((part, idx) => {
         userParts.push({
-          text: `[UPLOADED REFERENCE IMAGE ${idx + 1} — role hint: ${referenceRole}. Scan exact product shape, packaging, label text, materials, colors, lighting, or layout structure.]`,
+          text: `[CLIENT PRODUCT / SUBJECT IMAGE ${idx + 1} — role hint: ${referenceRole}. Scan exact product shape, packaging, label text, materials, and colors to place into every recreated slide.]`,
         });
         userParts.push(part);
       });
@@ -501,7 +540,7 @@ export default function createMarketingDirectorRouter(deps = {}) {
         userParts
       );
       const parsed = safeJsonParse(text);
-      const normalized = normalizePlan(parsed, campaignType, aspectRatio, slideCount);
+      const normalized = normalizePlan(parsed, campaignType, aspectRatio, effectiveSlideCount);
 
       if (!normalized.slides || normalized.slides.length === 0) {
         return res.status(502).json({

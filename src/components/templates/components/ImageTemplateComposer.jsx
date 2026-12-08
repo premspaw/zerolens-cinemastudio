@@ -97,6 +97,9 @@ export function ImageTemplateComposer({
 
   const handleSelectSlashCommand = (cmd) => {
     setUserPrompt(`${cmd.command} `);
+    if (cmd.recommendedAspectRatio && typeof setAspectRatio === 'function') {
+      setAspectRatio(cmd.recommendedAspectRatio);
+    }
     setSlashManualOpen(false);
     setSlashDismissedValue(null);
     requestAnimationFrame(() => chatInputRef.current?.focus());

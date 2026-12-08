@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, ChevronLeft, ChevronRight, Check, Trash2
@@ -23,6 +23,7 @@ export function MarketingModals({ studio }) {
     currentUserId,
     showAddModal, setShowAddModal,
     activeCategory,
+    templateTab,
     handleAddTemplate,
     handleDeleteCustom,
     isAdmin,
@@ -31,6 +32,11 @@ export function MarketingModals({ studio }) {
     setGeneratedImage,
     userProfile
   } = studio;
+
+  const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
+  useEffect(() => {
+    setPreviewSlideIdx(0);
+  }, [previewTemplateIdx]);
 
   const lightbox = useImageLightboxActions({
     folder: 'marketing',
@@ -117,6 +123,9 @@ export function MarketingModals({ studio }) {
             {previewTemplateIdx !== null && filteredTemplates[previewTemplateIdx] && (() => {
                 const tpl = filteredTemplates[previewTemplateIdx];
                 const total = filteredTemplates.length;
+                const tplSlides = Array.isArray(tpl.slides) && tpl.slides.length > 0 ? tpl.slides : [tpl.imageUrl].filter(Boolean);
+                const safeSlideIdx = Math.min(previewSlideIdx, Math.max(0, tplSlides.length - 1));
+                const activeSlideUrl = tplSlides[safeSlideIdx] || tpl.imageUrl;
                 const goPrev = () => setPreviewTemplateIdx((previewTemplateIdx - 1 + total) % total);
                 const goNext = () => setPreviewTemplateIdx((previewTemplateIdx + 1) % total);
                 return (
@@ -140,8 +149,33 @@ export function MarketingModals({ studio }) {
                         <motion.div initial={{ scale: 0.94, y: 12 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.94, y: 12 }} transition={{ duration: 0.18, ease: 'easeOut' }}
                             className="flex flex-col items-center gap-4"
                             onClick={e => e.stopPropagation()}>
-                            <img src={tpl.imageUrl} alt={tpl.name}
-                                className="max-h-[75vh] max-w-[75vw] rounded-2xl object-contain shadow-2xl border border-white/10" />
+                            <div className="relative">
+                                <img src={activeSlideUrl} alt={tpl.name}
+                                    className="max-h-[75vh] max-w-[75vw] rounded-2xl object-contain shadow-2xl border border-white/10" />
+                                {tplSlides.length > 1 && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            aria-label="Previous Slide"
+                                            onClick={() => setPreviewSlideIdx((i) => (i - 1 + tplSlides.length) % tplSlides.length)}
+                                            className="absolute left-3 top-1/2 -translate-y-1/2 size-9 rounded-full bg-black/75 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 flex items-center justify-center cursor-pointer"
+                                        >
+                                            <ChevronLeft className="size-4" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            aria-label="Next Slide"
+                                            onClick={() => setPreviewSlideIdx((i) => (i + 1) % tplSlides.length)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 size-9 rounded-full bg-black/75 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 flex items-center justify-center cursor-pointer"
+                                        >
+                                            <ChevronRight className="size-4" />
+                                        </button>
+                                        <span className="absolute bottom-3 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/80 border border-white/15 text-[11px] font-mono font-bold text-[#c8f135] tabular-nums">
+                                            Slide {safeSlideIdx + 1} / {tplSlides.length}
+                                        </span>
+                                    </>
+                                )}
+                            </div>
                             <div className="flex items-center gap-3 flex-wrap justify-center">
                                 <span className="text-neutral-200 text-xs font-medium">{tpl.name}</span>
                                 <span className="text-neutral-500 text-xs tabular-nums">{previewTemplateIdx + 1} / {total}</span>
@@ -188,10 +222,13 @@ export function MarketingModals({ studio }) {
             />
         )}
 
-        {/* Add Template Modal */}
+        {/* Add Template / 3:4 Carousel Modal */}
         {showAddModal && (
             <AddTemplateModal
                 category={CATEGORIES.find(c => c.id === activeCategory)?.label || activeCategory}
+                categories={CATEGORIES}
+                activeCategoryId={activeCategory}
+                defaultKind={templateTab === 'carousel' ? 'carousel' : 'image'}
                 userId={currentUserId}
                 userEmail={userProfile?.email}
                 onClose={() => setShowAddModal(false)}

@@ -154,18 +154,21 @@ export function useAvatarStudioState() {
   const isFreeEligible = !isAdmin && selectedEngine === 'banana2' && freeImagesRemaining > 0;
   const requiredCredits = isFreeEligible
     ? 0
-    : selectedEngine === 'seedream5'
-    ? 4
     : selectedEngine === 'banana'
     ? 5
-    : selectedEngine === 'banana2' || selectedEngine === 'gpt-image-2.6-flare'
-    ? 2
-    : 3;
+    : selectedEngine === 'seedream5'
+    ? 4
+    : selectedEngine === 'gpt-image-2.6-sunburst'
+    ? 3.5
+    : selectedEngine === 'gpt-image-2.6-flare'
+    ? 2.5
+    : 2;
 
   const isUploading = Boolean(
     studio.uploadingRef ||
       studio.uploadingLeftProfile ||
       studio.uploadingWardrobe ||
+      studio.uploadingProp ||
       isUploadingLocationRef ||
       isUploadingPropRef
   );
@@ -219,7 +222,7 @@ export function useAvatarStudioState() {
         id: 'gpt-image-2.6-sunburst',
         name: 'GPT Image 2.6 Sunburst',
         shortName: '2.6 Sunburst',
-        badge: '3 cr',
+        badge: '3.5 cr',
         badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-400/45',
         desc: 'Flagship OpenAI 2.6 fidelity, likeness & fabric detail',
         icon: Sparkle,
@@ -230,38 +233,20 @@ export function useAvatarStudioState() {
         id: 'gpt-image-2.6-flare',
         name: 'GPT Image 2.6 Flare',
         shortName: '2.6 Flare',
-        badge: '2 cr',
+        badge: '2.5 cr',
         badgeColor: 'bg-orange-500/20 text-orange-300 border-orange-400/45',
         desc: 'Fast OpenAI 2.6 multi-reference character sheet model',
         icon: Lightning,
         iconColor: 'text-orange-300',
         comingSoon: false,
       },
-      {
-        id: 'gpt2',
-        name: 'ChatGPT Image 2.5',
-        shortName: 'ChatGPT 2.5',
-        badge: !isAdmin ? 'PRO' : '3 cr',
-        badgeColor: !isAdmin
-          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-          : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
-        desc: !isAdmin ? 'Pro plan model · Click to upgrade' : 'OpenAI multi-reference image model',
-        icon: !isAdmin ? LockKey : Sparkle,
-        iconColor: !isAdmin ? 'text-amber-300' : 'text-cyan-300',
-        comingSoon: false,
-      },
     ],
-    [isFreeEligible, freeImagesRemaining, isAdmin]
+    [isFreeEligible, freeImagesRemaining]
   );
 
   const activeEngineObj = ENGINES.find((e) => e.id === selectedEngine) || ENGINES[0];
 
   const handleSelectEngine = (engineId) => {
-    if (engineId === 'gpt2' && !isAdmin) {
-      useAppStore.getState().showToast?.('ChatGPT 2.5 is a Pro feature. Upgrade to unlock.', 'info');
-      useAppStore.getState().setActiveTab('pricing');
-      return;
-    }
     setSelectedEngine(engineId);
   };
 
@@ -501,40 +486,54 @@ export function useAvatarStudioState() {
     ]
   );
 
-  const handleLocationRefUpload = (e) => {
+  const handleLocationRefUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setIsUploadingLocationRef(true);
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const b64 = ev.target?.result;
-      if (b64) {
-        setLocationRefPreview(b64);
-        setLocationRefUrl(b64);
-        studio.uploadRef(file, 'character');
+    try {
+      const localPreview = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(ev.target?.result || '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+      });
+      if (localPreview) {
+        setLocationRefPreview(localPreview);
+        setLocationRefUrl(localPreview);
       }
+      const uploadedUrl = await studio.uploadRef(file, 'location');
+      if (uploadedUrl) {
+        setLocationRefUrl(uploadedUrl);
+      }
+    } finally {
       setIsUploadingLocationRef(false);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    }
   };
 
-  const handlePropRefUpload = (e) => {
+  const handlePropRefUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setIsUploadingPropRef(true);
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const b64 = ev.target?.result;
-      if (b64) {
-        setPropRefPreview(b64);
-        setPropRefUrl(b64);
-        studio.uploadRef(file, 'prop');
+    try {
+      const localPreview = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(ev.target?.result || '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+      });
+      if (localPreview) {
+        setPropRefPreview(localPreview);
+        setPropRefUrl(localPreview);
       }
+      const uploadedUrl = await studio.uploadRef(file, 'prop');
+      if (uploadedUrl) {
+        setPropRefUrl(uploadedUrl);
+      }
+    } finally {
       setIsUploadingPropRef(false);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    }
   };
 
   // --- CHARACTER GENERATION ---
@@ -691,10 +690,15 @@ ${STRICT_NO_TEXT_RULE}`;
       overcast_fog: 'Soft diffused overcast light with subtle atmospheric mist.',
     };
     const optionalLighting = lightingMap[locationLighting] || '';
-    const sceneVision = desc || 'Clean establishing environment matching the provided mood reference';
+    const sceneVision = desc || 'the exact environment shown in the uploaded reference image';
 
-    const cleanLocationPrompt = `High-resolution wide establishing location scene: ${sceneVision}.
-${optionalLighting ? `${optionalLighting}\n` : ''}${locationRefUrl ? 'Match the architectural mood, palette, and atmosphere of the reference image.\n' : ''}Photorealistic materials, natural spatial depth, single unified frame, completely empty scene with NO people or silhouettes, NO split panels.
+    const cleanLocationPrompt = locationRefUrl
+      ? `High-resolution wide establishing location reference photograph faithfully based on the uploaded reference image${desc ? ` (${desc})` : ''}.
+Use the uploaded reference image as the strict visual source of truth — preserve its exact architecture, layout, structures, surfaces, color palette, and atmosphere while cleaning up any people, crowds, or distracting clutter.
+${optionalLighting ? `${optionalLighting}\n` : ''}Photorealistic materials, natural spatial depth, single unified frame, completely empty scene with NO people or silhouettes, NO split panels.
+${STRICT_NO_TEXT_RULE}`
+      : `High-resolution wide establishing location scene: ${sceneVision}.
+${optionalLighting ? `${optionalLighting}\n` : ''}Photorealistic materials, natural spatial depth, single unified frame, completely empty scene with NO people or silhouettes, NO split panels.
 ${STRICT_NO_TEXT_RULE}`;
 
     await studio.generateBoard({
@@ -721,7 +725,8 @@ ${STRICT_NO_TEXT_RULE}`;
     if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'avatar' })) return;
 
     const desc = propDesc.trim();
-    if (!desc && !propRefUrl) {
+    const effectivePropRefUrl = propRefUrl || studio.propRefUrl || '';
+    if (!desc && !effectivePropRefUrl) {
       useAppStore
         .getState()
         .showToast?.('Enter a prop prompt or upload a reference image first.', 'warning');
@@ -755,14 +760,19 @@ ${STRICT_NO_TEXT_RULE}`;
         leftProfileRefUrl: '',
         rightProfileRefUrl: '',
         wardrobeRefUrl: '',
-        propRefUrl: propRefUrl || '',
+        propRefUrl: effectivePropRefUrl,
       });
       return;
     }
 
-    const resolvedPropDesc = desc || 'High-detail studio prop matching the uploaded reference';
-    const cleanPropPrompt = `High-resolution studio prop photograph of ${resolvedPropDesc}, isolated cleanly on a seamless neutral light gray studio background.
-${propRefUrl ? 'Match the exact object design, materials, and form factor of the reference image.\n' : ''}Soft three-point studio lighting with subtle natural floor shadow, crisp edges, authentic material texture. Completely isolated object with NO human hands, NO people, and NO split panels.
+    const cleanPropPrompt = effectivePropRefUrl
+      ? `High-resolution studio prop reference sheet photograph of the EXACT object shown in the uploaded reference image, isolated cleanly on a pure seamless white studio background (#FFFFFF).
+Analyze the uploaded reference image carefully and reproduce the EXACT same prop with 100% fidelity — preserve its exact shape, silhouette, proportions, colors, surface textures, markings, and hardware details. Do NOT substitute, redesign, or invent a different object.
+Remove ALL background clutter, rooms, tables, hands, people, shadows, and distractions from the reference photo so ONLY the isolated prop remains centered on a pure clean white studio background.
+${desc ? `Additional styling/refinement notes: ${desc}.\n` : ''}Balanced soft three-point studio lighting with a subtle natural contact shadow beneath the object, razor-sharp edges, authentic material texture, completely isolated with NO human hands, NO people, and NO split panels.
+${STRICT_NO_TEXT_RULE}`
+      : `High-resolution studio prop reference photograph of ${desc}, isolated cleanly on a pure seamless white studio background (#FFFFFF).
+Soft three-point studio lighting with a subtle natural contact shadow, crisp edges, authentic material texture. Completely isolated object with NO human hands, NO people, and NO split panels.
 ${STRICT_NO_TEXT_RULE}`;
 
     await studio.generateBoard({
@@ -779,7 +789,7 @@ ${STRICT_NO_TEXT_RULE}`;
       leftProfileRefUrl: '',
       rightProfileRefUrl: '',
       wardrobeRefUrl: '',
-      propRefUrl: propRefUrl || '',
+      propRefUrl: effectivePropRefUrl,
     });
   };
 

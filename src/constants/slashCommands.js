@@ -523,6 +523,53 @@ export const MARKETING_SLASH_COMMANDS = [
 ];
 
 export const PERSONAL_SLASH_COMMANDS = [
+  // 0. Studio Reference Sheets (Essential top-of-menu hidden prompts)
+  {
+    command: '/character-sheet',
+    label: 'Character Sheet',
+    desc: 'Split close-up face + full-body outfit sheet on white studio backdrop',
+    category: 'portrait',
+    featured: true,
+    recommendedAspectRatio: '16:9',
+    skipDefaultPrefix: true,
+    buildDirective: ({ hasReferenceImage }) =>
+      hasReferenceImage
+        ? [
+            'Create an ultra-clean, photorealistic two-panel horizontal studio character reference sheet (side-by-side split diptych) of the EXACT person from the uploaded reference photo(s) on a seamless pure white studio background (#FFFFFF), with NO dividing lines, NO borders, NO frames, NO text, NO labels, and NO watermarks.',
+            'LEFT HALF (~55% width): Tight front-facing extreme close-up beauty/identity portrait from the top of the head and full hair down to the upper chest and shoulders. Eyes centered and looking directly into the camera with a calm, neutral expression. Preserve 100% exact facial identity: identical bone structure, eye shape, eye color, eyebrows, nose, lips, jawline, skin tone, natural pores, freckles, hair texture, hairstyle, and exact accessories/collar details from the uploaded photo.',
+            'RIGHT HALF (~45% width): Full-body head-to-toe front-facing standing studio shot of the EXACT same person wearing the EXACT same costume/outfit, layers, fabric textures, colors, accessories, and footwear from the uploaded photo, standing straight and relaxed facing the camera with a subtle soft contact shadow under the feet on the pure white seamless studio floor. (If the uploaded photo only shows the upper body, seamlessly continue the lower garment and shoes in the exact matching style, fabric, and palette without altering anything visible in the reference.)',
+            'STRICT IDENTITY & COSTUME LOCK: Zero face alteration, zero beautification drift, zero age or ethnicity change, zero costume redesign. Both panels must depict the exact same person in the exact same outfit under crisp, even, flat high-key commercial studio flash lighting with sharp catchlights in the eyes and medium-format photographic clarity.',
+          ].join(' ')
+        : 'Create an ultra-clean, photorealistic two-panel horizontal studio character reference sheet on a seamless pure white background (#FFFFFF) with no borders or text: left half is a tight front-facing close-up face and shoulders identity portrait looking directly into the camera; right half is a full-body head-to-toe front-facing standing shot of the exact same person in the exact same outfit with crisp, even high-key studio flash lighting.',
+  },
+  {
+    command: '/product-sheet',
+    label: 'Product Sheet',
+    desc: 'Clean studio product sheet on neutral gray background (1 or 2+ products)',
+    category: 'everyday',
+    featured: true,
+    recommendedAspectRatio: '16:9',
+    skipDefaultPrefix: true,
+    buildDirective: ({ hasReferenceImage, referenceImageCount = 0 }) => {
+      if (!hasReferenceImage) {
+        return 'Create an ultra-clean commercial studio product reference sheet on a seamless matte neutral studio gray background (#DCDFE4) with soft diffused softbox lighting, crisp edge separation, subtle natural ground contact shadow, and zero text, badges, or props.';
+      }
+      if (referenceImageCount >= 2) {
+        return [
+          `Create an ultra-clean commercial studio product reference sheet featuring ALL ${referenceImageCount} uploaded products from the reference images cleanly arranged side-by-side on a single seamless matte neutral studio gray background (#DCDFE4).`,
+          'COMPOSITION: Place each uploaded product upright, clearly separated with balanced spacing and harmonious real-world scale, completely unobstructed and fully visible from edge to edge, grounded by a soft realistic contact shadow directly beneath each item.',
+          'STRICT ZERO-ALTERATION PRODUCT LOCK: Reproduce every single uploaded product with 100% photographic accuracy—preserve exact shape, silhouette, proportions, materials, finish, colors, caps/hardware, packaging geometry, brand logos, label layout, typography, and printed text with ZERO changes, ZERO redesign, ZERO missing or altered text, and ZERO hallucinated details.',
+          'LIGHTING & CLEANLINESS: Even, diffused commercial studio softbox lighting with crisp material definition, deep f/11 front-to-back sharpness, pure uniform neutral studio gray backdrop (#DCDFE4), and NO extra props, NO hands, NO text overlays, NO borders, and NO watermarks.',
+        ].join(' ');
+      }
+      return [
+        'Create an ultra-clean commercial studio product reference sheet of the EXACT uploaded product on a seamless matte neutral studio gray background (#DCDFE4).',
+        'COMPOSITION: Present the product clearly centered and fully visible from edge to edge in crisp front-facing studio hero framing with generous clean gray negative space around it and a soft, realistic ground contact shadow directly underneath.',
+        'STRICT ZERO-ALTERATION PRODUCT LOCK: Reproduce the uploaded product with 100% photographic fidelity—preserve its exact silhouette, proportions, materials, surface finish, colors, hardware/cap/closure, brand logo, label layout, typography, and every printed detail with ZERO changes, ZERO redesign, ZERO color shift, and ZERO hallucinated markings.',
+        'LIGHTING & CLEANLINESS: Even, diffused commercial softbox lighting with crisp highlights and clean edge separation against the uniform matte neutral gray background (#DCDFE4), tack-sharp focus across the entire product, and NO extra props, NO hands, NO text overlays, NO borders, and NO watermarks.',
+      ].join(' ');
+    },
+  },
   // 1. Personal Photo & Portrait
   {
     command: '/portrait',
@@ -1200,7 +1247,10 @@ export function mapMarketingContextToSlashCategory(activeCategory, adsNiche = ''
  * match the current tab's intent), then falls back to the other catalog so any command
  * works anywhere.
  */
-export function expandSlashPrompt(rawPrompt, { hasReferenceImage = false, scope = 'marketing' } = {}) {
+export function expandSlashPrompt(
+  rawPrompt,
+  { hasReferenceImage = false, referenceImageCount = 0, scope = 'marketing' } = {}
+) {
   const text = String(rawPrompt || '').trim();
   if (!text.startsWith('/')) {
     return { expandedPrompt: text, matchedCommand: null, userNote: text };
@@ -1239,16 +1289,23 @@ export function expandSlashPrompt(rawPrompt, { hasReferenceImage = false, scope 
     return { expandedPrompt: text, matchedCommand: null, userNote };
   }
 
+  const resolvedDirective =
+    typeof cmd.buildDirective === 'function'
+      ? cmd.buildDirective({ hasReferenceImage, referenceImageCount, userNote })
+      : cmd.directive;
+
   const parts = [];
 
-  if (isMarketingCmd) {
+  if (cmd.skipDefaultPrefix) {
+    parts.push(resolvedDirective);
+  } else if (isMarketingCmd) {
     parts.push(hasReferenceImage ? MARKETING_IMAGE_ANALYSIS_PREFIX : MARKETING_NO_IMAGE_PREFIX);
-    parts.push(`Preset (${cmd.command} — ${cmd.label}): ${cmd.directive}`);
+    parts.push(`Preset (${cmd.command} — ${cmd.label}): ${resolvedDirective}`);
   } else {
     if (hasReferenceImage) {
       parts.push(PERSONAL_IMAGE_PREFIX);
     }
-    parts.push(`Creative Direction (${cmd.command} — ${cmd.label}): ${cmd.directive}`);
+    parts.push(`Creative Direction (${cmd.command} — ${cmd.label}): ${resolvedDirective}`);
   }
 
   if (userNote) {

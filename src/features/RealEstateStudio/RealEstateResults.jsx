@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, Check, Download, Film, Frame, Image, Layers3, ListVideo, Loader2, Play, ScanLine } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import BrandPlayButton from '../../components/common/BrandPlayButton';
 import { useGalleryShareFile } from '../ZeroEdits/utils/mobileGallerySave';
 import { listEstateGallery } from './realEstateGallery';
 
@@ -342,9 +343,16 @@ export default function RealEstateResults({
                       {asset.kind === 'images' || asset.poster
                         ? <img src={asset.poster || asset.url} alt="" loading="lazy" className="size-full object-cover" />
                         : <video src={asset.url} muted playsInline preload="metadata" className="size-full object-cover" />}
-                      <span className="absolute bottom-1 left-1 rounded bg-black/85 p-1 text-white" aria-hidden="true">
-                        {asset.kind === 'images' ? <Image className="size-3" /> : <Play className="size-3 fill-current" />}
-                      </span>
+                      {asset.kind !== 'images' && (
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/15 pointer-events-none">
+                          <BrandPlayButton size="xs" as="span" />
+                        </span>
+                      )}
+                      {asset.kind === 'images' && (
+                        <span className="absolute bottom-1 left-1 rounded bg-black/85 p-1 text-white" aria-hidden="true">
+                          <Image className="size-3" />
+                        </span>
+                      )}
                       {asset.duration && <span className="absolute bottom-1 right-1 rounded bg-black/85 px-1.5 py-0.5 text-[10px] tabular-nums text-white">{asset.duration}s</span>}
                     </span>
                     <span className="block truncate px-1 py-1.5 text-xs font-medium" title={asset.name}>{asset.name}</span>
@@ -373,9 +381,14 @@ export default function RealEstateResults({
                         <p className="text-[11px] tabular-nums text-white/60">{shot.duration}s · {shot.url ? (shot.still ? 'Aerial Hold' : 'Ready') : (shot.jobId || shot.started ? 'Submitted' : 'Pending')}</p>
                       </div>
                       {shot.url && (
-                        <button type="button" aria-label={`Preview ${name}`} onClick={() => open({
-                          id: `${workflow.id}-clip-${index}`, kind: shot.still ? 'images' : 'clips', name, url: shot.url, duration: shot.duration,
-                        })} className={actionStyle}><Play className="size-4" aria-hidden="true" /></button>
+                        <BrandPlayButton
+                          size="xs"
+                          ariaLabel={`Preview ${name}`}
+                          title={`Preview ${name}`}
+                          onClick={() => open({
+                            id: `${workflow.id}-clip-${index}`, kind: shot.still ? 'images' : 'clips', name, url: shot.url, duration: shot.duration,
+                          })}
+                        />
                       )}
                       {workflow.status === 'completed' && shot.url && !shot.still && <button type="button" disabled={uploadsBusy} onClick={() => onRegenerateScene(index)} className={actionStyle} aria-label={`Regenerate ${name}`}><Film className="size-3.5" aria-hidden="true" />Regenerate</button>}
                     </li>

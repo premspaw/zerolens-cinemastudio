@@ -807,3 +807,104 @@ export function Icon3DLayers({ className = "size-3.5" }: IconProps) {
     </svg>
   );
 }
+
+/**
+ * Colored 3D Isometric Motion Cube + Orbit Ring Icon (3D Animations & Motion Graphics).
+ */
+export function Icon3DMotionCube({ className = "size-4" }: IconProps) {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <defs>
+        <linearGradient id={`${uid}-top`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#F7FFB0" />
+          <stop offset="100%" stopColor="#D5FF40" />
+        </linearGradient>
+        <linearGradient id={`${uid}-left`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="100%" stopColor="#059669" />
+        </linearGradient>
+        <linearGradient id={`${uid}-right`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#1D4ED8" />
+        </linearGradient>
+      </defs>
+      {/* Glowing 3D gyro orbit ring behind & around cube */}
+      <ellipse
+        cx="12"
+        cy="12.5"
+        rx="10.2"
+        ry="4.1"
+        transform="rotate(-18 12 12.5)"
+        stroke="#D5FF40"
+        strokeOpacity="0.65"
+        strokeWidth="1.4"
+      />
+      {/* Isometric 3D Cube Faces */}
+      <polygon points="12,3.4 18.8,7.3 12,11.2 5.2,7.3" fill={`url(#${uid}-top)`} />
+      <polygon points="5.2,7.3 12,11.2 12,19.4 5.2,15.5" fill={`url(#${uid}-left)`} />
+      <polygon points="18.8,7.3 12,11.2 12,19.4 18.8,15.5" fill={`url(#${uid}-right)`} />
+      {/* Front orbit spark dot */}
+      <circle cx="19.8" cy="9.6" r="1.5" fill="#F5FF9E" />
+    </svg>
+  );
+}
+
+/**
+ * Colored 3D Kinetic Caption Badge Icon (Caption Studio / Subtitles).
+ */
+export function Icon3DCaptions({ className = "size-4" }: IconProps) {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <defs>
+        <linearGradient id={`${uid}-cc`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FDE047" />
+          <stop offset="55%" stopColor="#D5FF40" />
+          <stop offset="100%" stopColor="#84CC16" />
+        </linearGradient>
+      </defs>
+      {/* 3D dark bevel shadow */}
+      <rect x="2.5" y="5.8" width="19" height="13.5" rx="4" fill="#18202F" />
+      {/* Glossy 3D Caption Tile */}
+      <rect x="2.5" y="4.5" width="19" height="13.5" rx="4" fill={`url(#${uid}-cc)`} />
+      {/* Crisp CC glyphs */}
+      <path
+        d="M10.2 9.4 C8.6 8.8, 6.8 9.6, 6.8 11.3 C6.8 13, 8.6 13.8, 10.2 13.2"
+        stroke="#0A0B0E"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+      <path
+        d="M16.8 9.4 C15.2 8.8, 13.4 9.6, 13.4 11.3 C13.4 13, 15.2 13.8, 16.8 13.2"
+        stroke="#0A0B0E"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Colored 3D Studio Backdrop Frame & Swatch Icon (Canvas Background).
+ */
+export function Icon3DBackdrop({ className = "size-4" }: IconProps) {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <defs>
+        <linearGradient id={`${uid}-bg1`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#A78BFA" />
+          <stop offset="50%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#00FF87" />
+        </linearGradient>
+      </defs>
+      {/* Outer 3D gradient studio backdrop frame */}
+      <rect x="2.8" y="3.2" width="18.4" height="17.6" rx="4.2" fill={`url(#${uid}-bg1)`} />
+      {/* Inner inset portrait video frame */}
+      <rect x="6.5" y="6" width="11" height="12" rx="2.2" fill="#0D1018" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="1.1" />
+      <circle cx="10" cy="9.6" r="1.4" fill="#D5FF40" />
+      <path d="M7.5 16 L10.6 12.6 L13 14.8 L14.8 13.2 L16.5 16 Z" fill="#38BDF8" opacity="0.9" />
+    </svg>
+  );
+}

@@ -71,6 +71,8 @@ async function flushContextUploadQueue(): Promise<void> {
       pendingContextUpload = null;
       if (payload === lastUploadedContext) continue;
       const userId = getActiveUserId();
+      // Signed-out visitors have no server profile; the server answers 401, so keep context local only.
+      if (userId === "anon") continue;
       try {
         const response = await fetch(`/api/context-memory?userId=${encodeURIComponent(userId)}`, {
           method: "POST",

@@ -11,6 +11,7 @@ import { createRenderExportRouter } from './edits/subrouters/renderExportRouter.
 import { createRecreateSceneRouter } from './edits/subrouters/recreateSceneRouter.js';
 import { createTemplateHouseRouter } from './edits/subrouters/templateHouseRouter.js';
 import { createCapsuleMotionRouter } from './edits/subrouters/capsuleMotionRouter.js';
+import { createEditTableRouter } from './edits/subrouters/editTableRouter.js';
 
 export default function createEditsRouter(deps = {}) {
   const router = express.Router();
@@ -27,6 +28,7 @@ export default function createEditsRouter(deps = {}) {
   router.use(createRecreateSceneRouter(ctx));
   router.use(createTemplateHouseRouter(ctx));
   router.use(createCapsuleMotionRouter(deps));
+  router.use(createEditTableRouter(ctx));
 
   return router;
 }

@@ -127,6 +127,20 @@ export default function ZeeView({
       icon: <Clapperboard size={18} />,
     },
     {
+      tag: "Pinpoint Edit Table",
+      title: "Multi-Track Timeline & Hydrogen Co-Editor",
+      description:
+        "Drop 1 to 5 raw clips up to 5 minutes total. Scissor dead air, set hyperlapse speed, add talking-point animations, and swap backgrounds with Meta SAM cutout.",
+      points: [
+        "Free FFmpeg cutting, silence pruning, and 0.5x to 8x hyperlapse",
+        "Right-side Hydrogen AI chat applies surgical edits at exact timestamps",
+        "Meta SAM foreground speaker cutout with AI studio backgrounds",
+      ],
+      tab: "table",
+      cta: "Open AI Edit Table",
+      icon: <Scissors size={18} />,
+    },
+    {
       tag: "Video Intelligence",
       title: "Analyze Any Video & Fix Pacing",
       description:

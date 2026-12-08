@@ -10,6 +10,7 @@ import { useAppStore } from '../../../store';
 import { hasFreeVideoAvailable } from '../../../utils/freeTierTracker';
 import { saveMediaToGallery } from '../../ZeroEdits/utils/mobileGallerySave';
 import MotionVideoSaveButton from '../../../components/common/MotionVideoSaveButton';
+import BrandPlayButton from '../../../components/common/BrandPlayButton';
 import type { GalleryItem } from '../context/UGCContext';
 
 // Resolve a numeric timestamp from a gallery item
@@ -114,9 +115,7 @@ function VideoThumbnail({ url, className, isMobile = false }: { url: string; cla
       )}
       {isMobile && !isInlinePlaying && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="size-10 rounded-full bg-black/70 border border-white/25 flex items-center justify-center">
-            <Play className="size-3.5 text-white fill-white ml-0.5" />
-          </div>
+          <BrandPlayButton size="sm" as="span" />
         </div>
       )}
     </div>
@@ -709,9 +708,7 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                       <VideoThumbnail url={item.url} className="w-full h-full" isMobile={isMobile && !isMotionVideo} />
                       {canOpenPreview && (
                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none md:group-hover:opacity-0 transition-opacity duration-200">
-                          <div className="size-10 rounded-full bg-black/70 border border-white/25 flex items-center justify-center">
-                            <Play className="size-3.5 text-white fill-white ml-0.5" />
-                          </div>
+                          <BrandPlayButton size="sm" as="span" />
                         </div>
                       )}
                       <div className="hidden md:flex absolute bottom-1.5 right-1.5 items-center gap-1 bg-black/75 px-1.5 py-0.5 rounded-md pointer-events-none">
@@ -799,18 +796,15 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                   <div className="hidden md:flex absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex-col items-center justify-center gap-2 z-10">
                     <div className="flex gap-1.5">
                       {item.type === 'video' && (
-                        <button
-                          type="button"
+                        <BrandPlayButton
+                          size="sm"
                           title="Play"
-                          aria-label="Play video"
+                          ariaLabel="Play video"
                           onClick={e => {
                             e.stopPropagation();
                             setGalleryExpandItem(item);
                           }}
-                          className="size-9 flex items-center justify-center bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950 rounded-xl transition-colors cursor-pointer"
-                        >
-                          <Play className="size-3.5 fill-black ml-0.5" />
-                        </button>
+                        />
                       )}
                       {!isMotionVideo && <button
                         type="button"
