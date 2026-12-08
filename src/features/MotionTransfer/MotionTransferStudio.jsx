@@ -409,6 +409,9 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [editablePrompt, setEditablePrompt] = useState('');
   const [openDrawer, setOpenDrawer] = useState(null);
+  const [showVivixImport, setShowVivixImport] = useState(false);
+  const [vivixImportId, setVivixImportId] = useState('');
+  const [isImportingVivix, setIsImportingVivix] = useState(false);
 
   const finishedOutputRef = useRef(null);
   const galleryRef = useRef(null);
@@ -1037,6 +1040,55 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
       showToast?.(err.message || 'Could not recover video.', 'error');
     } finally {
       setIsRegenerating(false);
+    }
+  };
+
+  const handleImportVivixJob = async (e) => {
+    e?.preventDefault?.();
+    const cleaned = vivixImportId.trim();
+    if (!cleaned) return;
+    setIsImportingVivix(true);
+    try {
+      const headers = {
+        ...(await getAuthHeaders()),
+        'Content-Type': 'application/json',
+      };
+      const resp = await fetch(getApiUrl('/api/motion-transfer/vivix/import-job'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ vivixJobId: cleaned }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.ok || !data?.job) {
+        throw new Error(data?.error || 'Could not import Vivix job.');
+      }
+      setActiveJob(data.job);
+      setRecentJobs((prev) => [data.job, ...prev.filter((job) => job.id !== data.job.id)].slice(0, 20));
+      if (data.job.final_export_url) {
+        try {
+          useAppStore.getState().addUnifiedAsset?.({
+            id: `motion_${data.job.id}`,
+            type: 'video',
+            url: data.job.final_export_url,
+            prompt: data.job.creative_brief || 'Motion Control Video',
+            name: 'Motion Control Video',
+            engine: 'MAYA',
+            timestamp: Date.now(),
+            createdAt: Date.now(),
+            status: 'completed',
+            folder: 'motion',
+            category: 'generation',
+          });
+        } catch { /* ignore */ }
+      }
+      setVivixImportId('');
+      setShowVivixImport(false);
+      showToast?.('Vivix video imported into your Remix Gallery!', 'success');
+      requestAnimationFrame(() => finishedOutputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    } catch (err) {
+      showToast?.(err.message || 'Could not import Vivix job.', 'error');
+    } finally {
+      setIsImportingVivix(false);
     }
   };
 
@@ -2588,28 +2640,57 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
                 </h3>
               </div>
 
-              <div className="flex items-center gap-1 bg-black/45 p-1 rounded-xl border border-white/10">
-                {[
-                  { id: 'all', label: 'All' },
-                  { id: 'motion', label: 'Motion' },
-                  { id: 'object', label: 'Object Swap' },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setHistoryFilter(f.id)}
-                    className={cn(
-                      'px-2.5 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer',
-                      historyFilter === f.id
-                        ? 'bg-[#D5FF40] text-black shadow-sm'
-                        : 'text-zinc-400 hover:text-white'
-                    )}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowVivixImport((v) => !v)}
+                  className="px-2.5 py-1 rounded-xl border border-white/15 bg-white/[0.05] hover:bg-white/[0.1] text-[10px] font-bold text-zinc-200 cursor-pointer transition"
+                >
+                  {showVivixImport ? 'Close Import' : '+ Import Vivix ID'}
+                </button>
+                <div className="flex items-center gap-1 bg-black/45 p-1 rounded-xl border border-white/10">
+                  {[
+                    { id: 'all', label: 'All' },
+                    { id: 'motion', label: 'Motion' },
+                    { id: 'object', label: 'Object Swap' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setHistoryFilter(f.id)}
+                      className={cn(
+                        'px-2.5 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer',
+                        historyFilter === f.id
+                          ? 'bg-[#D5FF40] text-black shadow-sm'
+                          : 'text-zinc-400 hover:text-white'
+                      )}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
+
+            {showVivixImport && (
+              <form onSubmit={handleImportVivixJob} className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-black/40 p-2.5">
+                <input
+                  type="text"
+                  value={vivixImportId}
+                  onChange={(e) => setVivixImportId(e.target.value)}
+                  placeholder="Paste Vivix Job ID (e.g. job_69b55d9d...)"
+                  className="flex-1 min-w-[200px] rounded-lg border border-white/15 bg-black/70 px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#D5FF40]/60"
+                />
+                <button
+                  type="submit"
+                  disabled={isImportingVivix || !vivixImportId.trim()}
+                  className="px-3 py-1.5 rounded-lg bg-[#D5FF40] hover:bg-[#E4FF75] text-black text-xs font-extrabold disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                >
+                  {isImportingVivix && <Loader2 className="size-3.5 animate-spin" />}
+                  <span>{isImportingVivix ? 'Importing...' : 'Import to Gallery'}</span>
+                </button>
+              </form>
+            )}
 
             {filteredRecentJobs.length === 0 && (
               <p className="rounded-xl bg-black/30 px-4 py-6 text-center text-sm text-zinc-300">

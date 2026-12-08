@@ -349,13 +349,24 @@ export function createMotionTransferWorker(deps = {}) {
         console.warn('[MOTION-TRANSFER-DB] Non-fatal upsert warning:', err.message);
       }
     }
-    // Mirror job metadata to R2 so Stage-5 retry survives Cloud Run cold starts & restarts
+    // Mirror job metadata to R2 so Stage-5 retry & Remix Gallery survive Cloud Run cold starts & restarts
     if (storageService?.uploadToGCS && job?.user_id && job?.id) {
       try {
         const { _localFinalPath, ...serializable } = job;
         await storageService.uploadToGCS(
           Buffer.from(JSON.stringify(serializable), 'utf8'),
           `users/${job.user_id}/motion-transfer/jobs/${job.id}.json`,
+          'application/json'
+        );
+        // Also maintain a per-user R2 index so listUserJobs survives container restarts even without Supabase
+        const existingIndex = listJobsFromDisk(job.user_id, 20);
+        const mergedIndex = [
+          serializable,
+          ...existingIndex.filter((item) => item?.id && item.id !== job.id),
+        ].slice(0, 20);
+        await storageService.uploadToGCS(
+          Buffer.from(JSON.stringify(mergedIndex), 'utf8'),
+          `users/${job.user_id}/motion-transfer/jobs/_index.json`,
           'application/json'
         );
       } catch (_) {}
@@ -428,10 +439,34 @@ export function createMotionTransferWorker(deps = {}) {
       });
       return diskJobs;
     }
-    return Array.from(jobsCache.values())
+    const memJobs = Array.from(jobsCache.values())
       .filter((j) => j.user_id === userId)
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
       .slice(0, limit);
+    if (memJobs.length > 0) return memJobs;
+
+    // Fallback: hydrate per-user job list from R2 index after Cloud Run container restart
+    if (userId) {
+      try {
+        const cdnBase = (process.env.R2_PUBLIC_URL || 'https://cdn.zerolens.in').replace(/\/+$/, '');
+        const r2Resp = await fetch(`${cdnBase}/users/${encodeURIComponent(userId)}/motion-transfer/jobs/_index.json`, {
+          signal: AbortSignal.timeout(8000),
+        });
+        if (r2Resp.ok) {
+          const r2List = await r2Resp.json();
+          if (Array.isArray(r2List) && r2List.length > 0) {
+            r2List.forEach((j) => {
+              if (j?.id) {
+                jobsCache.set(j.id, j);
+                saveJobToDisk(j);
+              }
+            });
+            return r2List.slice(0, limit);
+          }
+        }
+      } catch (_) {}
+    }
+    return [];
   }
 
   async function safeRefundJob(job, reason) {
@@ -1391,6 +1426,26 @@ export function createMotionTransferWorker(deps = {}) {
     return false;
   }
 
+  async function saveImportedJob(job) {
+    await persistJob(job);
+    if (supabaseAdmin && job.user_id && job.final_export_url) {
+      try {
+        await supabaseAdmin.from('assets').insert({
+          user_id: job.user_id,
+          type: 'video',
+          url: job.final_export_url,
+          prompt: (job.compiled_prompt || job.creative_brief || 'Motion Transfer Video').slice(0, 500),
+          engine: job.engine || 'vivix_film',
+          aspect_ratio: job.aspect_ratio || '9:16',
+          folder: 'motion-transfer',
+          category: 'generation',
+          created_at: new Date().toISOString(),
+        });
+      } catch (_) {}
+    }
+    return job;
+  }
+
   return {
     getJob,
     listUserJobs,
@@ -1398,6 +1453,7 @@ export function createMotionTransferWorker(deps = {}) {
     enqueueRegenerate,
     enqueueRecover,
     enqueueRegenerateSingleShot,
+    saveImportedJob,
     clearLocalJobFiles,
     getJobDir,
   };

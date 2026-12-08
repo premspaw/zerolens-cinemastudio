@@ -4,7 +4,13 @@ import { useAppStore } from '../../store'
 
 const Sidebar = lazy(() => import('../panels/Sidebar').then(m => ({ default: m.Sidebar })))
 const AdminLoginModal = lazy(() => import('../../features/UGCStudio/components/modals/AdminLoginModal'))
-const ProjectVaultModal = lazy(() => import('../common/ProjectVaultModal'))
+const ProjectVaultModal = lazy(() =>
+    import('../common/ProjectVaultModal').catch((err) => {
+        console.warn('[Layout] ProjectVaultModal chunk failed to load (likely stale deploy), reloading:', err);
+        if (typeof window !== 'undefined') window.location.reload();
+        return { default: () => null };
+    })
+)
 
 const FULL_BLEED_TABS = new Set([
     'home',

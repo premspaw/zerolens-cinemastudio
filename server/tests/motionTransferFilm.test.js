@@ -201,3 +201,47 @@ test('POST /jobs/:jobId/recover resumes a failed vivix_film job from saved rende
   assert.equal(recovered.length, 1);
   assert.equal(charges.length, 1);
 });
+
+test('POST /vivix/import-job imports a succeeded Vivix job directly into user gallery', async (t) => {
+  const saved = [];
+  const app = express();
+  app.use(express.json());
+  app.use(createMotionTransferRouter({
+    requireAuth: async (req) => (req.get('x-user') ? { id: req.get('x-user'), email: 'user@example.com' } : null),
+    vivixService: {
+      checkShot: async (id) => ({
+        job_id: id,
+        status: 'succeeded',
+        video_url: 'https://cdn.vivix.ai/videos/imported.mp4',
+        duration: 10,
+        aspect_ratio: '9:16',
+      }),
+    },
+    worker: {
+      saveImportedJob: async (job) => {
+        saved.push(job);
+        return job;
+      },
+    },
+  }));
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const res = await fetch(`${baseUrl}/vivix/import-job`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-user': 'owner-1' },
+    body: JSON.stringify({ vivixJobId: 'job_69b55d9d29cc0ef4fecd42cf8d512396' }),
+  });
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.ok, true);
+  assert.equal(json.job.status, 'completed');
+  assert.equal(json.job.render_task_id, 'job_69b55d9d29cc0ef4fecd42cf8d512396');
+  assert.equal(json.job.final_export_url, 'https://cdn.vivix.ai/videos/imported.mp4');
+  assert.equal(saved.length, 1);
+});

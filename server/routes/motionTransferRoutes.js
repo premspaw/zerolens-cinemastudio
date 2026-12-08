@@ -3,6 +3,7 @@
  */
 
 import express from 'express';
+import dns from 'node:dns/promises';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -10,7 +11,8 @@ import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
-import { createProxyByteLimit, fetchAllowedProxyResource, fetchAllowedProxyResponse } from '../utils/safeProxy.js';
+import { createProxyByteLimit, fetchAllowedProxyResource, fetchAllowedProxyResponse, isPrivateIp } from '../utils/safeProxy.js';
+import { createVivixVideoService, vivixCdnUrl } from '../services/vivixVideoService.js';
 import { assertFeatureTierAccess } from '../lib/planTiers.js';
 import {
   MOTION_TRANSFER_MODES,
@@ -725,6 +727,96 @@ export default function createMotionTransferRouter(deps = {}) {
     } catch (err) {
       const status = err?.status || (String(err?.message || '').toLowerCase().includes('insufficient') ? 402 : 400);
       return res.status(status).json({ ok: false, error: err?.message || 'Could not recover render.' });
+    }
+  });
+
+  /**
+   * POST /api/motion-transfer/vivix/import-job
+   * Pulls an already-succeeded Vivix job ID directly into the authenticated user's Remix Gallery & Assets Library.
+   */
+  router.post('/vivix/import-job', authenticate, async (req, res) => {
+    try {
+      const apiKey = String(process.env.VIVIX_API_KEY || '').trim();
+      if (!deps.vivixService && !apiKey) {
+        return res.status(503).json({ ok: false, error: 'Vivix is not configured on this server.' });
+      }
+      const reqUser = getReqUser(req);
+      const userId = reqUser?.id || 'local_user';
+      const vivixJobId = String(req.body?.vivixJobId || req.body?.jobId || '').trim();
+      if (!/^[\w-]{1,128}$/.test(vivixJobId)) {
+        return res.status(400).json({ ok: false, error: 'Enter a valid Vivix Job ID (e.g. job_...).' });
+      }
+
+      const vivix = deps.vivixService || createVivixVideoService({ apiKey });
+      const shot = await vivix.checkShot(vivixJobId);
+      if (shot?.status !== 'succeeded') {
+        return res.status(400).json({
+          ok: false,
+          error: `Vivix job is currently "${shot?.status || 'unknown'}" (not succeeded yet).`,
+        });
+      }
+      const rawUrl = shot.video_url || shot.playback_url || shot.playback?.url || shot.output_url || shot.url;
+      const safeUrl = vivixCdnUrl(rawUrl);
+
+      let finalUrl = safeUrl;
+      if (deps.storageService?.uploadToGCS) {
+        const parsed = new URL(safeUrl);
+        const ips = await dns.lookup(parsed.hostname, { all: true });
+        if (!ips?.length || ips.some(({ address }) => isPrivateIp(address))) {
+          return res.status(502).json({ ok: false, error: 'Vivix returned a blocked media URL.' });
+        }
+        const dlRes = await fetch(safeUrl, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+        if (!dlRes.ok) {
+          return res.status(502).json({ ok: false, error: `Could not download Vivix video (HTTP ${dlRes.status}).` });
+        }
+        const buf = Buffer.from(await dlRes.arrayBuffer());
+        if (!buf.length) {
+          return res.status(502).json({ ok: false, error: 'Vivix returned an empty video file.' });
+        }
+        finalUrl = await deps.storageService.uploadToGCS(
+          buf,
+          `users/${userId}/motion-transfer/vivix_import_${vivixJobId}.mp4`,
+          'video/mp4'
+        );
+      }
+
+      const now = new Date().toISOString();
+      const job = {
+        id: `mt_imp_${vivixJobId.replace(/[^a-zA-Z0-9]/g, '').slice(-14)}`,
+        user_id: userId,
+        mode: 'motion_transfer',
+        engine: 'vivix_film',
+        status: 'completed',
+        stage: 'completed',
+        aspect_ratio: shot.aspect_ratio || '9:16',
+        resolution: shot.resolution || '1080p',
+        duration_sec: Number(shot.duration) || 10,
+        creative_brief: `Imported Vivix render (${vivixJobId})`,
+        source_meta: { duration: Number(shot.duration) || 10, importedFromVivix: true },
+        source_video_url: '',
+        depth_video_url: '',
+        motion_analysis: {},
+        subject_forensics: {},
+        character_sheets: [],
+        environment_plates: [],
+        compiled_prompt: '',
+        render_idempotency_key: '',
+        render_task_id: vivixJobId,
+        raw_render_url: safeUrl,
+        final_export_url: finalUrl,
+        credits_charged: 0,
+        credits_refunded: false,
+        model_snapshot: { renderModel: 'vivix-w1.2-auto' },
+        error: '',
+        created_at: shot.created_at || now,
+        updated_at: now,
+      };
+
+      await worker.saveImportedJob(job);
+      return res.json({ ok: true, job });
+    } catch (err) {
+      const status = err?.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+      return res.status(status).json({ ok: false, error: err?.message || 'Could not import Vivix job.' });
     }
   });
 

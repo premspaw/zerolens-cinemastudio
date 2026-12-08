@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Clapperboard,
@@ -318,9 +319,9 @@ export function ProjectVaultModal() {
 
   if (!isOpen) return null;
 
-  return (
+  const modalContent = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[500] flex items-stretch justify-end pointer-events-none">
+      <div className="fixed inset-0 z-[9999] flex items-stretch justify-end pointer-events-none">
         {/* Mobile dim backdrop (on desktop left SidePanel stays clearly visible and interactive) */}
         <div
           className="fixed inset-0 bg-black/65 md:bg-transparent pointer-events-auto md:pointer-events-none"
@@ -865,6 +866,8 @@ export function ProjectVaultModal() {
       </div>
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }
 
 export default ProjectVaultModal;
