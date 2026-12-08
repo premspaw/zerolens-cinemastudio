@@ -18,10 +18,8 @@ const DEFAULT_ALLOWED_HOSTS = [
     'cloudfront.net',
     'amazonaws.com',
     'higgsfield.ai',
-    'static.vivi-x.ai',
-    'v.vivix.ai',
-    'accel-hk.vivix.ai',
-    'accel-na.vivix.ai',
+    'vivi-x.ai',
+    'vivix.ai',
     'aiquickdraw.com',
     'redpandaai.co',
     'kie.ai',
@@ -54,6 +52,9 @@ const getAllowedHosts = () => {
     const hosts = [...DEFAULT_ALLOWED_HOSTS, ...(process.env.PROXY_ALLOWED_HOSTS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean)];
     if (process.env.GCS_CDN_BASE_URL) {
         try { hosts.push(new URL(process.env.GCS_CDN_BASE_URL).hostname); } catch { /* Invalid configuration is not an allow rule. */ }
+    }
+    if (process.env.R2_PUBLIC_URL) {
+        try { hosts.push(new URL(process.env.R2_PUBLIC_URL).hostname); } catch { /* Invalid configuration is not an allow rule. */ }
     }
     return hosts;
 };

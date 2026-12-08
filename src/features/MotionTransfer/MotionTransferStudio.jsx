@@ -1012,9 +1012,44 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
     }
   };
 
+  const handleRecover = async () => {
+    if (!activeJob?.id || !activeJob?.render_task_id) return;
+    setIsRegenerating(true);
+    try {
+      const headers = {
+        ...(await getAuthHeaders()),
+        'Content-Type': 'application/json',
+      };
+      const resp = await fetch(getApiUrl(`/api/motion-transfer/jobs/${activeJob.id}/recover`), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({}),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.ok) {
+        throw new Error(data?.error || 'Could not recover video.');
+      }
+      setActiveJob(data.job);
+      setRecentJobs((prev) => [data.job, ...prev.filter((job) => job.id !== data.job.id)].slice(0, 15));
+      refreshShorts?.();
+      showToast?.('Recovering finished video from provider...', 'success');
+    } catch (err) {
+      showToast?.(err.message || 'Could not recover video.', 'error');
+    } finally {
+      setIsRegenerating(false);
+    }
+  };
+
   const activeEngineSpec = REMIX_ENGINE_OPTIONS.find((e) => e.id === engine) || REMIX_ENGINE_OPTIONS[0];
   const isRunning = Boolean(activeJob && !['completed', 'failed', 'canceled'].includes(activeJob.status));
   const activeFiveIdx = activeJob ? mapStageToFiveNodeIndex(activeJob.stage, activeJob.status) : -1;
+  const canRecoverRender = Boolean(
+    activeJob &&
+      activeJob.status === 'failed' &&
+      !activeJob.final_export_url &&
+      activeJob.render_task_id &&
+      ['vivix_film', 'seedance_pro', 'seedance_lite'].includes(activeJob.engine)
+  );
   const canResumeRender = Boolean(
     activeJob &&
       activeJob.status === 'failed' &&
@@ -2431,17 +2466,35 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
                 </div>
               </div>
 
-              {canResumeRender && (
+              {(canRecoverRender || canResumeRender) && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={isRegenerating}
-                    onClick={() => handleRegenerate()}
-                    className="px-3 py-1.5 rounded-xl bg-gradient-to-b from-[#E5FF72] to-[#94BC12] text-black text-xs font-extrabold shadow-[0_3px_0_#5C7A06] active:translate-y-[1px] disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className={cn('size-3.5', isRegenerating && 'animate-spin')} />
-                    <span>Try Again</span>
-                  </button>
+                  {canRecoverRender && (
+                    <button
+                      type="button"
+                      disabled={isRegenerating}
+                      onClick={() => handleRecover()}
+                      className="px-3 py-1.5 rounded-xl bg-gradient-to-b from-[#E5FF72] to-[#94BC12] text-black text-xs font-extrabold shadow-[0_3px_0_#5C7A06] active:translate-y-[1px] disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className={cn('size-3.5', isRegenerating && 'animate-spin')} />
+                      <span>Recover Video</span>
+                    </button>
+                  )}
+                  {canResumeRender && (
+                    <button
+                      type="button"
+                      disabled={isRegenerating}
+                      onClick={() => handleRegenerate()}
+                      className={cn(
+                        'px-3 py-1.5 rounded-xl text-xs font-extrabold disabled:opacity-50 flex items-center gap-1.5 cursor-pointer',
+                        canRecoverRender
+                          ? 'bg-white/10 hover:bg-white/15 text-white border border-white/15'
+                          : 'bg-gradient-to-b from-[#E5FF72] to-[#94BC12] text-black shadow-[0_3px_0_#5C7A06] active:translate-y-[1px]'
+                      )}
+                    >
+                      <RefreshCw className={cn('size-3.5', isRegenerating && 'animate-spin')} />
+                      <span>Try Again</span>
+                    </button>
+                  )}
                   {isAdmin && Number(activeJob.source_meta?.duration || activeJob.duration_sec) <= getMotionTransferMaxDuration('gemini_omni') && (
                     <button
                       type="button"

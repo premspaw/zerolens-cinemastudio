@@ -79,8 +79,9 @@ function jobView(jobId, record) {
 export default function createVivixRouter(deps, options = {}) {
   const { requireAuth, consumeCredits, refundCredits, updateJobStatus, getJobStatus } = deps;
   const cinema = options.cinema === true;
-  const creditReason = cinema ? 'cinematic_vivix_generation' : 'real_estate_vivix_generation';
-  const jobPrefix = cinema ? 'vivix-cinema-' : 'vivix-';
+  const editReference = options.prepareEditReference;
+  const creditReason = editReference ? 'edit_table_maya_generation' : cinema ? 'cinematic_vivix_generation' : 'real_estate_vivix_generation';
+  const jobPrefix = editReference ? 'vivix-edit-' : cinema ? 'vivix-cinema-' : 'vivix-';
   const jobPattern = new RegExp(`^${jobPrefix}[0-9a-f]{40}$`);
   const apiKey = (options.apiKey ?? process.env.VIVIX_API_KEY ?? '').trim();
   const vivix = createVivixVideoService({ ...options, apiKey });
@@ -119,14 +120,18 @@ export default function createVivixRouter(deps, options = {}) {
       const model = req.body?.model === undefined ? VIVIX_MODEL_ID : req.body.model;
       if (!isVivixVideoModel(model)) throw routeError(400, 'Select Vivix W1.2 or Vivix W1.2 Auto.');
       const shot = readShot(req.body, cinema);
+      if (editReference && (shot.firstFrame || shot.referenceImages.length || shot.referenceVideos.length || shot.referenceAudios.length)) {
+        throw routeError(400, 'Maya AI uses the selected footage as its reference.');
+      }
       const userId = req.vivixUser.id;
       const digest = createHash('sha256').update(`${userId}:${shot.sceneId}`).digest('hex').slice(0, 40);
       const jobId = `${jobPrefix}${digest}`;
       const record = await oncePending(submissions, jobId, async () => {
         const previous = await getJobStatus(jobId);
         if (previous?.userId === userId) return previous;
+        const edit = editReference ? await editReference(req.body, userId, vivix) : null;
         const [videos, audios] = await Promise.all([
-          Promise.all(shot.referenceVideos.map(vivix.uploadMotionReference)),
+          edit ? [edit.video] : Promise.all(shot.referenceVideos.map(vivix.uploadMotionReference)),
           Promise.all(shot.referenceAudios.map(vivix.uploadAudioReference)),
         ]);
         const videoSeconds = videos.reduce((total, item) => total + item.duration, 0);
@@ -148,7 +153,7 @@ export default function createVivixRouter(deps, options = {}) {
           if (existing?.userId === userId) return existing;
           throw routeError(409, 'This shot is already being submitted. Check its job before trying again.');
         }
-        const owner = { userId, creditCost, engine: model, resolution: shot.resolution };
+        const owner = { userId, creditCost, engine: model, resolution: shot.resolution, ...(edit && { editTarget: edit.target }) };
         try {
           const providerJobId = await vivix.submitShot(providerShot, model, shot.seed);
           const data = { ...owner, providerJobId, providerStatus: 'queued' };
@@ -200,7 +205,8 @@ export default function createVivixRouter(deps, options = {}) {
         }
         if (result.status === 'succeeded') {
           let url;
-          try { url = vivixCdnUrl(result.video_url); } catch (error) { return fail(error.message); }
+          const rawVideoUrl = result.video_url || result.playback_url || result.playback?.url || result.output_url || result.url;
+          try { url = vivixCdnUrl(rawVideoUrl); } catch (error) { return fail(error.message); }
           await updateJobStatus(jobId, 'completed', { userId, url });
           return { ...current, state: 'completed', url };
         }

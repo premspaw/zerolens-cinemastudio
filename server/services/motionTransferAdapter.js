@@ -210,7 +210,10 @@ export function createMotionTransferAdapter(deps = {}) {
     const deadline = Date.now() + 12 * 60 * 1000;
     while (Date.now() < deadline) {
       const shot = await service.checkShot(taskId);
-      if (shot.status === 'succeeded') return { taskId, videoUrl: vivixCdnUrl(shot.video_url) };
+      if (shot.status === 'succeeded') {
+        const rawVideoUrl = shot.video_url || shot.playback_url || shot.playback?.url || shot.output_url || shot.url;
+        return { taskId, videoUrl: vivixCdnUrl(rawVideoUrl) };
+      }
       if (['failed', 'canceled', 'cancelled', 'expired'].includes(shot.status)) {
         throw new Error('Vivix could not complete the Film motion transfer.');
       }

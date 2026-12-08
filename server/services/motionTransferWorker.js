@@ -13,11 +13,13 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import dns from 'node:dns/promises';
 import { randomUUID } from 'node:crypto';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import ffprobeStatic from 'ffprobe-static';
 import { Jimp } from 'jimp';
+import { isPrivateIp } from '../utils/safeProxy.js';
 import {
   MOTION_TRANSFER_ENGINES,
   getMotionTransferModelMap,
@@ -657,6 +659,11 @@ export function createMotionTransferWorker(deps = {}) {
         existingTaskId,
         onTaskId,
       });
+      const parsedVideoUrl = new URL(videoUrl);
+      const resolvedIps = await dns.lookup(parsedVideoUrl.hostname, { all: true });
+      if (!resolvedIps?.length || resolvedIps.some(({ address }) => isPrivateIp(address))) {
+        throw new Error('Vivix returned a blocked media URL.');
+      }
       const response = await fetch(videoUrl, { redirect: 'error', signal: AbortSignal.timeout(120000) });
       if (!response.ok) throw new Error(`Could not download Film output (HTTP ${response.status}).`);
       const video = Buffer.from(await response.arrayBuffer());
@@ -1231,6 +1238,36 @@ export function createMotionTransferWorker(deps = {}) {
     );
   }
 
+  async function enqueueRecover({ job, additionalShorts = 0 }) {
+    if (!job?.render_task_id) {
+      throw new Error('This job does not have a saved provider task ID to recover.');
+    }
+    job.raw_render_url = '';
+    job.final_export_url = '';
+    job.error = '';
+    job.status = 'queued';
+    job.stage = 'rendering';
+    job.credits_charged = additionalShorts;
+    job.credits_refunded = additionalShorts <= 0 ? job.credits_refunded : false;
+    await persistJob(job);
+
+    await globalMotionTransferQueue.enqueue(
+      job.id,
+      { type: 'recover-render', userId: job.user_id, engine: job.engine },
+      async () => {
+        try {
+          await runRenderAndAudioStage(job, null);
+        } catch (err) {
+          console.error(`[MOTION-TRANSFER] Recover job ${job.id} failed:`, err);
+          job.status = 'failed';
+          job.error = err?.message || 'Could not recover rendered video. Any deducted Shorts have been refunded.';
+          await safeRefundJob(job, `motion_transfer_recover_failed_${job.id}`);
+          await persistJob(job);
+        }
+      }
+    );
+  }
+
   async function enqueueRegenerateSingleShot({
     job,
     shotIndex,
@@ -1359,6 +1396,7 @@ export function createMotionTransferWorker(deps = {}) {
     listUserJobs,
     enqueueFullPipeline,
     enqueueRegenerate,
+    enqueueRecover,
     enqueueRegenerateSingleShot,
     clearLocalJobFiles,
     getJobDir,

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, rmdir, writeFile } from 'node:fs/promises';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,7 +9,6 @@ import { fetchAllowedProxyResource } from '../utils/safeProxy.js';
 import { VIVIX_MAX_MOTION_BYTES, VIVIX_MAX_MOTION_SECONDS, VIVIX_MODEL_ID, VIVIX_RESOLUTION } from '../../src/config/vivixVideo.js';
 
 const API = 'https://api.vivix.ai/v1';
-const MEDIA_ORIGINS = new Set(['https://v.vivix.ai', 'https://static.vivi-x.ai', 'https://accel-hk.vivix.ai', 'https://accel-na.vivix.ai']);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
 const runProbe = promisify(execFile);
@@ -16,10 +16,35 @@ const runProbe = promisify(execFile);
 const requestError = (status, message) => Object.assign(new Error(message), { status });
 
 export function vivixCdnUrl(value) {
-  try {
-    const url = new URL(value);
-    if (MEDIA_ORIGINS.has(url.origin) && !url.username && !url.password) return url.href;
-  } catch { /* invalid URL */ }
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const url = new URL(value.trim());
+      const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      const isPublicHost = Boolean(
+        host
+        && host.includes('.')
+        && net.isIP(host) === 0
+        && host !== 'localhost'
+        && !host.endsWith('.localhost')
+        && !host.endsWith('.local')
+        && !host.endsWith('.internal')
+      );
+      if (
+        url.protocol === 'https:'
+        && !url.username
+        && !url.password
+        && (!url.port || url.port === '443')
+        && isPublicHost
+      ) {
+        return url.href;
+      }
+      console.warn('[Vivix] Rejected unsafe media URL:', `${url.protocol}//${url.host}${url.pathname}`);
+    } catch {
+      console.warn('[Vivix] Rejected unparseable media URL');
+    }
+  } else {
+    console.warn('[Vivix] Missing media URL in API response');
+  }
   throw requestError(502, 'Vivix returned an invalid media URL.');
 }
 
@@ -133,17 +158,21 @@ export function createVivixVideoService({
     const body = new FormData();
     body.append('file', new Blob([bytes], { type: mime }), `keyframe.${mime.split('/')[1]}`);
     const data = await request('/files/images', { method: 'POST', body });
-    return vivixCdnUrl(data.url);
+    return vivixCdnUrl(data.url || data.file_url);
   }
 
   async function uploadMotionReference(source) {
     const { buffer } = await loadMedia(source, { maxBytes: VIVIX_MAX_MOTION_BYTES });
+    return uploadMotionBuffer(buffer);
+  }
+
+  async function uploadMotionBuffer(buffer) {
     if (buffer.length > VIVIX_MAX_MOTION_BYTES) throw requestError(413, 'Motion references must be 20 MB or smaller.');
     const { duration, mime, ext } = await inspectMotion(buffer);
     const body = new FormData();
     body.append('file', new Blob([buffer], { type: mime }), `motion.${ext}`);
     const data = await request('/files/videos', { method: 'POST', body });
-    return { url: vivixCdnUrl(data.url), duration };
+    return { url: vivixCdnUrl(data.url || data.file_url), duration };
   }
 
   async function uploadAudioReference(source) {
@@ -154,7 +183,7 @@ export function createVivixVideoService({
     const body = new FormData();
     body.append('file', new Blob([buffer], { type: mime }), `audio.${ext}`);
     const data = await request('/files/audios', { method: 'POST', body });
-    return { url: vivixCdnUrl(data.url), duration };
+    return { url: vivixCdnUrl(data.url || data.file_url), duration };
   }
 
   async function prepareShot({ prompt, duration, aspectRatio, firstFrame, lastFrame, referenceImages = [], videos = [], audios = [], resolution = VIVIX_RESOLUTION }) {
@@ -194,5 +223,5 @@ export function createVivixVideoService({
 
   const checkShot = (jobId) => request(`/videos/jobs/${encodeURIComponent(jobId)}`);
 
-  return { prepareShot, submitShot, checkShot, uploadMotionReference, uploadAudioReference };
+  return { prepareShot, submitShot, checkShot, uploadMotionReference, uploadMotionBuffer, uploadAudioReference };
 }

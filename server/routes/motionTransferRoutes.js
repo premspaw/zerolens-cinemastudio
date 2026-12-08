@@ -125,7 +125,7 @@ export default function createMotionTransferRouter(deps = {}) {
   };
 
   const getReqUser = (req) => req.utilityUser || req.appUser || req.user || null;
-  const worker = createMotionTransferWorker(deps);
+  const worker = deps.worker || createMotionTransferWorker(deps);
   const { consumeCredits, refundCredits } = deps;
 
   /**
@@ -662,6 +662,69 @@ export default function createMotionTransferRouter(deps = {}) {
     } catch (err) {
       const status = err?.status || (String(err?.message || '').toLowerCase().includes('insufficient') ? 402 : 400);
       return res.status(status).json({ ok: false, error: err?.message || 'Regeneration failed.' });
+    }
+  });
+
+  /**
+   * POST /api/motion-transfer/jobs/:jobId/recover
+   * Resumes a failed job from its saved provider render_task_id (without re-submitting to Vivix/Topview).
+   */
+  router.post('/jobs/:jobId/recover', authenticate, async (req, res) => {
+    try {
+      const reqUser = getReqUser(req);
+      const userId = reqUser?.id || 'local_user';
+      const userEmail = reqUser?.email || null;
+      const job = await worker.getJob(req.params.jobId, userId);
+      if (!job) return res.status(404).json({ ok: false, error: 'Job not found.' });
+      if (job.user_id !== userId && userEmail !== 'premspaw@gmail.com') {
+        return res.status(403).json({ ok: false, error: 'Access denied.' });
+      }
+      if (job.final_export_url && job.status === 'completed') {
+        return res.json({ ok: true, job });
+      }
+      if (!['vivix_film', 'seedance_pro', 'seedance_lite'].includes(job.engine)) {
+        return res.status(400).json({ ok: false, error: 'This model does not support recovering an existing render task.' });
+      }
+      if (job.engine === 'vivix_film' && !process.env.VIVIX_API_KEY?.trim()) {
+        return res.status(503).json({ ok: false, error: 'MAYA is unavailable because Vivix is not configured.' });
+      }
+      const taskIdOverride = typeof req.body?.renderTaskId === 'string' ? req.body.renderTaskId.trim() : '';
+      if (taskIdOverride) {
+        if (!/^[\w-]{1,128}$/.test(taskIdOverride)) {
+          return res.status(400).json({ ok: false, error: 'Invalid provider task ID.' });
+        }
+        job.render_task_id = taskIdOverride;
+      }
+      if (!job.render_task_id) {
+        return res.status(400).json({ ok: false, error: 'No saved render task ID found on this job. Use Try Again to render fresh.' });
+      }
+
+      const sourceDuration = Number(job.source_meta?.duration || job.duration_sec);
+      const recoverShorts = job.credits_refunded
+        ? Math.max(
+            1,
+            estimateMotionTransferShorts({
+              engine: job.engine,
+              durationSec: job.duration_sec,
+              resolution: job.resolution,
+              motionSeconds: sourceDuration,
+            }) - MOTION_TRANSFER_PREP_FEE
+          )
+        : 0;
+
+      if (recoverShorts > 0 && typeof consumeCredits === 'function') {
+        await consumeCredits(userId, recoverShorts, `motion_transfer_recover_${job.engine}`, { email: userEmail });
+      }
+
+      await worker.enqueueRecover({
+        job,
+        additionalShorts: recoverShorts,
+      });
+
+      return res.json({ ok: true, job });
+    } catch (err) {
+      const status = err?.status || (String(err?.message || '').toLowerCase().includes('insufficient') ? 402 : 400);
+      return res.status(status).json({ ok: false, error: err?.message || 'Could not recover render.' });
     }
   });
 
