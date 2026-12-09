@@ -1,6 +1,15 @@
-// server/gpuRenderWorker.js — Dedicated Scale-to-Zero Cloud Run NVIDIA L4 GPU Render Worker
-// Handles ONLY heavy video rendering for Z Animator (Pipeline A) and Z Editor (Pipeline B).
-// Deployed with --min-instances=0 so it bills $0 when idle and spins up only on active renders.
+// server/gpuRenderWorker.js — Dedicated Scale-to-Zero GPU Render Worker
+// Handles ONLY heavy video rendering for Z Animator (Pipeline A), Z Editor (Pipeline B) and
+// Edit Table. Only this file serves /render/edit-table.
+//
+// Deploy target: Modal T4 via `python -m modal deploy modal_gpu_worker.py` (min_containers=0,
+// so it bills $0 when idle and boots only when a render arrives). That deploy prints the
+// endpoint URL — copy it verbatim into GPU_RENDER_WORKER_URL; a URL missing the trailing
+// -<function>.<region> segment 404s at Modal's edge before it ever reaches this server.
+// `scripts/deploy-gpu-worker.ps1` is the legacy Cloud Run path and is NOT the active deploy.
+//
+// /health is public (registered before verifyWorkerSecret) so `npm run gpu:doctor` can tell
+// "wrong address" (404) from "wrong secret" (401) without rendering anything.
 
 import express from 'express';
 import multer from 'multer';
@@ -8,10 +17,13 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { detectGpuCapabilities } from './lib/gpuAcceleration.js';
 import { renderClayReelToMp4 } from './routes/clayPipelineRenderer.js';
 import { compositeHydrogenFinalMp4 } from './pipeline-b/media/overlayCompositor.js';
 import { buildCleanCutVideo } from './pipeline-b/media/ffmpegCutter.js';
+import { renderEditTableFfmpeg } from './routes/edits/subrouters/editTableMediaHelpers.js';
 
 process.env.GPU_RENDER_WORKER_MODE = '1';
 
@@ -52,6 +64,9 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'zerolens-gpu-render-worker',
+    // Advertised so a caller can tell THIS app apart from the depth-only
+    // zerolens-motion-gpu-worker app (which only exposes /health + /depth-extract).
+    routes: ['/render/z-animator', '/render/z-editor-composite', '/render/z-editor-cut', '/render/edit-table'],
     scaleToZero: true,
     gpu: caps,
   });
@@ -221,6 +236,101 @@ app.post(
       try { fs.rmSync(runDir, { recursive: true, force: true }); } catch (_) {}
       if (rawFile) try { fs.unlinkSync(rawFile); } catch (_) {}
       return res.status(500).json({ success: false, error: err?.message || 'GPU cut failed' });
+    }
+  }
+);
+
+// ── Edit Table Full HD 1080x1920 NVENC GPU Render Endpoint ──────────────────
+app.post(
+  '/render/edit-table',
+  verifyWorkerSecret,
+  upload.fields([
+    { name: 'rawVideo', maxCount: 1 },
+    // Must stay above the number of maya_/overlay_/sfx_ assets in editTableGpuRender.js's
+    // `assets` set: exceeding maxCount makes multer reject the request, the offload returns
+    // null, and the export silently falls back to CPU — the exact symptom we just chased.
+    { name: 'assets', maxCount: 64 },
+  ]),
+  async (req, res) => {
+    const startedAt = Date.now();
+    const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zl-gpu-et-'));
+    const uploadedRaw = req.files?.rawVideo?.[0]?.path || '';
+    const uploadedAssets = Array.isArray(req.files?.assets) ? req.files.assets : [];
+    try {
+      const r2ReadUrl = String(req.body?.r2ReadUrl || '').trim();
+      const rawVideoPath = path.join(runDir, 'raw_video.mp4');
+      if (r2ReadUrl && /^https:\/\//i.test(r2ReadUrl)) {
+        const dl = await fetch(r2ReadUrl, { signal: AbortSignal.timeout(180000) });
+        if (!dl.ok || !dl.body) {
+          throw new Error(`Could not stream R2 raw video (${dl.status})`);
+        }
+        const nodeStream = typeof dl.body.pipe === 'function' ? dl.body : Readable.fromWeb(dl.body);
+        await pipeline(nodeStream, fs.createWriteStream(rawVideoPath));
+      } else if (uploadedRaw && fs.existsSync(uploadedRaw)) {
+        fs.copyFileSync(uploadedRaw, rawVideoPath);
+      } else {
+        return res.status(400).json({ success: false, error: 'Missing rawVideo or r2ReadUrl' });
+      }
+
+      for (const asset of uploadedAssets) {
+        const safeName = path.basename(asset?.originalname || asset?.filename || '');
+        if (safeName && asset?.path && fs.existsSync(asset.path)) {
+          fs.copyFileSync(asset.path, path.join(runDir, safeName));
+        }
+      }
+
+      const bodyPayload = JSON.parse(String(req.body?.payload || '{}'));
+      const outputPath = path.join(runDir, 'edit_table_export.mp4');
+      const result = await renderEditTableFfmpeg({
+        rawVideoPath,
+        outputPath,
+        clips: bodyPayload.clips || [],
+        aspectRatio: bodyPayload.aspectRatio || '9:16',
+        hasAudio: bodyPayload.hasAudio !== false,
+        grade: bodyPayload.grade || 'none',
+        burnSubtitles: Boolean(bodyPayload.burnSubtitles),
+        editedWords: Array.isArray(bodyPayload.editedWords) ? bodyPayload.editedWords : [],
+        loudnorm: bodyPayload.loudnorm !== false,
+        animations: Array.isArray(bodyPayload.animations) ? bodyPayload.animations : [],
+        backgrounds: Array.isArray(bodyPayload.backgrounds) ? bodyPayload.backgrounds : [],
+        sfxCues: Array.isArray(bodyPayload.sfxCues) ? bodyPayload.sfxCues : [],
+        captionStyle: bodyPayload.captionStyle || 'hormozi',
+        captionSizeScale: bodyPayload.captionSizeScale ?? 1,
+        captionYPercent: bodyPayload.captionYPercent,
+        fullHd: true,
+        skipRemoteGpu: true,
+      });
+
+      if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 2048) {
+        throw new Error('GPU Edit Table export did not produce a valid MP4.');
+      }
+
+      res.setHeader('x-edit-table-result', JSON.stringify(result));
+      const caps = detectGpuCapabilities();
+      const stat = fs.statSync(outputPath);
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', stat.size);
+      res.setHeader('x-render-ms', String(Date.now() - startedAt));
+      res.setHeader('x-gpu-nvenc', caps.useNvenc ? '1' : '0');
+      const stream = fs.createReadStream(outputPath);
+      const cleanup = () => {
+        try { fs.rmSync(runDir, { recursive: true, force: true }); } catch (_) {}
+        if (uploadedRaw) try { fs.unlinkSync(uploadedRaw); } catch (_) {}
+        for (const a of uploadedAssets) {
+          if (a?.path) try { fs.unlinkSync(a.path); } catch (_) {}
+        }
+      };
+      stream.on('end', cleanup);
+      stream.on('error', cleanup);
+      return stream.pipe(res);
+    } catch (err) {
+      console.error('[GPU-WORKER] /render/edit-table failed:', err);
+      try { fs.rmSync(runDir, { recursive: true, force: true }); } catch (_) {}
+      if (uploadedRaw) try { fs.unlinkSync(uploadedRaw); } catch (_) {}
+      for (const a of uploadedAssets) {
+        if (a?.path) try { fs.unlinkSync(a.path); } catch (_) {}
+      }
+      return res.status(500).json({ success: false, error: err?.message || 'GPU Edit Table render failed' });
     }
   }
 );

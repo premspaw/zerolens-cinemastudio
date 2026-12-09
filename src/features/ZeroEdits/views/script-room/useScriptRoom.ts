@@ -1446,7 +1446,7 @@ export function useScriptRoom({
             const pace = session.cuttingPace || "fast";
             const tmpl = session.templateId || "storyExplainer";
             window.location.assign(
-              `/edits?stored=1&phoneTake=${encodeURIComponent(mobileSessionId)}&pace=${encodeURIComponent(pace)}&template=${encodeURIComponent(tmpl)}&autoStart=1`
+              `/edits?tab=edit&stored=1&phoneTake=${encodeURIComponent(mobileSessionId)}&pace=${encodeURIComponent(pace)}&template=${encodeURIComponent(tmpl)}&autoStart=1`
             );
             return;
           }

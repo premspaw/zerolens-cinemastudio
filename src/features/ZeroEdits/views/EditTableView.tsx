@@ -2,23 +2,25 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft,
   Download,
   Film,
   Loader2,
   MessageSquare,
   Sparkles,
 } from "lucide-react";
+import { STYLE_RECIPES, buildRecipeSnapshot, requestOverlayOperations, trimDetectedCut, type AppliedRecipe, type EditTimelineSummary, type RecordingImport, type RecipeId } from "./edit-table/editTableRecipes";
 import { getApiUrl } from "../../../config/apiConfig";
 import { useAppStore } from "../../../store";
 import { cn } from "../../../lib/utils";
 import { Icon3DScissors } from "../components/SketchDirectorIcons";
+import EditorModeSwitch from "../components/EditorModeSwitch";
 import EditTableAnimationModal from "./edit-table/EditTableAnimationModal";
 import EditTableLeftDrawer, {
   type HtmlOverlayTemplateId,
   type LeftDrawerTab,
   type MayaEditRequest,
   type MayaJobState,
+  type HappyEditRequest,
 } from "./edit-table/EditTableLeftDrawer";
 import EditTableStageCanvas from "./edit-table/EditTableStageCanvas";
 import EditTableTimeline from "./edit-table/EditTableTimeline";
@@ -27,7 +29,6 @@ import { buildMotionSuggestions, buildSpokenHeadlineAt, type MotionSuggestion } 
 import {
   pollEditTableJob,
   uploadEditTableClips,
-  waitForPendingR2Sync,
 } from "./edit-table/editTableUploadClient";
 import {
   type AnimationTemplateId,
@@ -54,9 +55,19 @@ import {
 } from "./edit-table/editTableTypes";
 
 export interface EditTableViewProps {
+  recordingImport?: RecordingImport | null;
+  onImportComplete?: () => void;
   recentPipelineBRunId?: string | null;
   onTriggerDownload?: (url: string, filename: string, label?: string) => void;
   onBackToStudio?: () => void;
+  /** Reports the recipe baked into the timeline so other workspaces can show it. */
+  onTimelineChange?: (summary: EditTimelineSummary | null) => void;
+  /**
+   * False while another workspace (Animator) is on screen. The page keeps this
+   * component mounted so the timeline/undo stack/playhead survive the switch,
+   * so playback and the global editing shortcuts must be silenced explicitly.
+   */
+  isActive?: boolean;
 }
 
 const PREFS_STORAGE_KEY = "zeroedits_edit_table_prefs_v1";
@@ -96,9 +107,13 @@ function nowClockLabel(): string {
 }
 
 export default function EditTableView({
+  recordingImport,
+  onImportComplete,
   recentPipelineBRunId = null,
   onTriggerDownload,
   onBackToStudio,
+  onTimelineChange,
+  isActive = true,
 }: EditTableViewProps) {
   const userProfile = useAppStore((s: any) => s.userProfile);
   const currentUserId = String(userProfile?.id || "guest");
@@ -139,6 +154,22 @@ export default function EditTableView({
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [selectedRange, setSelectedRange] = useState<PinpointRange | null>(null);
 
+  // Keep-alive: this component stays mounted behind the Animator, but nothing may
+  // keep playing sound while it is off screen. Pausing here also re-syncs the
+  // stage videos to the playhead via EditTableStageCanvas' !isPlaying branch.
+  useEffect(() => {
+    if (!isActive) setIsPlaying(false);
+  }, [isActive]);
+
+  const originalProject = React.useRef<{ snapshot: EditTableSnapshot; cuts: typeof pendingEditorialCuts } | null>(null);
+  // Tracks which style recipe is currently baked into the timeline so the picker
+  // can show the real selection. null = no pristine original to re-style from.
+  const [appliedRecipe, setAppliedRecipe] = useState<AppliedRecipe | null>(null);
+  const importVersion = React.useRef(0);
+  const lastRecording = React.useRef<RecordingImport | null>(null);
+  const currentSnapshot = React.useRef(snapshot);
+  currentSnapshot.current = snapshot;
+  const [isApplyingRecipe, setIsApplyingRecipe] = useState(false);
   const [isIngesting, setIsIngesting] = useState(false);
   const [ingestStepText, setIngestStepText] = useState("");
   const [isAssistantThinking, setIsAssistantThinking] = useState(false);
@@ -152,6 +183,7 @@ export default function EditTableView({
   const [isAnimModalOpen, setIsAnimModalOpen] = useState<boolean>(false);
   const [isGeneratingOverlays, setIsGeneratingOverlays] = useState<boolean>(false);
   const [mayaJob, setMayaJob] = useState<MayaJobState | null>(null);
+  const [happyJob, setHappyJob] = useState<MayaJobState | null>(null);
   const [autoEditFx, setAutoEditFx] = useState<{
     active: boolean;
     currentIndex: number;
@@ -173,6 +205,20 @@ export default function EditTableView({
   const hasMedia = Boolean(videoUrl && snapshot.clips.length > 0);
 
   const layout = useMemo(() => computeTimelineLayout(snapshot.clips), [snapshot.clips]);
+  // Publish the timeline summary upward (single source of truth) so the Animator workspace
+  // header shows the same recipe and cut count the Edit Table is actually holding.
+  // Declared after `layout` because the dependency array is evaluated during render.
+  const onTimelineChangeRef = React.useRef(onTimelineChange);
+  onTimelineChangeRef.current = onTimelineChange;
+  const timelineCutCount = layout.activeClips.length;
+  const timelineDurationSec = layout.totalEditDuration;
+  useEffect(() => {
+    onTimelineChangeRef.current?.(
+      appliedRecipe === null && timelineCutCount === 0
+        ? null
+        : { recipe: appliedRecipe, cutCount: timelineCutCount, durationSec: timelineDurationSec }
+    );
+  }, [appliedRecipe, timelineCutCount, timelineDurationSec]);
   const editedWords = useMemo(
     () => mapWordsToEditedTimeline(snapshot.rawWords, layout.activeClips),
     [snapshot.rawWords, layout.activeClips]
@@ -228,6 +274,9 @@ export default function EditTableView({
 
   // Delete / Clear all uploaded videos cleanly
   const handleClearAllMedia = useCallback(() => {
+    ++importVersion.current;
+    originalProject.current = null;
+    setAppliedRecipe(null);
     setIsPlaying(false);
     setVideoUrl((prev) => {
       if (prev && prev.startsWith("blob:")) {
@@ -322,6 +371,9 @@ export default function EditTableView({
           }))
         : [];
 
+      originalProject.current = null;
+      setAppliedRecipe(null);
+      setPendingEditorialCuts([]);
       setRunId(targetRunId);
       setVideoUrl(getApiUrl(data.rawVideoUrl || `/api/pipeline-b/media/${targetRunId}/raw`));
       setSourceClips([
@@ -352,8 +404,9 @@ export default function EditTableView({
   }, [currentUserId]);
 
   // Multi-clip Drop / Select Ingest Handler (1..5 clips, up to 5 minutes)
-  const handleIngestFiles = useCallback(async (files: File[]) => {
-    if (files.length === 0) return;
+  const handleIngestFiles = useCallback(async (files: File[], recording?: RecordingImport) => {
+    if (!files.length && !recording?.sessionId) return;
+    const version = ++importVersion.current;
     const chosen = files.slice(0, 5);
     setIsIngesting(true);
     setIsPlaying(false);
@@ -362,11 +415,24 @@ export default function EditTableView({
     );
 
     try {
-      const data = await uploadEditTableClips({
+      let data;
+      if (recording?.sessionId) {
+        const res = await fetch(getApiUrl("/api/edit-table/ingest-recording"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: recording.sessionId, userId: currentUserId }),
+        });
+        const job = await res.json();
+        if (!res.ok || !job.jobId) throw new Error(job.error || "Could not open this recording.");
+        data = await pollEditTableJob(job.jobId, setIngestStepText);
+      } else {
+        data = await uploadEditTableClips({
         files: chosen,
         userId: currentUserId,
         onProgressText: setIngestStepText,
-      });
+        });
+      }
+      if (version !== importVersion.current) return;
 
       const isHorizontal = (data.metadata?.width || 1080) > (data.metadata?.height || 1920);
       setAspectRatio(isHorizontal ? "16:9" : "9:16");
@@ -393,13 +459,26 @@ export default function EditTableView({
             .filter((w: any) => w.word && Number.isFinite(w.start))
         : [];
 
-      setSnapshot({
-        ...INITIAL_SNAPSHOT,
-        ...loadSavedPrefs(),
-        clips: data.clips || [],
-        rawWords: words,
-      });
-      setUndoStack([]);
+      const original = { ...INITIAL_SNAPSHOT, ...loadSavedPrefs(), clips: data.clips || [], rawWords: words };
+      originalProject.current = { snapshot: original, cuts: detected };
+      let styled = original;
+      let styledRecipe: AppliedRecipe = "original";
+      let message = "";
+      if (recording) {
+        try {
+          setIngestStepText("Applying recording style…");
+          styled = await buildRecipeSnapshot(original, detected, recording.recipe, data.runId);
+          styledRecipe = recording.recipe;
+          message = `Applied ${STYLE_RECIPES[recording.recipe]}.`;
+        } catch (err) {
+          message = err instanceof Error ? err.message : "Style could not be applied. Your original is ready.";
+        }
+      }
+      if (version !== importVersion.current) return;
+      setSnapshot(styled);
+      setAppliedRecipe(styledRecipe);
+      setStatusBanner(message || null);
+      setUndoStack(styled === original ? [] : [original]);
       setRedoStack([]);
       setPlayheadSec(0);
       setSelectedClipId(data.clips?.[0]?.id || null);
@@ -411,7 +490,7 @@ export default function EditTableView({
         {
           id: nextTableId("msg"),
           role: "assistant",
-          text: `Loaded ${chosen.length} clip${chosen.length > 1 ? "s" : ""} (${formatTimecode(
+          text: recording ? `Your recording is ready. ${message}` : `Loaded ${chosen.length} clip${chosen.length > 1 ? "s" : ""} (${formatTimecode(
             data.metadata?.duration || 0
           )}) untouched.${
             detected.length > 0
@@ -421,54 +500,49 @@ export default function EditTableView({
           timestamp: nowClockLabel(),
         },
       ]);
+      if (recording) onImportComplete?.();
     } catch (err: any) {
-      if (chosen.length === 1) {
-        const fallbackUrl = URL.createObjectURL(chosen[0]);
-        const probeDur = await new Promise<number>((resolve) => {
-          const v = document.createElement("video");
-          v.preload = "metadata";
-          v.onloadedmetadata = () => resolve(Number.isFinite(v.duration) ? v.duration : 30);
-          v.onerror = () => resolve(30);
-          v.src = fallbackUrl;
-        });
-        if (probeDur <= 300.5) {
-          setVideoUrl(fallbackUrl);
-          setSourceClips([
-            {
-              id: "src-1",
-              name: chosen[0].name,
-              duration: probeDur,
-              rawStart: 0,
-              rawEnd: probeDur,
-              sizeBytes: chosen[0].size,
-              hasAudio: true,
-            },
-          ]);
-          setSnapshot({
-            ...INITIAL_SNAPSHOT,
-            clips: [
-              {
-                id: "clip-1",
-                sourceId: "src-1",
-                label: chosen[0].name,
-                rawStart: 0,
-                rawEnd: +probeDur.toFixed(2),
-                playbackRate: 1.0,
-                zoom: 1.0,
-                enabled: true,
-              },
-            ],
-          });
-          setStatusBanner("Loaded local video preview. Restart server on port 3002 for auto-cut and export.");
-          return;
-        }
-      }
-      setStatusBanner(err?.message || "Upload failed");
+      if (version === importVersion.current) setStatusBanner(err?.message || "Upload failed. Please retry.");
     } finally {
-      setIsIngesting(false);
-      setIngestStepText("");
+      if (version === importVersion.current) {
+        setIsIngesting(false);
+        setIngestStepText("");
+      }
     }
-  }, [currentUserId]);
+  }, [currentUserId, onImportComplete]);
+
+  useEffect(() => {
+    if (!recordingImport || lastRecording.current === recordingImport) return;
+    lastRecording.current = recordingImport;
+    void handleIngestFiles(recordingImport.file ? [recordingImport.file] : [], recordingImport);
+  }, [recordingImport, handleIngestFiles]);
+
+  const applyRecipe = async (recipe: RecipeId) => {
+    const original = originalProject.current;
+    if (!original || !runId || isApplyingRecipe) return;
+    const before = snapshot;
+    const previousRecipe = appliedRecipe;
+    setIsApplyingRecipe(true);
+    setAppliedRecipe(recipe);
+    setIsPlaying(false);
+    try {
+      const styled = await buildRecipeSnapshot(original.snapshot, original.cuts, recipe, runId);
+      if (original !== originalProject.current || currentSnapshot.current !== before) {
+        setAppliedRecipe(previousRecipe);
+        setStatusBanner("The timeline changed while preparing the style. Select the recipe again to apply it.");
+        return;
+      }
+      commitSnapshot(() => styled);
+      setPlayheadSec(0);
+      setSelectedRange(null);
+      setStatusBanner(`Applied ${STYLE_RECIPES[recipe]}. Undo restores your previous edit.`);
+    } catch (err) {
+      setAppliedRecipe(previousRecipe);
+      setStatusBanner(err instanceof Error ? err.message : "Could not apply style.");
+    } finally {
+      setIsApplyingRecipe(false);
+    }
+  };
 
   const handleSplitAt = useCallback(
     (editSec: number) => {
@@ -672,31 +746,7 @@ export default function EditTableView({
 
       // Step B: Snip! Fire scissor sound and physically collapse this slice out of Track 3
       playEditFxTone("snip");
-      const rebuilt: typeof workingClips = [];
-      for (const c of workingClips) {
-        if (!c.enabled || cut.end <= c.rawStart + 0.05 || cut.start >= c.rawEnd - 0.05) {
-          rebuilt.push(c);
-          continue;
-        }
-        const cs = Math.max(c.rawStart, cut.start);
-        const ce = Math.min(c.rawEnd, cut.end);
-        if (cs - c.rawStart >= 0.08) {
-          rebuilt.push({ ...c, id: nextTableId("clip"), rawEnd: +cs.toFixed(3) });
-        }
-        rebuilt.push({
-          ...c,
-          id: nextTableId("clip"),
-          label: cut.reason || "Trimmed",
-          rawStart: +cs.toFixed(3),
-          rawEnd: +ce.toFixed(3),
-          enabled: false,
-          cutReason: cut.reason || "Trimmed",
-        });
-        if (c.rawEnd - ce >= 0.08) {
-          rebuilt.push({ ...c, id: nextTableId("clip"), rawStart: +ce.toFixed(3) });
-        }
-      }
-      workingClips = rebuilt;
+      workingClips = trimDetectedCut(workingClips, cut);
       setSnapshot((prev) => ({ ...prev, clips: workingClips }));
 
       await new Promise((r) => setTimeout(r, Math.round(stepDelayMs * 0.42)));
@@ -766,54 +816,24 @@ export default function EditTableView({
               : Math.min(layout.totalEditDuration, playheadSec + 3.6)
             : null;
 
-        const res = await fetch(getApiUrl("/api/edit-table/generate-overlays"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            runId,
-            words: editedWords.map((w) => ({
-              word: w.word,
-              start: w.editStart,
-              end: w.editEnd,
-            })),
-            durationSec: layout.totalEditDuration,
-            templateId: opts.templateId,
-            targetStartSec,
-            targetEndSec,
-            userInstruction: opts.userInstruction || "",
-          }),
+        const { ops, summary } = await requestOverlayOperations({
+          runId, templateId: opts.templateId, durationSec: layout.totalEditDuration,
+          words: editedWords.map(w => ({ word: w.word, start: w.editStart, end: w.editEnd })),
+          targetStartSec, targetEndSec, userInstruction: opts.userInstruction,
         });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.success || !Array.isArray(data.overlays)) {
-          throw new Error(data?.error || "Overlay generation failed");
-        }
-
-        const ops: HydrogenOperation[] = data.overlays.map((ov: any) => ({
-          tool: "add_animation",
-          startSec: Number(ov.startSec) || 0,
-          endSec: Number(ov.endSec) || 3.5,
-          template: ov.template || opts.templateId,
-          headline: ov.headline || "Key Concept",
-          metric: ov.metric || undefined,
-          subtext: ov.subtext || undefined,
-          placement: ov.placement || "above_head",
-          htmlOverlay: ov.htmlOverlay,
-          imageUrl: ov.imageUrl ? getApiUrl(ov.imageUrl) : undefined,
-        }));
-
         if (ops.length > 0) {
           commitSnapshot((prev) => applyHydrogenOperations(prev, ops, silences));
           const firstStart = Number(ops[0].startSec) || 0;
           setPlayheadSec(+Math.min(layout.totalEditDuration, firstStart + 0.5).toFixed(2));
         }
 
-        setStatusBanner(data.summary || `Added ${ops.length} beat-matched HTML overlay(s).`);
+        setStatusBanner(summary || `Added ${ops.length} beat-matched HTML overlay(s).`);
         setChatMessages((prev) => [
           ...prev,
           {
             id: nextTableId("ov"),
             role: "assistant",
-            text: data.summary || `Added ${ops.length} beat-matched HTML overlay(s) to Track 01.`,
+            text: summary || `Added ${ops.length} beat-matched HTML overlay(s) to Track 01.`,
             timestamp: nowClockLabel(),
             operations: ops,
           },
@@ -982,6 +1002,78 @@ export default function EditTableView({
       }
     },
     [hasMedia, runId, selectedRange, layout.totalEditDuration, layout.activeClips, playheadSec, sourceClips, aspectRatio, commitSnapshot]
+  );
+
+  // Happy AI (HappyWan Prime) video-to-video edit. The provider quote and
+  // generation endpoints both charge the authenticated user's credits.
+  const handleRunHappyVideoEdit = useCallback(
+    async (req: HappyEditRequest) => {
+      if (!hasMedia || !videoUrl) return;
+      if (!runId) {
+        setHappyJob({ active: false, label: req.label, statusText: "Upload required", error: "Upload a video while connected to the server to run Happy AI edits." });
+        return;
+      }
+      const startEditSec = selectedRange ? selectedRange.start : Math.max(0, Math.min(Math.max(0, layout.totalEditDuration - 1), playheadSec));
+      const requestedSpan = selectedRange ? selectedRange.end - selectedRange.start : req.durationSec;
+      const apiDuration = Math.max(1, Math.min(15, Math.round(requestedSpan || req.durationSec || 5)));
+      const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + (requestedSpan || apiDuration)).toFixed(2);
+      const inputDuration = Math.max(sourceClips.reduce((max, clip) => Math.max(max, Number(clip.rawEnd) || Number(clip.duration) || 0), 0), apiDuration);
+      setIsPlaying(false);
+      setHappyJob({ active: true, label: req.label, statusText: "Preparing clip for Happy AI...", error: null });
+      try {
+        const startRes = await fetch(getApiUrl("/api/magi2/generate"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: req.model || "happywan-prime",
+            mode: "multi_reference",
+            prompt: req.prompt,
+            duration: apiDuration,
+            resolution: req.resolution || "720p",
+            aspect_ratio: aspectRatio,
+            videos: [videoUrl],
+            inputVideoDuration: inputDuration,
+            projectId: runId,
+            purpose: "edit_table",
+            creditReason: "edit_table_happy_ai",
+          }),
+        });
+        const startJson = await startRes.json().catch(() => ({}));
+        if (!startRes.ok || !startJson?.jobId) throw new Error(startJson?.error || `Happy AI failed to start (${startRes.status})`);
+        const jobId = String(startJson.jobId);
+        let finalUrl = String(startJson.videoUrl || startJson.url || "");
+        let status = String(startJson.status || "queued");
+        const deadline = Date.now() + 8 * 60 * 1000;
+        while (!finalUrl && Date.now() < deadline) {
+          setHappyJob({ active: true, label: req.label, statusText: status === "processing" ? `Rendering "${req.label}"...` : "Happy AI queued...", error: null });
+          await new Promise((resolve) => setTimeout(resolve, 3200));
+          const pollRes = await fetch(getApiUrl(`/api/magi2/status/${encodeURIComponent(jobId)}`));
+          const pollJson = await pollRes.json().catch(() => ({}));
+          if (!pollRes.ok) throw new Error(pollJson?.error || "Could not check Happy AI render status.");
+          status = String(pollJson.status || "processing");
+          if (["failed", "error", "cancelled"].includes(status)) throw new Error(pollJson?.error || "Happy AI generation failed (credits refunded).");
+          if (status === "completed") finalUrl = String(pollJson.videoUrl || pollJson.url || "");
+        }
+        if (!finalUrl) throw new Error("Happy AI render timed out. Check your account credits or try a shorter slice.");
+        setHappyJob({ active: true, label: req.label, statusText: "Syncing onto timeline...", error: null });
+        let usableUrl = finalUrl;
+        try {
+          const cacheRes = await fetch(getApiUrl("/api/edit-table/maya-cache"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runId, videoUrl: finalUrl }) });
+          const cacheJson = await cacheRes.json().catch(() => null);
+          if (cacheRes.ok && cacheJson?.localAssetUrl) usableUrl = getApiUrl(cacheJson.localAssetUrl);
+        } catch {}
+        commitSnapshot((prev) => ({ ...prev, clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, `Happy AI: ${req.label}`) }));
+        setPlayheadSec(+Math.min(layout.totalEditDuration, startEditSec + 0.1).toFixed(2));
+        setHappyJob(null);
+        setStatusBanner(`Happy AI "${req.label}" applied from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)}.`);
+        setChatMessages((prev) => [...prev, { id: nextTableId("happy"), role: "assistant", text: `Applied Happy AI (${req.label}) from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)} with credits charged by the provider.`, timestamp: nowClockLabel() }]);
+      } catch (err: any) {
+        const msg = err?.message || "Happy AI edit failed.";
+        setHappyJob({ active: false, label: req.label, statusText: "Failed", error: msg });
+        setStatusBanner(msg);
+      }
+    },
+    [hasMedia, videoUrl, runId, selectedRange, layout.totalEditDuration, playheadSec, sourceClips, aspectRatio, commitSnapshot]
   );
 
   // Free FFmpeg Camera Motion & Beast Fast-Cut Pacing
@@ -1501,7 +1593,6 @@ export default function EditTableView({
     setIsRenderingMp4(true);
     setStatusBanner("Checking cloud video sync...");
     try {
-      await waitForPendingR2Sync(runId);
       const res = await fetch(getApiUrl("/api/edit-table/render-ffmpeg"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1540,7 +1631,15 @@ export default function EditTableView({
       const qaTag = data?.qa
         ? ` · Audio ${data.qa.integratedLufs} LUFS (${data.qa.passed ? "Verified" : "Check Levels"})`
         : "";
-      setStatusBanner(`Video exported (${data.duration}s${qaTag}).`);
+      // `renderProvider` is only present when the Modal T4 worker rendered the cut;
+      // its absence means this export ran on the local CPU fallback.
+      const engineTag =
+        data?.renderProvider === "modal"
+          ? data.gpuAccelerated
+            ? " · Modal T4 GPU (NVENC)"
+            : " · Modal GPU (CPU encode)"
+          : " · Local CPU render";
+      setStatusBanner(`Video exported (${data.duration}s${engineTag}${qaTag}).`);
       if (onTriggerDownload) {
         onTriggerDownload(dlUrl, `ZeroEdits_${runId}.mp4`, "Edited Video");
       }
@@ -1569,7 +1668,8 @@ export default function EditTableView({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!hasMedia) return;
+      // Only the visible workspace owns Space / S / Delete / undo shortcuts.
+      if (!isActive || !hasMedia) return;
       const el = document.activeElement;
       if (
         el instanceof HTMLElement &&
@@ -1597,6 +1697,7 @@ export default function EditTableView({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    isActive,
     hasMedia,
     playheadSec,
     selectedClipId,
@@ -1610,17 +1711,20 @@ export default function EditTableView({
   return (
     <div className="w-full h-dvh pt-0 bg-[#0A0B0E] text-white flex flex-col overflow-hidden">
       {/* Flush Top Header Bar (Zero Gap at Top) */}
-      <header className="h-12 px-3.5 sm:px-5 border-b border-white/[0.08] bg-gradient-to-b from-[#161924] to-[#10131B] flex items-center justify-between gap-3 shrink-0 shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+      <header className="relative h-12 px-3.5 sm:px-5 border-b border-white/[0.08] bg-gradient-to-b from-[#161924] to-[#10131B] flex items-center justify-between gap-3 shrink-0 shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
         <div className="flex items-center gap-2.5 min-w-0">
           {onBackToStudio && (
-            <button
-              type="button"
-              onClick={onBackToStudio}
-              className="h-8 px-2.5 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#202534] to-[#141823] hover:border-[#D5FF40]/50 inline-flex items-center gap-1.5 text-xs font-bold text-[#C0C2B8] hover:text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_0_#090B10] active:translate-y-[1px] transition cursor-pointer"
-            >
-              <ArrowLeft className="size-3.5" />
-              <span>Studio</span>
-            </button>
+            <EditorModeSwitch
+              mode="edit"
+              className="absolute left-1/2 -translate-x-1/2"
+              disabled={isRenderingMp4}
+              onChange={(next) => {
+                if (next === "animator") onBackToStudio();
+                if (next === "director") {
+                  window.dispatchEvent(new CustomEvent("zeroedits-switch-tab", { detail: "director" }));
+                }
+              }}
+            />
           )}
 
           <div className="flex items-center gap-2 min-w-0">
@@ -1672,7 +1776,7 @@ export default function EditTableView({
 
           <button
             type="button"
-            disabled={!hasMedia || isRenderingMp4}
+            disabled={!runId || !hasMedia || isIngesting || isApplyingRecipe || isRenderingMp4}
             onClick={() => void handleRenderAndExportMp4()}
             className="h-8 px-4 rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-xs font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_2px_0_#597505] hover:brightness-105 active:translate-y-[1px] disabled:opacity-40 transition cursor-pointer"
           >
@@ -1698,6 +1802,15 @@ export default function EditTableView({
             <Sparkles className="size-3.5 shrink-0" />
             <span className="truncate">{statusBanner}</span>
           </span>
+          {recordingImport && !isIngesting && (
+            <button
+              type="button"
+              onClick={() => void handleIngestFiles(recordingImport.file ? [recordingImport.file] : [], recordingImport)}
+              className="shrink-0 rounded-lg border border-[#D5FF40]/50 bg-[#D5FF40]/15 px-2 py-0.5 text-[10px] font-bold text-[#D5FF40] hover:bg-[#D5FF40]/25 cursor-pointer"
+            >
+              Retry import
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setStatusBanner(null)}
@@ -1721,6 +1834,41 @@ export default function EditTableView({
           editedWords={editedWords}
           playheadSec={playheadSec}
           onSeekTo={setPlayheadSec}
+          recipeControl={
+            appliedRecipe ? (
+              <div className="space-y-1">
+                <label
+                  htmlFor="edit-table-style-recipe"
+                  className="block text-[10.5px] font-bold text-[#9EA3B5]"
+                >
+                  Style Recipe
+                </label>
+                <select
+                  id="edit-table-style-recipe"
+                  className="w-full h-9 rounded-xl border border-white/[0.1] bg-[#141824] px-2.5 text-xs font-semibold text-white focus:border-[#D5FF40] focus:outline-none disabled:opacity-40 cursor-pointer"
+                  disabled={isIngesting || isApplyingRecipe || Boolean(autoEditFx)}
+                  value={appliedRecipe === "original" ? "" : appliedRecipe}
+                  onChange={(e) => void applyRecipe(e.target.value as RecipeId)}
+                >
+                  <option value="" disabled className="bg-[#12151E] text-white">
+                    Original — no style applied
+                  </option>
+                  {Object.entries(STYLE_RECIPES).map(([id, name]) => (
+                    <option key={id} value={id} className="bg-[#12151E] text-white">
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] leading-snug text-[#8E93A4]">
+                  {isApplyingRecipe && appliedRecipe !== "original"
+                    ? `Applying ${STYLE_RECIPES[appliedRecipe]}…`
+                    : autoEditFx?.active
+                    ? "Auto-Clean is running — re-style once it finishes."
+                    : "Re-cuts, captions and motion from your untouched original. Undo restores this edit."}
+                </p>
+              </div>
+            ) : null
+          }
           onReplaceFiles={handleIngestFiles}
           onDeleteSourceClip={handleDeleteSourceClip}
           onClearAllMedia={handleClearAllMedia}
@@ -1763,6 +1911,10 @@ export default function EditTableView({
           onToggleBurnSubtitles={() => setBurnSubtitlesOnExport((v) => !v)}
           onRunMayaVideoEdit={(req) => void handleRunMayaVideoEdit(req)}
           mayaJob={mayaJob}
+          onRunHappyVideoEdit={(req) => void handleRunHappyVideoEdit(req)}
+          happyJob={happyJob}
+          sourceVideoUrl={videoUrl}
+          inputVideoDuration={sourceClips.reduce((max, clip) => Math.max(max, Number(clip.rawEnd) || Number(clip.duration) || 0), 0)}
           onGenerateHtmlOverlays={(opts) => void handleGenerateHtmlOverlays(opts)}
           isGeneratingOverlays={isGeneratingOverlays}
           onApplyCameraPreset={handleApplyCameraPreset}

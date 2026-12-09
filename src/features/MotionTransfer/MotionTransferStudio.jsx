@@ -570,6 +570,8 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
     (async () => {
       try {
         const headers = await getAuthHeaders();
+        // Signed-out visitors get no job list — asking would only earn a 401 in the console.
+        if (!headers.Authorization) return;
         const r = await fetch(getApiUrl('/api/motion-transfer/jobs'), { headers });
         const d = await r.json();
         if (d?.ok && Array.isArray(d.jobs)) {

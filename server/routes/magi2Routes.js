@@ -1,16 +1,47 @@
 // server/routes/magi2Routes.js
-// Express routes for Tein AI Magic 2 (POST https://api.tein.ai/v1/generate, model: "magi-2")
-// Supports text_to_video, image_to_video, and multi_reference with automatic R2 URL staging & Shorts credit accounting.
+// Express routes for Tein AI video models (POST https://api.tein.ai/v1/generate).
+// - "magi-2"        → text_to_video, image_to_video, multi_reference (full reference staging)
+// - "happywan-prime"→ text_to_video, image_to_video, multi_reference; 1–45s at 480p/720p/1080p
+// Both share R2 URL staging, Shorts credit accounting and the request-driven job tracker.
 
 import express from 'express';
 import crypto from 'crypto';
 import { magi2Queue } from '../queues/magi2Queue.js';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 import { isTopviewMagi2Configured } from '../services/topviewMagi2Fallback.js';
+import {
+  HAPPYWAN_PRIME_MODEL,
+  HAPPYWAN_RESOLUTIONS as PRICED_HAPPYWAN_RESOLUTIONS,
+  HAPPYWAN_STANDARD_MODEL,
+  calculateHappyWanQuote,
+  resolveHappyWanPricingPurpose,
+  toCustomerQuote,
+} from '../config/happyWanPricing.js';
+import { loadHappyWanPricing } from '../services/happyWanPricingStore.js';
+import { probeReferenceVideoDurations } from '../services/happyWanReferenceProbe.js';
 
+const MAGI2_MODEL = 'magi-2';
+const HAPPYWAN_MODEL = HAPPYWAN_PRIME_MODEL;
+const ALLOWED_MODELS = new Set([MAGI2_MODEL, HAPPYWAN_MODEL, HAPPYWAN_STANDARD_MODEL]);
+
+/** HappyWan Standard and HappyWan Prime share one provider surface and one pricing engine. */
+function isHappyWanModelId(model) {
+  return model === HAPPYWAN_MODEL || model === HAPPYWAN_STANDARD_MODEL;
+}
 const ALLOWED_ASPECT_RATIOS = new Set(['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']);
 const ALLOWED_MODES = new Set(['text_to_video', 'image_to_video', 'multi_reference']);
 const ALLOWED_RESOLUTIONS = new Set(['720p', '1080p']);
+
+// HappyWan Prime (Alibaba Wan via Tein AI) — all-in-one input surface.
+const HAPPYWAN_RESOLUTIONS = new Set(PRICED_HAPPYWAN_RESOLUTIONS);
+const HAPPYWAN_MIN_DURATION = 1;
+const HAPPYWAN_MAX_DURATION = 45;
+// Tein spells reference-to-video "multi_reference" for both models; the older
+// "reference_to_video" spelling is still accepted as an alias from stale clients.
+const HAPPYWAN_MODES = new Set(['text_to_video', 'image_to_video', 'multi_reference', 'reference_to_video']);
+const HAPPYWAN_MAX_IMAGES = 50;
+const HAPPYWAN_MAX_VIDEOS = 10;
+const HAPPYWAN_MAX_AUDIOS = 10;
 
 // Tein AI Starter Tier + 40% margin @ ₹96/USD (24 fps; images/audio/SFX add 0)
 const MAGI2_SHORTS_RATES = {
@@ -31,6 +62,90 @@ function calculateMagi2ShortsCost({ duration, resolution, hasRefVideo, refVideoD
     return Math.ceil(billedSec * MAGI2_SHORTS_RATES['720p_video']);
   }
   return Math.ceil(duration * MAGI2_SHORTS_RATES['720p']);
+}
+
+/**
+ * HappyWan pricing now runs through the centralized engine (`server/config/happyWanPricing.js`)
+ * so API rates, the USD→INR rate, margin tiers, the monotonic price floor and the credit
+ * conversion live in exactly one place — editable from the admin dashboard, no redeploy.
+ *
+ * Reference video seconds are billed at the selected output resolution's rate. This helper only
+ * reads *declared* durations, so it is the cheap intermediate step: `resolveReferenceVideoDurations`
+ * below wraps it with real FFprobe measurements and is used by BOTH the quote and the charging
+ * path, so the preview and the charge always bill the same clip seconds.
+ */
+function collectReferenceVideoDurations({ rawVideos = [], stagedVideos = [], inputVideoDuration = 0, refVideoDuration = 0 } = {}) {
+  const fromClips = (Array.isArray(rawVideos) ? rawVideos : [])
+    .map((item) => {
+      if (item && typeof item === 'object') {
+        const value = item.duration ?? item.seconds ?? item.duration_sec;
+        const num = Number(value);
+        return Number.isFinite(num) && num > 0 ? num : null;
+      }
+      return null;
+    })
+    .filter((value) => value !== null);
+
+  if (fromClips.length > 0) return fromClips;
+
+  // Scalar hints are only a fallback: if the caller sent real clip durations we trust those.
+  const hint = Number(inputVideoDuration) || Number(refVideoDuration) || 0;
+  if (hint > 0) return [hint];
+
+  // Last resort: assume a 5s clip per staged reference video (the provider's minimum unit).
+  return Array.isArray(stagedVideos) && stagedVideos.length ? stagedVideos.map(() => 5) : [];
+}
+
+/** Total time the price PREVIEW may spend measuring clips before it answers with declared hints. */
+const QUOTE_REFERENCE_PROBE_BUDGET_MS = 4000;
+const QUOTE_REFERENCE_PROBE_CONCURRENCY = 2;
+
+/**
+ * Reference video seconds, measured rather than trusted — the ONE resolver used by both the
+ * quote and the charge.
+ *
+ * The submit route receives staged URLs, not durations, so the declared hints are usually
+ * empty and the old fallback billed a flat 5s per clip regardless of the real length. Each
+ * staged clip is now FFprobed server-side (through a shared measurement cache); a clip that
+ * cannot be measured falls back to the declared hint and finally to the provider's 5s minimum,
+ * so a probe failure never prices a reference at zero and a forged hint can never beat a
+ * successful measurement.
+ *
+ * Running the very same function on both paths is what makes "you pay what you were quoted"
+ * hold: the preview cannot price a 12s driver clip at a flat 5s while the charge bills 12s.
+ * The preview simply passes a time budget (`deadlineMs`) so a slow clip can never stall the
+ * price card — the background probe still finishes and warms the cache for the charge.
+ */
+async function resolveReferenceVideoDurations(
+  { rawVideos = [], stagedVideos = [], inputVideoDuration = 0, refVideoDuration = 0 } = {},
+  { deadlineMs = 0, concurrency } = {},
+) {
+  const declared = collectReferenceVideoDurations({ rawVideos, stagedVideos, inputVideoDuration, refVideoDuration });
+  const staged = Array.isArray(stagedVideos) ? stagedVideos : [];
+  if (staged.length === 0) return declared;
+
+  const probed = await probeReferenceVideoDurations(staged, {
+    ...(Number(deadlineMs) > 0 ? { deadlineMs } : {}),
+    ...(concurrency ? { concurrency } : {}),
+  });
+  return staged.map((_, index) => {
+    const measured = Number(probed?.[index]);
+    if (Number.isFinite(measured) && measured > 0) return measured;
+    const hint = Number(declared?.[index]);
+    if (Number.isFinite(hint) && hint > 0) return hint;
+    return 5;
+  });
+}
+
+/**
+ * Price a HappyWan generation. Returns the full snapshot; callers take `.credits` to charge
+ * and persist the whole object so later admin price changes cannot reprice an accepted job.
+ */
+function priceHappyWanGeneration({ model, resolution, outputDuration, referenceVideoDurations, purpose = null }, pricingConfig) {
+  return calculateHappyWanQuote(
+    { model, resolution, outputDuration, referenceVideoDurations, purpose },
+    pricingConfig,
+  );
 }
 
 function isPublicHttpsUrl(str) {
@@ -99,7 +214,11 @@ export default function createMagi2Router(deps = {}) {
     uploadImageToSupabase,
     uploadVideoToSupabase,
     storageService,
+    supabase,
+    supabaseAdmin,
   } = deps;
+  // Admin-first client so pricing rows are read/written with the service role when available.
+  const pricingDb = supabaseAdmin || supabase || null;
   const authGuard = typeof requireAuth === 'function' ? createUtilityAuth(requireAuth) : (_req, _res, next) => next();
 
   magi2Queue.attachDeps({
@@ -118,6 +237,57 @@ export default function createMagi2Router(deps = {}) {
     }
   });
 
+  /**
+   * Price preview for the Cinema side panel. The backend is the single source of truth:
+   * the browser never computes a HappyWan price, and every internal cost / margin / FX
+   * field is stripped by `toCustomerQuote` before it leaves the server.
+   */
+  router.post('/quote', authGuard, async (req, res) => {
+    try {
+      const model = String(req.body?.model || '').trim().toLowerCase();
+      if (!isHappyWanModelId(model)) {
+        return res.status(400).json({ error: 'Quotes are only available for HappyWan Standard and HappyWan Prime.' });
+      }
+      const pricingConfig = await loadHappyWanPricing({ supabase: pricingDb });
+      const quotedVideos = req.body?.videos || req.body?.video_urls || req.body?.reference_video_urls || [];
+      const quotedClips = Array.isArray(quotedVideos) ? quotedVideos : [];
+      // Measure the SAME clip seconds the charge will measure. `/generate` FFprobes every staged
+      // clip, so a preview that trusted only the declared hint would show a flat 5s surcharge for
+      // a 12s driver clip and then charge 13s — the promise is "you pay what you were quoted".
+      // The probe is cache-backed and time-budgeted: a slow or unprobeable clip quotes at its
+      // declared length rather than stalling the price card, and the background probe still
+      // finishes to warm the cache for the charging path.
+      const referenceVideoDurations = await resolveReferenceVideoDurations(
+        {
+          rawVideos: quotedClips,
+          stagedVideos: quotedClips.map((item) => (typeof item === 'string' ? item : item?.url)),
+          inputVideoDuration: req.body?.inputVideoDuration,
+          refVideoDuration: req.body?.refVideoDuration,
+        },
+        { deadlineMs: QUOTE_REFERENCE_PROBE_BUDGET_MS, concurrency: QUOTE_REFERENCE_PROBE_CONCURRENCY },
+      );
+      const quote = calculateHappyWanQuote(
+        {
+          model,
+          resolution: req.body?.resolution,
+          outputDuration: req.body?.duration ?? req.body?.outputDuration,
+          // Motion Control previews at its own flat margin — resolved by the SAME guard that
+          // /generate charges with, so the preview and the charge can never disagree.
+          purpose: resolveHappyWanPricingPurpose({
+            requestedPurpose: req.body?.purpose,
+            stagedVideoCount: quotedClips.length,
+          }),
+          referenceVideoDurations,
+        },
+        pricingConfig,
+      );
+      return res.json({ success: true, quote: toCustomerQuote(quote) });
+    } catch (err) {
+      const bad = err?.code === 'UNKNOWN_MODEL' || err?.code === 'UNSUPPORTED_RESOLUTION';
+      return res.status(bad ? 400 : 503).json({ error: err?.message || 'Unable to price this generation.' });
+    }
+  });
+
   // Submit Magic 2 job into BullMQ/Redis FIFO queue (backed by Tein AI POST /v1/generate)
   router.post('/generate', authGuard, async (req, res) => {
     let deductedCost = 0;
@@ -129,6 +299,7 @@ export default function createMagi2Router(deps = {}) {
     try {
       const {
         prompt = '',
+        model,
         mode,
         first_frame_image,
         last_frame_image,
@@ -164,24 +335,45 @@ export default function createMagi2Router(deps = {}) {
         });
       }
 
-      // Resolve resolution (720p or 1080p; defaults to 720p matching Tein AI) and clamp duration & limits
-      const resolvedResolution = ALLOWED_RESOLUTIONS.has(String(resolution).toLowerCase())
-        ? String(resolution).toLowerCase()
-        : '720p';
-      const maxDuration = resolvedResolution === '720p' ? 15 : 30;
-      const maxImages = resolvedResolution === '720p' ? 9 : 10;
-      const maxVideos = resolvedResolution === '720p' ? 3 : 5;
-      const maxAudios = resolvedResolution === '720p' ? 3 : 5;
+      // Resolve the Tein model (Magic 2 is the default; HappyWan Prime is selected in the
+      // Cinema engine toggle and pins the same shared panel tab)
+      const requestedModel = String(model || '').trim().toLowerCase();
+      const resolvedModel = ALLOWED_MODELS.has(requestedModel) ? requestedModel : MAGI2_MODEL;
+      const isHappyWan = isHappyWanModelId(resolvedModel);
+      const modelLabel = resolvedModel === HAPPYWAN_STANDARD_MODEL
+        ? 'HappyWan Standard'
+        : isHappyWan
+          ? 'HappyWan Prime'
+          : 'Magic 2';
 
-      const parsedDuration = Math.max(4, Math.min(maxDuration, Math.round(Number(duration) || 5)));
-      const resolvedAspect = ALLOWED_ASPECT_RATIOS.has(aspect_ratio || aspectRatio)
-        ? (aspect_ratio || aspectRatio)
+      // Resolve resolution and clamp duration & reference limits per model
+      const requestedResolution = String(resolution).toLowerCase();
+      const resolvedResolution = isHappyWan
+        ? (HAPPYWAN_RESOLUTIONS.has(requestedResolution) ? requestedResolution : '720p')
+        : (ALLOWED_RESOLUTIONS.has(requestedResolution) ? requestedResolution : '720p');
+      // Magic 2: 720p caps at 15s, 1080p reaches the 30s ceiling.
+      // HappyWan Prime: any duration from 1s up to 45s at 480p / 720p / 1080p.
+      const maxDuration = resolvedResolution === '720p' ? 15 : 30;
+      const requestedDuration = Math.round(Number(duration) || 5);
+      const parsedDuration = isHappyWan
+        ? Math.max(HAPPYWAN_MIN_DURATION, Math.min(HAPPYWAN_MAX_DURATION, requestedDuration))
+        : Math.max(4, Math.min(maxDuration, requestedDuration));
+
+      const maxImages = isHappyWan ? HAPPYWAN_MAX_IMAGES : (resolvedResolution === '720p' ? 9 : 10);
+      const maxVideos = isHappyWan ? HAPPYWAN_MAX_VIDEOS : (resolvedResolution === '720p' ? 3 : 5);
+      const maxAudios = isHappyWan ? HAPPYWAN_MAX_AUDIOS : (resolvedResolution === '720p' ? 3 : 5);
+
+      const requestedAspect = aspect_ratio || aspectRatio;
+      const resolvedAspect = ALLOWED_ASPECT_RATIOS.has(requestedAspect) && !(isHappyWan && requestedAspect === '21:9')
+        ? requestedAspect
         : '16:9';
       const resolvedAudio = typeof generate_audio === 'boolean' ? generate_audio : Boolean(generateAudio);
 
       const stageDeps = { resolveToPublicUrl, uploadImageToSupabase, storageService, userId };
 
-      // Stage reference media to public HTTPS URLs
+      // Stage every input to public HTTPS URLs. Both Tein models accept text, image
+      // (first/last frame) and reference media, so nothing is dropped here — the mode
+      // below is derived from what was actually staged.
       const rawImages = images || image_urls || reference_image_urls || [];
       const rawVideos = videos || video_urls || reference_video_urls || [];
       const rawAudios = audios || audio_urls || reference_audio_urls || [];
@@ -196,33 +388,39 @@ export default function createMagi2Router(deps = {}) {
         ? (await stageMediaUrlList([last_frame_image], 1, 'image', stageDeps))[0]
         : null;
 
-      // Determine mode: explicit if valid, otherwise auto-detect from inputs
-      let resolvedMode = ALLOWED_MODES.has(mode) ? mode : null;
+      const hasStagedRefs = stagedImages.length > 0 || stagedVideos.length > 0 || stagedAudios.length > 0;
+      const hasStagedFrames = Boolean(stagedFirstFrame || stagedLastFrame);
+      // Both Tein models spell the reference mode "multi_reference".
+      const referenceMode = 'multi_reference';
+
+      // Honour an explicit mode when the model supports it, otherwise auto-detect from the inputs.
+      const requestedMode = String(mode || '').trim();
+      const requestedModeValid = isHappyWan ? HAPPYWAN_MODES.has(requestedMode) : ALLOWED_MODES.has(requestedMode);
+      let resolvedMode = requestedModeValid
+        ? (requestedMode === 'reference_to_video' ? referenceMode : requestedMode)
+        : null;
       if (!resolvedMode) {
-        if (stagedFirstFrame && stagedImages.length === 0 && stagedVideos.length === 0 && stagedAudios.length === 0) {
-          resolvedMode = 'image_to_video';
-        } else if (stagedImages.length > 0 || stagedVideos.length > 0 || stagedAudios.length > 0) {
-          resolvedMode = 'multi_reference';
-        } else {
-          resolvedMode = 'text_to_video';
-        }
+        resolvedMode = hasStagedRefs ? referenceMode : hasStagedFrames ? 'image_to_video' : 'text_to_video';
+      }
+
+      // Repair a mode the staged inputs cannot satisfy instead of failing the request outright.
+      if (resolvedMode === 'image_to_video' && !stagedFirstFrame) {
+        resolvedMode = hasStagedRefs ? referenceMode : 'text_to_video';
+      }
+      // Tein exposes reference media on happywan-prime through `multi_reference` only, so a
+      // frame-plus-reference request is upgraded rather than silently dropping the references.
+      if (isHappyWan && hasStagedRefs && resolvedMode === 'image_to_video') {
+        resolvedMode = referenceMode;
+      }
+      if (resolvedMode === referenceMode && !hasStagedRefs) {
+        resolvedMode = stagedFirstFrame ? 'image_to_video' : 'text_to_video';
       }
 
       // Validate Tein AI per-mode constraints
-      if (resolvedMode === 'image_to_video' && !stagedFirstFrame) {
-        return res.status(400).json({
-          error: 'Magic 2 image_to_video mode requires a first_frame_image.',
-        });
-      }
-      if (resolvedMode === 'multi_reference') {
-        if (stagedImages.length === 0 && stagedVideos.length === 0 && stagedAudios.length === 0) {
-          return res.status(400).json({
-            error: 'Magic 2 multi_reference mode requires at least one reference image or video.',
-          });
-        }
+      if (resolvedMode === referenceMode) {
         if (stagedAudios.length > 0 && stagedImages.length === 0 && stagedVideos.length === 0) {
           return res.status(400).json({
-            error: 'Magic 2 reference audio must be paired with at least one reference image or video.',
+            error: `${modelLabel} reference audio must be paired with at least one reference image or video.`,
           });
         }
       }
@@ -230,31 +428,42 @@ export default function createMagi2Router(deps = {}) {
       const trimmedPrompt = String(prompt || '').trim().slice(0, 15000);
       if (resolvedMode === 'text_to_video' && !trimmedPrompt) {
         return res.status(400).json({
-          error: 'Magic 2 requires a prompt describing the scene.',
+          error: `${modelLabel} requires a prompt describing the scene.`,
         });
       }
       const effectivePrompt =
         trimmedPrompt ||
         'Cinematic video faithfully guided by the attached reference media with natural motion and synchronized sound.';
 
-      // Build strict Tein AI POST /v1/generate payload for model "magi-2"
+      // Build strict Tein AI POST /v1/generate payload for the resolved model
       const payload = {
-        model: 'magi-2',
+        model: resolvedModel,
         mode: resolvedMode,
         prompt: effectivePrompt,
         duration: parsedDuration,
         resolution: resolvedResolution,
-        generate_audio: resolvedAudio,
       };
 
-      if (resolvedMode === 'text_to_video' || resolvedMode === 'multi_reference') {
+      // HappyWan Prime's documented surface has no generate_audio flag — only send it for Magic 2.
+      if (!isHappyWan) payload.generate_audio = resolvedAudio;
+
+      // Every mode except image_to_video carries an aspect ratio.
+      if (resolvedMode !== 'image_to_video') {
         payload.aspect_ratio = resolvedAspect;
       }
 
-      if (resolvedMode === 'image_to_video') {
+      if (isHappyWan) {
+        // HappyWan Prime is all-in-one: a first/last frame and reference media can be
+        // supplied in the same request, so forward whatever was staged.
+        if (stagedFirstFrame) payload.first_frame_image = stagedFirstFrame;
+        if (stagedLastFrame) payload.last_frame_image = stagedLastFrame;
+        if (stagedImages.length > 0) payload.images = stagedImages;
+        if (stagedVideos.length > 0) payload.videos = stagedVideos;
+        if (stagedAudios.length > 0) payload.audios = stagedAudios;
+      } else if (resolvedMode === 'image_to_video') {
         payload.first_frame_image = stagedFirstFrame;
         if (stagedLastFrame) payload.last_frame_image = stagedLastFrame;
-      } else if (resolvedMode === 'multi_reference') {
+      } else if (resolvedMode === referenceMode) {
         if (stagedImages.length > 0) payload.images = stagedImages;
         if (stagedVideos.length > 0) payload.videos = stagedVideos;
         if (stagedAudios.length > 0) payload.audios = stagedAudios;
@@ -264,19 +473,67 @@ export default function createMagi2Router(deps = {}) {
         payload.callback_url = callback_url.trim();
       }
 
-      const hasRefVideo = resolvedMode === 'multi_reference' && stagedVideos.length > 0;
+      const hasRefVideo = resolvedMode === referenceMode && stagedVideos.length > 0;
       const effectiveRefVideoDuration = Number(inputVideoDuration) || Number(refVideoDuration) || (hasRefVideo ? stagedVideos.length * 5 : 0);
-      const creditCost = calculateMagi2ShortsCost({
-        duration: parsedDuration,
-        resolution: resolvedResolution,
-        hasRefVideo,
-        refVideoDuration: effectiveRefVideoDuration,
+
+      // HappyWan is priced by the centralized engine (server/config/happyWanPricing.js):
+      // provider rates + USD→INR + duration margin tiers + monotonic floor + credit
+      // conversion all live there and are admin-editable without a redeploy.
+      // Reference-video seconds bill at the selected output resolution's rate and the
+      // margin tier keys off the OUTPUT duration only — never output + reference.
+      // Charged on MEASURED reference seconds: each staged clip is FFprobed before the price
+      // is fixed, so a ref-heavy shot cannot be under-billed by a missing/forged duration hint.
+      const referenceVideoDurations = isHappyWan
+        ? await resolveReferenceVideoDurations({
+            rawVideos,
+            stagedVideos,
+            inputVideoDuration,
+            refVideoDuration,
+          })
+        : [];
+
+      // Motion Control prices at a flat thin margin instead of the duration tiers. The profile
+      // is only honoured for a genuine motion-transfer request — reference mode with exactly one
+      // driver clip — so a Cinema shot cannot claim the lower margin by sending the flag alone.
+      const pricingPurpose = resolveHappyWanPricingPurpose({
+        requestedPurpose: req.body?.purpose,
+        mode: resolvedMode,
+        stagedVideoCount: stagedVideos.length,
+        referenceMode,
       });
+
+      let happyWanQuote = null;
+      if (isHappyWan) {
+        try {
+          happyWanQuote = priceHappyWanGeneration(
+            {
+              model: resolvedModel,
+              resolution: resolvedResolution,
+              outputDuration: parsedDuration,
+              referenceVideoDurations,
+              purpose: pricingPurpose,
+            },
+            await loadHappyWanPricing({ supabase: pricingDb }),
+          );
+        } catch (priceErr) {
+          const status = priceErr?.code === 'UNKNOWN_MODEL' || priceErr?.code === 'UNSUPPORTED_RESOLUTION' ? 400 : 503;
+          return res.status(status).json({ error: priceErr?.message || `${modelLabel} pricing is unavailable right now.` });
+        }
+      }
+
+      const creditCost = happyWanQuote
+        ? happyWanQuote.credits
+        : calculateMagi2ShortsCost({
+            duration: parsedDuration,
+            resolution: resolvedResolution,
+            hasRefVideo,
+            refVideoDuration: effectiveRefVideoDuration,
+          });
       const creditReasonCharged = String(req.body?.creditReason || 'studio_magi2_generation').trim() || 'studio_magi2_generation';
       const chargeFn = typeof claimOrCreateSpend === 'function' ? claimOrCreateSpend : consumeCredits;
       if (userId && typeof chargeFn === 'function') {
         const spendRes = await chargeFn(userId, creditCost, creditReasonCharged, {
-          engine: 'magi-2',
+          engine: resolvedModel,
           provider: 'tein',
           mode: resolvedMode,
           duration: parsedDuration,
@@ -285,10 +542,11 @@ export default function createMagi2Router(deps = {}) {
           images: stagedImages.length,
           videos: stagedVideos.length,
           audios: stagedAudios.length,
+          ...(happyWanQuote ? { pricingSnapshot: happyWanQuote } : {}),
         });
         if (spendRes && spendRes.success === false) {
           return res.status(402).json({
-            error: spendRes.error || `Insufficient Shorts. Need ${creditCost} Shorts for ${parsedDuration}s Magic 2 ${resolvedResolution} video.`,
+            error: spendRes.error || `Insufficient Shorts. Need ${creditCost} Shorts for ${parsedDuration}s ${modelLabel} ${resolvedResolution} video.`,
             requiredCredits: creditCost,
           });
         }
@@ -301,9 +559,13 @@ export default function createMagi2Router(deps = {}) {
         userId,
         projectId,
         payload,
+        model: resolvedModel,
         aspectRatio: resolvedAspect,
         creditCost: deductedCost,
         teinApiKey: String(teinApiKey).trim(),
+        // Frozen price at acceptance time — later admin price edits cannot reprice this job.
+        pricingSnapshot: happyWanQuote || null,
+        referenceVideoDurations,
       });
 
       return res.json({
@@ -314,7 +576,8 @@ export default function createMagi2Router(deps = {}) {
         status: queued.status,
         queuePosition: queued.queuePosition,
         queueMode: queued.queueMode,
-        engine: 'magi-2',
+        engine: resolvedModel,
+        model: resolvedModel,
         provider: queued.provider,
         mode: resolvedMode,
         resolution: resolvedResolution,
@@ -351,7 +614,12 @@ export default function createMagi2Router(deps = {}) {
         url: job.videoUrl || null,
         savedOnServer: Boolean(job.savedOnServer),
         error: job.error || null,
-        engine: 'Magic 2',
+        engine: job.model === HAPPYWAN_STANDARD_MODEL
+          ? 'HappyWan Standard'
+          : isHappyWanModelId(job.model)
+            ? 'HappyWan Prime'
+            : 'Magic 2',
+        model: job.model || MAGI2_MODEL,
         provider: job.provider,
       });
     } catch (err) {

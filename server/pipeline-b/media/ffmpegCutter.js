@@ -9,6 +9,8 @@ import {
   fetchGpuWorker,
   getH264VideoEncodeArgs,
   isRemoteGpuWorkerConfigured,
+  isGpuWorkerStrict,
+  GpuWorkerError,
 } from '../../lib/gpuAcceleration.js';
 
 const snapToFrame = (t, fps) => Math.round(t * fps) / fps;
@@ -126,9 +128,18 @@ export async function buildCleanCutVideo({
     return { outputPath, cutCount: 0, duration: 0, fallbackUsed: false };
   }
 
-  // Offload H.264 jump-cut + zoom + studio voice polish to Modal NVIDIA NVENC GPU worker when configured
+  // Offload H.264 jump-cut + zoom + studio voice polish to Modal NVENC GPU worker when configured
   const rawSizeBytes = fs.statSync(rawVideoPath).size;
-  if (!skipRemoteGpu && isRemoteGpuWorkerConfigured() && rawSizeBytes <= 250 * 1024 * 1024) {
+  const GPU_UPLOAD_CEILING_BYTES = 250 * 1024 * 1024;
+  // Above the ceiling the source cannot be uploaded, so this cut genuinely has to run on CPU.
+  // That is a capability limit, not a broken worker — but it must never be a *silent* skip.
+  if (!skipRemoteGpu && isRemoteGpuWorkerConfigured() && rawSizeBytes > GPU_UPLOAD_CEILING_BYTES) {
+    console.warn(
+      `[FFMPEG-CUTTER] Source is ${(rawSizeBytes / 1048576).toFixed(1)}MB, above the ` +
+        `${GPU_UPLOAD_CEILING_BYTES / 1048576}MB GPU upload ceiling — rendering this cut on local CPU.`,
+    );
+  }
+  if (!skipRemoteGpu && isRemoteGpuWorkerConfigured() && rawSizeBytes <= GPU_UPLOAD_CEILING_BYTES) {
     try {
       if (typeof onProgress === 'function') onProgress('CUTTING_MEDIA', 55);
       const form = new FormData();
@@ -144,19 +155,29 @@ export async function buildCleanCutVideo({
         body: form,
         timeoutMs: 180000,
       });
-      if (gpuResp && gpuResp.ok) {
+      if (gpuResp) {
         const ctype = (gpuResp.headers.get('content-type') || '').toLowerCase();
-        if (!ctype.includes('text/html') && !ctype.includes('application/json')) {
-          const buf = Buffer.from(await gpuResp.arrayBuffer());
-          if (buf.length > 4096) {
-            fs.writeFileSync(outputPath, buf);
-            const ms = gpuResp.headers.get('x-render-ms') || '?';
-            console.log(`[FFMPEG-CUTTER] ✅ Offloaded ${cuttableSegments.length} cuts to Modal NVENC GPU worker (${buf.length} bytes in ${ms}ms)`);
-            return { outputPath, cutCount: cuttableSegments.length, fallbackUsed: false, renderedOnGpu: true };
-          }
+        if (ctype.includes('text/html') || ctype.includes('application/json')) {
+          throw new GpuWorkerError(
+            `/render/z-editor-cut returned "${ctype}" instead of video/mp4.`,
+            { endpointPath: '/render/z-editor-cut' },
+          );
         }
+        const buf = Buffer.from(await gpuResp.arrayBuffer());
+        if (buf.length <= 4096) {
+          throw new GpuWorkerError(
+            `/render/z-editor-cut returned a ${buf.length}-byte body instead of an MP4.`,
+            { endpointPath: '/render/z-editor-cut' },
+          );
+        }
+        fs.writeFileSync(outputPath, buf);
+        const ms = gpuResp.headers.get('x-render-ms') || '?';
+        console.log(`[FFMPEG-CUTTER] ✅ Offloaded ${cuttableSegments.length} cuts to Modal NVENC GPU worker (${buf.length} bytes in ${ms}ms)`);
+        return { outputPath, cutCount: cuttableSegments.length, fallbackUsed: false, renderedOnGpu: true };
       }
     } catch (gpuErr) {
+      // Strict (default): surface the failure — never let a broken GPU deploy look like a slow success.
+      if (isGpuWorkerStrict()) throw gpuErr;
       console.warn('[FFMPEG-CUTTER] Modal GPU cut unavailable, falling back to local CPU:', gpuErr?.message);
     }
   }

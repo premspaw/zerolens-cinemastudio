@@ -63,7 +63,7 @@ export default function PromptBottomBarControls({
           icon={isCinemaVideoEngine(activeEngine) && activeTab === 'video' ? selectedEngine?.icon : <Zap size={9} />}
           label={selectedEngine?.label || 'Engine'}
           ariaLabel="Quick prompt engine"
-          badge={`${getRequiredCredits(activeEngine)} ⚡`}
+          badge={`${getRequiredCredits(activeEngine) || '—'} ⚡`}
           accentColor="fuchsia"
         >
           {(close) => (
@@ -103,7 +103,7 @@ export default function PromptBottomBarControls({
                       ? "bg-fuchsia-500/10 border-fuchsia-500/20 text-fuchsia-400"
                       : "bg-white/5 border-white/5 text-gray-600"
                   )}>
-                    {getRequiredCredits(eng.id)} ⚡
+                    {getRequiredCredits(eng.id) || '—'} ⚡
                   </span>
                 </motion.button>
               ))}
@@ -247,7 +247,7 @@ export default function PromptBottomBarControls({
             <Sparkles size={11} className="fill-current" />
             <span>Generate</span>
             <span className="opacity-40">|</span>
-            <span className="font-mono text-[9px]">{requiredCredits}⚡</span>
+            <span className="font-mono text-[9px]">{requiredCredits > 0 ? requiredCredits : '—'}⚡</span>
           </div>
         )}
       </motion.button>

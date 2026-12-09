@@ -36,6 +36,7 @@ RUN npm ci --omit=dev \
 # Copy only the server runtime files needed for Z Animator & Z Editor rendering
 COPY server ./server
 COPY services ./services
+COPY src/config/vivixVideo.js ./src/config/vivixVideo.js
 COPY .agents ./.agents
 
 # NVIDIA container runtime exposes encode/decode + graphics (Vulkan/EGL) capabilities

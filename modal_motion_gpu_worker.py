@@ -5,6 +5,14 @@ Configured to run **Depth-Anything-V2 Giant (`vitg`, 1.3B params)** in native FP
 using our minimal vendored `./vendor/depth_anything_v2` package + temporal 1st/99th percentile
 normalization + NVIDIA NVENC (`h264_nvenc`).
 
+⚠️  DEPTH ONLY — this app (`zerolens-motion-gpu-worker`) exposes just `/health` and
+    `/depth-extract`. It does NOT serve `/render/edit-table`, `/render/z-animator`,
+    `/render/z-editor-composite` or `/render/z-editor-cut`. Edit Table / Animator renders
+    come from `modal_gpu_worker.py` (app `zerolens-gpu-worker`) and are reached through
+    `GPU_RENDER_WORKER_URL`. Deploying this file to fix an Edit Table 404 will not work,
+    and its image build also downloads a 1.3B checkpoint — that is why this deploy sits in
+    build for a long time.
+
 Note on Licensing & Encoder Override:
   - Default encoder here is `vitg` (Giant, 1.3B — CC-BY-NC-4.0 weights).
   - Set `DEPTH_ENCODER=vits` if you ever need strict Apache-2.0 commercial-only weights.

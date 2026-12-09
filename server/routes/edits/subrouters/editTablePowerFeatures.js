@@ -217,23 +217,27 @@ export function buildBackdropAndOverlayFilters({
     const headline = escapeDrawtext(String(anim?.headline || 'HIGHLIGHT').slice(0, 32));
     const metric = escapeDrawtext(String(anim?.metric || '').slice(0, 12));
     const boxW = Math.round(outW * 0.78);
-    const boxH = 112;
+    const boxH = Math.round(outH * 0.09);
     const boxX = Math.round((outW - boxW) / 2);
     const boxY = anim?.placement === 'below_chin' ? Math.round(outH * 0.54) : Math.round(outH * 0.08);
+    const padX = Math.round(outW * 0.028);
+    const metricSize = Math.max(18, Math.round(outW * 0.028));
+    const headSize = Math.max(24, Math.round(outW * 0.036));
+    const accentH = Math.max(4, Math.round(outH * 0.004));
 
     filters.push(
       `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=0x141722@0.92:t=fill:enable='between(t,${s},${e})'`
     );
     filters.push(
-      `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=4:color=0xD5FF40@1.0:t=fill:enable='between(t,${s},${e})'`
+      `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${accentH}:color=0xD5FF40@1.0:t=fill:enable='between(t,${s},${e})'`
     );
     if (metric) {
       filters.push(
-        `drawtext=text='${metric}':fontcolor=0xD5FF40:fontsize=22:x=${boxX + 20}:y=${boxY + 20}:enable='between(t,${s},${e})'`
+        `drawtext=text='${metric}':fontcolor=0xD5FF40:fontsize=${metricSize}:x=${boxX + padX}:y=${boxY + Math.round(boxH * 0.18)}:enable='between(t,${s},${e})'`
       );
     }
     filters.push(
-      `drawtext=text='${headline}':fontcolor=white:fontsize=28:x=${boxX + 20}:y=${boxY + 56}:enable='between(t,${s},${e})'`
+      `drawtext=text='${headline}':fontcolor=white:fontsize=${headSize}:x=${boxX + padX}:y=${boxY + Math.round(boxH * 0.5)}:enable='between(t,${s},${e})'`
     );
   }
 

@@ -53,7 +53,9 @@ function useThreeDayCountdown() {
         target = now + THREE_DAYS_MS;
         try {
           localStorage.setItem(PROMO_TIMER_KEY, String(target));
-        } catch {}
+        } catch {
+          // Storage unavailable (private mode / quota) — countdown still works in-memory
+        }
         setEndAt(target);
       }
       setRemainingMs(Math.max(0, target - now));
@@ -79,7 +81,9 @@ function detectDefaultCurrency() {
     if (tz.includes('Calcutta') || tz.includes('Kolkata') || tz.includes('India')) return 'INR';
     const lang = (navigator.language || '').toLowerCase();
     if (lang.endsWith('-in')) return 'INR';
-  } catch {}
+  } catch {
+    // Intl/navigator unavailable — fall through to the INR default
+  }
   return 'INR';
 }
 
@@ -127,16 +131,16 @@ const CORE_PACKS = [
     priceUsd: 11,
     originalPriceUsd: 17,
     discount: '33% Off',
-    credits: 1000,
-    bonus: null,
+    credits: 1300,
+    bonus: '+300 Bonus Shorts',
     validity: '6 Months Validity',
     popular: false,
-    cta: 'Get 1,000 Shorts',
+    cta: 'Get 1,300 Shorts',
     link: 'https://rzp.io/rzp/7QeXsmHJ',
     metrics: [
       { value: '~14', label: 'UGC Ads' },
       { value: '~14', label: 'Product Ads' },
-      { value: '1,000+', label: 'AI Photos' },
+      { value: '1,300+', label: 'AI Photos' },
     ],
     highlights: [
       'Unlocks Motion Control & Camera Choreography',
@@ -273,11 +277,11 @@ const FEATURE_COMPARISON_GROUPS = [
     rows: [
       {
         name: 'Total Shorts Credits Included',
-        tiers: ['300', '1,000', '2,600', '5,500', '11,500'],
+        tiers: ['300', '1,300', '2,600', '5,500', '11,500'],
       },
       {
         name: 'Extra Free Bonus Shorts',
-        tiers: [false, false, '+100 Bonus', '+500 Bonus', '+1,500 Bonus'],
+        tiers: [false, '+300 Bonus', '+100 Bonus', '+500 Bonus', '+1,500 Bonus'],
       },
       {
         name: 'Unlimited Nano Banana Lite AI Photos',
@@ -305,7 +309,8 @@ const FEATURE_COMPARISON_GROUPS = [
         tiers: [true, true, true, true, true],
       },
       {
-        name: 'Motion Control & Camera Choreography (Kling / Omni)',
+        name: 'Motion Control & Camera Choreography',
+        badge: 'Kling / Happy',
         tiers: [false, true, true, true, true],
       },
       {

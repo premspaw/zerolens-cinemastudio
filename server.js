@@ -1729,7 +1729,7 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
                 } else if (amount_in_rs === 2499 || amount_in_rs === 2500 || amount_in_rs === 1999) {
                     creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master'; validityDays = 365; unlimitedLiteDays = 3;
                 } else if (amount_in_rs === 999 || amount_in_rs === 1000) {
-                    creditsToAdd = 1000; targetTier = 'CREATOR'; planName = 'Creator Pro'; validityDays = 180;
+                    creditsToAdd = 1300; targetTier = 'CREATOR'; planName = 'Creator Pro (1,000 + 300 Bonus)'; validityDays = 180;
                 } else if (amount_in_rs === 299 || amount_in_rs === 300 || amount_in_rs === 399 || amount_in_rs === 319) {
                     creditsToAdd = 300; targetTier = 'STARTER'; planName = 'Starter Fuel'; validityDays = 90;
                 } else {

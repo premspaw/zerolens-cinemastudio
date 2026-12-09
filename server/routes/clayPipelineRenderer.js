@@ -10,6 +10,8 @@ import {
   getChromiumLaunchArgs,
   getH264VideoEncodeArgs,
   isRemoteGpuWorkerConfigured,
+  isGpuWorkerStrict,
+  GpuWorkerError,
   fetchGpuWorker,
 } from '../lib/gpuAcceleration.js';
 
@@ -729,7 +731,8 @@ export async function renderClayReelToMp4({
   const thumbnailPath = path.join(workDir, 'thumbnail.jpg');
   const outMp4Path = path.join(workDir, 'out.mp4');
 
-  // Offload to on-demand scale-to-zero Cloud Run GPU worker when configured (automatic CPU fallback on error)
+  // Offload to the scale-to-zero Modal T4 GPU worker when configured. CPU fallback only happens when
+  // the worker is unconfigured or GPU_RENDER_STRICT=0 — a configured-but-failing worker throws.
   if (!skipRemoteGpu && isRemoteGpuWorkerConfigured()) {
     try {
       if (typeof onProgress === 'function') onProgress(0.1);
@@ -749,27 +752,33 @@ export async function renderClayReelToMp4({
       });
       if (gpuResp) {
         const mp4Buf = Buffer.from(await gpuResp.arrayBuffer());
-        if (mp4Buf.length > 1024) {
-          fs.writeFileSync(outMp4Path, mp4Buf);
-          const thumbB64 = gpuResp.headers.get('x-thumbnail-b64');
-          if (thumbB64) {
-            try { fs.writeFileSync(thumbnailPath, Buffer.from(thumbB64, 'base64')); } catch (_) {}
-          }
-          if (typeof onProgress === 'function') onProgress(1);
-          console.log(`[Z-ANIMATOR] ✅ Rendered on scale-to-zero GPU worker (${mp4Buf.length} bytes)`);
-          return {
-            outMp4Path,
-            thumbnailPath,
-            reelHtmlPath,
-            framesDir,
-            totalFrames,
-            consoleErrors: [],
-            networkRequests: [],
-            gpuAccelerated: true,
-          };
+        if (mp4Buf.length <= 1024) {
+          throw new GpuWorkerError(
+            `/render/z-animator returned a ${mp4Buf.length}-byte body instead of an MP4.`,
+            { endpointPath: '/render/z-animator' },
+          );
         }
+        fs.writeFileSync(outMp4Path, mp4Buf);
+        const thumbB64 = gpuResp.headers.get('x-thumbnail-b64');
+        if (thumbB64) {
+          try { fs.writeFileSync(thumbnailPath, Buffer.from(thumbB64, 'base64')); } catch (_) {}
+        }
+        if (typeof onProgress === 'function') onProgress(1);
+        console.log(`[Z-ANIMATOR] ✅ Rendered on scale-to-zero GPU worker (${mp4Buf.length} bytes)`);
+        return {
+          outMp4Path,
+          thumbnailPath,
+          reelHtmlPath,
+          framesDir,
+          totalFrames,
+          consoleErrors: [],
+          networkRequests: [],
+          gpuAccelerated: true,
+        };
       }
     } catch (gpuErr) {
+      // Strict (default): surface the failure — never let a broken GPU deploy look like a slow success.
+      if (isGpuWorkerStrict()) throw gpuErr;
       console.warn('[Z-ANIMATOR] Remote GPU worker failed, falling back to local CPU:', gpuErr.message);
     }
   }

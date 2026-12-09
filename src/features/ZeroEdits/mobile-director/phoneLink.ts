@@ -5,17 +5,17 @@ import QRCode from "./qrEncoder.js";
  * Priority:
  *  1. Runtime window.__ENV__.VITE_MOBILE_RECORD_ORIGIN (injected by server.js on Railway/production)
  *  2. Build-time import.meta.env.VITE_MOBILE_RECORD_ORIGIN
- *  3. Production fallback https://www.zerolens.in when running on a non-local host without explicit env
- *  4. window.location.origin (local dev)
+ *  3. Current browser origin
  */
-export function phoneLink(id: string) {
+export function phoneLink(id: string, { sameDevice = false, scriptAudio = false } = {}) {
   const runtimeOrigin =
     typeof window !== "undefined" ? (window as any).__ENV__?.VITE_MOBILE_RECORD_ORIGIN : "";
   const buildOrigin = import.meta.env.VITE_MOBILE_RECORD_ORIGIN || "";
   const browserOrigin = typeof window !== "undefined" ? window.location.origin : "https://www.zerolens.in";
-  const origin = runtimeOrigin || buildOrigin || browserOrigin;
+  const origin = sameDevice ? browserOrigin : runtimeOrigin || buildOrigin || browserOrigin;
   const url = new URL("/mobile-record", origin);
   url.searchParams.set("session", id);
+  if (scriptAudio) url.searchParams.set("scriptAudio", "1");
   return url.href;
 }
 

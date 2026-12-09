@@ -64,7 +64,7 @@ export default function ZeeView({
       title: "Single-Prompt Brief",
       summary:
         "Type one idea, product, or story. Z maps the hook, script, beat timing, and visual direction automatically.",
-      tab: "edit",
+      tab: "animator",
       action: "Prompt in Studio",
       accent: "#D5FF40",
       icon: <Wand2 size={17} />,
@@ -122,7 +122,7 @@ export default function ZeeView({
         "Builds multi-scene visuals, text plates, and transitions automatically",
         "Lets you regenerate or refine any individual scene in chat",
       ],
-      tab: "edit",
+      tab: "animator",
       cta: "Create in Video Studio",
       icon: <Clapperboard size={18} />,
     },
@@ -136,7 +136,7 @@ export default function ZeeView({
         "Right-side Hydrogen AI chat applies surgical edits at exact timestamps",
         "Meta SAM foreground speaker cutout with AI studio backgrounds",
       ],
-      tab: "table",
+      tab: "edit",
       cta: "Open AI Edit Table",
       icon: <Scissors size={18} />,
     },
@@ -206,7 +206,7 @@ export default function ZeeView({
         "Instant mobile and desktop 9:16 preview before downloading",
         "Saves project history so you can reopen and remix anytime",
       ],
-      tab: "edit",
+      tab: "animator",
       cta: "Start Editing with Z",
       icon: <MessageSquareText size={18} />,
     },
@@ -239,7 +239,7 @@ export default function ZeeView({
                 type="button"
                 onClick={() => {
                   if (onNewReel) onNewReel();
-                  onSwitchToTab("edit");
+                  onSwitchToTab("animator");
                 }}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-3 text-sm font-bold text-[#0A0B0E] shadow-[0_0_24px_rgba(213,255,64,0.22)] transition hover:bg-[#C0EC2B] cursor-pointer"
               >
@@ -436,7 +436,7 @@ export default function ZeeView({
           </button>
           <button
             type="button"
-            onClick={() => onSwitchToTab("edit")}
+            onClick={() => onSwitchToTab("animator")}
             className="inline-flex items-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-2 text-xs font-bold text-[#0A0B0E] transition hover:bg-[#C0EC2B] cursor-pointer"
           >
             Open Video Studio <ArrowRight size={14} />

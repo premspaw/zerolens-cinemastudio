@@ -22,6 +22,7 @@ import EditTableCaptionsPanel from "./EditTableCaptionsPanel";
 import EditTableMayaPanel, {
   type MayaEditRequest,
   type MayaJobState,
+  type HappyEditRequest,
 } from "./EditTableMayaPanel";
 import type { MotionSuggestion } from "./editTableMotionMatcher";
 import {
@@ -39,7 +40,7 @@ export type LeftDrawerTab = "clips" | "captions" | "motion" | "backdrop";
 
 export type HtmlOverlayTemplateId = "minimal_edu" | "chalkboard_edu" | "illustrated_card";
 
-export type { MayaEditRequest, MayaJobState };
+export type { MayaEditRequest, MayaJobState, HappyEditRequest };
 
 interface EditTableLeftDrawerProps {
   isOpen: boolean;
@@ -52,6 +53,7 @@ interface EditTableLeftDrawerProps {
   editedWords: EditedCaptionWord[];
   playheadSec: number;
   onSeekTo: (sec: number) => void;
+  recipeControl?: React.ReactNode;
   onReplaceFiles: (files: File[]) => void;
   onDeleteSourceClip: (sourceId: string) => void;
   onClearAllMedia: () => void;
@@ -75,6 +77,10 @@ interface EditTableLeftDrawerProps {
   onToggleBurnSubtitles: () => void;
   onRunMayaVideoEdit?: (req: MayaEditRequest) => void;
   mayaJob?: MayaJobState | null;
+  onRunHappyVideoEdit?: (req: HappyEditRequest) => void;
+  happyJob?: MayaJobState | null;
+  sourceVideoUrl?: string | null;
+  inputVideoDuration?: number;
   onGenerateHtmlOverlays?: (opts: {
     templateId: HtmlOverlayTemplateId;
     mode: "full" | "beat";
@@ -183,6 +189,7 @@ export default function EditTableLeftDrawer({
   editedWords,
   playheadSec,
   onSeekTo,
+  recipeControl,
   onReplaceFiles,
   onDeleteSourceClip,
   onClearAllMedia,
@@ -206,6 +213,10 @@ export default function EditTableLeftDrawer({
   onToggleBurnSubtitles,
   onRunMayaVideoEdit,
   mayaJob = null,
+  onRunHappyVideoEdit,
+  happyJob = null,
+  sourceVideoUrl = null,
+  inputVideoDuration = 0,
   onGenerateHtmlOverlays,
   isGeneratingOverlays = false,
   onApplyCameraPreset,
@@ -348,6 +359,7 @@ export default function EditTableLeftDrawer({
               </div>
             </div>
 
+            {recipeControl}
             {sourceClips.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#0B0D13] p-5 text-center text-xs text-[#8E93A4] leading-relaxed">
                 Drop 1 to 5 raw clips (up to 5 minutes) onto the center stage.
@@ -583,6 +595,10 @@ export default function EditTableLeftDrawer({
             onApplySamBgPreset={onApplySamBgPreset}
             onRunMayaVideoEdit={onRunMayaVideoEdit}
             mayaJob={mayaJob}
+            onRunHappyVideoEdit={onRunHappyVideoEdit}
+            happyJob={happyJob}
+            sourceVideoUrl={sourceVideoUrl}
+            inputVideoDuration={inputVideoDuration}
           />
         )}
       </div>

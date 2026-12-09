@@ -2,6 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, Film } from 'lucide-react';
 import { VIVIX_AUTO_MODEL_ID } from '../../../config/vivixVideo';
+import {
+  HAPPYWAN_DURATIONS,
+  HAPPYWAN_RESOLUTIONS,
+  isHappyWanVideoModel,
+} from '../../../config/cinemaVideoEngines';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 import {
@@ -27,6 +32,7 @@ export function SidePanelTabs({
   setPanelTab,
   setActiveTab,
   setActiveEngine,
+  cinemaEngine = 'magi-2',
   multiRefEngine,
   resolution,
   setResolution,
@@ -65,18 +71,29 @@ export function SidePanelTabs({
     {
       id: 'magi-2',
       label: 'Cinema',
-      eyebrow: 'Cinema Studio',
-      subtext: 'Direct filmic scenes with native sound & 30s cuts',
+      eyebrow: 'Magic · MAYA · HappyWan',
+      subtext: 'Magic up to 30s · MAYA up to 15s · HappyWan up to 45s',
       Icon3D: CinemaLens3DIcon,
       accentText: 'text-[#d9ff52]',
+      // One Cinema tab owns every cinema engine; the engine toggle below the prompt
+      // decides whether Magic, MAYA or HappyWan renders the shot.
+      isActive: () => panelTab === 'magi-2',
       onSelect: () => {
         setPanelTab('magi-2');
         setActiveTab('video');
-        setActiveEngine('magi-2');
-        const nextRes = resolution === '1080p' ? '1080p' : '720p';
-        if (resolution !== nextRes) setResolution(nextRes);
-        const maxDur = nextRes === '720p' ? 15 : 30;
-        if (duration < 4 || duration > maxDur) setDuration(5);
+        setActiveEngine(cinemaEngine || 'magi-2');
+        if (isHappyWanVideoModel(cinemaEngine)) {
+          if (!HAPPYWAN_RESOLUTIONS.includes(resolution)) setResolution('720p');
+          if (!HAPPYWAN_DURATIONS.includes(Number(duration))) setDuration(5);
+        } else if (cinemaEngine === VIVIX_AUTO_MODEL_ID) {
+          if (!['720p', '1080p', '1440p'].includes(resolution)) setResolution('720p');
+          if (![5, 10, 15].includes(Number(duration))) setDuration(5);
+        } else {
+          const nextRes = resolution === '720p' ? '720p' : '1080p';
+          if (resolution !== nextRes) setResolution(nextRes);
+          const maxDur = nextRes === '720p' ? 15 : 30;
+          if (duration < 4 || duration > maxDur) setDuration(5);
+        }
       },
     },
     {
@@ -147,7 +164,9 @@ export function SidePanelTabs({
     },
   ];
 
-  const activeMode = modeOptions.find((m) => m.id === panelTab) || modeOptions[0];
+  // Cinema and Cinema 2 share the same `magi-2` panel tab, so an entry may pin its own
+  // `isActive()` predicate; everything else falls back to matching the tab id.
+  const activeMode = modeOptions.find((m) => (m.isActive ? m.isActive() : m.id === panelTab)) || modeOptions[0];
   const ActiveIcon3D = activeMode.Icon3D;
 
   const dropdownList = (
@@ -162,7 +181,7 @@ export function SidePanelTabs({
         >
           {modeOptions.map((option) => {
             const OptionIcon3D = option.Icon3D;
-            const isSelected = option.id === activeMode.id;
+            const isSelected = option === activeMode;
             return (
               <button
                 key={option.id}

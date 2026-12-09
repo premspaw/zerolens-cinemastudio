@@ -4,19 +4,6 @@ import {
   probeLocalVideoMetadata,
 } from "./browserAudioExtractor";
 
-const PENDING_BG_R2_UPLOADS = new Map<string, Promise<void>>();
-
-/**
- * If a fast laptop upload is still syncing its raw video to R2 in the background,
- * Export MP4 awaits this promise cleanly so the server always has the source video ready.
- */
-export async function waitForPendingR2Sync(runId: string): Promise<void> {
-  const p = PENDING_BG_R2_UPLOADS.get(runId);
-  if (p) {
-    try { await p; } catch {}
-  }
-}
-
 export interface UploadEditTableClipsParams {
   files: File[];
   userId: string;
@@ -42,41 +29,23 @@ export async function pollEditTableJob(
 
   while (Date.now() - startedAt < timeoutMs) {
     await new Promise((r) => setTimeout(r, 1200));
+    let data;
+    let response: Response;
     try {
-      const res = await fetch(getApiUrl(`/api/edit-table/jobs/${encodeURIComponent(jobId)}`), {
-        cache: "no-store",
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success || !data?.job) {
-        if (res.status === 404) {
-          throw new Error("Job expired on server. Please try again.");
-        }
-        consecutiveErrors += 1;
-        if (consecutiveErrors >= 6) {
-          throw new Error(data?.error || "Lost connection while polling job.");
-        }
-        continue;
-      }
-      consecutiveErrors = 0;
-      const job = data.job;
-      if (job.step) {
-        onProgress?.(`${job.step} (${job.progress || 0}%)`, Number(job.progress) || 0);
-      }
-      if (job.status === "completed") {
-        return job.result;
-      }
-      if (job.status === "failed") {
-        throw new Error(job.error || "Background processing failed.");
-      }
-    } catch (err: any) {
-      if (/expired|failed|Lost connection/i.test(String(err?.message || ""))) {
-        throw err;
-      }
-      consecutiveErrors += 1;
-      if (consecutiveErrors >= 6) {
-        throw new Error(err?.message || "Network error while checking job progress.");
-      }
+      response = await fetch(getApiUrl(`/api/edit-table/jobs/${encodeURIComponent(jobId)}`), { cache: "no-store" });
+      if (response.status !== 404 && !response.ok) throw new Error("Could not check job progress.");
+      data = await response.json();
+    } catch (err) {
+      if (++consecutiveErrors >= 6) throw err;
+      continue;
     }
+    if (response.status === 404) throw new Error("Job expired on server. Please try again.");
+    if (!data?.job) throw new Error(data?.error || "Invalid job response.");
+    consecutiveErrors = 0;
+    const job = data.job;
+    if (job.step) onProgress?.(`${job.step} (${job.progress || 0}%)`, Number(job.progress) || 0);
+    if (job.status === "completed") return job.result;
+    if (job.status === "failed") throw new Error(job.error || "Background processing failed.");
   }
   throw new Error("Processing timed out after 10 minutes.");
 }
@@ -136,6 +105,7 @@ export async function uploadEditTableClips({
   ) {
     // Fast Laptop Path (1 clip <= 150 MB): extract 16kHz WAV locally in browser -> instant captions in ~3s,
     // while raw video syncs directly to Cloudflare R2 in the background (0 server FFmpeg ingest load!).
+    let alreadyUploaded = false;
     if (chosen.length === 1) {
       const file = chosen[0];
       const slot = presign.uploads[0];
@@ -146,26 +116,6 @@ export async function uploadEditTableClips({
       ]);
 
       if (meta && wavBlob) {
-        // Kick off background direct-to-R2 raw upload (non-blocking)
-        const bgSyncPromise = (async () => {
-          try {
-            await putFileWithProgress(slot.uploadUrl, file, slot.contentType || file.type || "video/mp4");
-            await fetch(getApiUrl("/api/edit-table/attach-r2-raw"), {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                runId: presign.runId,
-                userId,
-                r2Key: slot.key,
-                publicUrl: slot.publicUrl,
-              }),
-            });
-          } finally {
-            PENDING_BG_R2_UPLOADS.delete(presign.runId);
-          }
-        })();
-        PENDING_BG_R2_UPLOADS.set(presign.runId, bgSyncPromise);
-
         onProgressText?.(`Syncing captions (${(wavBlob.size / (1024 * 1024)).toFixed(1)} MB audio)...`);
         const fastForm = new FormData();
         fastForm.append("audio", wavBlob, "speech.wav");
@@ -177,13 +127,20 @@ export async function uploadEditTableClips({
         fastForm.append("height", String(meta.height));
         fastForm.append("sizeBytes", String(file.size));
 
-        const fastRes = await fetch(getApiUrl("/api/edit-table/fast-transcribe"), {
-          method: "POST",
-          body: fastForm,
-        });
-        const fastData = await fastRes.json().catch(() => null);
-        if (fastRes.ok && fastData?.success) {
-          return fastData;
+        // Complete both transfers before linking the source to its transcription.
+        const [, fastRes] = await Promise.all([
+          putFileWithProgress(slot.uploadUrl, file, slot.contentType || file.type || "video/mp4"),
+          fetch(getApiUrl("/api/edit-table/fast-transcribe"), { method: "POST", body: fastForm }).catch(() => null),
+        ]);
+        alreadyUploaded = true;
+        const fastData = await fastRes?.json().catch(() => null);
+        if (fastRes?.ok && fastData?.success) {
+          const attach = await fetch(getApiUrl("/api/edit-table/attach-r2-raw"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ runId: presign.runId, userId, r2Key: slot.key, publicUrl: slot.publicUrl }),
+          });
+          if (attach.ok) return fastData;
         }
       }
     }
@@ -194,7 +151,7 @@ export async function uploadEditTableClips({
       const slot = presign.uploads[i];
       const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
       onProgressText?.(`Uploading clip ${i + 1}/${chosen.length} to cloud (${sizeMb} MB) · 0%`);
-      await putFileWithProgress(
+      if (!alreadyUploaded) await putFileWithProgress(
         slot.uploadUrl,
         file,
         slot.contentType || file.type || "video/mp4",

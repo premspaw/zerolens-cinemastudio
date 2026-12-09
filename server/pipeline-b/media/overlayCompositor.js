@@ -14,6 +14,8 @@ import {
   getChromiumLaunchArgs,
   getH264VideoEncodeArgs,
   isRemoteGpuWorkerConfigured,
+  isGpuWorkerStrict,
+  GpuWorkerError,
   fetchGpuWorker,
 } from '../../lib/gpuAcceleration.js';
 
@@ -188,7 +190,8 @@ export async function compositeHydrogenFinalMp4({
   const hasSparkCode = Boolean(sparkCode && sparkCode.trim().length > 30);
 
   // Offload ALL Pipeline B final exports (overlay composite, burned ASS captions, and/or SFX mix)
-  // to the scale-to-zero Modal NVIDIA T4 NVENC GPU worker when configured.
+  // to the scale-to-zero Modal T4 NVENC GPU worker when configured. CPU fallback only happens when
+  // the worker is unconfigured or GPU_RENDER_STRICT=0 — a configured-but-failing worker throws.
   if (!skipRemoteGpu && isRemoteGpuWorkerConfigured()) {
     try {
       const form = new FormData();
@@ -204,14 +207,20 @@ export async function compositeHydrogenFinalMp4({
       });
       if (gpuResp) {
         const mp4Buf = Buffer.from(await gpuResp.arrayBuffer());
-        if (mp4Buf.length > 1024) {
-          fs.writeFileSync(absOutputPath, mp4Buf);
-          try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
-          console.log(`[OVERLAY-COMPOSITOR] ✅ Composited on scale-to-zero GPU worker (${mp4Buf.length} bytes)`);
-          return outputPath;
+        if (mp4Buf.length <= 1024) {
+          throw new GpuWorkerError(
+            `/render/z-editor-composite returned a ${mp4Buf.length}-byte body instead of an MP4.`,
+            { endpointPath: '/render/z-editor-composite' },
+          );
         }
+        fs.writeFileSync(absOutputPath, mp4Buf);
+        try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+        console.log(`[OVERLAY-COMPOSITOR] ✅ Composited on scale-to-zero GPU worker (${mp4Buf.length} bytes)`);
+        return outputPath;
       }
     } catch (gpuErr) {
+      // Strict (default): surface the failure — never let a broken GPU deploy look like a slow success.
+      if (isGpuWorkerStrict()) throw gpuErr;
       console.warn('[OVERLAY-COMPOSITOR] Remote GPU worker failed, falling back to local CPU:', gpuErr.message);
     }
   }

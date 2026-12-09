@@ -634,7 +634,9 @@ export function useImageTemplateRemix({ template, onClose }) {
       const ctrl = abortControllersRef.current.get(turnId);
       try {
         ctrl?.abort();
-      } catch (_err) {}
+      } catch (_err) {
+        // Abort is best-effort; the controller is dropped below regardless
+      }
       abortControllersRef.current.delete(turnId);
       if (abortControllersRef.current.size === 0) {
         setActiveTurnId(null);
@@ -658,14 +660,18 @@ export function useImageTemplateRemix({ template, onClose }) {
       const ctrl = abortControllersRef.current.get(turn.id);
       try {
         ctrl?.abort();
-      } catch (_err) {}
+      } catch (_err) {
+        // Abort is best-effort; the controller is dropped below regardless
+      }
       abortControllersRef.current.delete(turn.id);
     } else if (isGenerating && activeTurnId) {
       abortReasonsRef.current.set(activeTurnId, 'cancelled');
       const ctrl = abortControllersRef.current.get(activeTurnId);
       try {
         ctrl?.abort();
-      } catch (_err) {}
+      } catch (_err) {
+        // Abort is best-effort; the controller is dropped below regardless
+      }
       abortControllersRef.current.delete(activeTurnId);
     }
     await runTurnGeneration(

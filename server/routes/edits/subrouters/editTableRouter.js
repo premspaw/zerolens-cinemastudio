@@ -29,6 +29,8 @@ import { selectBestTakesAcrossClips } from './editTablePowerFeatures.js';
 import { cacheCompletedMayaVideo } from './editTableMayaBridge.js';
 import { mountEditTableAiRoutes } from './editTableAiRoutes.js';
 import { getEditTableJob, startEditTableAsyncJob } from './editTableJobs.js';
+import { warmGpuWorker } from '../../../lib/gpuAcceleration.js';
+import { offloadEditTableToModalGpu } from './editTableGpuRender.js';
 import {
   buildRunExportKey,
   buildRunProxyKey,
@@ -91,6 +93,7 @@ export function createEditTableRouter(ctx) {
     const target = path.join(runsRoot, runId, filename);
     if (!fs.existsSync(target)) return res.status(404).json({ error: 'Asset not found' });
     res.setHeader('Cache-Control', 'public, max-age=3600');
+    if (req.query.download === '1') return res.download(target);
     return res.sendFile(target);
   });
 
@@ -106,7 +109,7 @@ export function createEditTableRouter(ctx) {
   });
 
   // Shared ingest pipeline for both direct-to-R2 and local multer uploads (guarded by FFmpeg semaphore)
-  async function processIngestFiles({ files, runId, runFolder, userId, autoPrune, r2RawKeys = [] }) {
+  async function processIngestFiles({ files, runId, runFolder, userId, autoPrune, r2RawKeys = [], privateRawKey }) {
     fs.mkdirSync(runFolder, { recursive: true });
     const rawVideoPath = path.join(runFolder, 'raw_video.mp4');
     const safeUserId = sanitizeUserId(userId);
@@ -126,7 +129,7 @@ export function createEditTableRouter(ctx) {
       merged.hasAudio
         ? transcribeWords({ videoPath: rawVideoPath, runDir: runFolder }).catch(() => ({ words: [], text: '' }))
         : Promise.resolve({ words: [], text: '' }),
-      uploadLocalVideoToR2({ filePath: rawVideoPath, r2Key: buildRunProxyKey(safeUserId, runId) }).catch(() => null),
+      privateRawKey ? null : uploadLocalVideoToR2({ filePath: rawVideoPath, r2Key: buildRunProxyKey(safeUserId, runId) }).catch(() => null),
     ]);
 
     // Delete redundant raw R2 clips once the normalized proxy is safely in R2
@@ -148,6 +151,7 @@ export function createEditTableRouter(ctx) {
       userId: safeUserId,
       createdAt: new Date().toISOString(),
       rawVideoPath,
+      ...(privateRawKey && { privateRawKey }),
       r2ProxyKey: r2Proxy?.r2Key || null,
       r2ProxyUrl: r2Proxy?.publicUrl || null,
       r2RawKeys: r2Proxy?.r2Key ? [] : r2RawKeys,
@@ -257,7 +261,7 @@ export function createEditTableRouter(ctx) {
       const safeUserId = sanitizeUserId(req.body?.userId);
       const r2Key = String(req.body?.r2Key || '').trim();
       const publicUrl = String(req.body?.publicUrl || '').trim();
-      if (!safeRunId || !r2Key.startsWith(`zeroedits/uploads/${safeUserId}/`)) {
+      if (!safeRunId || !r2Key.startsWith(`zeroedits/uploads/${safeUserId}/${safeRunId}/raw/`)) {
         return res.status(400).json({ success: false, error: 'Invalid runId or R2 key.' });
       }
       const runFolder = path.join(runsRoot, safeRunId);
@@ -292,6 +296,38 @@ export function createEditTableRouter(ctx) {
     } catch (err) {
       return res.status(err?.status || 500).json({ success: false, error: err?.message || 'Presign failed' });
     }
+  });
+
+  router.post('/edit-table/ingest-recording', async (req, res, next) => {
+    try {
+      const take = deps.mobileDirectorCtx?.getSession(req.body?.sessionId);
+      if (!take?.hasVideo || take.takeStorage !== 'r2' || !take.mediaKey) {
+        return res.status(404).json({ error: 'Confirmed phone recording not found.' });
+      }
+      const runId = `et-${crypto.randomUUID()}`;
+      const runFolder = path.join(runsRoot, runId);
+      const userId = sanitizeUserId(req.body.userId);
+      const job = await startEditTableAsyncJob({
+        kind: 'ingest', runId, userId, initialStep: 'Opening your recording?',
+        work: async (report) => {
+          fs.mkdirSync(runFolder, { recursive: true });
+          const input = path.join(runFolder, 'recording');
+          try {
+            await storage.downloadPrivateR2ToFile(take.mediaKey, input);
+            if (fs.statSync(input).size > MAX_EDIT_TABLE_TOTAL_BYTES) throw new Error('Recording exceeds 500 MB.');
+            await report(45, 'Transcribing and preparing the timeline?');
+            return await processIngestFiles({
+              files: [{ path: input, originalname: take.videoFileName || 'Recording.webm' }],
+              runId, runFolder, userId, privateRawKey: take.mediaKey, autoPrune: false,
+            });
+          } catch (err) {
+            fs.rmSync(runFolder, { recursive: true, force: true });
+            throw err;
+          }
+        },
+      });
+      return res.status(202).json({ success: true, jobId: job.jobId, runId });
+    } catch (err) { return next(err); }
   });
 
   router.post('/edit-table/ingest-r2', async (req, res) => {
@@ -444,35 +480,48 @@ export function createEditTableRouter(ctx) {
 
       const runFolder = path.join(runsRoot, safeRunId);
       const rawVideoPath = path.join(runFolder, 'raw_video.mp4');
-      const outputPath = path.join(runFolder, 'edit_table_export.mp4');
+      const exportName = `edit_${crypto.randomUUID()}.mp4`;
+      const outputPath = path.join(runFolder, exportName);
+      const localUrl = `/api/edit-table/asset/${safeRunId}/${exportName}`;
       const resolvedUserId = resolveRunUserId(runFolder, req.body?.userId);
 
+      warmGpuWorker();
       const runExport = async (report = async () => {}) => {
-        await report(18, 'Preparing source video...');
-        const hasRaw = await ensureLocalRawVideoFromR2({ runFolder, rawVideoPath });
-        if (!hasRaw) {
-          throw Object.assign(new Error('Source raw video not found for this session.'), { status: 404 });
+        const exportPayload = {
+          runFolder,
+          rawVideoPath,
+          outputPath,
+          clips,
+          aspectRatio,
+          hasAudio: hasAudio !== false,
+          grade,
+          burnSubtitles: Boolean(burnSubtitles),
+          editedWords: Array.isArray(editedWords) ? editedWords : [],
+          loudnorm: loudnorm !== false,
+          animations: Array.isArray(animations) ? animations : [],
+          backgrounds: Array.isArray(backgrounds) ? backgrounds : [],
+          sfxCues: Array.isArray(sfxCues) ? sfxCues : [],
+          captionStyle,
+          captionSizeScale,
+          captionYPercent,
+        };
+
+        await report(25, 'Checking GPU render worker...');
+        // No `.catch(() => null)`: when the GPU worker is configured, a failure throws GpuWorkerError
+        // and the export fails loudly. A null return now means only "no GPU configured" (or
+        // GPU_RENDER_STRICT=0), which is the one legitimate reason to render on CPU here.
+        let rendered = await offloadEditTableToModalGpu(exportPayload);
+        if (!rendered) {
+          await report(32, 'Preparing source video...');
+          const hasRaw = await ensureLocalRawVideoFromR2({ runFolder, rawVideoPath });
+          if (!hasRaw) {
+            throw Object.assign(new Error('Source raw video not found for this session.'), { status: 404 });
+          }
+          await report(52, 'Rendering Full HD cuts, captions & sound...');
+          rendered = await withFfmpegSlot(() =>
+            renderEditTableFfmpeg(exportPayload)
+          );
         }
-        await report(48, 'Rendering cuts, captions & ElevenLabs SFX...');
-        const rendered = await withFfmpegSlot(() =>
-          renderEditTableFfmpeg({
-            rawVideoPath,
-            outputPath,
-            clips,
-            aspectRatio,
-            hasAudio: hasAudio !== false,
-            grade,
-            burnSubtitles: Boolean(burnSubtitles),
-            editedWords: Array.isArray(editedWords) ? editedWords : [],
-            loudnorm: loudnorm !== false,
-            animations: Array.isArray(animations) ? animations : [],
-            backgrounds: Array.isArray(backgrounds) ? backgrounds : [],
-            sfxCues: Array.isArray(sfxCues) ? sfxCues : [],
-            captionStyle,
-            captionSizeScale,
-            captionYPercent,
-          })
-        );
         await report(86, 'Uploading final MP4 to cloud...');
         const r2Export = await uploadLocalVideoToR2({
           filePath: outputPath,
@@ -483,8 +532,8 @@ export function createEditTableRouter(ctx) {
         return {
           success: true,
           runId: safeRunId,
-          videoUrl: r2Export?.publicUrl || `/api/pipeline-b/media/${safeRunId}/edit_table_export?t=${Date.now()}`,
-          downloadUrl: r2Export?.downloadUrl || `/api/pipeline-b/media/${safeRunId}/edit_table_export?download=1&filename=ZeroEdits_Table_${safeRunId}.mp4`,
+          videoUrl: r2Export?.publicUrl || localUrl,
+          downloadUrl: r2Export?.downloadUrl || `${localUrl}?download=1`,
           r2Stored: Boolean(r2Export?.r2Key),
           ...rendered,
         };
@@ -504,7 +553,9 @@ export function createEditTableRouter(ctx) {
       const payload = await runExport();
       return res.json(payload);
     } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
+      // A GpuWorkerError is an upstream failure, not a bad request from this browser — 502.
+      const status = err?.isGpuWorkerError ? 502 : (err?.status || 500);
+      return res.status(status).json({ success: false, error: err.message, gpuWorker: Boolean(err?.isGpuWorkerError) });
     }
   });
 

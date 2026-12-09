@@ -33,3 +33,14 @@ local_assets.json
 !src/features/ZeroEdits/lib/story-transcribe.py
 *.bat
 *.skill
+
+# Scratch / vendored reference trees — never needed by either image.
+# These were being tarred into the build context on every `modal deploy`,
+# which is what made the upload/build phase appear to hang before "build".
+.temp
+.temp/**
+.temp_zeroedits_ref
+.temp_zeroedits_ref/**
+.pytest_cache
+**/__pycache__
+**/*.pyc

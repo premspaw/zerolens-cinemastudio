@@ -5,6 +5,9 @@ import {
   getH264VideoEncodeArgs,
   getChromiumLaunchArgs,
   isRemoteGpuWorkerConfigured,
+  isGpuWorkerStrict,
+  GpuWorkerError,
+  fetchGpuWorker,
 } from '../lib/gpuAcceleration.js';
 
 test('getH264VideoEncodeArgs falls back to libx264 when USE_GPU_NVENC=0', () => {
@@ -58,6 +61,76 @@ test('isRemoteGpuWorkerConfigured respects GPU_RENDER_WORKER_MODE=1 loop guard',
     else process.env.GPU_RENDER_WORKER_URL = prevUrl;
     if (prevMode === undefined) delete process.env.GPU_RENDER_WORKER_MODE;
     else process.env.GPU_RENDER_WORKER_MODE = prevMode;
+  }
+});
+
+test('isGpuWorkerStrict is ON by default and OFF only via GPU_RENDER_STRICT=0', () => {
+  const prev = process.env.GPU_RENDER_STRICT;
+  try {
+    delete process.env.GPU_RENDER_STRICT;
+    assert.equal(isGpuWorkerStrict(), true);
+
+    process.env.GPU_RENDER_STRICT = '0';
+    assert.equal(isGpuWorkerStrict(), false);
+
+    process.env.GPU_RENDER_STRICT = 'false';
+    assert.equal(isGpuWorkerStrict(), false);
+
+    process.env.GPU_RENDER_STRICT = '1';
+    assert.equal(isGpuWorkerStrict(), true);
+  } finally {
+    if (prev === undefined) delete process.env.GPU_RENDER_STRICT;
+    else process.env.GPU_RENDER_STRICT = prev;
+  }
+});
+
+// The contract that matters: a CONFIGURED worker must never silently degrade to a CPU render.
+test('fetchGpuWorker throws GpuWorkerError on a configured-but-failing worker', async () => {
+  const prevUrl = process.env.GPU_RENDER_WORKER_URL;
+  const prevMode = process.env.GPU_RENDER_WORKER_MODE;
+  const prevStrict = process.env.GPU_RENDER_STRICT;
+  const realFetch = globalThis.fetch;
+  const warn = console.warn;
+  try {
+    console.warn = () => {};
+    process.env.GPU_RENDER_WORKER_URL = 'https://example--zerolens-gpu-worker-gpu-render-worker.us-east.modal.run';
+    delete process.env.GPU_RENDER_WORKER_MODE;
+    delete process.env.GPU_RENDER_STRICT;
+    globalThis.fetch = async () => ({ ok: false, status: 404, text: async () => 'no such app' });
+
+    await assert.rejects(
+      () => fetchGpuWorker('/render/edit-table'),
+      (err) => err instanceof GpuWorkerError && err.status === 404 && err.endpointPath === '/render/edit-table',
+    );
+
+    // Unreachable worker (network error) is also a failure, not a CPU fallback.
+    globalThis.fetch = async () => { throw new Error('ECONNREFUSED'); };
+    await assert.rejects(() => fetchGpuWorker('/render/z-editor-cut'), (err) => err instanceof GpuWorkerError);
+
+    // Escape hatch restores the legacy silent fallback.
+    process.env.GPU_RENDER_STRICT = '0';
+    globalThis.fetch = async () => ({ ok: false, status: 404, text: async () => 'no such app' });
+    assert.equal(await fetchGpuWorker('/render/edit-table'), null);
+  } finally {
+    console.warn = warn;
+    globalThis.fetch = realFetch;
+    if (prevUrl === undefined) delete process.env.GPU_RENDER_WORKER_URL;
+    else process.env.GPU_RENDER_WORKER_URL = prevUrl;
+    if (prevMode === undefined) delete process.env.GPU_RENDER_WORKER_MODE;
+    else process.env.GPU_RENDER_WORKER_MODE = prevMode;
+    if (prevStrict === undefined) delete process.env.GPU_RENDER_STRICT;
+    else process.env.GPU_RENDER_STRICT = prevStrict;
+  }
+});
+
+test('fetchGpuWorker returns null without throwing when no worker is configured', async () => {
+  const prevUrl = process.env.GPU_RENDER_WORKER_URL;
+  try {
+    delete process.env.GPU_RENDER_WORKER_URL;
+    assert.equal(await fetchGpuWorker('/render/edit-table'), null);
+  } finally {
+    if (prevUrl === undefined) delete process.env.GPU_RENDER_WORKER_URL;
+    else process.env.GPU_RENDER_WORKER_URL = prevUrl;
   }
 });
 

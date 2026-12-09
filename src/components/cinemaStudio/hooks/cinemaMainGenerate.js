@@ -1,6 +1,6 @@
 import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { isVivixVideoModel } from '../../../config/vivixVideo';
-import { getFilmSettings, isCinemaVideoEngine } from '../../../config/cinemaVideoEngines';
+import { getFilmSettings, getHappyWanSettings, getMagicSettings, isCinemaVideoEngine, isHappyWanVideoModel } from '../../../config/cinemaVideoEngines';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
@@ -40,9 +40,18 @@ export function createCinemaMainGenerator(ctxRef) {
     const resolvedEngine = overrideEngine || activeEngine;
     if (isCinemaVideoEngine(resolvedEngine) && (overrideEngine || activeTab === 'video') && !overrideOptions.task) {
       const prompt = (overridePrompt ?? textareaRef?.current?.value ?? promptText ?? '').trim();
+      // Each engine normalises its own duration/resolution range: MAYA 5/10/15s,
+      // Magic 720p≤15s / 1080p≤30s, HappyWan 1–45s at 480p/720p/1080p.
+      const requestedSettings = {
+        duration: overrideOptions.duration ?? duration,
+        resolution: overrideOptions.resolution ?? resolution,
+        aspectRatio: overrideOptions.aspectRatio ?? aspectRatio,
+      };
       const settings = isVivixVideoModel(resolvedEngine)
         ? getFilmSettings({ ...ctxRef.current.filmSettings, ...overrideOptions })
-        : { resolution: resolution === '1080p' ? '1080p' : '720p', duration, aspectRatio, generateAudio };
+        : isHappyWanVideoModel(resolvedEngine)
+          ? { ...getHappyWanSettings(requestedSettings), generateAudio }
+          : { ...getMagicSettings(requestedSettings), generateAudio };
       return generateCinemaEngine(ctxRef.current, resolvedEngine, prompt, {
         ...settings, creditCost: ctxRef.current.getRequiredCredits(resolvedEngine), ...overrideOptions,
       });

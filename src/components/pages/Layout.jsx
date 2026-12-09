@@ -29,6 +29,7 @@ const FULL_BLEED_TABS = new Set([
     'auth',
     'settings',
     'pricing',
+    'learn',
     'brand-voice',
     'cinematic-studio',
     'real-estate-studio',

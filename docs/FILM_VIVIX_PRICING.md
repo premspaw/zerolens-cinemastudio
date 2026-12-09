@@ -1,5 +1,7 @@
 # MAYA pricing for Cinema Studio & Transitions
 
+> Part of the platform-wide rate card — see [`PRICING_MASTER.md`](PRICING_MASTER.md) for every price in one file.
+
 Updated December 6, 2026. MAYA uses Vivix W1.2 Auto (`vivix-w1.2-auto`). The rates on this sheet apply to Cinema Studio (Cinema & Transition tabs).
 
 ## ZeroLens Shorts per clip

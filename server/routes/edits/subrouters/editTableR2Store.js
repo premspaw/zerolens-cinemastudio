@@ -12,6 +12,7 @@ import {
   isR2Configured,
   createPublicR2UploadUrl,
   createR2ReadUrl,
+  downloadPrivateR2ToFile,
   uploadToGCS,
   listAssetsGCS,
   deleteAssetFromStorage,
@@ -209,15 +210,23 @@ export async function ensureLocalRawVideoFromR2({ runFolder, rawVideoPath }) {
   if (fs.existsSync(rawVideoPath)) return true;
   const statePath = path.join(runFolder, 'edit_table.json');
   if (!fs.existsSync(statePath)) return false;
+  const partial = `${rawVideoPath}.${crypto.randomUUID()}.partial`;
   try {
     const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    const key = state?.r2ProxyKey || state?.r2RawKeys?.[0];
-    if (!key) return false;
-    await downloadR2KeyToFile(key, rawVideoPath);
-    return fs.existsSync(rawVideoPath);
+    if (state.privateRawKey) {
+      await downloadPrivateR2ToFile(state.privateRawKey, partial);
+    } else {
+      const key = state.r2ProxyKey || (state.r2RawKeys?.length === 1 && state.r2RawKeys[0]);
+      if (!key) return false;
+      await downloadR2KeyToFile(key, partial);
+    }
+    if (!fs.existsSync(rawVideoPath)) fs.renameSync(partial, rawVideoPath);
+    return true;
   } catch (err) {
-    console.warn('[EditTable-R2] Could not rehydrate raw_video.mp4 from R2:', err?.message || err);
+    console.warn('[EditTable-R2] Could not restore source:', err.message);
     return false;
+  } finally {
+    fs.rmSync(partial, { force: true });
   }
 }
 

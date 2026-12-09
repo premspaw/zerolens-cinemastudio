@@ -614,7 +614,8 @@ export async function runMagi2PipelineClip({
 
   if (!finalVideoUrl && jobId) {
     const startTime = Date.now();
-    const maxPollMs = 25 * 60 * 1000;
+    // Magic 2 / HappyWan Prime 1080p renders legitimately run 20-30 minutes.
+    const maxPollMs = 45 * 60 * 1000;
     const cancelOnAbort = () => {
       void fetch(getApiUrl(`/api/magi2/cancel/${encodeURIComponent(jobId)}`), {
         method: 'POST',

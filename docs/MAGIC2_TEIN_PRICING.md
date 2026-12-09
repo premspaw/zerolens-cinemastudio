@@ -1,5 +1,7 @@
 # Magic 2 (`magi-2`) — Tein AI Pricing & Shorts Reference
 
+> Part of the platform-wide rate card — see [`PRICING_MASTER.md`](PRICING_MASTER.md) for every price in one file.
+
 > **Provider:** Tein AI (`POST https://api.tein.ai/v1/generate`, poll `GET https://api.tein.ai/v1/jobs/{id}`)  
 > **Model ID:** `magi-2`  
 > **Tier:** Starter Tier (Plus User unlocks up to 17% off after `\$999` spend/top-up in 30 days)  

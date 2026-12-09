@@ -13,6 +13,20 @@ import {
     slugifySeoAssetName,
     downloadShowcaseMediaFromLink,
 } from '../services/landingAssetsStore.js';
+import {
+    HAPPYWAN_MAX_OUTPUT_SECONDS,
+    HAPPYWAN_RESOLUTIONS,
+    HAPPYWAN_MIN_OUTPUT_SECONDS,
+    assertMonotonicPrice,
+    calculateHappyWanQuote,
+    listHappyWanPricingModels,
+    sanitizeHappyWanPricingConfig,
+} from '../config/happyWanPricing.js';
+import {
+    invalidateHappyWanPricingCache,
+    loadHappyWanPricing,
+    saveHappyWanPricing,
+} from '../services/happyWanPricingStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,6 +84,61 @@ export default function createRouter(deps) {
         throw Object.assign(new Error('Forbidden: Admin access required'), { status: 403 });
     }
 
+    const workshopSlots = new Set(['intro', 'cinematic-story', 'micro-drama', 'movie-moment']);
+    const workshopSettingKey = 'filmmaking_workshop_videos';
+    const workshopDb = supabaseAdmin || supabase;
+
+    router.get('/workshop/videos', async (_req, res) => {
+        res.setHeader('Cache-Control', 'public, max-age=30');
+        try {
+            if (!workshopDb) return res.json({ videos: {} });
+            const { data, error } = await workshopDb.from('app_settings').select('setting_value').eq('setting_key', workshopSettingKey).maybeSingle();
+            if (error) throw error;
+            return res.json({ videos: data?.setting_value || {} });
+        } catch (error) {
+            return res.status(503).json({ error: 'Workshop videos are temporarily unavailable.' });
+        }
+    });
+
+    router.post('/admin/workshop/upload-url', async (req, res) => {
+        try {
+            await requireAdmin(req);
+            const { slot, contentType, fileSize } = req.body || {};
+            if (!workshopSlots.has(slot) || contentType !== 'video/mp4' || !Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > 500 * 1024 * 1024) {
+                return res.status(400).json({ error: 'Choose an MP4 video under 500 MB for a valid workshop slot.' });
+            }
+            if (typeof storageService?.createPublicR2UploadUrl !== 'function') return res.status(503).json({ error: 'Video upload storage is unavailable.' });
+            const key = `workshop/${slot}-${crypto.randomUUID()}.mp4`;
+            const signed = await storageService.createPublicR2UploadUrl({ key, contentType: 'video/mp4' });
+            if (!signed?.uploadUrl || !signed?.publicUrl) return res.status(503).json({ error: 'Could not prepare the upload.' });
+            return res.json({ uploadUrl: signed.uploadUrl, publicUrl: signed.publicUrl });
+        } catch (error) {
+            return res.status(error.status || 500).json({ error: error.message });
+        }
+    });
+
+    router.post('/admin/workshop/videos', async (req, res) => {
+        try {
+            await requireAdmin(req);
+            const { slot, url } = req.body || {};
+            if (!workshopSlots.has(slot) || !workshopDb) return res.status(400).json({ error: 'Invalid workshop video slot.' });
+            const parsed = new URL(String(url || ''));
+            const match = parsed.pathname.match(/^\/workshop\/(intro|cinematic-story|micro-drama|movie-moment)-[0-9a-f-]{36}\.mp4$/);
+            const publicHost = new URL(process.env.R2_PUBLIC_URL || 'https://cdn.zerolens.in').hostname;
+            if (parsed.protocol !== 'https:' || parsed.hostname !== publicHost || !match || match[1] !== slot || parsed.search || parsed.hash) {
+                return res.status(400).json({ error: 'Publish an uploaded workshop video URL.' });
+            }
+            const { data, error: readError } = await workshopDb.from('app_settings').select('setting_value').eq('setting_key', workshopSettingKey).maybeSingle();
+            if (readError) throw readError;
+            const videos = { ...(data?.setting_value || {}), [slot]: parsed.toString() };
+            const { error } = await workshopDb.from('app_settings').upsert({ setting_key: workshopSettingKey, setting_value: videos, updated_at: new Date().toISOString() }, { onConflict: 'setting_key' });
+            if (error) throw error;
+            return res.json({ success: true, videos });
+        } catch (error) {
+            return res.status(error.status || 500).json({ error: error.message });
+        }
+    });
+
     // Admin Google API key status. Never return the secret to the browser.
     router.get(['/admin/google-key', '/google-key'], async (req, res) => {
         try {
@@ -107,6 +176,134 @@ export default function createRouter(deps) {
         }
         return res.status(401).json({ error: 'Invalid password' });
     });
+
+    // ── HappyWan pricing configuration ───────────────────────────────────────
+    // Admin-only. The stored config drives every HappyWan quote on the platform, so
+    // edits go live within the store's cache TTL and never require a redeploy.
+    const pricingAdminClient = () => supabaseAdmin || supabase || null;
+
+    router.get('/admin/pricing/happywan', async (req, res) => {
+        try { await requireAdmin(req); }
+        catch (err) { return res.status(err.status || 500).json({ error: err.message }); }
+        try {
+            res.setHeader('Cache-Control', 'no-store');
+            const config = await loadHappyWanPricing({ supabase: pricingAdminClient(), force: true });
+            return res.json({
+                success: true,
+                config,
+                models: listHappyWanPricingModels(config),
+                resolutions: HAPPYWAN_RESOLUTIONS,
+                durationRange: { min: HAPPYWAN_MIN_OUTPUT_SECONDS, max: HAPPYWAN_MAX_OUTPUT_SECONDS },
+            });
+        } catch (err) {
+            return res.status(err.status || 500).json({ error: err?.message || 'Failed to load HappyWan pricing.' });
+        }
+    });
+
+    router.put('/admin/pricing/happywan', async (req, res) => {
+        let admin = null;
+        try { admin = await requireAdmin(req); }
+        catch (err) { return res.status(err.status || 500).json({ error: err.message }); }
+        try {
+            // Sanitise BEFORE saving so an out-of-range rate can never reach the engine.
+            const incoming = sanitizeHappyWanPricingConfig(req.body?.config || req.body || {});
+            const saved = await saveHappyWanPricing(incoming, {
+                supabase: pricingAdminClient(),
+                updatedBy: admin?.email || admin?.id || null,
+            });
+            invalidateHappyWanPricingCache();
+            return res.json({ success: true, config: saved, models: listHappyWanPricingModels(saved) });
+        } catch (err) {
+            return res.status(err.status || 500).json({ error: err?.message || 'Failed to save HappyWan pricing.' });
+        }
+    });
+
+    // Pricing simulator: runs the real engine against a DRAFT config (or the live one),
+    // so the admin sees exactly what a customer would be charged — including the internal
+    // API cost, gross profit and realized margin — before committing the change.
+    router.post('/admin/pricing/happywan/simulate', async (req, res) => {
+        try { await requireAdmin(req); }
+        catch (err) { return res.status(err.status || 500).json({ error: err.message }); }
+        try {
+            const body = req.body || {};
+            const config = body.config
+                ? sanitizeHappyWanPricingConfig(body.config)
+                : await loadHappyWanPricing({ supabase: pricingAdminClient() });
+
+            const models = Array.isArray(body.models) && body.models.length
+                ? body.models.map((m) => String(m).trim().toLowerCase())
+                : listHappyWanPricingModels(config).map((m) => m.modelId);
+            const resolutions = Array.isArray(body.resolutions) && body.resolutions.length
+                ? body.resolutions.map((r) => String(r).trim().toLowerCase())
+                : [...HAPPYWAN_RESOLUTIONS];
+            const durations = Array.isArray(body.durations) && body.durations.length
+                ? body.durations.map((d) => Number(d)).filter((d) => Number.isFinite(d))
+                : [5, 10, 15, 20, 29, 30, 45];
+            const referenceVideoDurations = Array.isArray(body.referenceVideoDurations)
+                ? body.referenceVideoDurations.map((d) => Number(d)).filter((d) => Number.isFinite(d) && d > 0)
+                : [];
+
+            const rows = [];
+            const errors = [];
+            for (const model of models) {
+                for (const resolution of resolutions) {
+                    for (const duration of durations) {
+                        try {
+                            const quote = calculateHappyWanQuote(
+                                { model, resolution, outputDuration: duration, referenceVideoDurations },
+                                config,
+                            );
+                            rows.push({
+                                model: quote.model,
+                                modelLabel: quote.modelLabel,
+                                resolution: quote.resolution,
+                                outputDuration: quote.outputDuration,
+                                referenceSeconds: quote.referenceSeconds,
+                                billableSeconds: quote.billableSeconds,
+                                marginPct: quote.marginPct,
+                                marginTier: quote.marginTier,
+                                apiCostUsd: quote.apiCostUsd,
+                                apiCostInr: quote.apiCostInr,
+                                costWithFeesInr: quote.costWithFeesInr,
+                                sellingPriceInr: quote.sellingPriceInr,
+                                floorApplied: quote.floorApplied,
+                                credits: quote.credits,
+                                realizedInr: quote.realizedInr,
+                                grossProfitInr: quote.grossProfitInr,
+                                effectiveMarginPct: quote.effectiveMarginPct,
+                            });
+                        } catch (err) {
+                            errors.push({ model, resolution, duration, error: err?.message || 'Quote failed' });
+                        }
+                    }
+                }
+            }
+
+            // Guard: price must never fall as duration rises, for any model/resolution pair.
+            const monotonic = models.flatMap((model) => resolutions.map((resolution) => ({
+                model,
+                resolution,
+                ...assertMonotonicPrice({ model, resolution, referenceVideoDurations }, config),
+            })));
+
+            return res.json({
+                success: true,
+                config: {
+                    usdToInr: config.usdToInr,
+                    creditRealizedValueInr: config.creditRealizedValueInr,
+                    infrastructureFeePct: config.infrastructureFeePct,
+                    paymentFeePct: config.paymentFeePct,
+                    marginTiers: config.marginTiers,
+                },
+                rows,
+                errors,
+                monotonic,
+            });
+        } catch (err) {
+            return res.status(err.status || 500).json({ error: err?.message || 'Failed to run the pricing simulation.' });
+        }
+    });
+
 
     // Agent Memory get (secured)
     router.get('/agent/memory', async (req, res) => {

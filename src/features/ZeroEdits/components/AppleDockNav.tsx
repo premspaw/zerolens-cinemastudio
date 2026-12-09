@@ -14,12 +14,11 @@ import {
   Icon3DEditStudio,
   Icon3DLayers,
   Icon3DScissors,
-  Icon3DShare,
   Icon3DUser,
   Icon3DZee,
 } from "./SketchDirectorIcons";
 
-export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "table" | "capsule" | "post";
+export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "animator" | "capsule" | "post";
 
 export interface DockTabItem {
   id: HeaderTab;
@@ -118,9 +117,9 @@ export const DOCK_TABS: DockTabItem[] = [
     accent: "#D5FF40",
   },
   {
-    id: "edit",
-    label: "Edit",
-    sublabel: "Video Studio & Stage",
+    id: "animator",
+    label: "Animator",
+    sublabel: "Z Animator",
     icon: (isActive) => (
       <Icon3DEditStudio
         className={`shrink-0 transition-transform duration-200 ${
@@ -133,8 +132,8 @@ export const DOCK_TABS: DockTabItem[] = [
     accent: "#D5FF40",
   },
   {
-    id: "table",
-    label: "Table",
+    id: "edit",
+    label: "Edit",
     sublabel: "Pinpoint AI Edit Table",
     icon: (isActive) => (
       <Icon3DScissors
@@ -161,21 +160,6 @@ export const DOCK_TABS: DockTabItem[] = [
       />
     ),
     accent: "#00FF87",
-  },
-  {
-    id: "post",
-    label: "Post",
-    sublabel: "Publish & Export Hub",
-    icon: (isActive) => (
-      <Icon3DShare
-        className={`shrink-0 transition-transform duration-200 ${
-          isActive
-            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(0,255,135,0.45)]"
-            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
-        }`}
-      />
-    ),
-    accent: "#D5FF40",
   },
 ];
 
@@ -439,8 +423,8 @@ export default function AppleDockNav({
           } catch {}
           // Default unobtrusive right-middle floating spot (well clear of right edge, top tabs & bottom chat bar)
           return {
-            x: w - MOBILE_COLLAPSED_W - 18,
-            y: clamp(Math.round(h * 0.42), 72, h - 230),
+            x: Math.round((w - MOBILE_COLLAPSED_W) / 2),
+            y: clamp(h - MOBILE_COLLAPSED_H - 92, 72, h - MOBILE_COLLAPSED_H - MOBILE_EDGE_PAD),
           };
         });
       }
@@ -515,8 +499,8 @@ export default function AppleDockNav({
   // Compute safe mobile floating coordinates (expanded pill stays 100% inside viewport)
   const mobileExpandedW = visibleTabs.length * MOBILE_ITEM_STEP + 12;
   const resolvedPos = floatingPos ?? {
-    x: viewport.w - MOBILE_COLLAPSED_W - 18,
-    y: clamp(Math.round(viewport.h * 0.42), 72, viewport.h - 230),
+    x: Math.round((viewport.w - MOBILE_COLLAPSED_W) / 2),
+    y: clamp(viewport.h - MOBILE_COLLAPSED_H - 92, 72, viewport.h - MOBILE_COLLAPSED_H - MOBILE_EDGE_PAD),
   };
   const mobileLeft = open
     ? clamp(
@@ -704,7 +688,7 @@ export default function AppleDockNav({
             activeIndex={activeIndex}
             isOpen={open}
             isActive={activeTab === tab.id}
-            isComingSoon={!isAdmin && tab.id === "post"}
+            isComingSoon={false}
             isMobileFloating={isMobileFloating}
             onClick={() => {
               if (justDraggedRef.current) return;

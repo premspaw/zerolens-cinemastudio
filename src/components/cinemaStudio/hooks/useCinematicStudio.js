@@ -5,7 +5,8 @@ import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { filmCredits, isVivixVideoModel } from '../../../config/vivixVideo';
-import { buildCinemaVideoRequest, getFilmSettings, isCinemaVideoEngine, MAGIC_VIDEO_MODEL } from '../../../config/cinemaVideoEngines';
+import { buildCinemaVideoRequest, getFilmSettings, getHappyWanSettings, isCinemaVideoEngine, isHappyWanVideoModel, MAGIC_VIDEO_MODEL } from '../../../config/cinemaVideoEngines';
+import { getCachedHappyWanCredits } from '../sidepanel/hooks/useHappyWanQuote';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { compressImageToMax1024 } from '../../../services/geminiService';
 import { buildSeedanceContentArray, isVideo, isAudio, resolveBlobToBase64 } from '../SeedanceEngine';
@@ -737,12 +738,27 @@ export function useCinematicStudio() {
       return filmCredits(film.resolution, film.duration);
     }
     const storeRemixEngine = typeof useAppStore !== 'undefined' ? useAppStore.getState?.().remixEngine : null;
+    // HappyWan Standard / Prime are priced dynamically by the server (provider rate × duration
+    // margin tier × fixed USD→INR × credit value) — never by a table in the browser. We reuse the
+    // last authoritative quote for the exact same shot when the Studio has one; otherwise we
+    // return 0, which means "unknown, let the server decide" rather than a stale flat rate that
+    // would either under-gate the Generate button or block a valid long render.
+    if (isHappyWanVideoModel(engineId)) {
+      const happy = getHappyWanSettings({
+        duration: opts.duration !== undefined ? opts.duration : duration,
+        resolution: opts.resolution || resolution,
+      });
+      return getCachedHappyWanCredits(engineId, happy.resolution, happy.duration);
+    }
     return calculateEngineCredits(engineId, {
       duration: opts.duration !== undefined ? opts.duration : duration,
       resolution: opts.resolution || resolution,
       generateAudio: opts.generateAudio !== undefined ? opts.generateAudio : generateAudio,
       activeTab: isCinemaVideoEngine(engineId) ? 'video' : activeTab,
-      panelTab: panelTab === 'magi-2' && engineId !== MAGIC_VIDEO_MODEL ? undefined : panelTab,
+      // Magic 2 / HappyWan both bill through the `magi-2` panel tab; MAYA bills via filmCredits above.
+      panelTab: isCinemaVideoEngine(engineId) && !isVivixVideoModel(engineId)
+        ? 'magi-2'
+        : (panelTab === 'magi-2' ? undefined : panelTab),
       transitionSubTab: opts.transitionSubTab || 'sequence',
       remixEngine: opts.remixEngine || storeRemixEngine || 'omni',
       motionMode,

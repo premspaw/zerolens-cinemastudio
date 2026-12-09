@@ -124,6 +124,8 @@ export function consumeMarketingGuestDraft() {
  * Navigates an unauthenticated guest straight to the Sign In / Sign Up page (`auth`),
  * saving their current studio tab so `routeAfterSignIn` returns them right back where
  * they left off once authenticated.
+ *
+ * @param {{ returnTab?: string | null, message?: string, reason?: string, silentToast?: boolean }} [options]
  */
 export function redirectToAuthForGeneration({
   returnTab = null,
@@ -150,6 +152,8 @@ export function redirectToAuthForGeneration({
 /**
  * Checks whether the current user is signed in. If not, redirects to the Sign In / Sign Up
  * page with `returnTab` preserved and returns `false`.
+ *
+ * @param {{ userProfile?: any, isAdmin?: boolean, returnTab?: string | null, message?: string, reason?: string }} [options]
  */
 export function ensureSignedInOrRedirect({
   userProfile = undefined,

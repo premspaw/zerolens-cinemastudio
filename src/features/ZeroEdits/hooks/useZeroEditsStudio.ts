@@ -259,7 +259,7 @@ export function useZeroEditsStudio() {
       localStorage.setItem("zeroedits_sfx_enabled", String(soundEffectsEnabled));
     } catch {}
   }, [soundEffectsEnabled]);
-  const [activeHeaderTab, setActiveHeaderTab] = useState<HeaderTab>("edit");
+  const [activeHeaderTab, setActiveHeaderTab] = useState<HeaderTab>("animator");
   const [studioMode, setStudioMode] = useState<StudioMode>("create");
   const [editScript, setEditScript] = useState("");
   const [showEditScript, setShowEditScript] = useState(false);
@@ -430,9 +430,8 @@ export function useZeroEditsStudio() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      const tabParam = params.get("tab") as HeaderTab | null;
-      const hash = window.location.hash.replace("#", "") as HeaderTab;
-      const targetTab = tabParam || hash;
+      const requestedTab = params.get("tab") || window.location.hash.slice(1);
+      const targetTab = requestedTab === "table" ? "edit" : requestedTab;
       if (
         targetTab &&
         (targetTab === "z" ||
@@ -440,9 +439,8 @@ export function useZeroEditsStudio() {
           targetTab === "script" ||
           targetTab === "director" ||
           targetTab === "edit" ||
-          targetTab === "table" ||
-          targetTab === "capsule" ||
-          targetTab === "post")
+          targetTab === "animator" ||
+          targetTab === "capsule")
       ) {
         setActiveHeaderTab(targetTab);
       }
@@ -4420,7 +4418,7 @@ export function useZeroEditsStudio() {
       lower.includes("auto-edit") ||
       lower.includes("talking-head")
     ) {
-      setStudioMode("autoEdit");
+      setActiveHeaderTab("edit");
     } else if (lower.includes("anime")) {
       setStudioMode("create");
       setFormat("anime");

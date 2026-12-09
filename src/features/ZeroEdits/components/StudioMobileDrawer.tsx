@@ -63,7 +63,7 @@ export default function StudioMobileDrawer({
             isAdmin ? "grid-cols-4" : "grid-cols-3"
           }`}
         >
-          {visibleTabs.map((tab) => (
+          {visibleTabs.filter((tab) => tab.id !== "post").map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -81,11 +81,6 @@ export default function StudioMobileDrawer({
                 {typeof tab.icon === "function" ? tab.icon(activeHeaderTab === tab.id) : tab.icon}
               </span>
               <span className="text-[10px] tracking-tight">{tab.label}</span>
-              {!isAdmin && tab.id === "post" && (
-                <span className="text-[7px] uppercase tracking-wider text-[#D5FF40] leading-none">
-                  Soon
-                </span>
-              )}
             </button>
           ))}
         </div>

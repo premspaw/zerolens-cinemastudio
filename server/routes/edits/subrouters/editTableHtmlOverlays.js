@@ -5,6 +5,7 @@
 // driven deterministically by playhead time via postMessage.
 // Strict ZeroLens Law: File must remain <= 600 lines.
 
+import { setCardTime } from './editTableCardTime.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -112,21 +113,11 @@ export function buildSeekableOverlayDoc(innerHtml, placement = 'above_head') {
 <body>
   <div id="stage"><div id="card-wrap">${innerHtml}</div></div>
   <script>
+    const setCardTime = ${setCardTime.toString()};
     function applyTime(localSec, dur) {
       var d = Math.max(0.5, Number(dur) || 3.5);
       var t = Math.max(0, Number(localSec) || 0);
-      var enter = Math.min(1, t / 0.28);
-      var exit = t > d - 0.22 ? Math.max(0, (d - t) / 0.22) : 1;
-      var ease = 1 - Math.pow(1 - enter, 3);
-      var draw = Math.min(1, Math.max(0, (t - 0.12) / Math.min(1.4, d * 0.55)));
-      var drawEase = 1 - Math.pow(1 - draw, 3);
-      var r = document.documentElement.style;
-      r.setProperty('--enter', (ease * exit).toFixed(4));
-      r.setProperty('--draw', drawEase.toFixed(4));
-      r.setProperty('--p', Math.min(1, t / d).toFixed(4));
-      r.setProperty('--s1', Math.min(1, Math.max(0, (t - 0.12) / 0.25)).toFixed(4));
-      r.setProperty('--s2', Math.min(1, Math.max(0, (t - 0.45) / 0.25)).toFixed(4));
-      r.setProperty('--s3', Math.min(1, Math.max(0, (t - 0.80) / 0.25)).toFixed(4));
+      setCardTime([t, d]);
       if (typeof window.__onOverlayTick === 'function') {
         try { window.__onOverlayTick(t, d); } catch (e) {}
       }

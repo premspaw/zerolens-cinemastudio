@@ -4,8 +4,9 @@ import { supabase } from '../../../../lib/supabase';
 import { useAppStore } from '../../../../store';
 import { resolveBlobToBase64 } from '../../SeedanceEngine';
 import { calculateEngineCredits } from '../../../../config/shortsConfig';
-import { filmCredits, isVivixVideoModel, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_BYTES, VIVIX_MAX_MOTION_SECONDS, VIVIX_MAX_REFERENCE_SECONDS, VIVIX_MAX_SEED, VIVIX_REFERENCE_LIMITS } from '../../../../config/vivixVideo';
-import { cinemaVideoEngineLabel, getFilmSettings, isCinemaVideoEngine, MAGIC_VIDEO_MODEL } from '../../../../config/cinemaVideoEngines';
+import { filmCredits, isVivixVideoModel, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_BYTES, VIVIX_MAX_SEED, VIVIX_REFERENCE_LIMITS } from '../../../../config/vivixVideo';
+import { cinemaVideoEngineLabel, getCinemaReferenceClipLimits, getFilmSettings, getHappyWanSettings, HAPPYWAN_REFERENCE_LIMITS, isCinemaVideoEngine, isHappyWanVideoModel, MAGIC_VIDEO_MODEL } from '../../../../config/cinemaVideoEngines';
+import { useHappyWanQuote } from './useHappyWanQuote';
 import {
   buildAiWriterRefContext,
   buildNamedRefEntries,
@@ -248,10 +249,34 @@ export function useSidePanelState(props) {
   const setVivixDuration = (duration) => setFilmSettings(settings => ({ ...settings, duration }));
   const setVivixAspectRatio = (aspectRatio) => setFilmSettings(settings => ({ ...settings, aspectRatio }));
   const usesVivix = isVivixVideoModel(cinemaEngine);
-  const cinemaReferenceLimits = usesVivix ? VIVIX_REFERENCE_LIMITS : MAGIC_REFERENCE_LIMITS;
-  const minTrackDuration = usesVivix ? 0 : 2;
-  const maxTrackDuration = usesVivix ? VIVIX_MAX_MOTION_SECONDS : 30;
-  const maxTrackTotal = usesVivix ? VIVIX_MAX_REFERENCE_SECONDS : 30.5;
+  const usesHappyWan = isHappyWanVideoModel(cinemaEngine);
+
+  // HappyWan pricing is backend-quoted: provider rates, the fixed USD→INR rate and the duration
+  // margin tiers live only on the server, so the browser must never multiply them itself. The
+  // same quote feeds the cost card AND the pre-generation balance check, so a user can never be
+  // stopped (or waved through) by a number that disagrees with what gets charged.
+  const {
+    quote: happyWanQuote,
+    loading: happyWanQuoteLoading,
+    error: happyWanQuoteError,
+  } = useHappyWanQuote({
+    engine: cinemaEngine,
+    resolution,
+    duration,
+    videos: magi2Videos,
+    enabled: panelTab === 'magi-2',
+  });
+  const cinemaReferenceLimits = usesVivix
+    ? VIVIX_REFERENCE_LIMITS
+    : usesHappyWan ? HAPPYWAN_REFERENCE_LIMITS : MAGIC_REFERENCE_LIMITS;
+  // One source of truth for the reference clip window: the deck prints this label
+  // and the upload handlers below enforce exactly these numbers.
+  const {
+    minSeconds: minTrackDuration,
+    maxSeconds: maxTrackDuration,
+    maxTotalSeconds: maxTrackTotal,
+    label: referenceClipRangeLabel,
+  } = getCinemaReferenceClipLimits(cinemaEngine);
   const cinemaEngineName = cinemaVideoEngineLabel(cinemaEngine);
   const magi2ImageInputRef = useRef(null);
   const magi2VideoInputRef = useRef(null);
@@ -304,12 +329,12 @@ export function useSidePanelState(props) {
       const existingTotal = sumTrackDuration(magi2Videos);
       if (dur > maxTrackDuration || (dur > 0 && dur < minTrackDuration)) {
         URL.revokeObjectURL(objUrl);
-        showToast?.(`${cinemaEngineName} reference videos must be ${usesVivix ? '15s or shorter' : '2–30s'}.`, 'error');
+        showToast?.(`${cinemaEngineName} reference videos must be ${referenceClipRangeLabel}.`, 'error');
         return;
       }
       if (existingTotal + dur > maxTrackTotal) {
         URL.revokeObjectURL(objUrl);
-        showToast?.(`Total reference video duration cannot exceed ${usesVivix ? 20 : 30}s.`, 'error');
+        showToast?.(`Total reference video duration cannot exceed ${maxTrackTotal}s.`, 'error');
         return;
       }
       const nextIdx = magi2Videos.length + 1;
@@ -347,12 +372,12 @@ export function useSidePanelState(props) {
       const existingTotal = sumTrackDuration(magi2Audios);
       if (dur > maxTrackDuration || (dur > 0 && dur < minTrackDuration)) {
         URL.revokeObjectURL(objUrl);
-        showToast?.(`${cinemaEngineName} audio clips must be ${usesVivix ? '15s or shorter' : '2–30s'}.`, 'error');
+        showToast?.(`${cinemaEngineName} audio clips must be ${referenceClipRangeLabel}.`, 'error');
         return;
       }
       if (existingTotal + dur > maxTrackTotal) {
         URL.revokeObjectURL(objUrl);
-        showToast?.(`Total reference audio duration cannot exceed ${usesVivix ? 20 : 30}s.`, 'error');
+        showToast?.(`Total reference audio duration cannot exceed ${maxTrackTotal}s.`, 'error');
         return;
       }
       const nextIdx = magi2Audios.length + 1;
@@ -383,8 +408,12 @@ export function useSidePanelState(props) {
   const handlePickMagi2Video = (item) => {
     if (!item?.url || magi2Videos.length >= cinemaReferenceLimits.videos) return;
     const dur = Number(item.duration) || 5;
-    if (dur > (usesVivix ? maxTrackDuration : 30.5)) {
-      useAppStore.getState().showToast?.(`${cinemaEngineName} reference videos must be ${maxTrackDuration}s or shorter.`, 'error');
+    if (dur > maxTrackDuration || dur < minTrackDuration) {
+      useAppStore.getState().showToast?.(`${cinemaEngineName} reference videos must be ${referenceClipRangeLabel}.`, 'error');
+      return;
+    }
+    if (sumTrackDuration(magi2Videos) + dur > maxTrackTotal) {
+      useAppStore.getState().showToast?.(`Total reference video duration cannot exceed ${maxTrackTotal}s.`, 'error');
       return;
     }
     const nextIdx = magi2Videos.length + 1;
@@ -1671,7 +1700,10 @@ export function useSidePanelState(props) {
       const multiVidSecs = (omniMultiVideos || []).reduce((sum, v) => sum + (v ? (Number(typeof v === 'object' ? v.duration : 5) || 5) : 0), 0);
       return filmCredits(mayaRes, mayaDur, multiImgCount, multiVidSecs, 0);
     }
-    return calculateEngineCredits(panelTab === 'magi-2' ? MAGIC_VIDEO_MODEL : activeEngine, {
+    // HappyWan is priced by the backend engine, so the quoted credits win over any local table.
+    // Without this the generate button would pre-check the balance against the old flat rate.
+    if (panelTab === 'magi-2' && happyWanQuote?.credits > 0) return happyWanQuote.credits;
+    return calculateEngineCredits(panelTab === 'magi-2' ? cinemaEngine : activeEngine, {
       duration,
       resolution,
       generateAudio,
@@ -1693,7 +1725,7 @@ export function useSidePanelState(props) {
       firstFrameImage: seedanceFirstFrame || firstFrameImage || omniFirstFrameImage,
       lastFrameImage: seedanceLastFrame || lastFrameImage || omniLastFrameImage
     });
-  }, [activeEngine, duration, resolution, generateAudio, activeTab, panelTab, transitionSubTab, remixEngine, motionEngine, motionMode, motionRefVideoDuration, motionSubjectImage, motionSubjectPreview, extensionSourceVideo, extensionDuration, seedanceSubModel, multiRefEngine, omniMultiImages, omniMultiVideos, seedanceImages, seedanceVideos, seedanceVideoDurations, magi2Videos, seedanceFirstFrame, seedanceLastFrame, firstFrameImage, lastFrameImage, omniFirstFrameImage, omniLastFrameImage, usesVivix, vivixResolution, vivixDuration, magi2Images.length, magi2Audios]);
+  }, [activeEngine, cinemaEngine, duration, resolution, generateAudio, activeTab, panelTab, transitionSubTab, remixEngine, motionEngine, motionMode, motionRefVideoDuration, motionSubjectImage, motionSubjectPreview, extensionSourceVideo, extensionDuration, seedanceSubModel, multiRefEngine, omniMultiImages, omniMultiVideos, seedanceImages, seedanceVideos, seedanceVideoDurations, magi2Videos, seedanceFirstFrame, seedanceLastFrame, firstFrameImage, lastFrameImage, omniFirstFrameImage, omniLastFrameImage, usesVivix, vivixResolution, vivixDuration, magi2Images.length, magi2Audios, happyWanQuote]);
 
   // Auto-switch Video Edit to Seedance 2.5 when source clip is 16s–30s (above MAYA & Omni 15s limit)
   useEffect(() => {
@@ -2045,7 +2077,7 @@ export function useSidePanelState(props) {
     }
 
     if (!usesVivix && magi2Audios.length > 0 && magi2Images.length === 0 && magi2Videos.length === 0) {
-      showToast?.('Magic reference audio must be paired with at least one image or video.', 'error');
+      showToast?.(`${cinemaEngineName} reference audio must be paired with at least one image or video.`, 'error');
       return;
     }
 
@@ -2067,7 +2099,12 @@ export function useSidePanelState(props) {
       }
     }
 
-    const resolvedRes = usesVivix ? vivixResolution : resolution === '1080p' ? '1080p' : '720p';
+    const happySettings = usesHappyWan
+      ? getHappyWanSettings({ duration, resolution, aspectRatio })
+      : null;
+    const resolvedRes = happySettings
+      ? happySettings.resolution
+      : usesVivix ? vivixResolution : resolution === '1080p' ? '1080p' : '720p';
     const maxDur = resolvedRes === '720p' ? 15 : 30;
     const totalRefVideoDuration = magi2Videos.reduce(
       (acc, v) => acc + (Number(typeof v === 'object' ? v.duration : 5) || 5),
@@ -2089,9 +2126,13 @@ export function useSidePanelState(props) {
       video_urls: magi2Videos,
       audio_urls: magi2Audios,
       inputVideoDuration: totalRefVideoDuration,
-      duration: usesVivix ? vivixDuration : Math.max(4, Math.min(maxDur, Number(duration) || 5)),
+      duration: happySettings
+        ? happySettings.duration
+        : usesVivix ? vivixDuration : Math.max(4, Math.min(maxDur, Number(duration) || 5)),
       resolution: resolvedRes,
-      aspectRatio: usesVivix ? vivixAspectRatio : aspectRatio || '16:9',
+      aspectRatio: happySettings
+        ? happySettings.aspectRatio
+        : usesVivix ? vivixAspectRatio : aspectRatio || '16:9',
       seed: usesVivix ? seed : undefined,
       generateAudio,
       creditCost: calculatedCredits,
@@ -3119,8 +3160,13 @@ export function useSidePanelState(props) {
     triggerGenerateTransitionFilm,
     cinemaEngine,
     setCinemaEngine,
+    happyWanQuote,
+    happyWanQuoteLoading,
+    happyWanQuoteError,
     usesVivix,
+    usesHappyWan,
     cinemaReferenceLimits,
+    cinemaReferenceVideoRange: referenceClipRangeLabel,
     vivixResolution,
     setVivixResolution,
     vivixDuration,

@@ -1006,14 +1006,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         }
       }
     },
-    [
-      addReference,
-      handleManualScriptFile,
-      handleProductPhotoFile,
-      handleZ3DVoiceoverFile,
-      productPhotoName,
-      selectedTemplate,
-    ]
+    [addReference, handleManualScriptFile, handleZ3DVoiceoverFile, selectedTemplate]
   );
 
   // Beat reordering in Stage ① Plan

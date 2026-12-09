@@ -39,6 +39,12 @@ export const SHORTS_COST = {
     magi2_1080p: 18,         // Wholesale ₹12.60/sec ($0.13128/s) × 1.40 -> 18 Shorts/output sec
     magi2_1080p_video: 36,   // Wholesale ₹25.21/sec ($0.26256/s) × 1.40 -> 36 Shorts/output sec (output frames only)
 
+    // HappyWan Standard / Prime intentionally have NO entry here. Their price is dynamic
+    // (provider rate × duration margin tier × fixed USD→INR × credit value) and is computed
+    // only on the server in `server/config/happyWanPricing.js`. A flat client-side rate would
+    // be a second source of price truth and would under-gate the Generate button.
+
+
     // Flash Pro (Wan 3.0 Prime via Higgsfield Wholesale + 20% margin @ ₹96/USD)
     vortex_30_480p: 5.8,
     vortex_30_720p: 11.5,
@@ -287,6 +293,17 @@ export function calculateEngineCredits(engineId, options = {}) {
         }
         const remixDur = Math.max(4, Math.min(10, Math.round(Number(motionRefVideoDuration) || dur || 5)));
         return Math.ceil(getOmniFlashRatePerSec(resLower) * remixDur);
+    }
+
+    // 4.35. HappyWan Standard / Prime — priced dynamically by the server only.
+    // Must run BEFORE the Magic 2 and Flash Pro ("…wan…") branches so it is not mispriced.
+    // The browser cannot reproduce the price: it needs the admin-editable provider rates, the
+    // fixed USD→INR rate and the duration margin tiers, all of which live server-side and must
+    // never be duplicated here (§10). Returning 0 means "no client estimate — the server is the
+    // single source of truth": the Cinema side panel shows the real number from
+    // POST /api/magi2/quote and the submit route re-prices and re-validates the balance.
+    if (engLower === 'happywan-prime' || engLower === 'happywan-standard' || engLower.includes('happywan')) {
+        return 0;
     }
 
     // 4.4. Magic 2 (Tein AI Starter Tier + 40% margin @ ₹96/USD, 24 fps; images/audio/SFX add 0)

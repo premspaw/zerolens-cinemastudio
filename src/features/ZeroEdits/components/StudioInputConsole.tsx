@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   Plus,
+  Scissors,
   Settings2,
   Sparkles,
   X,
@@ -101,6 +102,8 @@ export interface StudioInputConsoleProps {
   editFileInputRef: React.RefObject<HTMLInputElement | null>;
   editVideoFileRef: React.RefObject<File | null>;
   handleEditVideoFile: (file?: File) => void;
+  /** Hand the currently attached video to the unified editor (Edit Table mode). */
+  onOpenEditorWithVideo?: () => void;
   input: string;
   setInput: (v: string) => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -173,6 +176,7 @@ export default function StudioInputConsole({
   editFileInputRef,
   editVideoFileRef,
   handleEditVideoFile,
+  onOpenEditorWithVideo,
   input,
   setInput,
   textareaRef,
@@ -561,6 +565,17 @@ export default function StudioInputConsole({
                   <span className="font-mono text-[11px] text-emerald-300/80">
                     {Math.round(editVideoDuration)}s
                   </span>
+                )}
+                {onOpenEditorWithVideo && editVideoFileRef?.current && (
+                  <button
+                    type="button"
+                    onClick={onOpenEditorWithVideo}
+                    title="Open this video in the Edit Table timeline (same editor, different workspace)"
+                    className="ml-0.5 inline-flex items-center gap-1 rounded-lg border border-emerald-300/40 bg-emerald-400/15 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-100 hover:bg-emerald-400/25 hover:text-white transition cursor-pointer shrink-0"
+                  >
+                    <Scissors size={10} className="shrink-0" />
+                    <span>Edit Table</span>
+                  </button>
                 )}
               </div>
             )}

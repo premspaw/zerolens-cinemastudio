@@ -1874,8 +1874,6 @@ Any written text, characters, letters, numbers, and labels inside the image must
                             logoImage: logoImage || null,
                             colorPaletteImage: colorPaletteImage || null,
                             referenceRole: referenceRole || 'product',
-                            brandIdentity: useBrandVault ? savedBrandIdentity : null,
-                            brandColors: selectedBrandColors,
                             selectedStyle,
                         }),
                     });

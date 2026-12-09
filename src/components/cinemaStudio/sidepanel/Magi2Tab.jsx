@@ -7,6 +7,8 @@ import { useAppStore } from '../../../store';
 import { FILM_INCLUDED_IMAGES } from '../../../config/vivixVideo';
 import { ReferenceBundleDeck } from './ReferenceBundleDeck';
 import { buildNamedRefEntries } from '../utils/projectRefTags';
+import { HappyWanPriceCard } from './HappyWanPriceCard';
+import { isHappyWanVideoModel } from '../../../config/cinemaVideoEngines';
 
 export function Magi2Tab({
   filmSelected = false,
@@ -26,8 +28,13 @@ export function Magi2Tab({
   refMetaByUrl = {},
   renderPromptStudio,
   referenceLimits = { images: 10, videos: 5, audios: 5 },
-  videoRange = '2–30s',
+  videoRange = '',
   maxSeed = 4294967295,
+  pricingEngine = '',
+  happyWanQuote = null,
+  happyWanQuoteLoading = false,
+  happyWanQuoteError = null,
+  availableCredits = 0,
 }) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [bundleOpen, setBundleOpen] = useState(false);
@@ -81,7 +88,7 @@ export function Magi2Tab({
           emptyLabel="Add Reference (Optional)"
           emptySubtitle={filmSelected
             ? `Text-to-video · First ${FILM_INCLUDED_IMAGES} images included`
-            : `Text-to-video or up to ${MAX_IMAGES} images · ${MAX_VIDEOS} videos · ${MAX_AUDIOS} audio`}
+            : `Text, image or reference-to-video · up to ${MAX_IMAGES} images · ${MAX_VIDEOS} videos · ${MAX_AUDIOS} audio`}
           countsSummary={`Img ${magi2Images.length}/${MAX_IMAGES} · Vid ${magi2Videos.length}/${MAX_VIDEOS} · Aud ${magi2Audios.length}/${MAX_AUDIOS}`}
           bundleOpen={bundleOpen}
           setBundleOpen={setBundleOpen}
@@ -139,7 +146,7 @@ export function Magi2Tab({
                 className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] disabled:opacity-40 flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <Video size={13} className="text-cyan-400" />
-                <span className="tabular-nums">Upload Video {videoRange} ({magi2Videos.length}/{MAX_VIDEOS})</span>
+                <span className="tabular-nums">Upload Video{videoRange ? ` ${videoRange}` : ''} ({magi2Videos.length}/{MAX_VIDEOS})</span>
               </button>
               <button
                 type="button"
@@ -175,6 +182,16 @@ export function Magi2Tab({
         items.length
           ? 'Describe camera motion and dialogue. Type @ to tag your references.'
           : 'Describe the scene, camera motion, and dialogue. A prompt is enough to generate a video.'
+      )}
+
+      {/* HappyWan cost preview — priced by the backend, never computed in the browser */}
+      {!filmSelected && isHappyWanVideoModel(pricingEngine) && (
+        <HappyWanPriceCard
+          quote={happyWanQuote}
+          loading={happyWanQuoteLoading}
+          error={happyWanQuoteError}
+          availableCredits={availableCredits}
+        />
       )}
 
       {/* Optional Seed Control (hidden while mobile soft keyboard is open) */}

@@ -14,6 +14,57 @@ import { UGCContext } from '../UGCStudio/context/UGCContext';
 import GalleryGrid from '../UGCStudio/components/GalleryGrid';
 import GalleryExpandModal from '../UGCStudio/components/modals/GalleryExpandModal';
 import { getApiUrl } from '../../config/apiConfig';
+import {
+  buildCinemaVideoRequest,
+  HAPPYWAN_DURATIONS,
+  HAPPYWAN_RESOLUTIONS,
+  HAPPYWAN_STANDARD_VIDEO_MODEL,
+  HAPPYWAN_VIDEO_MODEL,
+} from '../../config/cinemaVideoEngines';
+import { useHappyWanQuote } from '../../components/cinemaStudio/sidepanel/hooks/useHappyWanQuote';
+import { HappyWanPriceCard } from '../../components/cinemaStudio/sidepanel/HappyWanPriceCard';
+
+/** Customer-safe HappyWan quote shape returned by `POST /api/magi2/quote`. */
+type MotionControlHappyWanQuote = {
+  credits?: number;
+  outputDuration?: number;
+  resolution?: string;
+  modelLabel?: string;
+  referenceSeconds?: number;
+  savingsHint?: string;
+} | null;
+
+/**
+ * `HappyWanPriceCard` is the shared Cinema side-panel card, authored in plain JS — TypeScript
+ * therefore infers its props from the default values (all nullable) instead of the real contract.
+ * Casting it once here keeps the single source of truth for the card instead of forking a copy.
+ */
+const HappyWanPriceCardView = HappyWanPriceCard as unknown as React.ComponentType<{
+  quote?: MotionControlHappyWanQuote;
+  loading?: boolean;
+  error?: string | null;
+  availableCredits?: number;
+  brandLabel?: string;
+}>;
+
+/**
+ * Motion Control markets this engine as just "Happy" — the shared Cinema card shows the longer
+ * "HappyWan" name, so the label is passed in rather than duplicating the card here.
+ */
+const MOTION_CONTROL_ENGINE_BRAND = 'Happy';
+
+/**
+ * Snap a driver clip's length to the nearest selectable HappyWan output duration.
+ * A motion transfer's output follows the motion clip, so the price tracks the uploaded video
+ * instead of an arbitrary fixed default.
+ */
+const snapToHappyWanDuration = (seconds: number): number => {
+  const target = Number(seconds) || HAPPYWAN_DURATIONS[0];
+  return HAPPYWAN_DURATIONS.reduce(
+    (best, option) => (Math.abs(option - target) < Math.abs(best - target) ? option : best),
+    HAPPYWAN_DURATIONS[0],
+  );
+};
 
 // Helper to convert File to Base64
 const fileToBase64 = (file: File): Promise<string> => {
@@ -46,7 +97,7 @@ export default function MotionControl() {
   } = useUGCGallery(userId);
 
   // Engine & Parameters States
-  const [engine, setEngine] = useState<'kling' | 'seedance'>('kling');
+  const [engine, setEngine] = useState<'kling' | 'happywan'>('kling');
   const [prompt, setPrompt] = useState('');
   
   // Files States
@@ -62,9 +113,43 @@ export default function MotionControl() {
   const [characterOrientation, setCharacterOrientation] = useState<'video' | 'image'>('video');
   const [backgroundSource, setBackgroundSource] = useState<'input_video' | 'input_image'>('input_video');
 
-  // Seedance Parameters
-  const [seedanceResolution, setSeedanceResolution] = useState<'720p' | '1080p'>('720p');
+  // HappyWan Parameters (Tein AI — Prime or Standard, both priced by the backend)
+  // Standard is the default: Motion Control is a single cheap video-to-video step, so it opens
+  // on the cheapest tier and the user opts into Prime deliberately.
+  const [happyWanTier, setHappyWanTier] = useState<'prime' | 'standard'>('standard');
+  const [happyWanResolution, setHappyWanResolution] = useState<string>('720p');
   const [duration, setDuration] = useState<number>(5);
+
+  // Resolved HappyWan model id — the tier is what the pricing engine keys on.
+  const happyWanModel = happyWanTier === 'standard' ? HAPPYWAN_STANDARD_VIDEO_MODEL : HAPPYWAN_VIDEO_MODEL;
+
+  /**
+   * HappyWan pricing is backend-quoted (`POST /api/magi2/quote`): provider rates, the fixed
+   * USD→INR rate, the 30% Motion Control margin and the credit conversion live only on the
+   * server and are admin-editable. The browser never computes a HappyWan number, so this reuses
+   * the Cinema Studio hook instead of inventing a local rate.
+   */
+  const happyWanPricing = useHappyWanQuote({
+    engine: happyWanModel,
+    resolution: happyWanResolution,
+    duration,
+    // The driver clip is a REFERENCE video the provider bills by the second — its real length
+    // has to travel with the quote or the preview would understate the charge.
+    videos: motionVideo ? [{ url: motionVideo.url, duration: motionVideo.duration || 0 }] : [],
+    enabled: engine === 'happywan',
+    // Motion Control prices at its own flat margin (`motionControlMarginPct`) rather than the
+    // duration tiers, because the clip length — not the user — sets the output duration.
+    purpose: 'motion_control',
+  } as any) as {
+    quote: MotionControlHappyWanQuote;
+    loading: boolean;
+    error: string | null;
+  };
+  const {
+    quote: happyWanQuote,
+    loading: happyWanQuoteLoading,
+    error: happyWanQuoteError,
+  } = happyWanPricing;
 
   // Generation & Polling States
   const [isGenerating, setIsGenerating] = useState(false);
@@ -82,10 +167,9 @@ export default function MotionControl() {
       const rate = klingMode === 'pro' ? 18 : 14;
       const seconds = motionVideo?.duration || 5;
       return Math.ceil(rate * seconds);
-    } else {
-      // Seedance 2.0 Pro is 16 credits/second base
-      return 16 * duration;
     }
+    // HappyWan is priced by the backend — 0 means "no quote yet", never "free".
+    return Number(happyWanQuote?.credits) || 0;
   };
 
   // Upload Reference Image handler
@@ -143,6 +227,9 @@ export default function MotionControl() {
         }
         const url = URL.createObjectURL(file);
         setMotionVideo({ file, url, duration: video.duration });
+        // The output length follows the motion clip, so the quote (and the charge, which bills
+        // output + driver seconds) scales with the video the user actually uploaded.
+        setDuration(snapToHappyWanDuration(video.duration));
         showToast('Motion reference video loaded locally', 'success');
         setIsUploadingVideo(false);
       };
@@ -195,6 +282,18 @@ export default function MotionControl() {
     }
 
     const cost = getCreditCost();
+    // HappyWan is priced by the backend, so 0 means "no quote yet" — never "free". Refuse the
+    // submit rather than sending a request the pricing engine would reject or reprice.
+    if (engine === 'happywan') {
+      if (happyWanQuoteError) {
+        showToast(happyWanQuoteError, 'error');
+        return;
+      }
+      if (cost <= 0) {
+        showToast('Still pricing this shot — try again in a moment.', 'error');
+        return;
+      }
+    }
     if (!isAdmin && shorts < cost) {
       showToast(`Insufficient Credits: You need ${cost} Shorts, but only have ${shorts}.`, 'error');
       useAppStore.getState().setActiveTab('pricing');
@@ -250,37 +349,38 @@ export default function MotionControl() {
 
         pollTask(data.requestId, 'kling', tempId);
       } else {
-        setStatusMsg('Creating task on Seedance Engine...');
-        // Format seedance content array
-        const seedanceContentArray = [
-          { type: 'image_url', image_url: { url: imgPublicUrl }, role: 'reference_image' },
-          { type: 'video_url', video_url: { url: vidPublicUrl }, role: 'reference_video' }
-        ];
-        if (prompt.trim()) {
-          seedanceContentArray.push({ type: 'text', text: prompt } as any);
-        }
+        setStatusMsg(`Creating task on ${MOTION_CONTROL_ENGINE_BRAND}...`);
+        // HappyWan bills the charge from its own pricing engine, so the request is built by the
+        // shared Cinema builder (same body the Cinema Studio sends) instead of a hand-rolled one.
+        const defaultPrompt = 'Animate the subject photo using the exact motion, camera movement and timing of the driving reference video, keeping the subject identity and background continuity.';
+        const { path, body } = buildCinemaVideoRequest(happyWanModel, prompt.trim() || defaultPrompt, {
+          sceneId: tempId,
+          duration,
+          resolution: happyWanResolution,
+          aspectRatio: '16:9',
+          generateAudio: false,
+          projectId: 'default',
+          images: [imgPublicUrl],
+          videos: [vidPublicUrl],
+          inputVideoDuration: motionVideo?.duration || 0,
+        } as any);
 
-        const resp = await fetch(getApiUrl('/api/seedance/generate'), {
+        const resp = await fetch(getApiUrl(path), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            engine: 'seedace',
-            model: 'dreamina-seedance-2-0-260128',
-            seedanceContentArray,
-            duration,
-            aspectRatio: '16:9',
-            resolution: seedanceResolution,
+            ...body,
+            purpose: 'motion_control',
             userId,
-            generateAudio: false,
             creditCost: cost,
-            creditReason: 'seedance_motion_control'
+            creditReason: 'happywan_motion_control'
           })
         });
 
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || 'Failed to start Seedance task');
+        if (!resp.ok) throw new Error(data.error || `Failed to start ${MOTION_CONTROL_ENGINE_BRAND} task`);
 
-        pollTask(data.requestId, 'seedance', tempId);
+        pollTask(data.requestId, 'happywan', tempId);
       }
     } catch (err: any) {
       console.error(err);
@@ -294,11 +394,13 @@ export default function MotionControl() {
   };
 
   // Poll Task Status
-  const pollTask = async (taskId: string, type: 'kling' | 'seedance', tempId: string) => {
+  const pollTask = async (taskId: string, type: 'kling' | 'happywan', tempId: string) => {
     const maxAttempts = 250;
     const intervalMs = 6000;
     let attempt = 0;
-    const engineLabel = type === 'kling' ? 'Kling 3.0' : 'Seedance 2.0';
+    const engineLabel = type === 'kling'
+      ? 'Kling 3.0'
+      : `${MOTION_CONTROL_ENGINE_BRAND} ${happyWanTier === 'standard' ? 'Standard' : 'Prime'}`;
 
     const interval = setInterval(async () => {
       attempt++;
@@ -306,9 +408,11 @@ export default function MotionControl() {
       setStatusMsg(`Rendering video... (${elapsed}s)`);
 
       try {
+        // HappyWan runs through the shared MAGI-2 job tracker; the status route is owner-scoped
+        // and resolves the provider job internally, so only the job id travels here.
         const url = type === 'kling' 
           ? `/api/kling/status/${taskId}?userId=${userId}&aspectRatio=16:9`
-          : `/api/seedance/status/${taskId}?userId=${userId}&aspectRatio=16:9&engine=seedace`;
+          : `/api/magi2/status/${encodeURIComponent(taskId)}`;
 
         const res = await fetch(getApiUrl(url));
         if (!res.ok) return; // network retry
@@ -356,6 +460,13 @@ export default function MotionControl() {
       }
     }, intervalMs);
   };
+
+  // Price shown on the Generate button. HappyWan is backend-quoted, so 0 means "not priced yet"
+  // rather than "free" — the button stays disabled until the quote lands instead of inviting a
+  // click that the server would reject.
+  const quotedCost = getCreditCost();
+  const happyWanQuotePending =
+    engine === 'happywan' && (happyWanQuoteLoading || (!happyWanQuoteError && quotedCost <= 0));
 
   return (
     <UGCContext.Provider value={{
@@ -417,14 +528,14 @@ export default function MotionControl() {
                 Kling 3.0
               </button>
               <button
-                onClick={() => setEngine('seedance')}
+                onClick={() => setEngine('happywan')}
                 className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${
-                  engine === 'seedance' 
+                  engine === 'happywan' 
                     ? 'bg-[#c8f135] text-black shadow-md shadow-[#c8f135]/20' 
                     : 'text-white/40 hover:text-white'
                 }`}
               >
-                Seedance 2.0
+                {MOTION_CONTROL_ENGINE_BRAND}
               </button>
             </div>
 
@@ -693,57 +804,77 @@ export default function MotionControl() {
                         </>
                       ) : (
                         <>
-                          {/* Seedance Resolution */}
+                          {/* HappyWan Tier (Prime / Standard — priced separately by the backend) */}
                           <div className="space-y-2">
-                            <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">Resolution</label>
+                            <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">
+                              {MOTION_CONTROL_ENGINE_BRAND} Model Tier
+                            </label>
                             <div className="grid grid-cols-2 gap-2">
                               <button
-                                onClick={() => setSeedanceResolution('720p')}
+                                onClick={() => setHappyWanTier('prime')}
                                 className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  seedanceResolution === '720p' 
+                                  happyWanTier === 'prime' 
                                     ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
                                     : 'border-white/5 bg-transparent text-white/40 hover:text-white'
                                 }`}
                               >
-                                720p
+                                {MOTION_CONTROL_ENGINE_BRAND} Prime
                               </button>
                               <button
-                                onClick={() => setSeedanceResolution('1080p')}
+                                onClick={() => setHappyWanTier('standard')}
                                 className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  seedanceResolution === '1080p' 
+                                  happyWanTier === 'standard' 
                                     ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
                                     : 'border-white/5 bg-transparent text-white/40 hover:text-white'
                                 }`}
                               >
-                                1080p
+                                {MOTION_CONTROL_ENGINE_BRAND} Standard
                               </button>
                             </div>
                           </div>
 
-                          {/* Seedance Duration */}
+                          {/* HappyWan Resolution */}
                           <div className="space-y-2">
-                            <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">Duration</label>
-                            <div className="grid grid-cols-2 gap-2">
-                              <button
-                                onClick={() => setDuration(5)}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  duration === 5 
-                                    ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
-                                }`}
-                              >
-                                5 Seconds
-                              </button>
-                              <button
-                                onClick={() => setDuration(10)}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  duration === 10 
-                                    ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
-                                }`}
-                              >
-                                10 Seconds
-                              </button>
+                            <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">Resolution</label>
+                            <div className="grid grid-cols-3 gap-2">
+                              {HAPPYWAN_RESOLUTIONS.map((res) => (
+                                <button
+                                  key={res}
+                                  onClick={() => setHappyWanResolution(res)}
+                                  className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
+                                    happyWanResolution === res 
+                                      ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
+                                      : 'border-white/5 bg-transparent text-white/40 hover:text-white'
+                                  }`}
+                                >
+                                  {res}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* HappyWan Output Duration — follows the uploaded motion clip */}
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">Duration</label>
+                              <span title="The output follows your motion clip. The price bills the output seconds plus the driver clip, so a longer motion video costs more.">
+                                <HelpCircle size={10} className="text-white/20" />
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                              {HAPPYWAN_DURATIONS.map((sec) => (
+                                <button
+                                  key={sec}
+                                  onClick={() => setDuration(sec)}
+                                  className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
+                                    duration === sec 
+                                      ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
+                                      : 'border-white/5 bg-transparent text-white/40 hover:text-white'
+                                  }`}
+                                >
+                                  {sec}s
+                                </button>
+                              ))}
                             </div>
                           </div>
                         </>
@@ -755,9 +886,20 @@ export default function MotionControl() {
 
               {/* Generate Action Button */}
               <div className="pt-2 p-6 shrink-0">
+                {engine === 'happywan' && (
+                  <div className="pb-3">
+                    <HappyWanPriceCardView
+                      quote={happyWanQuote}
+                      loading={happyWanQuoteLoading}
+                      error={happyWanQuoteError}
+                      availableCredits={shorts}
+                      brandLabel={MOTION_CONTROL_ENGINE_BRAND}
+                    />
+                  </div>
+                )}
                 <button
                   onClick={handleGenerate}
-                  disabled={isGenerating || isUploadingImage || isUploadingVideo}
+                  disabled={isGenerating || isUploadingImage || isUploadingVideo || happyWanQuotePending}
                   className={`w-full py-4 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] transition-all flex items-center justify-center gap-2 border shadow-lg ${
                     isGenerating 
                       ? 'bg-white/5 border-white/10 text-white/40' 
@@ -774,7 +916,9 @@ export default function MotionControl() {
                   ) : (
                     <>
                       <span>Generate Motion Transfer</span>
-                      <span className="opacity-40 font-mono text-[9px] ml-1">({getCreditCost()} SHORTS)</span>
+                      <span className="opacity-40 font-mono text-[9px] ml-1">
+                        ({engine === 'happywan' && !quotedCost ? '…' : quotedCost} SHORTS)
+                      </span>
                     </>
                   )}
                 </button>

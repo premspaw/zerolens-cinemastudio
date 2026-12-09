@@ -2,12 +2,19 @@
 
 import React from "react";
 import { MessageSquare, Film } from "lucide-react";
-import AppleDockNav from "./components/AppleDockNav";
+import EditorModeSwitch from "./components/EditorModeSwitch";
 import ZeeView from "./views/ZeeView";
 import YouView from "./views/YouView";
 import PostView from "./views/PostView";
 import ScriptRoom from "./views/ScriptRoom";
 import DirectorView from "./views/DirectorView";
+import {
+  STYLE_RECIPES,
+  resolveRecordingRecipe,
+  type EditTimelineSummary,
+  type RecordingImport,
+} from "./views/edit-table/editTableRecipes";
+import { formatTimecode } from "./views/edit-table/editTableTypes";
 import EditTableView from "./views/EditTableView";
 import NewStudioReelModal from "./components/NewStudioReelModal";
 import VideoExportModal from "./components/VideoExportModal";
@@ -39,32 +46,26 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
   const storeIsAdmin = useAppStore((s: any) => s.isAdmin);
   const storeIsMobileKeyboardOpen = useAppStore((s: any) => Boolean(s.isMobileKeyboardOpen));
   const userProfile = useAppStore((s: any) => s.userProfile);
-  const userShorts = useAppStore((s: any) => s.userShorts);
-  const [creditsHydrated, setCreditsHydrated] = React.useState(false);
   const isAdmin = Boolean(
     storeIsAdmin ||
       userProfile?.role === "admin" ||
       userProfile?.email === "premspaw@gmail.com"
   );
   React.useEffect(() => {
-    const hasLoadedBalance =
-      isAdmin ||
-      Number(userShorts) > 0 ||
-      (Boolean(userProfile?.id) &&
-        (userProfile?.shorts_balance !== undefined || userProfile?.credits !== undefined));
-    if (hasLoadedBalance) {
-      setCreditsHydrated(true);
-      return undefined;
-    }
-    const t = window.setTimeout(() => setCreditsHydrated(true), 2800);
-    return () => window.clearTimeout(t);
-  }, [isAdmin, userShorts, userProfile?.id, userProfile?.shorts_balance, userProfile?.credits]);
-
-  React.useEffect(() => {
     if (!isAdmin && (studio.activeHeaderTab === "u" || studio.activeHeaderTab === "script")) {
       studio.setActiveHeaderTab("director");
     }
   }, [isAdmin, studio.activeHeaderTab, studio.setActiveHeaderTab]);
+  React.useEffect(() => {
+    const handleEditorSwitch = (event: Event) => {
+      const next = (event as CustomEvent<string>).detail;
+      if (next === "director" || next === "animator" || next === "edit") {
+        studio.setActiveHeaderTab(next);
+      }
+    };
+    window.addEventListener("zeroedits-switch-tab", handleEditorSwitch);
+    return () => window.removeEventListener("zeroedits-switch-tab", handleEditorSwitch);
+  }, [studio.setActiveHeaderTab]);
 
   const [phoneError, setPhoneError] = React.useState("");
   const [isImportingPhoneTake, setIsImportingPhoneTake] = React.useState(false);
@@ -228,112 +229,75 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
 
   // When a storyboard/chat action triggers mobile preview open, switch straight to the Preview & Gallery tab
   React.useEffect(() => {
-    if (studio.isMobilePreviewOpen && studio.activeHeaderTab === "edit") {
+    if (studio.isMobilePreviewOpen && studio.activeHeaderTab === "animator") {
       setHasOpenedMobilePreview(true);
       setMobileEditTab("preview");
       studio.setIsMobilePreviewOpen(false);
     }
   }, [studio.isMobilePreviewOpen, studio.activeHeaderTab, studio.setIsMobilePreviewOpen]);
 
-  const normalizeEditPace = (val?: string | null): "fast" | "normal" | "slow" | undefined => {
-    if (val === "fast" || val === "normal" || val === "slow") return val;
-    return undefined;
-  };
-  const normalizeEditTemplate = (
-    val?: string | null
-  ): import("./types").AutoEditTemplateId | undefined => {
-    if (
-      val === "storyExplainer" ||
-      val === "motion3d" ||
-      val === "imageStory" ||
-      val === "auto"
-    ) {
-      return val;
-    }
-    return undefined;
-  };
-
-  const applySessionMetadata = (
-    fullScriptText: string,
-    title: string,
-    duration = 28,
-    preferences?: { cuttingPace?: "fast" | "normal" | "slow"; templateId?: string }
-  ) => {
-    let storedPace: string | null = null;
-    let storedTemplate: string | null = null;
-    try {
-      storedPace = sessionStorage.getItem("zeroLens.phoneTakePace");
-      storedTemplate = sessionStorage.getItem("zeroLens.phoneTakeTemplate");
-    } catch {}
-    const resolvedPace = normalizeEditPace(preferences?.cuttingPace) || normalizeEditPace(storedPace) || "fast";
-    const resolvedTemplate =
-      normalizeEditTemplate(preferences?.templateId) ||
-      normalizeEditTemplate(storedTemplate) ||
-      "storyExplainer";
-
-    studio.setEditVideoDuration(duration);
-    studio.setEditScript(fullScriptText);
-    studio.setShowEditScript(false);
-    studio.setStudioMode("autoEdit");
-    studio.setCuttingPace(resolvedPace);
-    studio.setAutoEditTemplate(resolvedTemplate);
-    studio.setInput(title);
-    studio.setActiveHeaderTab("edit");
-  };
-
+  const [recordingImport, setRecordingImport] = React.useState<RecordingImport | null>(null);
+  // Edit Table keep-alive: mount it on first visit, then never unmount it. Switching
+  // to the Animator only hides it, so the timeline, undo stack, playhead and applied
+  // recipe survive the round trip instead of being rebuilt from scratch on return.
+  const [isEditTableMounted, setIsEditTableMounted] = React.useState(
+    studio.activeHeaderTab === "edit"
+  );
+  React.useEffect(() => {
+    if (studio.activeHeaderTab === "edit") setIsEditTableMounted(true);
+  }, [studio.activeHeaderTab]);
+  // Style recipe + cut count currently held by the Edit Table timeline — surfaced
+  // read-only in the Animator workspace so both workspaces show the same project state.
+  const [editTimeline, setEditTimeline] = React.useState<EditTimelineSummary | null>(null);
+  // Pre-narrowed view for the Animator header pill; null = nothing worth showing yet.
+  const editTimelinePill = (() => {
+    if (!editTimeline) return null;
+    const recipe = editTimeline.recipe && editTimeline.recipe !== "original" ? editTimeline.recipe : null;
+    if (!recipe && editTimeline.cutCount === 0) return null;
+    return {
+      recipeLabel: recipe ? STYLE_RECIPES[recipe] : null,
+      cutCount: editTimeline.cutCount,
+      clock: formatTimecode(editTimeline.durationSec, false),
+    };
+  })();
   const openRecordedTake = (
-    videoFile: File,
-    fullScriptText: string,
+    file: File,
+    script: string,
     title: string,
-    duration = 28,
-    preferences?: { cuttingPace?: "fast" | "normal" | "slow"; templateId?: string; autoStart?: boolean }
+    _duration?: number,
+    preferences?: { cuttingPace?: string; templateId?: string; autoStart?: boolean }
   ) => {
-    studio.phoneSourceRef.current = null;
-    studio.editVideoFileRef.current = videoFile;
-    studio.setEditVideoName(videoFile.name);
-    applySessionMetadata(fullScriptText, title, duration, preferences);
-    if (preferences?.autoStart !== false) {
-      let storedPace: string | null = null;
-      let storedTemplate: string | null = null;
-      try {
-        storedPace = sessionStorage.getItem("zeroLens.phoneTakePace");
-        storedTemplate = sessionStorage.getItem("zeroLens.phoneTakeTemplate");
-      } catch {}
-      const resolvedPace =
-        normalizeEditPace(preferences?.cuttingPace) || normalizeEditPace(storedPace) || "fast";
-      const resolvedTemplate =
-        normalizeEditTemplate(preferences?.templateId) ||
-        normalizeEditTemplate(storedTemplate) ||
-        "storyExplainer";
-      const desktopKey = `desktop-phone-${Date.now()}`;
-      try {
-        sessionStorage.setItem("zeroLens.startPhoneEdit", desktopKey);
-        sessionStorage.setItem("zeroLens.phoneTakeAutoStart", "1");
-        sessionStorage.setItem("zeroLens.phoneTakePace", resolvedPace);
-        sessionStorage.setItem("zeroLens.phoneTakeTemplate", resolvedTemplate);
-      } catch {}
-      setPendingAutoEdit({
-        key: desktopKey,
-        cuttingPace: resolvedPace,
-        templateId: resolvedTemplate,
-      });
-    }
-    recordPageActivity(
-      "edit",
-      "Edit • Video Studio",
-      `Received recorded take "${videoFile.name}" from Teleprompter & Mobile Loop`,
-      title
-    );
+    studio.setEditScript(script);
+    studio.editVideoFileRef.current = file;
+    setRecordingImport({
+      file,
+      recipe: resolveRecordingRecipe(preferences?.templateId, preferences?.cuttingPace, preferences?.autoStart),
+    });
+    studio.setActiveHeaderTab("edit");
+    recordPageActivity("edit", "Edit Table", `Received recording "${file.name}"`, title);
   };
   const receive = React.useRef(openRecordedTake);
   receive.current = openRecordedTake;
-  const [pendingAutoEdit, setPendingAutoEdit] = React.useState<{
-    key: string;
-    cuttingPace?: "fast" | "normal" | "slow";
-    templateId?: import("./types").AutoEditTemplateId;
-  } | null>(null);
-  const applyMetaRef = React.useRef(applySessionMetadata);
-  applyMetaRef.current = applySessionMetadata;
+
+  /**
+   * Unified editor handoff: the Animator and the Edit Table are two workspaces of one editor,
+   * so a video already attached in Z Animator continues straight into the Edit Table timeline
+   * instead of having to be picked again.
+   */
+  const openEditorWithAttachedVideo = () => {
+    const file = studio.editVideoFileRef.current;
+    if (!file) {
+      studio.setActiveHeaderTab("edit");
+      return;
+    }
+    openRecordedTake(
+      file,
+      studio.editScript,
+      studio.editVideoName || file.name,
+      undefined,
+      { cuttingPace: studio.cuttingPace }
+    );
+  };
 
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -341,22 +305,6 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
     if (!id) return;
     const urlPace = params.get("pace");
     const urlTemplate = params.get("template");
-    const urlAutoStart = params.get("autoStart");
-    if (urlPace === "fast" || urlPace === "normal" || urlPace === "slow") {
-      try { sessionStorage.setItem("zeroLens.phoneTakePace", urlPace); } catch {}
-    }
-    if (urlTemplate) {
-      try { sessionStorage.setItem("zeroLens.phoneTakeTemplate", urlTemplate); } catch {}
-    }
-    if (urlAutoStart === "1") {
-      try {
-        sessionStorage.setItem("zeroLens.phoneTakeAutoStart", "1");
-        sessionStorage.setItem("zeroLens.startPhoneEdit", id);
-      } catch {}
-    }
-    if (params.has("phoneTake") && params.get("stored") !== "1") {
-      window.history.replaceState({}, "", "/edits");
-    }
     setIsImportingPhoneTake(true);
     setPhoneImportBackground(false);
     setPhoneImportProgress(null);
@@ -413,24 +361,13 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
         const cachedFile = new File([cached.blob], cached.fileName || "phone-take.webm", {
           type: cached.mimeType || cached.blob.type || "video/webm",
         });
-        const resolvedPace =
-          normalizeEditPace(urlPace) || normalizeEditPace(cached.cuttingPace) || "fast";
-        const resolvedTemplate =
-          normalizeEditTemplate(urlTemplate) ||
-          normalizeEditTemplate(cached.templateId) ||
-          "storyExplainer";
         receive.current(
           cachedFile,
           cached.script,
           cached.title || "Live Reel Take",
           cached.duration || 28,
-          { cuttingPace: resolvedPace, templateId: resolvedTemplate, autoStart: true }
+          { cuttingPace: urlPace || cached.cuttingPace, templateId: urlTemplate || cached.templateId }
         );
-        sessionStorage.removeItem("zeroLens.phoneTake");
-        void deletePhoneTakeFromCache(id!);
-        if (window.location.search.includes("phoneTake=")) {
-          window.history.replaceState({}, "", "/edits");
-        }
         return;
       }
 
@@ -452,55 +389,17 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
         .join("\n");
       const takeTitle = session?.title || "Live Reel Take";
       const takeDuration = session?.takeSeconds || 28;
-      const resolvedSessionPace =
-        normalizeEditPace(urlPace) ||
-        normalizeEditPace(session?.cuttingPace) ||
-        normalizeEditPace(sessionStorage.getItem("zeroLens.phoneTakePace")) ||
-        "fast";
-      const resolvedSessionTemplate =
-        normalizeEditTemplate(urlTemplate) ||
-        normalizeEditTemplate(session?.templateId) ||
-        normalizeEditTemplate(sessionStorage.getItem("zeroLens.phoneTakeTemplate")) ||
-        "storyExplainer";
       const sessionPrefs = {
-        cuttingPace: resolvedSessionPace,
-        templateId: resolvedSessionTemplate,
+        cuttingPace: urlPace || session?.cuttingPace,
+        templateId: urlTemplate || session?.templateId,
       };
-      try {
-        sessionStorage.setItem("zeroLens.phoneTakePace", resolvedSessionPace);
-        sessionStorage.setItem("zeroLens.phoneTakeTemplate", resolvedSessionTemplate);
-      } catch {}
-
-      // Sync script & studio state immediately while video streams in.
-      applyMetaRef.current(scriptText, takeTitle, takeDuration, sessionPrefs);
-
-      if (!session?.hasVideo) {
-        sessionStorage.removeItem("zeroLens.phoneTake");
-        return;
-      }
-
+      if (!session?.hasVideo) throw new Error("This session has no recorded video.");
       if (session.takeStorage === "r2") {
-        const safeFileName = session.videoFileName || "phone-take.webm";
-        studio.editVideoFileRef.current = null;
-        studio.phoneSourceRef.current = { sessionId: id!, fileName: safeFileName };
-        studio.setEditVideoName(safeFileName);
-        setPendingAutoEdit({
-          key: id!,
-          cuttingPace: resolvedSessionPace,
-          templateId: resolvedSessionTemplate,
+        studio.setEditScript(scriptText);
+        setRecordingImport({
+          sessionId: id!,
+          recipe: resolveRecordingRecipe(sessionPrefs.templateId, sessionPrefs.cuttingPace),
         });
-        sessionStorage.removeItem("zeroLens.phoneTake");
-        void deletePhoneTakeFromCache(id!);
-        if (window.location.search.includes("phoneTake=")) {
-          window.history.replaceState({}, "", "/edits");
-        }
-        return;
-      }
-      if (cached) {
-        const file = new File([cached.blob], cached.fileName || "phone-take.webm", { type: cached.mimeType || "video/webm" });
-        receive.current(file, scriptText, takeTitle, takeDuration, { ...sessionPrefs, autoStart: true });
-        sessionStorage.removeItem("zeroLens.phoneTake");
-        void deletePhoneTakeFromCache(id!);
         return;
       }
       const mediaUrl = getApiUrl(`/api/script-session?sessionId=${encodeURIComponent(id!)}&media=1`);
@@ -516,7 +415,6 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
         type: blob.type || session.videoType || "video/webm",
       });
       receive.current(file, scriptText, takeTitle, takeDuration, { ...sessionPrefs, autoStart: true });
-      sessionStorage.removeItem("zeroLens.phoneTake");
     }
 
     restore()
@@ -540,49 +438,20 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
     return () => controller.abort();
   }, []);
 
-  React.useEffect(() => {
-    if (!pendingAutoEdit || studio.studioMode !== "autoEdit" || !studio.editVideoName) return;
-    if (!creditsHydrated) return;
-    if (studio.isGenerating || studio.isGeneratingCode) return;
-    if (!studio.editVideoFileRef.current && !studio.phoneSourceRef.current) return;
-
-    const chosenPace =
-      pendingAutoEdit.cuttingPace ||
-      normalizeEditPace(sessionStorage.getItem("zeroLens.phoneTakePace")) ||
-      "fast";
-    const chosenTemplate =
-      pendingAutoEdit.templateId ||
-      normalizeEditTemplate(sessionStorage.getItem("zeroLens.phoneTakeTemplate")) ||
-      "storyExplainer";
-
-    try {
-      sessionStorage.removeItem("zeroLens.startPhoneEdit");
-      sessionStorage.removeItem("zeroLens.phoneTakeAutoStart");
-      sessionStorage.removeItem("zeroLens.phoneTakePace");
-      sessionStorage.removeItem("zeroLens.phoneTakeTemplate");
-    } catch {}
-    setPendingAutoEdit(null);
-    setPhoneError("");
-
-    studio.setCuttingPace(chosenPace);
-    studio.setAutoEditTemplate(chosenTemplate);
-    void studio.handleSend(undefined, undefined, {
-      cuttingPace: chosenPace,
-      autoEditTemplate: chosenTemplate,
-    });
-  }, [
-    pendingAutoEdit,
-    creditsHydrated,
-    studio.studioMode,
-    studio.editVideoName,
-    studio.isGenerating,
-    studio.isGeneratingCode,
-    studio.handleSend,
-    studio.setCuttingPace,
-    studio.setAutoEditTemplate,
-    studio.editVideoFileRef,
-    studio.phoneSourceRef,
-  ]);
+  const finishRecordingImport = React.useCallback(() => {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("phoneTake") || sessionStorage.getItem("zeroLens.phoneTake");
+    if (id) void deletePhoneTakeFromCache(id);
+    for (const key of ["phoneTake", "phoneTakeTemplate", "phoneTakePace", "phoneTakeAutoStart", "startPhoneEdit"]) {
+      sessionStorage.removeItem(`zeroLens.${key}`);
+    }
+    if (url.searchParams.has("phoneTake")) {
+      for (const key of ["phoneTake", "template", "pace", "autoStart", "stored"]) url.searchParams.delete(key);
+      url.searchParams.set("tab", "edit");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    setRecordingImport(null);
+  }, []);
 
   const importPercent =
     phoneImportProgress?.total && phoneImportProgress.total > 0
@@ -594,7 +463,7 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
   const isFixedMobileStudio =
     studio.activeHeaderTab === "edit" ||
     studio.activeHeaderTab === "director" ||
-    studio.activeHeaderTab === "table";
+    studio.activeHeaderTab === "animator";
 
   return (
     <div
@@ -712,14 +581,38 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
         isAdmin={isAdmin}
       />
 
-      {studio.activeHeaderTab !== "table" && (
-        <div className="lg:fixed lg:inset-x-0 lg:top-[env(safe-area-inset-top,0px)] z-[9999] lg:flex lg:justify-center pointer-events-none">
-          <AppleDockNav activeTab={studio.activeHeaderTab} onTabChange={studio.setActiveHeaderTab} isAdmin={isAdmin} />
+      {/* The floating Apple dock is intentionally hidden. Workspace navigation now
+          lives in the centered Prompt → Animator → Editor switcher. */}
+
+      {/* Edit Table keep-alive host. `contents` keeps the exact previous layout when the
+          workspace is on screen (no extra box in the fixed studio flex column); `hidden`
+          takes it out of layout AND out of the a11y/input tree when the Animator is up.
+          It is rendered before the tab chain and the "edit" arm of that chain is null, so
+          mount state is driven only by isEditTableMounted. */}
+      {isEditTableMounted && (
+        <div
+          className={studio.activeHeaderTab === "edit" ? "contents" : "hidden"}
+          aria-hidden={studio.activeHeaderTab !== "edit"}
+        >
+          <EditTableView
+            isActive={studio.activeHeaderTab === "edit"}
+            recentPipelineBRunId={
+              studio.activeMessage?.pipelineBRunId ||
+              studio.activeMessage?.editPlan?.runId ||
+              studio.activeMessage?.videoUrl?.match(/\/api\/pipeline-b\/media\/([^/?#]+)/)?.[1] ||
+              null
+            }
+            onTriggerDownload={studio.triggerUserDownload}
+            recordingImport={recordingImport}
+            onImportComplete={finishRecordingImport}
+            onBackToStudio={() => studio.setActiveHeaderTab("animator")}
+            onTimelineChange={setEditTimeline}
+          />
         </div>
       )}
 
-      {/* Main Viewport: Z vs U vs Script vs Edit vs Post */}
-      {studio.activeHeaderTab === "z" ? (
+      {/* Main Viewport: Z vs U vs Script vs Animator vs Capsule vs Post */}
+      {studio.activeHeaderTab === "edit" ? null : studio.activeHeaderTab === "z" ? (
         <div className="pt-14 lg:pt-12">
           <ZeeView
             isAdmin={isAdmin}
@@ -788,7 +681,7 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
                   title
                 );
               }
-              studio.setActiveHeaderTab("edit");
+              studio.setActiveHeaderTab("director");
             }}
             onCompleteRecordingToStudio={openRecordedTake}
           />
@@ -801,17 +694,6 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
             onSwitchToTab={studio.setActiveHeaderTab}
           />
         </div>
-      ) : studio.activeHeaderTab === "table" ? (
-        <EditTableView
-          recentPipelineBRunId={
-            studio.activeMessage?.pipelineBRunId ||
-            studio.activeMessage?.editPlan?.runId ||
-            studio.activeMessage?.videoUrl?.match(/\/api\/pipeline-b\/media\/([^/?#]+)/)?.[1] ||
-            null
-          }
-          onTriggerDownload={studio.triggerUserDownload}
-          onBackToStudio={() => studio.setActiveHeaderTab("edit")}
-        />
       ) : studio.activeHeaderTab === "capsule" ? (
         <CapsuleMotionLabModal
           embeddedAsTab
@@ -879,7 +761,7 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
                     studio.activeMessage.audioStory.title
                   );
                 } else {
-                  studio.setActiveHeaderTab("edit");
+                  studio.setActiveHeaderTab("animator");
                   setTimeout(() => {
                     window.dispatchEvent(
                       new CustomEvent("export-audio-story-mp4")
@@ -926,6 +808,26 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
             }}
           />
 
+          <div className="relative mx-auto flex min-h-12 w-full max-w-[1600px] shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] bg-[#0B0C0E] px-2.5 sm:justify-center">
+            <EditorModeSwitch mode="animator" onChange={studio.setActiveHeaderTab} />
+            {editTimelinePill && (
+              <span className="absolute left-3 hidden max-w-[26%] truncate text-xs text-neutral-400 lg:block">
+                {editTimelinePill.recipeLabel ? `${editTimelinePill.recipeLabel} · ` : ""}
+                {editTimelinePill.cutCount} cuts · {editTimelinePill.clock}
+              </span>
+            )}
+            {mobileEditTab === "chat" && (
+              <button
+                type="button"
+                onClick={() => setMobileEditTab("preview")}
+                aria-label="Open Preview and Gallery"
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-white/10 bg-[#14161D] px-2 text-xs font-bold text-white hover:bg-[#1C1F2B] focus-visible:ring-2 focus-visible:ring-[#D5FF40] sm:absolute sm:right-2.5 lg:hidden"
+              >
+                <Film size={13} />
+                <span>Preview</span>
+              </button>
+            )}
+          </div>
           {/* Main Studio Viewport (Edit) */}
           <div className="mx-auto max-w-[1600px] w-full flex-1 min-h-0 h-full flex flex-col lg:flex-row overflow-hidden">
             {/* Left History Sidebar — mounted only on lg+ desktop viewports to avoid hidden mobile DOM/thumbnail overhead */}
@@ -1035,24 +937,6 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
                 mobileEditTab === "preview" ? "hidden lg:flex" : "flex"
               } flex-[1_1_0%] flex-col min-w-0 min-h-0 h-full relative overflow-hidden bg-[#0B0C0E]`}
             >
-              {/* Compact Floating Sturdy 3D Mobile Preview Button (zero vertical header waste) */}
-              <button
-                type="button"
-                onClick={() => setMobileEditTab("preview")}
-                aria-label="Open Preview and Gallery"
-                className="lg:hidden absolute top-2.5 right-3 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
-              >
-                <Film size={13} className="stroke-[2.4]" />
-                <span>Preview</span>
-                {(studio.hasBeats ||
-                  studio.activeMessage?.sparkCode ||
-                  studio.activeMessage?.proceduralStory ||
-                  studio.activeMessage?.videoUrl ||
-                  studio.activeMessage?.finalDownloadUrl ||
-                  studio.activeMessage?.audioStory) && (
-                  <span className="size-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                )}
-              </button>
               <StudioChatStream
                 chatContainerRef={studio.chatContainerRef}
                 latestMessageRef={studio.latestMessageRef}
@@ -1086,6 +970,7 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
 
               {/* Bottom Capsule Input Console */}
               <StudioInputConsole
+                hideModeSwitch
                 activePopover={studio.activePopover}
                 onOpenTemplateHouse={() => setIsTemplateHouseOpen(true)}
                 onOpenCapsuleLab={() => setIsCapsuleLabOpen(true)}
@@ -1138,6 +1023,7 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
                 editFileInputRef={studio.editFileInputRef}
                 editVideoFileRef={studio.editVideoFileRef}
                 handleEditVideoFile={studio.handleEditVideoFile}
+                onOpenEditorWithVideo={openEditorWithAttachedVideo}
                 input={studio.input}
                 setInput={studio.setInput}
                 textareaRef={studio.textareaRef}

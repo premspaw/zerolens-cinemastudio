@@ -500,8 +500,12 @@ export function CinemaSetGeneratingCard({
   const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
   const secs = String(elapsedSec % 60).padStart(2, '0');
   const cleanLiveStatus = String(progressMsg || '')
-    .replace(/^[✨⚡🎬🔥🎨]+\s*/, '')
+    .replace(/^[✨⚡🎬🔥🎨]+\s*/u, '')
     .trim();
+
+  // Long takes (HappyWan Prime runs to 45s, MAYA to 30s) legitimately take several minutes.
+  // A reassuring line stops users cancelling a render that is simply still working.
+  const longRender = type !== 'image' && elapsedSec >= 120;
 
   const renderStageArt = () => {
     if (currentStage.id === 'character') return <CinemaCharacterBlockingArt halo={currentStage.halo} />;
@@ -618,6 +622,12 @@ export function CinemaSetGeneratingCard({
                 />
               ))}
             </div>
+
+            {longRender && (
+              <p className="text-[9.5px] font-semibold text-[#D5FF40]/90 leading-snug">
+                Still rendering — long takes can take a few more minutes.
+              </p>
+            )}
           </div>
         </div>
       ) : (
@@ -669,6 +679,12 @@ export function CinemaSetGeneratingCard({
                   />
                 ))}
               </div>
+
+              {longRender && (
+                <p className="text-[9.5px] font-semibold text-[#D5FF40]/90 leading-tight pt-1">
+                  Still rendering — long takes can take a few more minutes.
+                </p>
+              )}
             </div>
           </div>
         </>

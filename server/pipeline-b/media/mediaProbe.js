@@ -20,7 +20,7 @@ export async function probeMediaExact(filePath) {
       filePath,
     ];
 
-    const child = spawn('ffprobe', args);
+    const child = spawn(process.env.REELS_FFPROBE_PATH || 'ffprobe', args);
     let stdout = '';
     let stderr = '';
 

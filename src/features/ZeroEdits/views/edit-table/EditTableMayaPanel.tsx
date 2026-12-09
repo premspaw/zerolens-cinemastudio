@@ -1,8 +1,9 @@
 "use client";
 
 import React from "react";
-import { Camera, Loader2, Sparkles } from "lucide-react";
+import { Camera, Loader2, Sparkles, Zap } from "lucide-react";
 import { cn } from "../../../../lib/utils";
+import { getApiUrl } from "../../../../config/apiConfig";
 import type { SamBgPresetId } from "./editTableTypes";
 
 export interface MayaEditRequest {
@@ -18,6 +19,10 @@ export interface MayaJobState {
   label?: string;
   statusText: string;
   error?: string | null;
+}
+
+export interface HappyEditRequest extends Omit<MayaEditRequest, "mode"> {
+  model: "happywan-prime" | "happywan-standard";
 }
 
 const BACKDROP_COLORS: Array<{ id: SamBgPresetId; label: string }> = [
@@ -108,6 +113,10 @@ interface EditTableMayaPanelProps {
   onApplySamBgPreset: (preset: SamBgPresetId, imageUrl?: string) => void;
   onRunMayaVideoEdit?: (req: MayaEditRequest) => void;
   mayaJob?: MayaJobState | null;
+  onRunHappyVideoEdit?: (req: HappyEditRequest) => void;
+  happyJob?: MayaJobState | null;
+  sourceVideoUrl?: string | null;
+  inputVideoDuration?: number;
 }
 
 export default function EditTableMayaPanel({
@@ -116,11 +125,57 @@ export default function EditTableMayaPanel({
   onApplySamBgPreset,
   onRunMayaVideoEdit,
   mayaJob = null,
+  onRunHappyVideoEdit,
+  happyJob = null,
+  sourceVideoUrl = null,
+  inputVideoDuration = 0,
 }: EditTableMayaPanelProps) {
+  const [provider, setProvider] = React.useState<"maya" | "happy">("maya");
   const [mayaMode, setMayaMode] = React.useState<"background" | "camera" | "multi_angle">("background");
   const [mayaPrompt, setMayaPrompt] = React.useState("");
   const [mayaRes, setMayaRes] = React.useState<"720p" | "1080p">("720p");
   const [mayaDur, setMayaDur] = React.useState<number>(5);
+  const [happyQuote, setHappyQuote] = React.useState<number | null>(null);
+  const [happyQuoteLoading, setHappyQuoteLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    if (provider !== "happy" || !sourceVideoUrl || !hasMedia) {
+      setHappyQuote(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setHappyQuoteLoading(true);
+      try {
+        const response = await fetch(getApiUrl("/api/magi2/quote"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: "happywan-prime",
+            duration: mayaDur,
+            resolution: mayaRes,
+            videos: [sourceVideoUrl],
+            inputVideoDuration: Math.max(inputVideoDuration, mayaDur),
+            purpose: "edit_table",
+          }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.ok) setHappyQuote(Number(data?.quote?.credits) || null);
+        else setHappyQuote(null);
+      } catch {
+        if (!controller.signal.aborted) setHappyQuote(null);
+      } finally {
+        if (!controller.signal.aborted) setHappyQuoteLoading(false);
+      }
+    }, 260);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [provider, sourceVideoUrl, hasMedia, mayaDur, mayaRes, inputVideoDuration]);
+
+  const activeJob = provider === "happy" ? happyJob : mayaJob;
 
   return (
     <div className="space-y-4">
@@ -129,15 +184,22 @@ export default function EditTableMayaPanel({
           <div className="flex items-center gap-1.5">
             <Camera className="size-3.5 text-[#D5FF40]" />
             <span className="text-[11.5px] font-extrabold text-white">
-              Maya AI Video Studio
+              AI Video Edit
             </span>
           </div>
         </div>
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#0B0D14] p-1 border border-white/[0.07]">
+          {([['maya', 'Maya AI'], ['happy', 'Happy AI']] as const).map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setProvider(id)} className={cn("py-1.5 rounded-lg text-[10px] font-extrabold transition cursor-pointer inline-flex items-center justify-center gap-1.5", provider === id ? "bg-[#D5FF40] text-[#0A0B0E]" : "text-[#9BA1B2] hover:text-white")}>
+              {id === "happy" ? <Zap className="size-3" /> : <Camera className="size-3" />} {label}
+            </button>
+          ))}
+        </div>
         <p className="text-[10.5px] text-[#9EA3B5] leading-snug">
-          Re-shoot the active slice with a new background, cinema camera motion, or alternate angle while keeping your speech in sync.
+          {provider === "happy" ? "Happy AI re-creates the selected video slice with cinematic motion while preserving the source performance." : "Maya AI re-shoots the active slice with a new background, cinema camera motion, or alternate angle."}
         </p>
 
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#0B0D14] p-1 border border-white/[0.07]">
+        <div className={cn("grid grid-cols-3 gap-1 rounded-xl bg-[#0B0D14] p-1 border border-white/[0.07]", provider === "happy" && "opacity-70")}>
           {(
             [
               { id: "background", label: "Background" },
@@ -149,6 +211,7 @@ export default function EditTableMayaPanel({
               key={cat.id}
               type="button"
               onClick={() => setMayaMode(cat.id)}
+              disabled={provider === "happy"}
               className={cn(
                 "py-1 rounded-lg text-[10px] font-bold transition cursor-pointer",
                 mayaMode === cat.id
@@ -247,35 +310,40 @@ export default function EditTableMayaPanel({
           />
           <button
             type="button"
-            disabled={!hasMedia || !mayaPrompt.trim() || Boolean(mayaJob?.active) || !onRunMayaVideoEdit}
+            disabled={!hasMedia || !mayaPrompt.trim() || Boolean(activeJob?.active) || (provider === "happy" ? !onRunHappyVideoEdit : !onRunMayaVideoEdit)}
             onClick={() =>
-              onRunMayaVideoEdit?.({
-                prompt: mayaPrompt.trim(),
-                label: mayaPrompt.trim().slice(0, 20),
-                mode: mayaMode,
-                resolution: mayaRes,
-                durationSec: mayaDur,
-              })
+              provider === "happy"
+                ? onRunHappyVideoEdit?.({ model: "happywan-prime", prompt: mayaPrompt.trim(), label: mayaPrompt.trim().slice(0, 20), resolution: mayaRes, durationSec: mayaDur })
+                : onRunMayaVideoEdit?.({ prompt: mayaPrompt.trim(), label: mayaPrompt.trim().slice(0, 20), mode: mayaMode, resolution: mayaRes, durationSec: mayaDur })
             }
             className="w-full py-2 rounded-xl border border-[#F0FF9E]/75 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 disabled:opacity-40 cursor-pointer"
           >
-            {mayaJob?.active ? (
+            {activeJob?.active ? (
               <>
                 <Loader2 className="size-3.5 animate-spin" />
-                <span>{mayaJob.statusText}</span>
+                <span>{activeJob.statusText}</span>
               </>
             ) : (
               <>
                 <Sparkles className="size-3.5" />
-                <span>Generate with Maya AI ({mayaDur}s)</span>
+                <span>Generate with {provider === "happy" ? "Happy AI" : "Maya AI"} ({mayaDur}s){provider === "happy" && ` · ${happyQuoteLoading ? "pricing…" : happyQuote ? `${happyQuote} credits` : "quote unavailable"}`}</span>
               </>
             )}
           </button>
+          <p className="text-[9.5px] text-[#777D8E] text-center">
+            {provider === "happy"
+              ? happyQuoteLoading
+                ? "Calculating Happy AI credits for this source…"
+                : happyQuote
+                ? `Happy AI estimate: ${happyQuote} credits · charged when generation starts`
+                : "Sign in and upload media to calculate Happy AI credits"
+              : "Maya AI credits are calculated and charged when generation starts"}
+          </p>
         </div>
 
-        {mayaJob?.error && (
+        {activeJob?.error && (
           <div className="rounded-xl border border-[#FF3B5C]/40 bg-[#FF3B5C]/10 px-2.5 py-1.5 text-[10.5px] text-[#FF8A9E]">
-            {mayaJob.error}
+            {activeJob.error}
           </div>
         )}
 
@@ -284,7 +352,7 @@ export default function EditTableMayaPanel({
             <button
               key={preset.label}
               type="button"
-              disabled={!hasMedia || Boolean(mayaJob?.active) || !onRunMayaVideoEdit}
+              disabled={provider === "happy" || !hasMedia || Boolean(activeJob?.active) || !onRunMayaVideoEdit}
               onClick={() =>
                 onRunMayaVideoEdit?.({
                   prompt: preset.prompt,

@@ -301,6 +301,7 @@ export function useSettingsStudio() {
     { id: 'notifications', label: 'Alerts', icon: Bell },
     ...(isAdmin ? [
       { id: 'mcp', label: 'Connectors', icon: Cpu, mobileHidden: true },
+      { id: 'pricing', label: 'Pricing', icon: Coins, mobileHidden: true },
       { id: 'admin-audit', label: 'Admin Audit', icon: Shield, mobileHidden: true }
     ] : [])
   ];

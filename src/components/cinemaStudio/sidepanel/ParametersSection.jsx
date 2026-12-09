@@ -1,19 +1,28 @@
 import React from 'react';
-import { Sparkles, Volume2, VolumeX, Cpu, Clock, Monitor, Compass, Image as ImageIcon } from 'lucide-react';
+import { Sparkles, Volume2, VolumeX, Clock, Monitor, Compass, Image as ImageIcon } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { DropUpSelect } from '../../marketing/components/DropUpSelect';
+import { Pill3DIcon } from '../components/Pill3DIcon';
 import { VIVIX_AUTO_MODEL_ID, VIVIX_VIDEO_QUALITIES } from '../../../config/vivixVideo';
-import { FILM_DURATIONS, MAGIC_VIDEO_MODEL } from '../../../config/cinemaVideoEngines';
-import { CinemaEngineIcon } from '../components/CinemaEngineIcon';
+import {
+  FILM_DURATIONS,
+  HAPPYWAN_DURATIONS,
+  HAPPYWAN_RESOLUTIONS,
+  HAPPYWAN_VIDEO_MODEL,
+  MAGIC_VIDEO_MODEL,
+  isHappyWanVideoModel,
+} from '../../../config/cinemaVideoEngines';
 
-const RATIO_BOX_MAP = {
-  'adaptive': 'w-3 h-3 border-dashed',
-  '16:9': 'w-3.5 h-2',
-  '9:16': 'w-2 h-3.5',
-  '1:1': 'w-3 h-3',
-  '4:3': 'w-3 h-2.5',
-  '3:4': 'w-2.5 h-3',
-  '21:9': 'w-4 h-2',
+/* Ratio outlines are drawn inside an 18px Pill3DIcon tile, so they are
+   slightly smaller than the old standalone glyph versions. */
+const RATIO_TILE_BOX_MAP = {
+  'adaptive': 'w-[9px] h-[9px] border-dashed',
+  '16:9': 'w-[11px] h-[6px]',
+  '9:16': 'w-[6px] h-[11px]',
+  '1:1': 'w-[9px] h-[9px]',
+  '4:3': 'w-[10px] h-[7.5px]',
+  '3:4': 'w-[7.5px] h-[10px]',
+  '21:9': 'w-[13px] h-[5.5px]',
 };
 
 const shortAspect = (opt) => ({
@@ -110,12 +119,14 @@ export function ParametersSection({
   durationOptions = []
 }) {
   const ratioIcon = (ratioVal) => (
-    <span
-      className={cn(
-        "inline-block rounded-[2px] border-[1.5px] border-[#c8f135]",
-        RATIO_BOX_MAP[ratioVal] || 'w-3 h-3'
-      )}
-    />
+    <Pill3DIcon tone="lime">
+      <span
+        className={cn(
+          "inline-block rounded-[1.5px] border-[1.5px] border-black/75",
+          RATIO_TILE_BOX_MAP[ratioVal] || 'w-[9px] h-[9px]'
+        )}
+      />
+    </Pill3DIcon>
   );
 
   const sfxPill = (
@@ -131,13 +142,17 @@ export function ParametersSection({
           : "bg-neutral-900/95 border-white/[0.09] text-neutral-400 hover:text-neutral-200 hover:border-white/20"
       )}
     >
-      {generateAudio ? <Volume2 className="size-3 shrink-0" /> : <VolumeX className="size-3 shrink-0" />}
+      {generateAudio
+        ? <Pill3DIcon tone="emerald" icon={Volume2} />
+        : <Pill3DIcon tone="slate" icon={VolumeX} />}
       <span>{generateAudio ? 'SFX' : 'Muted'}</span>
     </button>
   );
 
   const compactAspectOptions = aspectOptions.map(shortAspect);
   const compactResolutionOptions = resolutionOptions.map(shortResolution);
+  // HappyWan Prime: up to 45s at 480p / 720p / 1080p with text, frame & reference inputs.
+  const happywanSelected = isHappyWanVideoModel(cinemaEngine);
 
   return (
     <div className="flex items-center flex-nowrap gap-1.5 overflow-x-auto no-scrollbar">
@@ -199,6 +214,7 @@ export function ParametersSection({
             options={transitionModelOptions.map(shortEngineLabel)}
             accentColor="lime"
             menuTitle="Transition Engine"
+            triggerIcon={<Pill3DIcon tone="amber" icon={Sparkles} />}
             minMenuWidth={255}
           />
           <DropUpSelect
@@ -218,7 +234,7 @@ export function ParametersSection({
             options={transitionDurationOpts}
             accentColor="cyan"
             menuTitle="Clip Duration"
-            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
             minMenuWidth={190}
           />
           <DropUpSelect
@@ -228,7 +244,7 @@ export function ParametersSection({
             options={transitionResOpts}
             accentColor="fuchsia"
             menuTitle="Resolution"
-            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={200}
           />
           {!isFilmic && sfxPill}
@@ -239,47 +255,84 @@ export function ParametersSection({
           <DropUpSelect
             compact
             value={cinemaEngine || MAGIC_VIDEO_MODEL}
-            onChange={(val) => setCinemaEngine?.(val)}
+            onChange={(val) => {
+              setCinemaEngine?.(val);
+              if (val === HAPPYWAN_VIDEO_MODEL) {
+                if (!HAPPYWAN_DURATIONS.includes(Number(duration))) setDuration(5);
+                if (!HAPPYWAN_RESOLUTIONS.includes(resolution)) setResolution('720p');
+                if (aspectRatio === '21:9') setAspectRatio('16:9');
+              } else if (val === VIVIX_AUTO_MODEL_ID) {
+                if (!FILM_DURATIONS.includes(Number(duration))) setDuration(5);
+                if (!['720p', '1080p', '1440p'].includes(resolution)) setResolution('720p');
+              } else {
+                // MAGIC (MAGI-2): 720p caps at 15s, 1080p reaches 30s.
+                const nextRes = resolution === '720p' ? '720p' : '1080p';
+                if (nextRes !== resolution) setResolution(nextRes);
+                const maxDur = nextRes === '720p' ? 15 : 30;
+                if (Number(duration) < 4 || Number(duration) > maxDur) setDuration(5);
+              }
+            }}
             options={[
               {
                 value: MAGIC_VIDEO_MODEL,
                 label: 'Magic',
-                icon: <CinemaEngineIcon engine={MAGIC_VIDEO_MODEL} />,
-                desc: 'Flagship high-quality cinema & native audio (up to 30s)',
+                desc: 'MAGI-2 · text, image & reference · up to 30s at 1080p',
               },
               {
                 value: VIVIX_AUTO_MODEL_ID,
                 label: 'MAYA',
-                icon: <CinemaEngineIcon engine={VIVIX_AUTO_MODEL_ID} />,
-                desc: 'MAYA up to 2K · 5s, 10s, or 15s',
+                desc: 'MAYA · up to 2K · 5s, 10s or 15s',
+              },
+              {
+                value: HAPPYWAN_VIDEO_MODEL,
+                label: 'HappyWan',
+                desc: 'HappyWan Prime · up to 45s · 480p/720p/1080p · text, image & reference',
               },
             ]}
             accentColor="lime"
             menuTitle="Cinema Engine"
             ariaLabel="Cinema Engine"
+            triggerIcon={<Pill3DIcon tone="amber" icon={Sparkles} />}
             minMenuWidth={230}
           />
           <DropUpSelect
             compact
-            value={vivixSelected ? resolution : resolution === '720p' ? '720p' : '1080p'}
+            value={vivixSelected
+              ? resolution
+              : happywanSelected
+                ? (HAPPYWAN_RESOLUTIONS.includes(resolution) ? resolution : '720p')
+                : resolution === '720p' ? '720p' : '1080p'}
             onChange={(val) => {
               setResolution(val);
-              if (!vivixSelected && val === '720p' && Number(duration) > 15) setDuration(15);
+              if (!vivixSelected && !happywanSelected && val === '720p' && Number(duration) > 15) setDuration(15);
             }}
-            options={vivixSelected ? VIVIX_VIDEO_QUALITIES.map(({ resolution: value, label, filmCreditsPer15Seconds }) => (
-              { value, label: `${value} ${label}`, shortLabel: value, desc: `${filmCreditsPer15Seconds} Shorts for 15 seconds` }
-            )) : [
-              { value: '1080p', label: '1080p Full HD (4–30s)', shortLabel: '1080p' },
-              { value: '720p', label: '720p Fast HD (4–15s)', shortLabel: '720p' },
-            ]}
+            options={vivixSelected
+              ? VIVIX_VIDEO_QUALITIES.map(({ resolution: value, label, filmCreditsPer15Seconds }) => (
+                { value, label: `${value} ${label}`, shortLabel: value, desc: `${filmCreditsPer15Seconds} Shorts for 15 seconds` }
+              ))
+              : happywanSelected
+                ? HAPPYWAN_RESOLUTIONS.map((value) => ({
+                  value,
+                  label: value === '480p' ? '480p Draft' : value === '1080p' ? '1080p Full HD' : '720p HD',
+                  shortLabel: value,
+                  desc: value === '480p'
+                    ? 'Fastest & cheapest HappyWan pass'
+                    : value === '1080p'
+                      ? 'Sharpest HappyWan pass (up to 45s)'
+                      : 'Balanced HappyWan pass',
+                }))
+                : [
+                  { value: '1080p', label: '1080p Full HD (4–30s)', shortLabel: '1080p' },
+                  { value: '720p', label: '720p Fast HD (4–15s)', shortLabel: '720p' },
+                ]}
             accentColor="lime"
             menuTitle="Resolution"
-            triggerIcon={<Monitor className="size-3 text-[#c8f135]" />}
+            triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={200}
           />
           <DropUpSelect
             compact
-            value={vivixSelected ? aspectRatio : ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'].includes(aspectRatio) ? aspectRatio : '16:9'}
+            value={vivixSelected || happywanSelected ? aspectRatio : ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'].includes(aspectRatio) ? aspectRatio : '16:9'}
             onChange={setAspectRatio}
             options={[
               { value: '16:9', label: '16:9 Wide', shortLabel: '16:9' },
@@ -288,7 +341,7 @@ export function ParametersSection({
               { value: '21:9', label: '21:9 Cinema', shortLabel: '21:9' },
               { value: '4:3', label: '4:3 Classic', shortLabel: '4:3' },
               { value: '3:4', label: '3:4 Portrait', shortLabel: '3:4' },
-            ].filter((option) => !vivixSelected || option.value !== '21:9')}
+            ].filter((option) => !(vivixSelected || happywanSelected) || option.value !== '21:9')}
             accentColor="lime"
             menuTitle="Aspect Ratio"
             triggerIcon={ratioIcon(aspectRatio || '16:9')}
@@ -296,17 +349,28 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={vivixSelected ? duration : Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Number(duration) || 5))}
+            value={vivixSelected
+              ? duration
+              : happywanSelected
+                ? (HAPPYWAN_DURATIONS.includes(Number(duration)) ? Number(duration) : 5)
+                : Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Number(duration) || 5))}
             onChange={(val) => setDuration(Number(val))}
-            options={(vivixSelected ? FILM_DURATIONS
-              : resolution === '720p' ? [4, 5, 8, 10, 15] : [4, 5, 8, 10, 15, 20, 30]).map((s) => ({
+            options={(vivixSelected
+              ? FILM_DURATIONS
+              : happywanSelected
+                ? HAPPYWAN_DURATIONS
+                : resolution === '720p' ? [4, 5, 8, 10, 15] : [4, 5, 8, 10, 15, 20, 30]).map((s) => ({
               value: s,
               label: `${s} seconds`,
               shortLabel: `${s}s`,
             }))}
             accentColor="cyan"
-            menuTitle={vivixSelected ? 'Clip Duration' : resolution === '720p' ? 'Clip Duration (4–15s)' : 'Clip Duration (4–30s)'}
-            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            menuTitle={vivixSelected
+              ? 'Clip Duration'
+              : happywanSelected
+                ? 'Clip Duration (up to 45s)'
+                : resolution === '720p' ? 'Clip Duration (4–15s)' : 'Clip Duration (4–30s)'}
+            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
             minMenuWidth={190}
           />
           {!vivixSelected && sfxPill}
@@ -328,7 +392,7 @@ export function ParametersSection({
             options={seedance25ModelOptions.map(shortEngineLabel)}
             accentColor="lime"
             menuTitle="Model"
-            triggerIcon={<Sparkles className="size-3 text-amber-400" />}
+            triggerIcon={<Pill3DIcon tone="amber" icon={Sparkles} />}
             minMenuWidth={240}
           />
           <DropUpSelect
@@ -348,7 +412,7 @@ export function ParametersSection({
             options={(activeEngine === 'seedance-fast' ? seedanceDurationOptions : seedance25DurationOptions).map(shortDuration)}
             accentColor="cyan"
             menuTitle="Clip Duration"
-            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
             minMenuWidth={190}
           />
           <DropUpSelect
@@ -358,7 +422,7 @@ export function ParametersSection({
             options={compactResolutionOptions}
             accentColor="fuchsia"
             menuTitle="Resolution"
-            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={210}
           />
           {sfxPill}
@@ -378,7 +442,7 @@ export function ParametersSection({
             options={seedanceModelOptions.map(shortEngineLabel)}
             accentColor="lime"
             menuTitle="Seedance Model"
-            triggerIcon={<Sparkles className="size-3 text-amber-400" />}
+            triggerIcon={<Pill3DIcon tone="amber" icon={Sparkles} />}
             minMenuWidth={240}
           />
           <DropUpSelect
@@ -398,7 +462,7 @@ export function ParametersSection({
             options={seedanceDurationOptions.map(shortDuration)}
             accentColor="cyan"
             menuTitle="Clip Duration"
-            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
             minMenuWidth={190}
           />
           <DropUpSelect
@@ -408,7 +472,7 @@ export function ParametersSection({
             options={compactResolutionOptions}
             accentColor="fuchsia"
             menuTitle="Resolution"
-            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={210}
           />
           {sfxPill}
@@ -457,6 +521,7 @@ export function ParametersSection({
               ].map(shortEngineLabel)}
               accentColor="lime"
               menuTitle="Edit Engine"
+              triggerIcon={<Pill3DIcon tone="amber" icon={Sparkles} />}
               minMenuWidth={255}
             />
           )}
@@ -477,11 +542,11 @@ export function ParametersSection({
             options={remixResOpts}
             accentColor="fuchsia"
             menuTitle="Resolution"
-            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={200}
           />
           <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-white/[0.09] text-neutral-300 text-[11px] font-mono font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap tabular-nums">
-            <Clock className="size-3 text-cyan-400 shrink-0" />
+            <Pill3DIcon tone="cyan" icon={Clock} />
             <span>{motionRefVideoDuration ? `${motionRefVideoDuration}s` : 'Auto'}</span>
           </span>
           {!isMayaRemix && sfxPill}
@@ -516,11 +581,11 @@ export function ParametersSection({
             ]}
             accentColor="fuchsia"
             menuTitle="Quality Mode"
-            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={220}
           />
           <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-white/[0.09] text-neutral-300 text-[11px] font-mono font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap tabular-nums">
-            <Clock className="size-3 text-cyan-400 shrink-0" />
+            <Pill3DIcon tone="cyan" icon={Clock} />
             <span>{motionEngine === 'easy' ? '10s' : (motionRefVideoDuration ? `${motionRefVideoDuration}s` : 'Auto')}</span>
           </span>
           {sfxPill}
@@ -535,7 +600,7 @@ export function ParametersSection({
               ]}
               accentColor="cyan"
               menuTitle="Orientation"
-              triggerIcon={<Compass className="size-3 text-cyan-400" />}
+              triggerIcon={<Pill3DIcon tone="cyan" icon={Compass} />}
               minMenuWidth={220}
             />
           )}
@@ -550,7 +615,7 @@ export function ParametersSection({
               ]}
               accentColor="cyan"
               menuTitle="Background"
-              triggerIcon={<ImageIcon className="size-3 text-cyan-400" />}
+              triggerIcon={<Pill3DIcon tone="emerald" icon={ImageIcon} />}
               minMenuWidth={220}
             />
           )}
@@ -599,6 +664,7 @@ export function ParametersSection({
               options={multiRefEngineOptions.map(shortEngineLabel)}
               accentColor="lime"
               menuTitle="Engine Model"
+              triggerIcon={<Pill3DIcon tone="amber" icon={Sparkles} />}
               minMenuWidth={255}
             />
           )}
@@ -619,7 +685,7 @@ export function ParametersSection({
             options={multiDurationOpts}
             accentColor="cyan"
             menuTitle="Clip Duration"
-            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
             minMenuWidth={190}
           />
           <DropUpSelect
@@ -629,7 +695,7 @@ export function ParametersSection({
             options={multiResOpts}
             accentColor="fuchsia"
             menuTitle="Resolution"
-            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={200}
           />
           {!isMayaMulti && sfxPill}

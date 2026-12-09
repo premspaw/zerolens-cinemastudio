@@ -6,6 +6,7 @@ import SettingsTabsNav from '../settings/components/SettingsTabsNav';
 import SettingsCreditsTab from '../settings/components/SettingsCreditsTab';
 import SettingsHistoryTab from '../settings/components/SettingsHistoryTab';
 import SettingsAdminAuditTab from '../settings/components/SettingsAdminAuditTab';
+import SettingsHappyWanPricingTab from '../settings/components/SettingsHappyWanPricingTab';
 import SettingsMcpTab from '../settings/components/SettingsMcpTab';
 import SettingsProfileTab from '../settings/components/SettingsProfileTab';
 import SettingsSecurityTab from '../settings/components/SettingsSecurityTab';
@@ -90,6 +91,10 @@ export default function SettingsPage() {
             <SettingsAdminAuditTab
               setShowAuditModal={studio.setShowAuditModal}
             />
+          )}
+
+          {studio.activeTab === 'pricing' && studio.isAdmin && (
+            <SettingsHappyWanPricingTab />
           )}
 
           {studio.activeTab === 'mcp' && studio.isAdmin && (

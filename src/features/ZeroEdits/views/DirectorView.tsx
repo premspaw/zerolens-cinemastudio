@@ -11,8 +11,11 @@ import {
   Smartphone,
   Trash2,
   X,
+  Bluetooth,
+  Volume2,
 } from "lucide-react";
 import Pip from "../components/Pip";
+import EditorModeSwitch from "../components/EditorModeSwitch";
 import PrompterCartoonStage from "./director/PrompterCartoonStage";
 import {
   Icon3DBeats,
@@ -37,6 +40,7 @@ import { useShorts } from "../../../hooks/useShorts";
 import { ensureSignedInOrRedirect } from "../../../utils/authRedirect";
 import { supabase } from "../../../lib/supabase";
 import { getApiUrl } from "../../../config/apiConfig";
+import { STYLE_RECIPES, recipeForPrompterTemplate } from "./edit-table/editTableRecipes";
 
 export type DirectorTemplateId =
   | "talking_head"
@@ -258,7 +262,7 @@ export default function DirectorView({
   const [learnedCues, setLearnedCues] = useState<LearnedCue[]>([]);
   const [copiedPhoneLink, setCopiedPhoneLink] = useState(false);
   const [waitingForPhone, setWaitingForPhone] = useState(false);
-  const [sessionSynced, setSessionSynced] = useState(false);
+  const [preparingPhoneLink, setPreparingPhoneLink] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
 
   const [simActiveIndex, setSimActiveIndex] = useState(0);
@@ -362,43 +366,9 @@ export default function DirectorView({
     return {};
   }
 
-  useEffect(() => {
+  async function ensureSessionSaved(sid = sessionId, allowRenewal = true): Promise<string> {
     if (!beats.length) {
-      setSessionSynced(false);
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      try {
-        const authHeaders = await getAuthHeaders();
-        const res = await fetch(getApiUrl("/api/script-session"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders },
-          body: JSON.stringify({
-            sessionId,
-            title: title.trim() || activeTemplate.demoTitle,
-            beats,
-            activeBeatIndex: 0,
-            status: "ready",
-          }),
-        });
-        if (!cancelled && res.ok) {
-          setSessionSynced(true);
-        }
-      } catch {
-        // Non-blocking background sync
-      }
-    }, 600);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [sessionId, title, beats, activeTemplate.demoTitle]);
-
-  async function ensureSessionSaved(sid = sessionId): Promise<SessionBeat[]> {
-    const built = splitScriptToBeats(scriptText, activeTemplate.defaultCue, customCues);
-    if (!built.length) {
-      throw new Error("Add at least one spoken line before launching.");
+      throw new Error("Add a line to your script before recording.");
     }
     const authHeaders = await getAuthHeaders();
     const res = await fetch(getApiUrl("/api/script-session"), {
@@ -407,17 +377,32 @@ export default function DirectorView({
       body: JSON.stringify({
         sessionId: sid,
         title: title.trim() || activeTemplate.demoTitle,
-        beats: built,
+        beats,
         activeBeatIndex: 0,
         status: "ready",
       }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data?.success) {
-      throw new Error(data?.error || "Could not prepare director session.");
+    if (res.status === 401 || res.status === 403) {
+      throw new Error("Your sign-in expired. Sign in again, then retry.");
     }
-    setSessionSynced(true);
-    return built;
+    if (!res.ok || !data?.success || data.session?.sessionId !== sid) {
+      throw new Error(data?.error || "Could not save the recording session. Try again.");
+    }
+    const saved = await fetch(getApiUrl(`/api/script-session?session=${encodeURIComponent(sid)}`), {
+      cache: "no-store",
+    });
+    const recording = await saved.json().catch(() => ({}));
+    if (allowRenewal && (saved.status === 410 || recording.session?.hasVideo)) {
+      const freshId = await ensureSessionSaved(newDirectorSessionId(), false);
+      handledTakeRef.current = false;
+      setSessionId(freshId);
+      return freshId;
+    }
+    if (!saved.ok || recording.session?.sessionId !== sid || !recording.session.beats?.length) {
+      throw new Error(recording.error || "The recorder could not load this session. Try again.");
+    }
+    return sid;
   }
 
   async function handleAnalyzeReference() {
@@ -440,9 +425,9 @@ export default function DirectorView({
     }
     setAnalyzingRef(true);
     try {
-      await ensureSessionSaved(sessionId);
+      const id = await ensureSessionSaved();
       const authHeaders = await getAuthHeaders();
-      const endpoint = getApiUrl(`/api/mobile-director/reference?session=${encodeURIComponent(sessionId)}`);
+      const endpoint = getApiUrl(`/api/mobile-director/reference?session=${encodeURIComponent(id)}`);
       let res: Response;
       if (referenceFile) {
         const form = new FormData();
@@ -473,10 +458,8 @@ export default function DirectorView({
     setStatusError("");
     setLaunching(true);
     try {
-      if (!sessionSynced || !beats.length) {
-        await ensureSessionSaved(sessionId);
-      }
-      window.location.assign(`/mobile-record?session=${encodeURIComponent(sessionId)}`);
+      const id = await ensureSessionSaved();
+      window.location.assign(phoneLink(id, { sameDevice: true }));
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : "Could not open teleprompter.");
       setLaunching(false);
@@ -485,19 +468,21 @@ export default function DirectorView({
 
   async function handleOpenQrModal() {
     setStatusError("");
+    setPreparingPhoneLink(true);
     try {
-      await ensureSessionSaved(sessionId);
+      await ensureSessionSaved();
       setShowQrModal(true);
       setWaitingForPhone(true);
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : "Could not prepare phone QR code.");
+    } finally {
+      setPreparingPhoneLink(false);
     }
   }
 
   async function handleCopyPhoneLink() {
     setStatusError("");
     try {
-      await ensureSessionSaved(sessionId);
       const url = phoneLink(sessionId);
       await navigator.clipboard.writeText(url);
       setCopiedPhoneLink(true);
@@ -518,15 +503,13 @@ export default function DirectorView({
       pollInFlight = true;
       try {
         const res = await fetch(
-          `/api/script-session?sessionId=${encodeURIComponent(sessionId)}`,
+          getApiUrl(`/api/script-session?sessionId=${encodeURIComponent(sessionId)}`),
           { cache: "no-store" }
         );
         if (!res.ok) return;
         const payload = await res.json();
         const sess = payload?.session;
         if (sess?.status === "completed" && sess?.hasVideo) {
-          handledTakeRef.current = true;
-          clearInterval(timer);
           const pace = (sess.cuttingPace || sessionStorage.getItem("zeroLens.phoneTakePace") || "fast") as "fast" | "normal" | "slow";
           const tmpl = sess.templateId || sessionStorage.getItem("zeroLens.phoneTakeTemplate") || "storyExplainer";
           try {
@@ -536,17 +519,21 @@ export default function DirectorView({
             sessionStorage.setItem("zeroLens.startPhoneEdit", sessionId);
           } catch {}
           if (sess.takeStorage === "r2") {
+            handledTakeRef.current = true;
+            clearInterval(timer);
             window.location.assign(
-              `/edits?stored=1&phoneTake=${encodeURIComponent(sessionId)}&pace=${encodeURIComponent(pace)}&template=${encodeURIComponent(tmpl)}&autoStart=1`
+              `/edits?tab=edit&stored=1&phoneTake=${encodeURIComponent(sessionId)}&pace=${encodeURIComponent(pace)}&template=${encodeURIComponent(tmpl)}&autoStart=1`
             );
             return;
           }
           const mediaRes = await fetch(
-            `/api/script-session?sessionId=${encodeURIComponent(sessionId)}&media=1`,
+            getApiUrl(`/api/script-session?sessionId=${encodeURIComponent(sessionId)}&media=1`),
             { cache: "no-store" }
           );
           if (!mediaRes.ok) return;
           const blob = await mediaRes.blob();
+          handledTakeRef.current = true;
+          clearInterval(timer);
           const file = new File(
             [blob],
             sess.videoFileName || `director-take-${Date.now()}.webm`,
@@ -572,7 +559,6 @@ export default function DirectorView({
   }, [
     waitingForPhone,
     showQrModal,
-    sessionSynced,
     sessionId,
     scriptText,
     title,
@@ -581,23 +567,11 @@ export default function DirectorView({
   ]);
 
   const qrUrl = useMemo(() => phoneLink(sessionId), [sessionId]);
-  const qrSvgDataUri = useMemo(() => qrImage(qrUrl), [qrUrl]);
-
-  // Keep the phone session synced automatically whenever beats are ready so
-  // scanning the inline QR code or opening the shareable link works immediately.
-  useEffect(() => {
-    if (!beats.length || !sessionId || sessionSynced) return;
-    const timer = setTimeout(() => {
-      void ensureSessionSaved(sessionId).catch(() => {});
-    }, 350);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [beats.length, sessionId, sessionSynced]);
+  const qrSvgDataUri = useMemo(() => showQrModal ? qrImage(qrUrl) : "", [qrUrl, showQrModal]);
 
   async function handleSharePhoneLink() {
     setStatusError("");
     try {
-      await ensureSessionSaved(sessionId);
       const url = phoneLink(sessionId);
       if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
         await navigator.share({
@@ -628,7 +602,6 @@ export default function DirectorView({
       setTitle(tpl.demoTitle);
       setScriptText(tpl.demoScript);
     }
-    setSessionSynced(false);
     handledTakeRef.current = false;
     setSessionId(
       newDirectorSessionId()
@@ -693,13 +666,109 @@ export default function DirectorView({
 
   const activeBeat = beats[simActiveIndex] || beats[0];
   const activeLearnedCue = learnedCues[simActiveIndex];
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [readingPrompt, setReadingPrompt] = useState(false);
+  const [audioError, setAudioError] = useState("");
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
+  useEffect(() => () => {
+    if (!utteranceRef.current) return;
+    utteranceRef.current = null;
+    window.speechSynthesis.cancel();
+  }, []);
+
+  const readCurrentPrompt = () => {
+    if (utteranceRef.current) {
+      utteranceRef.current = null;
+      window.speechSynthesis.cancel();
+      setReadingPrompt(false);
+      return;
+    }
+    if (!activeBeat?.spokenLine) return;
+    if (!("speechSynthesis" in window)) {
+      setAudioError("Read Aloud is unavailable in this browser.");
+      return;
+    }
+    setAudioError("");
+    const utterance = new SpeechSynthesisUtterance(activeBeat.spokenLine);
+    utterance.rate = 0.92;
+    const finish = () => {
+      if (utteranceRef.current !== utterance) return;
+      utteranceRef.current = null;
+      setReadingPrompt(false);
+    };
+    utterance.onend = finish;
+    utterance.onerror = () => {
+      if (utteranceRef.current === utterance) setAudioError("Could not play audio. Check your device output.");
+      finish();
+    };
+    utteranceRef.current = utterance;
+    setReadingPrompt(true);
+    window.speechSynthesis.speak(utterance);
+  };
 
   return (
     <div className="oks-dotted-stage flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#080A0F] text-white">
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2.5 px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4 sm:pb-3">
-        {/* MOBILE ONLY (< lg): RECESSED 3D TOP HEADER BAR ALIGNED NEXT TO TOP-LEFT APPLE DOCK */}
-        <div className="flex shrink-0 items-center gap-2 pl-[56px] lg:hidden">
-          <div className="grid h-[40px] flex-1 grid-cols-2 gap-1 rounded-2xl border border-white/[0.1] bg-[#0B0D14] p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)]">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2 px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-3">
+        <div className="flex min-h-12 shrink-0 items-center justify-center">
+          <EditorModeSwitch
+            mode="director"
+            onChange={(next) => {
+              if (next === "animator" || next === "edit") onSwitchToTab?.(next);
+            }}
+          />
+        </div>
+        <div className="grid shrink-0 grid-cols-[minmax(0,1.6fr)_1fr_1fr] gap-1.5 sm:flex sm:gap-2">
+          <button
+            type="button"
+            aria-expanded={audioOpen}
+            aria-controls="prompter-audio"
+            onClick={() => setAudioOpen((open) => !open)}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#D5FF40]/40 bg-[#D5FF40]/10 px-2 font-bold text-[#D5FF40] text-xs hover:bg-[#D5FF40]/15 focus-visible:ring-2 focus-visible:ring-[#D5FF40] sm:px-4 sm:text-sm"
+          >
+            <Bluetooth className="size-4 shrink-0" aria-hidden="true" />
+            Connect Audio
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenQrModal}
+            disabled={preparingPhoneLink || launching || !beats.length}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#14161D] px-2 text-xs font-bold text-white hover:bg-[#1C1F2B] focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 sm:px-4"
+          >
+            {preparingPhoneLink ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <QrCode className="size-4" aria-hidden="true" />}
+            Phone QR
+          </button>
+          <button
+            type="button"
+            onClick={handleLaunchTeleprompter}
+            disabled={launching || preparingPhoneLink || !beats.length}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#D5FF40] px-2 text-xs font-extrabold text-[#0A0B0E] hover:bg-[#C0EC2B] focus-visible:ring-2 focus-visible:ring-white disabled:opacity-40 sm:ml-auto sm:px-5 sm:text-sm"
+          >
+            {launching ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Icon3DCamera className="size-4" />}
+            Record
+          </button>
+        </div>
+        <div
+          id="prompter-audio"
+          hidden={!audioOpen}
+          className="shrink-0 rounded-xl border border-white/10 bg-[#14161D] px-3 py-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-[#C0C2B8]">Pair your headphones in your device’s Bluetooth settings.</p>
+            <button
+              type="button"
+              onClick={readCurrentPrompt}
+              disabled={!activeBeat?.spokenLine}
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-2 text-xs font-bold text-white focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40"
+            >
+              <Volume2 className="size-4" aria-hidden="true" />
+              {readingPrompt ? "Stop" : "Read Aloud"}
+            </button>
+          </div>
+          {audioError && <p role="status" className="text-xs text-[#FF8DA0]">{audioError}</p>}
+        </div>
+        <div className="flex shrink-0 lg:hidden">
+          <div className="grid h-10 flex-1 grid-cols-2 gap-1 rounded-xl border border-white/[0.1] bg-[#0B0D14] p-1">
             <button
               type="button"
               onClick={() => setMobilePane("script")}
@@ -726,20 +795,9 @@ export default function DirectorView({
               )}
             >
               <Icon3DSparkles className="size-3.5" />
-              <span>AI Guide &amp; QR</span>
+              <span>AI Guide</span>
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={handleLaunchTeleprompter}
-            disabled={launching || !beats.length}
-            aria-label="Open Teleprompter and Record"
-            className="inline-flex h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#dcff57] to-[#b2db1d] px-3.5 text-xs font-extrabold text-[#090B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_6px_16px_rgba(200,241,53,0.28)] transition hover:brightness-105 enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
-          >
-            {launching ? <Loader2 size={13} className="animate-spin" /> : <Icon3DCamera className="size-3.5" />}
-            <span>Record</span>
-          </button>
         </div>
 
         {/* STATUS ALERTS (ONLY WHEN ACTIVE) */}
@@ -750,7 +808,7 @@ export default function DirectorView({
                 role="alert"
                 className="flex items-center justify-between gap-2 rounded-xl border border-[#FF3B5C]/40 bg-[#FF3B5C]/10 px-3 py-1.5 text-xs text-white"
               >
-                <span className="truncate">{statusError}</span>
+                <span>{statusError}</span>
                 <button
                   type="button"
                   onClick={() => setStatusError("")}
@@ -832,6 +890,9 @@ export default function DirectorView({
               <div className="flex w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-white/[0.09] bg-[#090B11] p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)] sm:inline-flex sm:w-auto">
                 {DIRECTOR_TEMPLATES.map((tpl) => {
                   const active = tpl.id === templateId;
+                  // The Edit Table style this format hands off to once the take lands.
+                  const editRecipe = recipeForPrompterTemplate(tpl.id);
+                  const editRecipeLabel = editRecipe ? STYLE_RECIPES[editRecipe] : null;
                   return (
                     <button
                       key={tpl.id}
@@ -847,9 +908,12 @@ export default function DirectorView({
                         }
                       }}
                       aria-pressed={active}
-                      title={tpl.hint}
+                      title={editRecipeLabel ? `${tpl.hint} · Edits into ${editRecipeLabel}` : tpl.hint}
                       className={cn(
-                        "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-center text-[11px] font-bold transition-all active:scale-[0.96] sm:flex-none sm:py-1 cursor-pointer border",
+                        cn(
+                          "items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-center text-[11px] font-bold transition-all active:scale-[0.96] sm:flex-none sm:py-1 cursor-pointer border",
+                          tpl.id === "talking_head" ? "inline-flex flex-1" : "hidden sm:inline-flex"
+                        ),
                         active
                           ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_10px_rgba(200,241,53,0.16)]"
                           : "border-transparent text-neutral-400 hover:text-white hover:bg-white/[0.04]"
@@ -861,6 +925,15 @@ export default function DirectorView({
                   );
                 })}
               </div>
+              {(() => {
+                const activeRecipe = recipeForPrompterTemplate(templateId);
+                if (!activeRecipe) return null;
+                return (
+                  <span className="ml-2 hidden shrink-0 items-center gap-1 rounded-lg border border-white/[0.09] bg-[#0B0E14] px-2 py-1 text-[10px] font-bold text-neutral-400 sm:inline-flex">
+                    Edits into <span className="text-[#c8f135]">{STYLE_RECIPES[activeRecipe]}</span>
+                  </span>
+                );
+              })()}
             </div>
 
             {/* Row C: Script / Beats Tab + Single-Line 3D Polish Chips */}
@@ -1103,111 +1176,6 @@ export default function DirectorView({
               mobilePane === "preview" ? "flex flex-1" : "hidden"
             )}
           >
-            {/* Shoot Anywhere Dock: Scannable QR + Shareable Phone Link + Open on Phone / Web */}
-            <div className="flex shrink-0 flex-col gap-2.5 rounded-2xl border border-white/[0.09] bg-[#090B11] p-3 shadow-[inset_0_2px_8px_rgba(0,0,0,0.65)]">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleOpenQrModal}
-                  disabled={!beats.length}
-                  aria-label="Enlarge phone teleprompter QR code"
-                  title="Tap to enlarge QR for phone"
-                  className="shrink-0 rounded-xl bg-white p-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.55)] ring-1 ring-white/20 transition-transform hover:scale-[1.04] active:scale-95 disabled:opacity-40 cursor-pointer"
-                >
-                  <img
-                    src={qrSvgDataUri}
-                    alt="Scan to open teleprompter on phone"
-                    className="size-18 sm:size-20 rounded-sm"
-                  />
-                </button>
-
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="truncate text-xs font-bold text-white">Shoot Anywhere</span>
-                      {waitingForPhone && (
-                        <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold text-emerald-400">
-                          <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
-                          Listening
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleOpenQrModal}
-                      disabled={!beats.length}
-                      className="text-[10px] font-mono font-semibold text-[#c8f135] hover:underline disabled:opacity-40 cursor-pointer shrink-0"
-                    >
-                      Enlarge QR
-                    </button>
-                  </div>
-
-                  <p className="text-[10.5px] text-neutral-400 leading-snug">
-                    Scan QR with phone camera, share the link, or record right here.
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleLaunchTeleprompter}
-                      disabled={launching || !beats.length}
-                      className="inline-flex h-7.5 items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#dcff57] to-[#b2db1d] px-2.5 text-[10.5px] font-extrabold text-[#090B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_12px_rgba(200,241,53,0.25)] transition hover:brightness-105 enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
-                    >
-                      {launching ? (
-                        <Loader2 size={12} className="animate-spin" />
-                      ) : (
-                        <Icon3DCamera className="size-3.5" />
-                      )}
-                      <span>Open Camera</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleCopyPhoneLink}
-                      disabled={!beats.length}
-                      title="Copy Phone Link"
-                      className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-white/[0.12] bg-gradient-to-b from-[#1D212E] to-[#11141D] px-2 font-mono text-[10px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition hover:border-[#c8f135]/55 hover:text-[#e6ff70] active:scale-95 disabled:opacity-40 cursor-pointer"
-                    >
-                      {copiedPhoneLink ? (
-                        <Check size={11} className="text-emerald-400" />
-                      ) : (
-                        <Copy size={11} />
-                      )}
-                      <span>{copiedPhoneLink ? "Copied" : "Copy"}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleSharePhoneLink}
-                      disabled={!beats.length}
-                      title="Share Phone Link"
-                      className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-white/[0.12] bg-gradient-to-b from-[#1D212E] to-[#11141D] px-2 font-mono text-[10px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition hover:border-[#c8f135]/55 hover:text-[#e6ff70] active:scale-95 disabled:opacity-40 cursor-pointer"
-                    >
-                      <Smartphone size={11} />
-                      <span>Share</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Visible Shareable Phone URL (tap-to-copy, never opens mobile keyboard) */}
-              <button
-                type="button"
-                onClick={handleCopyPhoneLink}
-                aria-label="Copy shareable phone teleprompter link"
-                className="flex w-full items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#121520] px-2.5 py-1.5 text-left transition-colors hover:border-[#c8f135]/50 cursor-pointer"
-              >
-                <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#c8f135] shrink-0">
-                  Phone Link
-                </span>
-                <span className="min-w-0 flex-1 font-mono text-[10px] text-neutral-400 truncate">
-                  {qrUrl}
-                </span>
-                <span className="text-[9.5px] font-semibold text-[#c8f135] shrink-0">
-                  {copiedPhoneLink ? "Copied" : "Copy"}
-                </span>
-              </button>
-            </div>
 
             {/* AI Reel Choreographer & Guiding Skill Panel */}
             <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.09] bg-[#090B11] p-3 shadow-[inset_0_2px_8px_rgba(0,0,0,0.65)]">
@@ -1422,7 +1390,7 @@ export default function DirectorView({
           aria-modal="true"
           aria-label="Shoot on Your Phone QR"
           onClick={() => setShowQrModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/85 p-4 backdrop-blur-xl"
+          className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/85 p-4 backdrop-blur-xl"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1444,44 +1412,32 @@ export default function DirectorView({
             <h3 className="mt-2.5 font-serif text-xl text-white text-balance">
               Shoot on Your Phone
             </h3>
-            <p className="mt-1 text-xs text-[#C0C2B8] text-pretty">
-              Scan with your phone camera to launch the synced 9:16 teleprompter.
-            </p>
-
             <div className="mt-3 inline-block rounded-2xl border border-[#2A2E3D] bg-white p-4 shadow-lg outline outline-1 outline-white/10">
               <img
                 src={qrSvgDataUri}
                 alt="Scan QR to record on phone"
-                className="mx-auto size-64"
+                className="mx-auto size-48 sm:size-56"
               />
             </div>
 
-            <div className="mt-3 rounded-xl border border-[#00FF87]/35 bg-[#0A0B0E] p-2.5 text-xs">
-              <div className="flex items-center justify-center gap-2 font-mono text-[11px] font-semibold text-[#00FF87]">
-                <span className="size-2 animate-ping rounded-full bg-[#00FF87]" />
-                <span>Waiting for Phone Take</span>
-              </div>
-              <p className="mt-0.5 text-[11px] text-[#C0C2B8]">
-                Tap <strong>Send</strong> after recording to open straight in Edit.
-              </p>
-            </div>
-
-            <div className="mt-2.5 flex items-center gap-2">
-              <div
-                aria-label="Mobile teleprompter URL"
-                className="min-w-0 flex-1 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 py-2 font-mono text-[11px] text-[#C0C2B8] truncate select-all"
-              >
-                {qrUrl}
-              </div>
+            <div className="mt-3 flex items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={handleCopyPhoneLink}
                 className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#D5FF40] px-3 py-2 text-xs font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] cursor-pointer"
               >
                 {copiedPhoneLink ? <Check size={13} /> : <Copy size={13} />}
-                <span>{copiedPhoneLink ? "Copied" : "Copy"}</span>
+                <span>{copiedPhoneLink ? "Copied" : "Copy Link"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSharePhoneLink}
+                className="inline-flex items-center gap-1 rounded-xl border border-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+              >
+                <Smartphone size={13} /> Share
               </button>
             </div>
+            {statusError && <p role="alert" className="mt-2 text-xs text-[#FF8DA0]">{statusError}</p>}
           </div>
         </div>
       )}

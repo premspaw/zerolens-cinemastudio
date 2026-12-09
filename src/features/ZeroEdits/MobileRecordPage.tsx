@@ -95,13 +95,16 @@ const TELEPROMPTER_STYLE_OPTIONS: { id: string; label: string }[] = [
   { id: "storyExplainer", label: "Yapping" },
   { id: "motion3d", label: "3D Motion" },
   { id: "imageStory", label: "Image Story" },
-  { id: "auto", label: "Auto AI" },
+  { id: "beast", label: "Beast Fast Edit" },
+  { id: "none", label: "Clean Raw" },
+  { id: "auto", label: "Auto" },
 ];
 
 export default function MobileRecordPage() {
   const [beats, setBeats] = useState<Beat[]>([]);
   const [title, setTitle] = useState("Teleprompter");
   const [error, setError] = useState("");
+  const [sessionError, setSessionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
   const uploadInFlight = useRef(false);
@@ -308,12 +311,13 @@ export default function MobileRecordPage() {
     alive.current = true;
     let valid = true;
     if (!session) {
-      setError("Open the QR code or link from Script Room.");
+      setSessionError("Open a recording link from Prompter or Script Room.");
     } else {
       voiceDirector.setSession(session);
       request("/api/script-session")
         .then(async ({ session: s }) => {
           if (!valid) return;
+          if (!s?.beats?.length) throw new Error("This recording session has no script.");
           setCues(s.performanceCues || []);
           setStyleBlueprint(s.styleBlueprint || null);
           if (s.referenceUrl) setReferenceUrl(s.referenceUrl);
@@ -332,7 +336,7 @@ export default function MobileRecordPage() {
           }
         })
         .catch((e) => {
-          if (valid) setError(e.message);
+          if (valid) setSessionError(e.message);
         });
     }
 
@@ -1640,7 +1644,7 @@ export default function MobileRecordPage() {
       setSent(true);
       setTake(null);
       location.assign(
-        `/edits?phoneTake=${encodeURIComponent(session)}${privateTake ? "&stored=1" : ""}&pace=${encodeURIComponent(editPace)}&template=${encodeURIComponent(editStyle)}&autoStart=1`
+        `/edits?tab=edit&phoneTake=${encodeURIComponent(session)}${privateTake ? "&stored=1" : ""}&pace=${encodeURIComponent(editPace)}&template=${encodeURIComponent(editStyle)}&autoStart=1`
       );
     } finally {
       uploadInFlight.current = false;
@@ -1650,6 +1654,25 @@ export default function MobileRecordPage() {
 
   const beat = beats[index];
   const activeCue = cues[index];
+
+  if (!beats.length) {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-[#0A0B0E] px-4 text-white">
+        {sessionError ? (
+          <div className="space-y-3 text-center">
+            <p role="alert">{sessionError}</p>
+            <a href="/edits?tab=director" className="inline-flex min-h-11 items-center rounded-xl bg-[#D5FF40] px-4 text-sm font-bold text-[#0A0B0E]">
+              Back to Prompter
+            </a>
+          </div>
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-sm text-zinc-300">
+            <Loader2 className="size-4 animate-spin" /> Loading recording session
+          </p>
+        )}
+      </main>
+    );
+  }
 
   return (
     <main className="relative mx-auto flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black text-white selection:bg-[#D5FF40]/25 antialiased">
@@ -1767,7 +1790,7 @@ export default function MobileRecordPage() {
               type="button"
               onClick={() => {
                 location.assign(
-                  `/edits?phoneTake=${encodeURIComponent(session)}&pace=${encodeURIComponent(editPace)}&template=${encodeURIComponent(editStyle)}&autoStart=1`
+                  `/edits?tab=edit&phoneTake=${encodeURIComponent(session)}&pace=${encodeURIComponent(editPace)}&template=${encodeURIComponent(editStyle)}&autoStart=1`
                 );
               }}
               className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#D5FF40] py-3.5 font-mono text-xs font-black uppercase text-[#0A0B0E] shadow-lg shadow-[#D5FF40]/20 hover:bg-[#C0EC2B] transition active:scale-98 cursor-pointer"

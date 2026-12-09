@@ -75,6 +75,7 @@ const MarketingStudio = lazyWithRetry(() => import('./components/pages/Marketing
 const AdsStudio = lazyWithRetry(() => import('./components/pages/AdsStudio'));
 const SettingsPage = lazyWithRetry(() => import('./components/pages/SettingsPage'));
 const PricingPage = lazyWithRetry(() => import('./components/pages/PricingPage'));
+const FilmmakingWorkshopPage = lazyWithRetry(() => import('./components/pages/FilmmakingWorkshopPage'));
 const BrandVoicePage = lazyWithRetry(() => import('./components/pages/BrandVoicePage'));
 const AvatarStudio = lazyWithRetry(() => import('./components/pages/AvatarStudio'));
 const LivingAvatar = lazyWithRetry(() => import('./components/pages/LivingAvatar'));
@@ -177,6 +178,7 @@ const FULL_HEIGHT_TABS = new Set([
   'auth',
   'settings',
   'pricing',
+  'learn',
   'brand-voice',
   'cinematic-studio',
   'real-estate-studio',
@@ -203,6 +205,8 @@ const FULL_HEIGHT_TABS = new Set([
 const PATH_TO_TAB_ALIASES = {
   '/': 'home',
   '/home': 'home',
+  '/learn': 'learn',
+  '/workshop': 'learn',
   '/edits': 'edits',
   '/z-editor': 'edits',
   '/zeditor': 'edits',
@@ -245,6 +249,9 @@ const PATH_TO_TAB_ALIASES = {
 
 function resolveTabFromPathname(rawPathname) {
   const cleanPath = (rawPathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  if (typeof window !== 'undefined' && /^(learn|workshop)\./i.test(window.location.hostname) && (cleanPath === '/' || cleanPath === '/home')) {
+    return 'learn';
+  }
   if (Object.hasOwn(PATH_TO_TAB_ALIASES, cleanPath)) {
     return PATH_TO_TAB_ALIASES[cleanPath];
   }
@@ -322,6 +329,7 @@ function App() {
         'brand-voice',
         'yourvoice',
         'pricing',
+        'learn',
         'settings',
         'auth',
         'home'
@@ -697,6 +705,8 @@ function App() {
         return <SettingsPage />;
       case 'pricing':
         return <PricingPage />;
+      case 'learn':
+        return <FilmmakingWorkshopPage />;
       case 'brand-voice':
         return <BrandVoicePage />;
       case 'cinematic-studio':
@@ -744,7 +754,7 @@ function App() {
 
 
   const getContainerClass = () => {
-    if (activeTab === 'settings' || activeTab === 'pricing' || activeTab === 'auth' || activeTab === 'mcp-connection') {
+    if (activeTab === 'settings' || activeTab === 'pricing' || activeTab === 'learn' || activeTab === 'auth' || activeTab === 'mcp-connection') {
       return 'h-full w-full overflow-y-auto'
     }
     return FULL_HEIGHT_TABS.has(activeTab) ? 'h-full w-full' : 'p-4'

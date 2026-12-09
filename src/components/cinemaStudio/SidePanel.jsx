@@ -153,8 +153,13 @@ export const SidePanel = React.memo((props) => {
           <Magi2Tab
             filmSelected={vivixSelected}
             referenceLimits={state.cinemaReferenceLimits}
-            videoRange={vivixSelected ? 'Up to 15s' : undefined}
+            videoRange={state.cinemaReferenceVideoRange}
             maxSeed={vivixSelected ? VIVIX_MAX_SEED : undefined}
+            pricingEngine={state.cinemaEngine}
+            happyWanQuote={state.happyWanQuote}
+            happyWanQuoteLoading={state.happyWanQuoteLoading}
+            happyWanQuoteError={state.happyWanQuoteError}
+            availableCredits={state.userCredits}
             magi2Images={state.magi2Images}
             magi2Videos={state.magi2Videos}
             magi2Audios={state.magi2Audios}

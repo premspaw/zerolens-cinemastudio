@@ -7,7 +7,7 @@
     "start": "concurrently \"npm run dev\" \"npm run server\"",
     "start:prod": "pm2 start server.js -i 1 --node-args=\"--max-old-space-size=4096\"",
     "dev": "vite",
-    "server": "node --max-old-space-size=4096 server.js",
+    "server": "node --watch --max-old-space-size=4096 server.js",
     "hermes": "cd server && start-hermes-bridge.bat",
     "build": "node --max-old-space-size=4096 ./node_modules/vite/bin/vite.js build",
     "test": "node --test server/mcp/tests/mcpServer.test.js",
@@ -19,6 +19,7 @@
     "test:pipeline-b": "node --test tests/pipelineB.test.mjs",
     "smoke:reels": "node scripts/reels-smoke.mjs && node scripts/reels-brand-smoke.mjs",
     "doctor:reels": "node scripts/reels-doctor.mjs",
+    "gpu:doctor": "node scripts/gpu-doctor.mjs",
     "seo:indexnow": "node scripts/submit-indexnow.mjs"
   },
   "dependencies": {

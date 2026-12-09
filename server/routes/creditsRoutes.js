@@ -183,7 +183,7 @@ export default function createRouter(deps) {
                 case 'topup-1000':
                 case '1000':
                 case '999':
-                    creditsToAdd = 1000;
+                    creditsToAdd = 1300;
                     newTier = 'CREATOR';
                     priceAmount = 999;
                     planName = 'Creator Pro';

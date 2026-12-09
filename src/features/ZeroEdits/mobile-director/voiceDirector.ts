@@ -24,6 +24,7 @@ class VoiceDirectorService {
   private nextPcmTime = 0;
   private lastPcmEnqueuedAt = 0;
   private ttsReqId = 0;
+  private finishScriptLine: (() => void) | null = null;
 
   constructor() {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -163,6 +164,7 @@ class VoiceDirectorService {
    */
   public stop() {
     this.ttsReqId += 1;
+    this.finishScriptLine?.();
     if (this.currentAudio) {
       try {
         this.currentAudio.pause();
@@ -193,6 +195,42 @@ class VoiceDirectorService {
     }
 
     this.notify(false);
+  }
+
+  public readScriptLine(text: string, onFinish: (error?: string) => void, lang?: string) {
+    this.stop();
+    const synth = this.synth;
+    if (!synth) {
+      onFinish("Script audio is unavailable in this browser.");
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 0.92;
+    if (lang) utterance.lang = lang;
+
+    const finish = (error?: string) => {
+      if (this.finishScriptLine !== finish) return;
+      this.finishScriptLine = null;
+      this.notify(false);
+      onFinish(error);
+    };
+
+    this.finishScriptLine = finish;
+    utterance.onstart = () => {
+      if (this.finishScriptLine === finish) this.notify(true);
+    };
+    utterance.onend = () => finish();
+    utterance.onerror = ({ error }) => {
+      finish(error === "canceled" || error === "interrupted" ? undefined : "Could not play the script. Check your audio output and tap Script Audio to retry.");
+    };
+    try {
+      synth.speak(utterance);
+    } catch {
+      finish("Could not play the script. Check your audio output and tap Script Audio to retry.");
+    }
+    return () => {
+      if (this.finishScriptLine === finish) this.stop();
+    };
   }
 
   /**

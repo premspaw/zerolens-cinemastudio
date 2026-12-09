@@ -1,5 +1,13 @@
 // server/lib/gpuAcceleration.js — Runtime GPU (NVIDIA NVENC + Hardware WebGL) detection,
-// FFmpeg/Chromium argument builder, and scale-to-zero Cloud Run GPU worker dispatcher.
+// FFmpeg/Chromium argument builder, and scale-to-zero GPU worker dispatcher (Modal T4).
+//
+// FALLBACK CONTRACT — read before touching fetchGpuWorker:
+//   * Worker NOT configured (no GPU_RENDER_WORKER_URL, or MODE loop guard): `null` is returned and
+//     callers render on CPU. That is a deliberate configuration, not a failure — stay quiet.
+//   * Worker CONFIGURED but the render fails (404 wrong address, 401 bad secret, timeout, garbage
+//     body): `GpuWorkerError` is thrown. Never silently degrade to CPU here — a broken GPU deploy
+//     must surface as a failed export, not as a 10x-slower render that looks like success.
+//   Escape hatch for the old behaviour: GPU_RENDER_STRICT=0.
 
 import fs from 'fs';
 import { execFileSync } from 'child_process';
@@ -152,6 +160,39 @@ export function isRemoteGpuWorkerConfigured() {
   return Boolean(getRemoteGpuWorkerUrl());
 }
 
+/**
+ * Raised when a render was dispatched to the GPU worker and the worker failed.
+ * Callers must NOT catch this into a local CPU render — it means the GPU path the operator
+ * configured is broken (wrong URL, wrong secret, cold-start exceeded, truncated body).
+ */
+export class GpuWorkerError extends Error {
+  constructor(message, { status = null, endpointPath = '' } = {}) {
+    super(message);
+    this.name = 'GpuWorkerError';
+    this.status = status;
+    this.endpointPath = endpointPath;
+    this.isGpuWorkerError = true;
+  }
+}
+
+/**
+ * Strict by default: a configured-but-failing GPU worker throws `GpuWorkerError` so the export
+ * fails loudly. Set GPU_RENDER_STRICT=0 to restore the legacy silent CPU fallback.
+ */
+export function isGpuWorkerStrict() {
+  return !isFalsyEnv(process.env.GPU_RENDER_STRICT);
+}
+
+/**
+ * Single-shape fallback decision for callers whose "give up" action is to return `null`:
+ * throws in strict mode, warns and returns `null` when GPU_RENDER_STRICT=0.
+ */
+export function gpuWorkerFailure(message, { status = null, endpointPath = '' } = {}) {
+  if (isGpuWorkerStrict()) throw new GpuWorkerError(message, { status, endpointPath });
+  console.warn(`[GPU-WORKER] ${message} — falling back to local CPU (GPU_RENDER_STRICT=0).`);
+  return null;
+}
+
 let _lastWarmupAt = 0;
 
 /**
@@ -174,21 +215,23 @@ export function warmGpuWorker() {
 }
 
 /**
- * Calls the scale-to-zero Cloud Run GPU worker with automatic cold-start retry.
- * Returns the parsed Response on 2xx, or null if unavailable (so callers fall back to local CPU).
+ * Calls the scale-to-zero GPU worker with automatic cold-start retry.
+ * Returns the parsed Response on 2xx. Returns `null` only when the worker is not configured
+ * (or GPU_RENDER_STRICT=0); otherwise throws `GpuWorkerError` so failures stay visible.
  */
 export async function fetchGpuWorker(endpointPath, { method = 'POST', headers = {}, body, timeoutMs = 420000 } = {}) {
   const baseUrl = getRemoteGpuWorkerUrl();
   if (!baseUrl) return null;
 
   const url = `${baseUrl}${endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`}`;
+  const strict = isGpuWorkerStrict();
   const secret = String(process.env.GPU_RENDER_WORKER_SECRET || '').trim();
   const reqHeaders = {
     ...(secret ? { 'x-gpu-worker-secret': secret } : {}),
     ...headers,
   };
 
-  // Up to 2 attempts: handles Cloud Run scale-from-zero 503/cold-start hiccups gracefully.
+  // Up to 2 attempts: handles Modal/Cloud Run scale-from-zero 503/cold-start hiccups gracefully.
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const resp = await fetch(url, {
@@ -204,18 +247,34 @@ export async function fetchGpuWorker(endpointPath, { method = 'POST', headers = 
         continue;
       }
       const errText = await resp.text().catch(() => '');
-      console.warn(`[GPU-WORKER] ${endpointPath} failed (${resp.status}): ${errText.slice(0, 240)}`);
-      return null;
+      // 404 here almost never means "typo in the path". Two causes, both about the ADDRESS:
+      // (a) it lacks the trailing -<function>.<region> segment of a Modal web endpoint, or
+      // (b) it points at the depth-only `zerolens-motion-gpu-worker` app.
+      const hint = resp.status === 404
+        ? ' — nothing is served at that address. GPU_RENDER_WORKER_URL must be the exact URL `modal deploy modal_gpu_worker.py` printed (https://<workspace>--<app>-<function>.<region>.modal.run), not zerolens-motion-gpu-worker. Run `npm run gpu:doctor`.'
+        : (resp.status === 401 || resp.status === 403 ? ' — GPU_RENDER_WORKER_SECRET does not match the deployed Modal secret.' : '');
+      return gpuWorkerFailure(
+        `${endpointPath} failed with HTTP ${resp.status}.${hint} Response: ${errText.slice(0, 240)}`,
+        { status: resp.status, endpointPath },
+      );
     } catch (err) {
+      // `gpuWorkerFailure` throws from inside this try — never let our own error be re-wrapped
+      // as a network hiccup and retried.
+      if (err instanceof GpuWorkerError) throw err;
       if (attempt === 1) {
         console.warn(`[GPU-WORKER] ${endpointPath} attempt 1 error (${err.message}), retrying once...`);
         await new Promise((r) => setTimeout(r, 1500));
         continue;
       }
-      console.warn(`[GPU-WORKER] ${endpointPath} unreachable, falling back to local CPU:`, err.message);
-      return null;
+      return gpuWorkerFailure(
+        `${endpointPath} unreachable at ${baseUrl} after 2 attempts: ${err.message}`,
+        { endpointPath },
+      );
     }
   }
-  return null;
+  // Only reachable if both attempts `continue`d without returning.
+  return strict
+    ? gpuWorkerFailure(`${endpointPath} exhausted all retry attempts with no response from ${baseUrl}.`, { endpointPath })
+    : null;
 }
 

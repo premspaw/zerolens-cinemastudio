@@ -1,6 +1,6 @@
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { isVivixVideoModel, VIVIX_MAX_MOTION_BYTES } from '../../../config/vivixVideo';
-import { buildCinemaVideoRequest, cinemaVideoEngineLabel, isCinemaVideoEngine } from '../../../config/cinemaVideoEngines';
+import { buildCinemaVideoRequest, cinemaVideoEngineLabel, isCinemaVideoEngine, isHappyWanVideoModel } from '../../../config/cinemaVideoEngines';
 import { useAppStore } from '../../../store';
 import { resolveBlobToBase64 } from '../SeedanceEngine';
 
@@ -21,7 +21,7 @@ async function postJson(path, body) {
   return data;
 }
 
-async function stageVivixReferences(sources = [], kind) {
+async function stageVivixReferences(sources = [], kind, label = 'Vivix') {
   const saved = [];
   for (const source of sources) {
     const reference = await resolveBlobToBase64(source);
@@ -44,15 +44,15 @@ async function stageVivixReferences(sources = [], kind) {
     }
     const match = typeof dataUrl === 'string' && dataUrl.match(/^data:([^;]+);base64,(.+)$/i);
     const format = match && MIME_TYPES[match[1].toLowerCase()];
-    if (!format || !format[0].startsWith(`${kind}/`)) throw new Error(`This ${kind} reference format is unsupported by Vivix.`);
+    if (!format || !format[0].startsWith(`${kind}/`)) throw new Error(`This ${kind} reference format is unsupported by ${label}.`);
     const limit = kind === 'video' ? VIVIX_MAX_MOTION_BYTES : 10 * 1024 * 1024;
-    if (match[2].length > Math.ceil(limit / 3) * 4) throw new Error(`Each Vivix ${kind} reference must be ${limit / 1024 / 1024} MB or smaller.`);
+    if (match[2].length > Math.ceil(limit / 3) * 4) throw new Error(`Each ${label} ${kind} reference must be ${limit / 1024 / 1024} MB or smaller.`);
 
     const uploaded = await postJson('/api/upload-asset', {
       imageData: `data:${format[0]};base64,${match[2]}`, type: kind, folder: 'reference',
       filename: `cinema-vivix-${crypto.randomUUID()}.${format[1]}`,
     });
-    if (!/^https:\/\//i.test(uploaded.url || '')) throw new Error('Vivix references need a saved HTTPS URL.');
+    if (!/^https:\/\//i.test(uploaded.url || '')) throw new Error(`${label} references need a saved HTTPS URL.`);
     saved.push(uploaded.url);
   }
   return saved;
@@ -71,7 +71,9 @@ export async function generateCinemaEngine(ctx, engine, prompt, options) {
     useAppStore.getState().showToast?.('Enter a scene prompt or attach a reference.', 'error');
     return;
   }
-  if (Number.isFinite(options.creditCost) && ctx.userCredits < options.creditCost) {
+  // creditCost 0 means "the server prices this engine" (HappyWan Standard / Prime), so there is
+  // no client-side number to gate on — the submit route re-prices and re-validates the balance.
+  if (Number.isFinite(options.creditCost) && options.creditCost > 0 && ctx.userCredits < options.creditCost) {
     useAppStore.getState().showToast?.(`This shot requires ${options.creditCost} Shorts.`, 'error');
     return;
   }
@@ -94,19 +96,35 @@ export async function generateCinemaEngine(ctx, engine, prompt, options) {
 
   try {
     const settings = { sceneId: id, duration, resolution, aspectRatio, generateAudio, seed, projectId, inputVideoDuration };
-    if (hasKeyframes && vivix) {
-      const stagedFrames = await stageVivixReferences([firstFrame, lastFrame].filter(Boolean), 'image');
+    // Frames are staged for every engine — Magic 2 and HappyWan Prime both accept
+    // first/last frame images, and HappyWan may combine them with references.
+    if (hasKeyframes) {
+      const stagedFrames = await stageVivixReferences([firstFrame, lastFrame].filter(Boolean), 'image', label);
       settings.firstFrame = stagedFrames[0];
       if (lastFrame && stagedFrames[1]) settings.lastFrame = stagedFrames[1];
-    } else if (hasReferences) {
-      if (vivix) {
-        settings.images = await stageVivixReferences(image_urls, 'image');
-        settings.videos = await stageVivixReferences(video_urls, 'video');
-        settings.audios = await stageVivixReferences(audio_urls, 'audio');
+    }
+    if (hasReferences) {
+      // MAYA and HappyWan Prime upload references as HTTPS URLs (HappyWan accepts up to 50
+      // images, which would be far too large to inline). Magic 2 keeps its inline base64 path.
+      if (vivix || isHappyWanVideoModel(engine)) {
+        settings.images = await stageVivixReferences(image_urls, 'image', label);
+        const stagedVideos = await stageVivixReferences(video_urls, 'video', label);
+        // HappyWan bills reference SECONDS, so the clip length has to travel with its staged
+        // URL — otherwise the server has to guess and the quoted price stops matching the
+        // charge. The server still prefers its own FFprobe measurement and only falls back to
+        // this number when a clip cannot be probed.
+        settings.videos = isHappyWanVideoModel(engine)
+          ? stagedVideos.map((url, index) => {
+            const source = video_urls?.[index];
+            const seconds = Number(typeof source === 'object' ? source?.duration : 0) || 0;
+            return seconds > 0 ? { url, duration: seconds } : url;
+          })
+          : stagedVideos;
+        settings.audios = await stageVivixReferences(audio_urls, 'audio', label);
       } else {
         const resolve = async (items = []) => {
           const media = await Promise.all(items.map(resolveBlobToBase64));
-          if (media.some((source) => !source)) throw new Error('A Magic reference could not be read.');
+          if (media.some((source) => !source)) throw new Error(`A ${label} reference could not be read.`);
           return media;
         };
         [settings.images, settings.videos, settings.audios] = await Promise.all([resolve(image_urls), resolve(video_urls), resolve(audio_urls)]);
