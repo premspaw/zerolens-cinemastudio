@@ -320,7 +320,7 @@ export function startEditTableDiskJanitor(runsRoot) {
             if (f === 'edit_table.json') {
               try {
                 const st = JSON.parse(fs.readFileSync(path.join(fullDir, f), 'utf8'));
-                if (st?.r2ProxyKey) hasR2State = true;
+                if (st?.r2ProxyKey || (st?.rawLibraryOnly && Array.isArray(st?.r2RawKeys) && st.r2RawKeys.length > 0)) hasR2State = true;
               } catch {}
             }
           }

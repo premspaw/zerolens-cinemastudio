@@ -96,7 +96,13 @@ export async function offloadEditTableToModalGpu({ runFolder, rawVideoPath, outp
   fs.mkdirSync(runFolder, { recursive: true });
   const partial = outputPath + '.partial';
   try {
-    await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(partial));
+    // The global fetch implementation returns a Web ReadableStream, while
+    // some Node fetch adapters return a classic Node stream (e.g. PassThrough).
+    // Readable.fromWeb rejects the latter, so normalize both response types.
+    const nodeStream = typeof response.body.pipe === 'function'
+      ? response.body
+      : Readable.fromWeb(response.body);
+    await pipeline(nodeStream, fs.createWriteStream(partial));
     const downloaded = fs.statSync(partial).size;
     if (downloaded !== metadata.sizeBytes) {
       // A truncated transfer is a real failure: the partial file is dropped by the `finally` below

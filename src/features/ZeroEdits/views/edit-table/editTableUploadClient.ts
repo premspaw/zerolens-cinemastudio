@@ -1,8 +1,5 @@
 import { getApiUrl } from "../../../../config/apiConfig";
-import {
-  extractCompactAudioWavInBrowser,
-  probeLocalVideoMetadata,
-} from "./browserAudioExtractor";
+import { probeLocalVideoMetadata } from "./browserAudioExtractor";
 
 export interface UploadEditTableClipsParams {
   files: File[];
@@ -26,22 +23,30 @@ export async function pollEditTableJob(
 ): Promise<any> {
   const startedAt = Date.now();
   let consecutiveErrors = 0;
+  let pollDelayMs = 1200;
 
   while (Date.now() - startedAt < timeoutMs) {
-    await new Promise((r) => setTimeout(r, 1200));
+    await new Promise((r) => setTimeout(r, pollDelayMs));
     let data;
     let response: Response;
     try {
       response = await fetch(getApiUrl(`/api/edit-table/jobs/${encodeURIComponent(jobId)}`), { cache: "no-store" });
-      if (response.status !== 404 && !response.ok) throw new Error("Could not check job progress.");
+      if (response.status !== 404 && !response.ok) {
+        const errorBody = await response.json().catch(() => null);
+        throw new Error(errorBody?.error || `Could not check job progress (${response.status}).`);
+      }
       data = await response.json();
     } catch (err) {
-      if (++consecutiveErrors >= 6) throw err;
+      consecutiveErrors += 1;
+      if (consecutiveErrors >= 12) throw err;
+      pollDelayMs = Math.min(5000, 1200 * 2 ** Math.min(consecutiveErrors - 1, 2));
+      onProgress?.("Checking export status; retrying connection...", 0);
       continue;
     }
     if (response.status === 404) throw new Error("Job expired on server. Please try again.");
     if (!data?.job) throw new Error(data?.error || "Invalid job response.");
     consecutiveErrors = 0;
+    pollDelayMs = 1200;
     const job = data.job;
     if (job.step) onProgress?.(`${job.step} (${job.progress || 0}%)`, Number(job.progress) || 0);
     if (job.status === "completed") return job.result;
@@ -81,6 +86,41 @@ export async function uploadEditTableClips({
   onProgressText,
 }: UploadEditTableClipsParams): Promise<any> {
   const chosen = files.slice(0, 5);
+  if (chosen.length === 1) {
+    // A timeline project needs its source, not speech analysis. Keep the single
+    // raw file intact and move it into a project after the upload completes.
+    const library = await uploadRawClipsToLibrary({ files: chosen, userId, onProgressText });
+    onProgressText?.("Adding raw video to the timeline...");
+    try {
+      const res = await fetch(getApiUrl("/api/edit-table/library-clip/open"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId: library.runId, sourceClipId: library.sourceClips?.[0]?.id, userId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) throw new Error(data?.error || "Could not add the raw video to the timeline.");
+      const state = data.editTableState || {};
+      return {
+        ...data,
+        metadata: state.metadata,
+        sourceClips: state.sourceClips,
+        clips: state.clips,
+        words: state.words,
+        silences: state.silences,
+        editorialCuts: state.editorialCuts,
+        capsuleMotion: state.capsuleMotion,
+        audioSyncComplete: state.audioSyncComplete === true,
+      };
+    } catch (error) {
+      // The temporary upload is not an edited project, so do not retain it.
+      void fetch(getApiUrl("/api/edit-table/library-clip/discard"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId: library.runId, sourceClipId: library.sourceClips?.[0]?.id, userId }),
+      }).catch(() => {});
+      throw error;
+    }
+  }
   const presignRes = await fetch(getApiUrl("/api/edit-table/r2-presign"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -95,6 +135,14 @@ export async function uploadEditTableClips({
     throw new Error(errBody?.error || "Total upload exceeds 500 MB cap.");
   }
 
+  if (presignRes && !presignRes.ok) {
+    const errBody = await presignRes.json().catch(() => null);
+    // A configured R2 service can fail while signing (bad credentials, bucket,
+    // or transient storage outage). Avoid sending a potentially huge video
+    // through the app server in that case; surface the useful server message.
+    throw new Error(errBody?.error || "Could not prepare secure video upload.");
+  }
+
   const presign = presignRes && presignRes.ok ? await presignRes.json().catch(() => null) : null;
 
   if (
@@ -103,55 +151,13 @@ export async function uploadEditTableClips({
     Array.isArray(presign.uploads) &&
     presign.uploads.length === chosen.length
   ) {
-    // Fast Laptop Path (1 clip <= 150 MB): extract 16kHz WAV locally in browser -> instant captions in ~3s,
-    // while raw video syncs directly to Cloudflare R2 in the background (0 server FFmpeg ingest load!).
-    let alreadyUploaded = false;
-    if (chosen.length === 1) {
-      const file = chosen[0];
-      const slot = presign.uploads[0];
-      onProgressText?.("Extracting audio on your device for instant captions...");
-      const [meta, wavBlob] = await Promise.all([
-        probeLocalVideoMetadata(file).catch(() => null),
-        extractCompactAudioWavInBrowser(file).catch(() => null),
-      ]);
-
-      if (meta && wavBlob) {
-        onProgressText?.(`Syncing captions (${(wavBlob.size / (1024 * 1024)).toFixed(1)} MB audio)...`);
-        const fastForm = new FormData();
-        fastForm.append("audio", wavBlob, "speech.wav");
-        fastForm.append("runId", presign.runId);
-        fastForm.append("userId", userId);
-        fastForm.append("filename", file.name);
-        fastForm.append("duration", String(meta.duration));
-        fastForm.append("width", String(meta.width));
-        fastForm.append("height", String(meta.height));
-        fastForm.append("sizeBytes", String(file.size));
-
-        // Complete both transfers before linking the source to its transcription.
-        const [, fastRes] = await Promise.all([
-          putFileWithProgress(slot.uploadUrl, file, slot.contentType || file.type || "video/mp4"),
-          fetch(getApiUrl("/api/edit-table/fast-transcribe"), { method: "POST", body: fastForm }).catch(() => null),
-        ]);
-        alreadyUploaded = true;
-        const fastData = await fastRes?.json().catch(() => null);
-        if (fastRes?.ok && fastData?.success) {
-          const attach = await fetch(getApiUrl("/api/edit-table/attach-r2-raw"), {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ runId: presign.runId, userId, r2Key: slot.key, publicUrl: slot.publicUrl }),
-          });
-          if (attach.ok) return fastData;
-        }
-      }
-    }
-
     const uploadedR2Files: Array<{ key: string; name: string }> = [];
     for (let i = 0; i < chosen.length; i++) {
       const file = chosen[i];
       const slot = presign.uploads[i];
       const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
       onProgressText?.(`Uploading clip ${i + 1}/${chosen.length} to cloud (${sizeMb} MB) · 0%`);
-      if (!alreadyUploaded) await putFileWithProgress(
+      await putFileWithProgress(
         slot.uploadUrl,
         file,
         slot.contentType || file.type || "video/mp4",
@@ -162,7 +168,7 @@ export async function uploadEditTableClips({
       uploadedR2Files.push({ key: slot.key, name: file.name });
     }
 
-    onProgressText?.("Syncing captions & preparing timeline...");
+    onProgressText?.("Preparing raw clips on the timeline...");
     const r2IngestRes = await fetch(getApiUrl("/api/edit-table/ingest-r2"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -198,5 +204,81 @@ export async function uploadEditTableClips({
   if (!res.ok || !data?.success) {
     throw new Error(data?.error || "Video upload failed");
   }
+  return data;
+}
+
+/** Stores raw clips in the small clip gallery without running FFmpeg or transcription. */
+export async function uploadRawClipsToLibrary({
+  files,
+  userId,
+  onProgressText,
+}: UploadEditTableClipsParams): Promise<any> {
+  const chosen = files.slice(0, 5);
+  if (!chosen.length) throw new Error("Choose at least one video clip.");
+  onProgressText?.("Reading clip details on your device...");
+  const metadata = await Promise.all(chosen.map(async (file) => ({
+    name: file.name,
+    sizeBytes: file.size,
+    ...(await probeLocalVideoMetadata(file)),
+  })));
+  if (metadata.reduce((sum, clip) => sum + clip.duration, 0) > 300) {
+    throw new Error("Raw clip library uploads can total up to 5 minutes at a time.");
+  }
+
+  const presignRes = await fetch(getApiUrl("/api/edit-table/r2-presign"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      userId,
+      files: chosen.map((file) => ({ name: file.name, size: file.size, type: file.type || "video/mp4" })),
+    }),
+  });
+  const presign = await presignRes.json().catch(() => ({}));
+  if (!presignRes.ok || !presign?.success) {
+    throw new Error(presign?.error || "Could not prepare secure video upload.");
+  }
+
+  if (presign.r2Enabled && Array.isArray(presign.uploads) && presign.uploads.length === chosen.length) {
+    const uploadedPct = chosen.map(() => 0);
+    await Promise.all(chosen.map(async (file, index) => {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      await putFileWithProgress(
+        presign.uploads[index].uploadUrl,
+        file,
+        presign.uploads[index].contentType || file.type || "video/mp4",
+        (pct) => {
+          uploadedPct[index] = pct;
+          const totalPct = Math.round(uploadedPct.reduce((sum, value) => sum + value, 0) / uploadedPct.length);
+          onProgressText?.(`Uploading raw clips to library (${sizeMb} MB each) · ${totalPct}%`);
+        }
+      );
+    }));
+    onProgressText?.("Saving clip details...");
+    const res = await fetch(getApiUrl("/api/edit-table/library-register"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        runId: presign.runId,
+        userId,
+        sourceClips: metadata.map((clip, index) => ({
+          ...clip,
+          r2Key: presign.uploads[index].key,
+          publicUrl: presign.uploads[index].publicUrl,
+        })),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) throw new Error(data?.error || "Could not save clips to the library.");
+    return data;
+  }
+
+  const form = new FormData();
+  chosen.forEach((file) => form.append("videos", file));
+  form.append("userId", userId);
+  form.append("sourceMetadata", JSON.stringify(metadata));
+  onProgressText?.("Uploading raw clips to library...");
+  const res = await fetch(getApiUrl("/api/edit-table/library-upload"), { method: "POST", body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success) throw new Error(data?.error || "Could not save clips to the library.");
   return data;
 }

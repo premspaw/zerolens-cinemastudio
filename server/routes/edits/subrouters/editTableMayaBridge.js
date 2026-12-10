@@ -13,6 +13,7 @@ import { probeMediaExact } from '../../../pipeline-b/media/mediaProbe.js';
 import { vivixCdnUrl } from '../../../services/vivixVideoService.js';
 import { fetchAllowedProxyResource } from '../../../utils/safeProxy.js';
 import { VIVIX_MAX_MOTION_BYTES, VIVIX_MAX_MOTION_SECONDS } from '../../../../src/config/vivixVideo.js';
+import { ensureLocalRawVideoFromR2 } from './editTableR2Store.js';
 
 const execFileAsync = promisify(execFile);
 const RUN_ID_RE = /^[a-zA-Z0-9_-]{1,96}$/;
@@ -37,7 +38,13 @@ export function createEditTableMayaReference(customRunsRoot) {
       throw bridgeError(400, 'Upload your video to Edit Table first before generating a Maya AI shot.');
     }
 
-    const rawVideoPath = path.join(runsRoot, safeRunId, 'raw_video.mp4');
+    const runFolder = path.join(runsRoot, safeRunId);
+    const rawVideoPath = path.join(runFolder, 'raw_video.mp4');
+    if (!fs.existsSync(rawVideoPath)) {
+      // Edit Table runs keep a durable R2 source/proxy so the local janitor can
+      // reclaim disk. Rehydrate that source before reporting it missing.
+      await ensureLocalRawVideoFromR2({ runFolder, rawVideoPath });
+    }
     if (!fs.existsSync(rawVideoPath)) {
       throw bridgeError(404, 'Source video for this Edit Table session was not found on disk.');
     }

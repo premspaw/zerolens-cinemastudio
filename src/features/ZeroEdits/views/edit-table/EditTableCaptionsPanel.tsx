@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Scissors } from "lucide-react";
+import { Loader2, Scissors } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 import { CAPTION_STYLES } from "../../lib/captions/styles";
 import type { CaptionStyleId, EditedCaptionWord } from "./editTableTypes";
@@ -24,6 +24,10 @@ interface EditTableCaptionsPanelProps {
   playheadSec: number;
   onSeekTo: (editSec: number) => void;
   onPinpointCutRange: (startEditSec: number, endEditSec: number, reason: string) => void;
+  onSyncAudioCaptions: () => void;
+  audioSyncComplete: boolean;
+  isSyncingAudio: boolean;
+  audioSyncStatus: string;
 }
 
 export default function EditTableCaptionsPanel({
@@ -42,6 +46,10 @@ export default function EditTableCaptionsPanel({
   playheadSec,
   onSeekTo,
   onPinpointCutRange,
+  onSyncAudioCaptions,
+  audioSyncComplete,
+  isSyncingAudio,
+  audioSyncStatus,
 }: EditTableCaptionsPanelProps) {
   const [wordSelStartIdx, setWordSelStartIdx] = React.useState<number | null>(null);
   const [wordSelEndIdx, setWordSelEndIdx] = React.useState<number | null>(null);
@@ -60,19 +68,36 @@ export default function EditTableCaptionsPanel({
     <>
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-extrabold text-white">Caption Studio</span>
-        <button
-          type="button"
-          onClick={onToggleCaptions}
-          className={cn(
-            "rounded-lg border px-2.5 py-0.5 text-[10.5px] font-bold cursor-pointer",
-            captionsEnabled
-              ? "border-[#00FF87]/50 bg-[#00FF87]/15 text-[#00FF87]"
-              : "border-white/[0.1] bg-[#161A24] text-[#8E93A4]"
+        <div className="flex items-center gap-1">
+          {hasMedia && (
+            <button
+              type="button"
+              onClick={onSyncAudioCaptions}
+              disabled={isSyncingAudio}
+              title="Transcribe speech and align captions only when requested"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#D5FF40]/40 bg-[#D5FF40]/10 px-2 py-1 text-[9px] font-bold text-[#D5FF40] hover:bg-[#D5FF40]/20 disabled:opacity-50 cursor-pointer"
+            >
+              {isSyncingAudio && <Loader2 className="size-3 animate-spin" />}
+              {isSyncingAudio ? "Syncing…" : audioSyncComplete ? "Re-sync" : "Sync Audio + Captions"}
+            </button>
           )}
-        >
-          {captionsEnabled ? "Showing" : "Hidden"}
-        </button>
+          <button
+            type="button"
+            onClick={onToggleCaptions}
+            className={cn(
+              "rounded-lg border px-2.5 py-0.5 text-[10.5px] font-bold cursor-pointer",
+              captionsEnabled
+                ? "border-[#00FF87]/50 bg-[#00FF87]/15 text-[#00FF87]"
+                : "border-white/[0.1] bg-[#161A24] text-[#8E93A4]"
+            )}
+          >
+            {captionsEnabled ? "Showing" : "Hidden"}
+          </button>
+        </div>
       </div>
+      <p className="text-[9px] leading-snug text-[#8E93A4]" aria-live="polite">
+        {isSyncingAudio ? audioSyncStatus || "Syncing speech and audio markers…" : audioSyncComplete ? "Audio and captions are synced. Choose Re-sync only if you want to run it again." : "Upload stays fast. Speech and audio are analyzed only when you press Sync Audio + Captions."}
+      </p>
 
       <div className="grid grid-cols-2 gap-1.5">
         {CAPTION_PRESET_LIST.map((preset) => {
@@ -245,7 +270,9 @@ export default function EditTableCaptionsPanel({
         {editedWords.length === 0 ? (
           <div className="rounded-xl border border-white/[0.07] bg-[#0B0D13] p-3 text-[11px] text-[#8E93A4]">
             {hasMedia
-              ? "No spoken words detected in this clip."
+              ? audioSyncComplete
+                ? "Sync finished, but no spoken words were found in this clip."
+                : "This clip has not been synced yet. Press Sync Audio + Captions when you are ready."
               : "Upload a talking video to edit words and captions."}
           </div>
         ) : (

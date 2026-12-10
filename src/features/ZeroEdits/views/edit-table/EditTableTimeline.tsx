@@ -59,6 +59,9 @@ interface EditTableTimelineProps {
   backgrounds: SamBackgroundSpan[];
   editedWords: EditedCaptionWord[];
   captionsEnabled: boolean;
+  onSyncAudioCaptions: () => void;
+  audioSyncComplete: boolean;
+  isSyncingAudio: boolean;
   onToggleCaptions: () => void;
   sfxCues: SfxCueItem[];
   capsuleMotion: CapsuleMotionTelemetry | null;
@@ -112,6 +115,9 @@ export default function EditTableTimeline({
   backgrounds,
   editedWords,
   captionsEnabled,
+  onSyncAudioCaptions,
+  audioSyncComplete,
+  isSyncingAudio,
   onToggleCaptions,
   sfxCues,
   capsuleMotion,
@@ -147,6 +153,7 @@ export default function EditTableTimeline({
   const camBtnRef = useRef<HTMLButtonElement | null>(null);
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const rulerDragRef = useRef<{ mode: "scrub" | "range"; anchorSec: number } | null>(null);
+  const selectionDragRef = useRef<{ mode: "move" | "start" | "end"; startX: number; initial: PinpointRange } | null>(null);
 
   // Auto-follow animated ghost-editor scissors smoothly along the timeline
   React.useEffect(() => {
@@ -202,8 +209,9 @@ export default function EditTableTimeline({
     e.currentTarget.setPointerCapture(e.pointerId);
     const sec = clientXToSec(e.clientX);
     if (e.shiftKey) {
-      rulerDragRef.current = { mode: "range", anchorSec: sec };
-      setSelectedRange({ start: sec, end: Math.min(totalEditDuration, sec + 0.5) });
+      const anchorSec = Math.min(Math.max(0, totalEditDuration - 0.25), sec);
+      rulerDragRef.current = { mode: "range", anchorSec };
+      setSelectedRange({ start: anchorSec, end: Math.min(totalEditDuration, anchorSec + 0.5) });
     } else {
       rulerDragRef.current = { mode: "scrub", anchorSec: sec };
       setPlayheadSec(sec);
@@ -226,6 +234,61 @@ export default function EditTableTimeline({
 
   const handleRulerPointerUp = () => {
     rulerDragRef.current = null;
+  };
+
+  const startSelectedRangeDrag = (e: React.PointerEvent, mode: "move" | "start" | "end") => {
+    if (!selectedRange) return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectionDragRef.current = { mode, startX: e.clientX, initial: { ...selectedRange } };
+    const onMove = (ev: PointerEvent) => {
+      const drag = selectionDragRef.current;
+      if (!drag) return;
+      const delta = (ev.clientX - drag.startX) / pxPerSec;
+      const duration = drag.initial.end - drag.initial.start;
+      if (drag.mode === "move") {
+        const start = Math.max(0, Math.min(totalEditDuration - duration, drag.initial.start + delta));
+        setSelectedRange({ start: +start.toFixed(2), end: +(start + duration).toFixed(2) });
+      } else if (drag.mode === "start") {
+        const start = Math.max(0, Math.min(drag.initial.end - 0.25, drag.initial.start + delta));
+        setSelectedRange({ start: +start.toFixed(2), end: drag.initial.end });
+      } else {
+        const end = Math.min(totalEditDuration, Math.max(drag.initial.start + 0.25, drag.initial.end + delta));
+        setSelectedRange({ start: drag.initial.start, end: +end.toFixed(2) });
+      }
+    };
+    const onUp = () => {
+      selectionDragRef.current = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const createOrClearSelectedRange = () => {
+    if (selectedRange) {
+      setSelectedRange(null);
+      return;
+    }
+    const duration = Math.min(6, totalEditDuration);
+    const start = Math.max(0, Math.min(Math.max(0, totalEditDuration - 0.25), playheadSec));
+    setSelectedRange({ start: +start.toFixed(2), end: +Math.min(totalEditDuration, start + duration).toFixed(2) });
+  };
+
+  const setRangeStart = (value: number) => {
+    if (!selectedRange || !Number.isFinite(value)) return;
+    const duration = selectedRange.end - selectedRange.start;
+    const start = Math.max(0, Math.min(Math.max(0, totalEditDuration - duration), value));
+    setSelectedRange({ start: +start.toFixed(2), end: +(start + duration).toFixed(2) });
+  };
+
+  const setRangeDuration = (value: number) => {
+    if (!selectedRange || !Number.isFinite(value)) return;
+    const duration = Math.max(0.25, Math.min(totalEditDuration - selectedRange.start, value));
+    setSelectedRange({ start: selectedRange.start, end: +(selectedRange.start + duration).toFixed(2) });
   };
 
   const startTrimDrag = (
@@ -282,9 +345,7 @@ export default function EditTableTimeline({
       return "Cut Tool is active: click anywhere on a Video Clip below to slice it into two parts.";
     }
     if (selectedRange) {
-      return `Selected ${formatTimecode(selectedRange.start)} to ${formatTimecode(
-        selectedRange.end
-      )}: click Delete Part, pick a speed (1.5x to 4x), or click + Animation.`;
+      return `Selected ${formatTimecode(selectedRange.start)} to ${formatTimecode(selectedRange.end)} (${(selectedRange.end - selectedRange.start).toFixed(2)}s). Drag the green section to move it, drag an edge to resize it, or set From and Length above.`;
     }
     return "Quick guide: hover any button above to see what it does, or click + Animation to add 3D motion graphics.";
   }, [toolHint, razorMode, selectedRange]);
@@ -342,7 +403,7 @@ export default function EditTableTimeline({
 
         {/* Center: Auto-Clean Trigger, Plain-English Edit Tools, Speed, Zoom & + Animation */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {hasMedia && pendingAutoCutsCount > 0 && onTriggerAutoClean && (
+          {hasMedia && (pendingAutoCutsCount > 0 || !audioSyncComplete) && onTriggerAutoClean && (
             <button
               type="button"
               onMouseEnter={() =>
@@ -353,7 +414,7 @@ export default function EditTableTimeline({
               className="h-7 px-2.5 rounded-lg border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-[11px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 active:translate-y-[1px] transition cursor-pointer"
             >
               <Sparkles className="size-3" />
-              <span>Auto-Clean ({pendingAutoCutsCount})</span>
+              <span>{audioSyncComplete ? `Auto-Clean (${pendingAutoCutsCount})` : "Auto-Clean"}</span>
             </button>
           )}
 
@@ -396,17 +457,10 @@ export default function EditTableTimeline({
             disabled={!hasMedia}
             title="Highlight a start-to-end section on the timeline"
             onMouseEnter={() =>
-              setToolHint("Select Part: highlights a start-to-end section (or hold Shift + drag on the time ruler) to delete, speed up, or animate.")
+              setToolHint("Select Part: starts at the playhead for 6 seconds. Drag the green range to move it, pull either edge to resize, or enter exact From and Length values.")
             }
             onMouseLeave={() => setToolHint(null)}
-            onClick={() => {
-              if (selectedRange) {
-                setSelectedRange(null);
-              } else {
-                const s = Math.max(0, Math.min(totalEditDuration - 1, playheadSec));
-                setSelectedRange({ start: +s.toFixed(2), end: +Math.min(totalEditDuration, s + 3.5).toFixed(2) });
-              }
-            }}
+            onClick={createOrClearSelectedRange}
             className={cn(
               "h-7 px-2.5 rounded-lg border inline-flex items-center gap-1 text-[11px] font-semibold transition cursor-pointer",
               selectedRange
@@ -417,10 +471,56 @@ export default function EditTableTimeline({
             <Brackets className="size-3.5" />
             <span>
               {selectedRange
-                ? `${selectedRange.start.toFixed(1)}s - ${selectedRange.end.toFixed(1)}s`
+                ? `${selectedRange.start.toFixed(2)}s - ${selectedRange.end.toFixed(2)}s`
                 : "Select Part"}
             </span>
           </button>
+
+          {selectedRange && (
+            <div className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#00FF87]/30 bg-[#0A0B0E] px-1.5 text-[9px] font-semibold text-[#C0C2B8]">
+              <label className="inline-flex items-center gap-1" title="Selection start time in seconds">
+                <span>From</span>
+                <input
+                  aria-label="Selected range start in seconds"
+                  type="number"
+                  min={0}
+                  max={Math.max(0, totalEditDuration - (selectedRange.end - selectedRange.start))}
+                  step={0.01}
+                  value={selectedRange.start.toFixed(2)}
+                  onChange={(e) => setRangeStart(Number(e.target.value))}
+                  className="w-[48px] rounded border border-white/10 bg-[#151924] px-1 py-0.5 mono text-[9px] tabular-nums text-white outline-none focus:border-[#00FF87]/60"
+                />
+                <span>s</span>
+              </label>
+              <label className="inline-flex items-center gap-1" title="Selection length in seconds">
+                <span>Length</span>
+                <input
+                  aria-label="Selected range length in seconds"
+                  type="number"
+                  min={0.25}
+                  max={Math.max(0.25, totalEditDuration - selectedRange.start)}
+                  step={0.01}
+                  value={(selectedRange.end - selectedRange.start).toFixed(2)}
+                  onChange={(e) => setRangeDuration(Number(e.target.value))}
+                  className="w-[48px] rounded border border-white/10 bg-[#151924] px-1 py-0.5 mono text-[9px] tabular-nums text-white outline-none focus:border-[#00FF87]/60"
+                />
+                <span>s</span>
+              </label>
+            </div>
+          )}
+
+          {selectedRange && [5, 6, 10, 15].map((seconds) => (
+            <button
+              key={seconds}
+              type="button"
+              disabled={seconds > totalEditDuration - selectedRange.start + 0.01}
+              title={`Set selected length to ${seconds} seconds from its current start`}
+              onClick={() => setRangeDuration(seconds)}
+              className="h-7 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-1.5 mono text-[9px] font-bold text-[#C0C2B8] hover:border-[#00FF87]/50 hover:text-[#00FF87] disabled:opacity-35 cursor-pointer"
+            >
+              {seconds}s
+            </button>
+          ))}
 
           <button
             type="button"
@@ -682,8 +782,9 @@ export default function EditTableTimeline({
             </span>
             <button
               type="button"
-              disabled={!hasMedia}
-              onClick={onToggleCaptions}
+              disabled={!hasMedia || isSyncingAudio}
+              onClick={audioSyncComplete ? onToggleCaptions : onSyncAudioCaptions}
+              title={audioSyncComplete ? "Show or hide captions" : "Run speech and caption sync"}
               className={cn(
                 "px-1.5 py-0.5 rounded-md text-[9.5px] font-bold border transition cursor-pointer shrink-0",
                 captionsEnabled
@@ -691,7 +792,7 @@ export default function EditTableTimeline({
                   : "border-[#2A2E3D] text-[#7E828E]"
               )}
             >
-              {captionsEnabled ? "Show" : "Hide"}
+              {isSyncingAudio ? "Syncing…" : audioSyncComplete ? (captionsEnabled ? "Show" : "Hide") : "Sync"}
             </button>
           </div>
 
@@ -786,12 +887,28 @@ export default function EditTableTimeline({
             {/* Pinpoint In/Out Selection Bracket Overlay */}
             {selectedRange && (
               <div
-                className="pointer-events-none absolute top-0 bottom-0 z-20 border-x-2 border-[#00FF87] bg-[#00FF87]/[0.08]"
+                role="group"
+                aria-label={`Selected range from ${selectedRange.start.toFixed(2)} to ${selectedRange.end.toFixed(2)} seconds. Drag the fill to move it or either handle to resize it.`}
+                onPointerDown={(e) => startSelectedRangeDrag(e, "move")}
+                className="absolute top-0 bottom-0 z-20 touch-none cursor-grab active:cursor-grabbing border-x-2 border-[#00FF87] bg-[#00FF87]/[0.14] shadow-[0_0_12px_rgba(0,255,135,0.12)]"
                 style={{
                   left: `${selectedRange.start * pxPerSec}px`,
                   width: `${Math.max(6, (selectedRange.end - selectedRange.start) * pxPerSec)}px`,
                 }}
-              />
+              >
+                <button
+                  type="button"
+                  aria-label="Drag selection start"
+                  onPointerDown={(e) => startSelectedRangeDrag(e, "start")}
+                  className="absolute left-[-5px] top-0 bottom-0 z-10 w-[10px] cursor-ew-resize rounded-l bg-[#00FF87] shadow-[0_0_8px_rgba(0,255,135,0.8)]"
+                />
+                <button
+                  type="button"
+                  aria-label="Drag selection end"
+                  onPointerDown={(e) => startSelectedRangeDrag(e, "end")}
+                  className="absolute right-[-5px] top-0 bottom-0 z-10 w-[10px] cursor-ew-resize rounded-r bg-[#00FF87] shadow-[0_0_8px_rgba(0,255,135,0.8)]"
+                />
+              </div>
             )}
 
             {/* Track 1: 3D & Motion Graphics Animations */}

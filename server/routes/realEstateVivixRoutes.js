@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import express from 'express';
 import { createVivixVideoService, vivixCdnUrl } from '../services/vivixVideoService.js';
-import { filmCredits, getVivixVideoQuality, isVivixVideoModel, vivixReferenceCredits, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_REFERENCE_SECONDS, VIVIX_MAX_SEED, VIVIX_MODEL_ID, VIVIX_REFERENCE_LIMITS, VIVIX_RESOLUTION, VIVIX_VIDEO_QUALITIES } from '../../src/config/vivixVideo.js';
+import { editTableMayaCredits, filmCredits, getVivixVideoQuality, isVivixVideoModel, vivixReferenceCredits, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_REFERENCE_SECONDS, VIVIX_MAX_SEED, VIVIX_MODEL_ID, VIVIX_REFERENCE_LIMITS, VIVIX_RESOLUTION, VIVIX_VIDEO_QUALITIES } from '../../src/config/vivixVideo.js';
 
 const SCENE_ID = /^[a-zA-Z0-9_-]{1,96}$/;
 const ASPECT_RATIOS = new Set(['9:16', '16:9', '1:1']);
@@ -120,6 +120,9 @@ export default function createVivixRouter(deps, options = {}) {
       const model = req.body?.model === undefined ? VIVIX_MODEL_ID : req.body.model;
       if (!isVivixVideoModel(model)) throw routeError(400, 'Select Vivix W1.2 or Vivix W1.2 Auto.');
       const shot = readShot(req.body, cinema);
+      if (editReference && !['720p', '1080p'].includes(shot.resolution)) {
+        throw routeError(400, 'Edit Table Maya supports 720p and 1080p output.');
+      }
       if (editReference && (shot.firstFrame || shot.referenceImages.length || shot.referenceVideos.length || shot.referenceAudios.length)) {
         throw routeError(400, 'Maya AI uses the selected footage as its reference.');
       }
@@ -141,10 +144,12 @@ export default function createVivixRouter(deps, options = {}) {
         }
         const providerShot = await vivix.prepareShot({ ...shot, videos, audios });
         const imageCount = shot.referenceImages?.length || 0;
-        const creditCost = cinema
-          ? filmCredits(shot.resolution, shot.duration, imageCount, videoSeconds, audioSeconds)
-          : shot.quality.creditsPerSecond * shot.duration
-            + vivixReferenceCredits(shot.resolution, imageCount, videoSeconds, audioSeconds);
+        const creditCost = editReference
+          ? editTableMayaCredits(shot.resolution, shot.duration)
+          : cinema
+            ? filmCredits(shot.resolution, shot.duration, imageCount, videoSeconds, audioSeconds)
+            : shot.quality.creditsPerSecond * shot.duration
+              + vivixReferenceCredits(shot.resolution, imageCount, videoSeconds, audioSeconds);
         const charge = await consumeCredits(userId, creditCost, creditReason, { jobId, email: req.vivixUser.email });
         if (charge?.success === false) throw routeError(402, 'Insufficient credits for this Vivix shot.');
         // A second server instance can see the debit before the accepted job is saved.

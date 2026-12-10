@@ -60,13 +60,32 @@ export async function updateEditTableJob(jobId, patch = {}) {
 export async function getEditTableJob(jobId) {
   const safeId = String(jobId || '').replace(/[^a-zA-Z0-9_-]/g, '');
   if (!safeId) return null;
+  // Jobs created by this process are authoritative here. Avoid hitting Redis
+  // on every browser poll while a long GPU render is running; under Upstash
+  // rate limits this can otherwise make a healthy local job look unavailable.
+  const local = LOCAL_JOB_CACHE.get(safeId);
+  if (local) return local;
   // Prefer Redis so multi-instance deployments always read the freshest cross-worker state
   const fromRedis = await redisGetJson(redisKey(safeId)).catch(() => null);
   if (fromRedis && typeof fromRedis === 'object') {
     LOCAL_JOB_CACHE.set(safeId, fromRedis);
     return fromRedis;
   }
-  return LOCAL_JOB_CACHE.get(safeId) || null;
+  return null;
+}
+
+export function mountEditTableJobRoute(router) {
+  router.get('/edit-table/jobs/:jobId', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const job = await getEditTableJob(req.params.jobId);
+      if (!job) return res.status(404).json({ success: false, error: 'Job not found or expired.' });
+      return res.json({ success: true, job });
+    } catch (err) {
+      console.error('[EDIT_TABLE_JOB_POLL_ERROR]:', err);
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to read job state.' });
+    }
+  });
 }
 
 /**

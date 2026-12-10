@@ -4,12 +4,14 @@ import React, { useRef } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  Clock3,
   Loader2,
   Plus,
   Sparkles,
   Trash2,
 } from "lucide-react";
 import { cn } from "../../../../lib/utils";
+import { getApiUrl } from "../../../../config/apiConfig";
 import {
   Icon3DBackdrop,
   Icon3DCaptions,
@@ -36,7 +38,7 @@ import {
   formatTimecode,
 } from "./editTableTypes";
 
-export type LeftDrawerTab = "clips" | "captions" | "motion" | "backdrop";
+export type LeftDrawerTab = "clips" | "captions" | "motion" | "backdrop" | "history";
 
 export type HtmlOverlayTemplateId = "minimal_edu" | "chalkboard_edu" | "illustrated_card";
 
@@ -54,7 +56,18 @@ interface EditTableLeftDrawerProps {
   playheadSec: number;
   onSeekTo: (sec: number) => void;
   recipeControl?: React.ReactNode;
-  onReplaceFiles: (files: File[]) => void;
+  onAddToLibrary: (files: File[]) => void;
+  onLoadExistingRun: (runId: string) => void;
+  localRawClips: Array<{ id: string; name: string; duration: number }>;
+  onPlaceLocalClip: (clipId: string) => void;
+  onDiscardLibraryClip: (sourceClipId: string) => void;
+  libraryRefreshKey: number;
+  isLibraryUploading: boolean;
+  libraryUploadText: string;
+  isIngesting: boolean;
+  currentUserId: string;
+  currentRunId: string | null;
+  activeSourceIds: string[];
   onDeleteSourceClip: (sourceId: string) => void;
   onClearAllMedia: () => void;
   onPickBestTakes: () => void;
@@ -66,6 +79,10 @@ interface EditTableLeftDrawerProps {
   onApplySamBgPreset: (preset: SamBgPresetId) => void;
   activeBgPreset: SamBgPresetId;
   captionsEnabled: boolean;
+  onSyncAudioCaptions: () => void;
+  audioSyncComplete: boolean;
+  isSyncingAudio: boolean;
+  audioSyncStatus: string;
   onToggleCaptions: () => void;
   captionStyle: CaptionStyleId;
   onChangeCaptionStyle: (style: CaptionStyleId) => void;
@@ -176,6 +193,7 @@ const DRAWER_NAV_ITEMS: Array<{ id: LeftDrawerTab; label: string; icon: React.Co
   { id: "motion", label: "Motion", icon: Icon3DMotionCube },
   { id: "captions", label: "Captions", icon: Icon3DCaptions },
   { id: "backdrop", label: "Maya AI", icon: Icon3DBackdrop },
+  { id: "history", label: "History", icon: Clock3 },
 ];
 
 export default function EditTableLeftDrawer({
@@ -190,7 +208,18 @@ export default function EditTableLeftDrawer({
   playheadSec,
   onSeekTo,
   recipeControl,
-  onReplaceFiles,
+  onAddToLibrary,
+  onLoadExistingRun,
+  localRawClips,
+  onPlaceLocalClip,
+  onDiscardLibraryClip,
+  libraryRefreshKey,
+  isLibraryUploading,
+  libraryUploadText,
+  isIngesting,
+  currentUserId,
+  currentRunId,
+  activeSourceIds,
   onDeleteSourceClip,
   onClearAllMedia,
   onPickBestTakes,
@@ -202,6 +231,10 @@ export default function EditTableLeftDrawer({
   onApplySamBgPreset,
   activeBgPreset,
   captionsEnabled,
+  onSyncAudioCaptions,
+  audioSyncComplete,
+  isSyncingAudio,
+  audioSyncStatus,
   onToggleCaptions,
   captionStyle,
   onChangeCaptionStyle,
@@ -224,6 +257,29 @@ export default function EditTableLeftDrawer({
   const [selectedEduTemplate, setSelectedEduTemplate] = React.useState<HtmlOverlayTemplateId>("minimal_edu");
   const [overlayNote, setOverlayNote] = React.useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [historyRuns, setHistoryRuns] = React.useState<Array<{
+    runId: string;
+    name: string;
+    updatedAt: string;
+    duration: number;
+  }>>([]);
+  const [historyError, setHistoryError] = React.useState("");
+
+  React.useEffect(() => {
+    if (activeTab !== "history") return;
+    let cancelled = false;
+    fetch(getApiUrl(`/api/edit-table/history?userId=${encodeURIComponent(currentUserId)}`), { cache: "no-store" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error || "Could not load history.");
+        if (!cancelled) {
+          setHistoryRuns(Array.isArray(data.runs) ? data.runs : []);
+          setHistoryError("");
+        }
+      })
+      .catch((err) => { if (!cancelled) setHistoryError(err?.message || "Could not load history."); });
+    return () => { cancelled = true; };
+  }, [activeTab, libraryRefreshKey, currentUserId]);
 
   React.useEffect(() => {
     ensureGoogleFontsLoaded();
@@ -289,14 +345,14 @@ export default function EditTableLeftDrawer({
         className="hidden"
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
-          if (files.length > 0) onReplaceFiles(files.slice(0, 5));
+          if (files.length > 0) onAddToLibrary(files.slice(0, 5));
           e.target.value = "";
         }}
       />
 
       {/* Top Drawer Bar: 4 Colored 3D Icon Tabs + Single Collapse Chevron */}
-      <div className="p-2 border-b border-white/[0.08] bg-[#11131B] flex items-center gap-1.5 shrink-0">
-        <div className="flex-1 grid grid-cols-4 gap-1">
+      <div className="p-2 border-b border-white/[0.08] bg-[#11131B] flex items-center gap-1.5 shrink-0 min-w-0">
+        <div className="flex-1 min-w-0 flex gap-1 overflow-x-auto scrollbar-none">
           {DRAWER_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -306,7 +362,7 @@ export default function EditTableLeftDrawer({
                 type="button"
                 onClick={() => onChangeTab(item.id)}
                 className={cn(
-                  "py-1.5 px-1 rounded-xl text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-1 transition-all cursor-pointer",
+                  "shrink-0 min-w-[52px] py-1.5 px-1 rounded-xl text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-1 transition-all cursor-pointer",
                   active
                     ? "border border-[#D5FF40]/75 bg-gradient-to-b from-[#23293A] to-[#141824] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_0_#090B10]"
                     : "border border-transparent text-[#9BA1B2] hover:text-white hover:bg-white/[0.05]"
@@ -332,14 +388,82 @@ export default function EditTableLeftDrawer({
 
       {/* Tab Content */}
       <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+        {activeTab === "history" && (
+          <section className="space-y-2">
+            <div><h3 className="text-xs font-extrabold text-white">Recent footage</h3><p className="mt-1 text-[10px] leading-relaxed text-[#8E93A4]">Click a saved Edit Table run to load its footage and timeline.</p></div>
+            {historyError && <p className="rounded-lg border border-red-400/20 bg-red-400/5 p-2 text-[10px] text-red-300">{historyError}</p>}
+            {!historyError && historyRuns.length === 0 && <p className="rounded-xl border border-white/[0.08] bg-[#0B0D13] p-3 text-[10px] text-[#8E93A4]">No saved footage found on this server yet.</p>}
+            {historyRuns.map((run) => <button key={run.runId} type="button" onClick={() => onLoadExistingRun(run.runId)} className="w-full rounded-xl border border-white/[0.08] bg-[#11151F] p-2.5 text-left hover:border-[#D5FF40]/45"><span className="block truncate text-[11px] font-bold text-white">{run.name || "Edited footage"}</span><span className="mt-1 block text-[9px] text-[#8E93A4]">{run.duration ? `${Math.round(run.duration)} sec` : "Video"} · {new Date(run.updatedAt).toLocaleString()}</span></button>)}
+          </section>
+        )}
         {activeTab === "clips" && (
           <>
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] font-bold tracking-tight text-white">
-                Your Video Clips ({sourceClips.length}/5)
-              </span>
-              <div className="flex items-center gap-1">
-                {sourceClips.length > 0 && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[11px] font-bold tracking-tight text-white">Local raw clips ({localRawClips.length}/5)</h3>
+                  <p className="mt-0.5 text-[9px] leading-snug text-[#8E93A4]">Keep clips here as local references. Drag one onto the stage to put it on the timeline.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={isLibraryUploading || isIngesting || localRawClips.length >= 5}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/[0.12] bg-[#1A1E2B] hover:border-[#D5FF40]/50 px-2 py-1.5 text-[10px] font-bold text-[#D5FF40] disabled:opacity-50 cursor-pointer"
+                >
+                  {isLibraryUploading ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />}
+                  <span>{isLibraryUploading ? "Reading…" : "Add clips"}</span>
+                </button>
+              </div>
+              {isLibraryUploading && <p className="text-[9px] text-[#D5FF40]">{libraryUploadText || "Reading raw clips…"}</p>}
+              {localRawClips.length === 0 && (
+                <div className="rounded-xl border border-dashed border-white/[0.12] bg-[#0B0D13] p-3 text-center text-[10px] leading-relaxed text-[#8E93A4]">
+                  Add local raw clips here, or choose a file on the center stage to put it directly on the timeline.
+                </div>
+              )}
+              <div className="space-y-1.5">
+                {localRawClips.map((clip) => (
+                    <div key={clip.id} draggable={!isIngesting} onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "copy";
+                      event.dataTransfer.setData("application/x-zeroedits-raw-clip", clip.id);
+                    }} className="rounded-xl border border-white/[0.08] bg-[#11151F] p-2.5 cursor-grab active:cursor-grabbing">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-[10px] font-semibold text-white">{clip.name || "Raw clip"}</div>
+                          <div className="mt-0.5 text-[9px] text-[#8E93A4]">{formatTimecode(clip.duration)}</div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onPlaceLocalClip(clip.id)}
+                            disabled={isIngesting}
+                            title="Add this local clip to the timeline"
+                            className="rounded-lg border border-[#D5FF40]/35 bg-[#D5FF40]/10 px-2 py-1.5 text-[9px] font-bold text-[#D5FF40] disabled:cursor-default disabled:opacity-50 cursor-pointer"
+                          >
+                            Add to timeline
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${clip.name} from raw clip library`}
+                            title="Delete this unused raw clip"
+                            onClick={() => onDiscardLibraryClip(clip.id)}
+                            disabled={isIngesting || isLibraryUploading}
+                            className="size-7 rounded-lg border border-[#FF3B5C]/30 bg-[#FF3B5C]/10 text-[#FF3B5C] hover:bg-[#FF3B5C]/20 disabled:opacity-40 grid place-items-center cursor-pointer"
+                          >
+                            <Trash2 className="size-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="space-y-2 border-t border-white/[0.08] pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold tracking-tight text-white">
+                  Timeline clips ({activeSourceIds.length}/5)
+                </span>
+                {activeSourceIds.length > 0 && (
                   <button
                     type="button"
                     onClick={onClearAllMedia}
@@ -348,25 +472,15 @@ export default function EditTableLeftDrawer({
                     Clear All
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-[#1A1E2B] hover:border-[#D5FF40]/50 px-2 py-1 text-[10.5px] font-bold text-[#D5FF40] cursor-pointer"
-                >
-                  <Plus className="size-3" />
-                  <span>Upload</span>
-                </button>
               </div>
-            </div>
-
-            {recipeControl}
-            {sourceClips.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#0B0D13] p-5 text-center text-xs text-[#8E93A4] leading-relaxed">
-                Drop 1 to 5 raw clips (up to 5 minutes) onto the center stage.
-              </div>
-            ) : (
+              {recipeControl}
+              {activeSourceIds.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#0B0D13] p-4 text-center text-[10px] text-[#8E93A4] leading-relaxed">
+                  No clips on the timeline yet. Drop footage onto the center stage or add it from the library above.
+                </div>
+              ) : (
               <div className="space-y-2">
-                {sourceClips.length >= 2 && (
+                {activeSourceIds.length >= 2 && (
                   <button
                     type="button"
                     onClick={onPickBestTakes}
@@ -375,7 +489,7 @@ export default function EditTableLeftDrawer({
                     Auto-Pick Best Takes
                   </button>
                 )}
-                {sourceClips.map((clip, i) => (
+                {sourceClips.filter((clip) => activeSourceIds.includes(clip.id)).map((clip, i) => (
                   <div
                     key={clip.id}
                     className="rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#1A1E2B] to-[#131620] p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition hover:border-[#D5FF40]/45"
@@ -411,9 +525,9 @@ export default function EditTableLeftDrawer({
                   </div>
                 ))}
               </div>
-            )}
+              )}
 
-            {capsuleMotion && sourceClips.length > 0 && (
+            {capsuleMotion && activeSourceIds.length > 0 && (
               <div className="rounded-2xl border border-white/[0.08] bg-[#10131B] p-3 space-y-2">
                 <div className="text-[11px] font-bold text-[#00FF87]">
                   Footage Activity
@@ -434,6 +548,7 @@ export default function EditTableLeftDrawer({
                 </div>
               </div>
             )}
+            </section>
           </>
         )}
 
@@ -572,6 +687,10 @@ export default function EditTableLeftDrawer({
           <EditTableCaptionsPanel
             hasMedia={hasMedia}
             captionsEnabled={captionsEnabled}
+            onSyncAudioCaptions={onSyncAudioCaptions}
+            audioSyncComplete={audioSyncComplete}
+            isSyncingAudio={isSyncingAudio}
+            audioSyncStatus={audioSyncStatus}
             onToggleCaptions={onToggleCaptions}
             captionStyle={captionStyle}
             onChangeCaptionStyle={onChangeCaptionStyle}
@@ -599,6 +718,7 @@ export default function EditTableLeftDrawer({
             happyJob={happyJob}
             sourceVideoUrl={sourceVideoUrl}
             inputVideoDuration={inputVideoDuration}
+            playheadSec={playheadSec}
           />
         )}
       </div>

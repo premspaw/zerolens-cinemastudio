@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Brackets,
+  Camera,
   Loader2,
   Scissors,
   Send,
@@ -47,6 +48,13 @@ const BASE_QUICK_CHIPS = [
   { label: "Beast Captions", prompt: "Switch captions to Beast style" },
 ];
 
+const REFERENCE_CAMERA_EDIT_TEMPLATE = [
+  "Maya AI: Edit the selected timeline range using its source video as the visual reference.",
+  "Match the source clip's camera height, starting framing, lens perspective, subject placement, lighting, and pacing. Preserve the same person's identity, wardrobe, location, performance, dialogue, and timing.",
+  "Camera move: begin from the source framing, then make a smooth, deliberate dolly push-in toward the subject while keeping the same eye-line and perspective.",
+  "Apply only this requested move. Keep the subject clearly framed, avoid extra cuts, pans, orbiting, or switching to a different viewpoint, and preserve natural motion.",
+].join("\n");
+
 export default function EditTableHydrogenChat({
   hasMedia,
   messages,
@@ -75,6 +83,14 @@ export default function EditTableHydrogenChat({
     if (!clean || isThinking || !hasMedia) return;
     setDraft("");
     onSendMessage(clean);
+  };
+
+  const insertReferenceCameraTemplate = () => {
+    setDraft((current) =>
+      current.trim()
+        ? `${current.trim()}\n\n${REFERENCE_CAMERA_EDIT_TEMPLATE}`
+        : REFERENCE_CAMERA_EDIT_TEMPLATE
+    );
   };
 
   return (
@@ -324,6 +340,17 @@ export default function EditTableHydrogenChat({
             }
             className="flex-1 bg-transparent text-xs text-white placeholder:text-[#7E828E] resize-none focus:outline-none leading-relaxed px-1"
           />
+          <button
+            type="button"
+            aria-label="Insert reference camera edit template"
+            title="Insert reference camera edit template"
+            disabled={!hasMedia || isThinking}
+            onClick={insertReferenceCameraTemplate}
+            className="h-8 rounded-xl border border-white/[0.12] bg-[#171B25] px-2 text-[#D5FF40] inline-flex items-center justify-center gap-1 hover:border-[#D5FF40]/55 disabled:opacity-35 transition shrink-0 cursor-pointer"
+          >
+            <Camera className="size-3.5" />
+            <span className="text-[9px] font-bold">Template</span>
+          </button>
           <button
             type="button"
             aria-label="Send Edit Instruction"

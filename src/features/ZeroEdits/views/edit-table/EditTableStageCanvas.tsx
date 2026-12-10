@@ -42,6 +42,7 @@ interface EditTableStageCanvasProps {
   isIngesting: boolean;
   ingestStepText: string;
   onDropFiles: (files: File[]) => void;
+  onDropLocalClip: (clipId: string) => void;
   onClearAllMedia: () => void;
   onOpenAnimationsShowcase?: () => void;
   recentPipelineBRunId?: string | null;
@@ -279,6 +280,7 @@ export default function EditTableStageCanvas({
   isIngesting,
   ingestStepText,
   onDropFiles,
+  onDropLocalClip,
   onClearAllMedia,
   onOpenAnimationsShowcase,
   recentPipelineBRunId,
@@ -302,9 +304,12 @@ export default function EditTableStageCanvas({
 }: EditTableStageCanvasProps) {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [aiVideoError, setAiVideoError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const aiVideoRef = useRef<HTMLVideoElement | null>(null);
+  const lastAiSyncUrlRef = useRef("");
+  const pendingAiSeekRef = useRef<number | null>(null);
   const lastFiredSfxRef = useRef<string>("");
   const playheadRef = useRef(playheadSec);
   playheadRef.current = playheadSec;
@@ -358,15 +363,27 @@ export default function EditTableStageCanvas({
     }
 
     const aiVid = aiVideoRef.current;
-    if (aiVid && activeAiClip?.aiVideoUrl) {
-      const localOffset = Math.max(0, playheadSec - activeAiClip.editStart);
+    const aiUrl = activeAiClip?.aiVideoUrl || "";
+    const aiClipChanged = lastAiSyncUrlRef.current !== aiUrl;
+    if (aiClipChanged) {
+      lastAiSyncUrlRef.current = aiUrl;
+      pendingAiSeekRef.current = null;
+      setAiVideoError(false);
+    }
+    // Do not repeatedly seek the generated video during playback. The timeline
+    // playhead ticks every frame; chasing it with currentTime seeks stalls the
+    // decoder and makes the Maya preview appear frozen.
+    if (aiVid && aiUrl && (aiClipChanged || !isPlaying)) {
+      const localOffset = Math.max(0, playheadSec - (activeAiClip?.editStart || 0));
       const aiDur = Number.isFinite(aiVid.duration) && aiVid.duration > 0.2 ? aiVid.duration : null;
-      const targetAiTime = aiDur ? localOffset % aiDur : localOffset;
+      const targetAiTime = aiDur ? Math.min(localOffset % aiDur, Math.max(0, aiDur - 0.05)) : localOffset;
       const aiDrift = Math.abs(aiVid.currentTime - targetAiTime);
-      if (!isPlaying && aiDrift > 0.05) {
-        aiVid.currentTime = targetAiTime;
-      } else if (isPlaying && aiDrift > 0.3) {
-        aiVid.currentTime = targetAiTime;
+      if ((aiClipChanged || !isPlaying) && aiDrift > 0.05) {
+        if (aiVid.readyState >= HTMLMediaElement.HAVE_METADATA) {
+          aiVid.currentTime = targetAiTime;
+        } else {
+          pendingAiSeekRef.current = targetAiTime;
+        }
       }
     }
   }, [currentMapping, hasMedia, isPlaying, playheadSec, activeAiClip]);
@@ -420,6 +437,12 @@ export default function EditTableStageCanvas({
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDraggingOver(false);
+    if (isIngesting) return;
+    const localClipId = e.dataTransfer.getData("application/x-zeroedits-raw-clip");
+    if (localClipId) {
+      onDropLocalClip(localClipId);
+      return;
+    }
     const dropped = Array.from(e.dataTransfer.files || []).filter((f) => f.type.startsWith("video/"));
     if (dropped.length > 0) {
       onDropFiles(dropped.slice(0, 5));
@@ -486,8 +509,8 @@ export default function EditTableStageCanvas({
 
           <p className="relative mt-1 text-xs text-[#C0C2B8] text-pretty max-w-xl mx-auto leading-snug">
             {isIngesting
-              ? ingestStepText || "Loading your clip and syncing spoken words."
-              : "Drop 1 to 5 clips up to 5 minutes. Your raw footage loads untouched until you trigger edits."}
+              ? ingestStepText || "Loading your raw clip."
+              : "Drag a clip from the local media panel, or choose raw video files here. Speech and captions run only when you press Sync or Auto-Clean."}
           </p>
 
           {!isIngesting && (
@@ -712,7 +735,21 @@ export default function EditTableStageCanvas({
                   muted
                   loop
                   playsInline
-                  preload="auto"
+                  preload="metadata"
+                  onLoadedMetadata={(e) => {
+                    const aiVid = e.currentTarget;
+                    const pending = pendingAiSeekRef.current;
+                    const localOffset = Math.max(0, playheadRef.current - activeAiClip.editStart);
+                    const requestedTime = isPlaying ? localOffset : (pending ?? localOffset);
+                    const safeTime = Number.isFinite(aiVid.duration) && aiVid.duration > 0
+                      ? Math.min(requestedTime % aiVid.duration, Math.max(0, aiVid.duration - 0.05))
+                      : requestedTime;
+                    if (Math.abs(aiVid.currentTime - safeTime) > 0.05) aiVid.currentTime = safeTime;
+                    pendingAiSeekRef.current = null;
+                    setAiVideoError(false);
+                    if (isPlaying) void aiVid.play().catch(() => {});
+                  }}
+                  onError={() => setAiVideoError(true)}
                   onClick={() => setIsPlaying(!isPlaying)}
                   className="absolute inset-0 z-10 w-full h-full object-cover cursor-pointer transition-transform duration-150 ease-out"
                   style={{
@@ -722,7 +759,7 @@ export default function EditTableStageCanvas({
                 />
                 <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-lg border border-[#D5FF40]/60 bg-[#0A0B0E]/85 px-2 py-1 text-[10px] font-extrabold text-[#D5FF40] backdrop-blur-md shadow-md">
                   <Sparkles className="size-3" />
-                  <span>MAYA AI · {activeAiClip.aiVideoLabel || "AI Scene"}</span>
+                  <span>{aiVideoError ? "MAYA PREVIEW FAILED TO LOAD" : `MAYA AI · ${activeAiClip.aiVideoLabel || "AI Scene"}`}</span>
                 </div>
               </>
             )}

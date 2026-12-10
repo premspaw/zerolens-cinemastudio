@@ -29,6 +29,7 @@ const SAMPLE_CTX = {
 
 test('System prompt includes free-camera, on-demand SFX, and Q&A guardrails', () => {
   assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /FREE.*set_camera_preset/i);
+  assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /MAYA CAMERA DIRECTION/i);
   assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /NEVER emit.*plan_elevenlabs_sfx/i);
   assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /4 to 15/i);
   assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /operations": \[\]/i);
@@ -76,6 +77,25 @@ test('Explicit requests allow ElevenLabs SFX and clamp Maya duration to 4..15s',
   assert.equal(mayaRes.operations[0].tool, 'maya_video_edit');
   assert.equal(mayaRes.operations[0].mode, 'background');
   assert.equal(mayaRes.operations[0].durationSec, 7);
+});
+
+test('Reference camera edit prompt keeps Maya camera mode and targets the selected range', () => {
+  const cameraTemplate = [
+    'Maya AI: Edit the selected timeline range using its source video as the visual reference.',
+    "Match the source clip's camera height, starting framing, lens perspective, subject placement, lighting, and pacing.",
+    "Camera move: begin from the source framing, then make a smooth, deliberate dolly push-in toward the subject.",
+    'Apply only this requested move. Keep the subject clearly framed and preserve natural motion.',
+  ].join(' ');
+  const result = parseFallbackHydrogenOps(cameraTemplate, {
+    ...SAMPLE_CTX,
+    playheadSec: 2,
+    selectedRange: { start: 8, end: 14 },
+  });
+
+  assert.equal(result.operations[0].tool, 'maya_video_edit');
+  assert.equal(result.operations[0].mode, 'camera');
+  assert.equal(result.operations[0].startSec, 8);
+  assert.equal(result.operations[0].endSec, 14);
 });
 
 test('Conversational Q&A returns answer with zero unwanted timeline operations', () => {

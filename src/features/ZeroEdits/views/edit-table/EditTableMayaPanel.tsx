@@ -4,6 +4,8 @@ import React from "react";
 import { Camera, Loader2, Sparkles, Zap } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 import { getApiUrl } from "../../../../config/apiConfig";
+import { EDIT_TABLE_MAYA_SHORTS_PER_SECOND, editTableMayaCredits } from "../../../../config/vivixVideo";
+import { useAppStore } from "../../../../store";
 import type { SamBgPresetId } from "./editTableTypes";
 
 export interface MayaEditRequest {
@@ -65,44 +67,44 @@ const MAYA_EDIT_PRESETS: Record<
     {
       label: "Smooth 360° Orbit",
       desc: "Slow parallax camera arc around speaker",
-      prompt: "Keep the speaker and performance consistent from the reference clip. Add a silky smooth stabilized camera orbit gently arcing around the subject with natural parallax against the room background.",
+      prompt: "Use the selected source clip as the visual reference. Preserve the exact speaker, identity, outfit, performance, lighting, room, and timing. Begin from the source camera's height, distance, and framing, then make one slow, continuous, stabilized 360-degree orbit around the speaker with realistic parallax. Keep the face clearly framed and the speaker's eye-line natural. Do not add cuts, change the room, or alter the performance.",
     },
     {
       label: "Slow Push-In Dolly",
       desc: "Steady cinema dolly forward toward speaker",
-      prompt: "Keep the speaker and lighting true to the reference footage. Apply a deliberate, ultra-smooth cinema dolly push-in moving closer toward the speaker on track rails.",
+      prompt: "Use the selected source clip as the visual reference. Preserve the exact speaker, identity, outfit, performance, lighting, room, and timing. Start at the source camera's height, eye-line, lens perspective, and composition. Make a single, deliberate, ultra-smooth dolly push-in toward the speaker, keeping the face in focus and the original perspective believable. Do not add cuts, orbiting, pans, or a new angle.",
     },
     {
       label: "Pull-Back Reveal",
       desc: "Pulls camera back to reveal the wider room",
-      prompt: "Start from the speaker's framing in the reference clip and smoothly pull the camera backward to reveal more of the atmospheric environment around them.",
+      prompt: "Use the selected source clip as the visual reference. Preserve the exact speaker, identity, outfit, performance, lighting, room, and timing. Begin from the original camera height, eye-line, and framing, then smoothly dolly backward in one continuous move to reveal more of the same room. Keep the speaker naturally framed and do not add cuts, orbiting, pans, or a different location.",
     },
     {
       label: "Handheld Cinema",
       desc: "Natural organic documentary breathing motion",
-      prompt: "Keep the speaker and scene consistent with the reference footage. Add subtle, organic handheld cinema camera movement with natural lens breathing and crisp focus.",
+      prompt: "Use the selected source clip as the visual reference. Preserve the exact speaker, identity, outfit, performance, lighting, room, and timing. Keep the source camera height, eye-line, lens perspective, and composition. Add only restrained handheld camera drift, with gentle organic movement and crisp focus; keep the subject stable in frame and avoid shake, reframing, cuts, or added zooms.",
     },
   ],
   multi_angle: [
     {
       label: "45° Side Angle",
       desc: "B-cam three-quarter profile alternate shot",
-      prompt: "Re-angle the exact same scene and speaker into a crisp three-quarter 45-degree side-angle B-camera perspective with natural depth of field, matching lighting and outfit.",
+      prompt: "Use the selected source clip as the visual reference for the exact same speaker, outfit, performance, location, lighting, and timing. Re-stage the camera at a clear 45-degree three-quarter side position at eye level, keeping a similar camera distance and shot size. Preserve natural facial proportions and depth of field. This is one coherent alternate B-camera view, with no scene or identity changes.",
     },
     {
       label: "Tight Close-Up",
       desc: "Intimate 85mm shallow-focus reaction frame",
-      prompt: "Re-frame the speaker from the reference video into a cinematic 85mm medium close-up portrait shot with creamy background separation and expressive facial detail.",
+      prompt: "Use the selected source clip as the visual reference for the exact same speaker, outfit, performance, location, lighting, and timing. Reframe from the source camera position to an eye-level 85mm-feel tight medium close-up, retaining natural facial proportions, realistic headroom, crisp eyes, and soft background separation. Keep the same scene and do not invent a new action.",
     },
     {
       label: "Wide Master Shot",
       desc: "Environmental wide angle showing full studio",
-      prompt: "Reframe the same speaker and setting from the reference video as a wide 24mm environmental establishing shot showing the full surrounding studio space.",
+      prompt: "Use the selected source clip as the visual reference for the exact same speaker, outfit, performance, location, lighting, and timing. Reframe as an eye-level 24mm-feel wide master that reveals more of the same room while keeping the speaker recognizable and naturally proportioned. Preserve the original scene and do not add people, props, or actions.",
     },
     {
       label: "Low-Angle Hero",
       desc: "Bold slightly low-angle upward framing",
-      prompt: "Keep the same speaker and environment from the reference clip, reframed from a subtle low-angle cinema perspective tilted slightly upward for confident presence.",
+      prompt: "Use the selected source clip as the visual reference for the exact same speaker, outfit, performance, location, lighting, and timing. Reframe from a subtle camera position just below eye level, tilted slightly upward for a confident hero composition. Keep the speaker's face and proportions natural, with the same room and no new action or cuts.",
     },
   ],
 };
@@ -117,6 +119,7 @@ interface EditTableMayaPanelProps {
   happyJob?: MayaJobState | null;
   sourceVideoUrl?: string | null;
   inputVideoDuration?: number;
+  playheadSec: number;
 }
 
 export default function EditTableMayaPanel({
@@ -129,7 +132,14 @@ export default function EditTableMayaPanel({
   happyJob = null,
   sourceVideoUrl = null,
   inputVideoDuration = 0,
+  playheadSec,
 }: EditTableMayaPanelProps) {
+  const userProfile = useAppStore((s: any) => s.userProfile);
+  const shotsBalance = useAppStore((s: any) => Number(s.userShorts) || 0);
+  const fetchBalance = useAppStore((s: any) => s.fetchBalance);
+  const isAdmin = useAppStore((s: any) => Boolean(s.isAdmin))
+    || userProfile?.role === "admin"
+    || userProfile?.email === "premspaw@gmail.com";
   const [provider, setProvider] = React.useState<"maya" | "happy">("maya");
   const [mayaMode, setMayaMode] = React.useState<"background" | "camera" | "multi_angle">("background");
   const [mayaPrompt, setMayaPrompt] = React.useState("");
@@ -137,6 +147,17 @@ export default function EditTableMayaPanel({
   const [mayaDur, setMayaDur] = React.useState<number>(5);
   const [happyQuote, setHappyQuote] = React.useState<number | null>(null);
   const [happyQuoteLoading, setHappyQuoteLoading] = React.useState(false);
+  const [balanceLoading, setBalanceLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!userProfile?.id || typeof fetchBalance !== "function") return;
+    let active = true;
+    setBalanceLoading(true);
+    void fetchBalance(userProfile.id).finally(() => {
+      if (active) setBalanceLoading(false);
+    });
+    return () => { active = false; };
+  }, [userProfile?.id, fetchBalance]);
 
   React.useEffect(() => {
     if (provider !== "happy" || !sourceVideoUrl || !hasMedia) {
@@ -176,6 +197,16 @@ export default function EditTableMayaPanel({
   }, [provider, sourceVideoUrl, hasMedia, mayaDur, mayaRes, inputVideoDuration]);
 
   const activeJob = provider === "happy" ? happyJob : mayaJob;
+  const rangeEnd = Math.min(inputVideoDuration, playheadSec + mayaDur);
+  const mayaRate = EDIT_TABLE_MAYA_SHORTS_PER_SECOND[mayaRes];
+  const mayaQuote = editTableMayaCredits(mayaRes, mayaDur);
+  const currentQuote = provider === "maya" ? mayaQuote : happyQuote;
+  const insufficientMayaBalance = provider === "maya"
+    && Boolean(userProfile?.id)
+    && !isAdmin
+    && !balanceLoading
+    && shotsBalance < mayaQuote;
+  const formatShorts = (amount: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(amount);
 
   return (
     <div className="space-y-4">
@@ -198,6 +229,12 @@ export default function EditTableMayaPanel({
         <p className="text-[10.5px] text-[#9EA3B5] leading-snug">
           {provider === "happy" ? "Happy AI re-creates the selected video slice with cinematic motion while preserving the source performance." : "Maya AI re-shoots the active slice with a new background, cinema camera motion, or alternate angle."}
         </p>
+
+        {hasMedia && (
+          <div className="rounded-lg border border-[#D5FF40]/20 bg-[#D5FF40]/[0.06] px-2.5 py-2 text-[10px] leading-snug text-[#BEC4D3]">
+            Both engines use the playhead as the start: <strong className="text-[#D5FF40]">{playheadSec.toFixed(1)}s–{rangeEnd.toFixed(1)}s</strong> ({Math.max(0, rangeEnd - playheadSec).toFixed(1)}s).
+          </div>
+        )}
 
         <div className={cn("grid grid-cols-3 gap-1 rounded-xl bg-[#0B0D14] p-1 border border-white/[0.07]", provider === "happy" && "opacity-70")}>
           {(
@@ -269,7 +306,7 @@ export default function EditTableMayaPanel({
 
           <input
             type="range"
-            min={4}
+            min={5}
             max={15}
             step={1}
             aria-label="Maya AI clip duration in seconds"
@@ -279,7 +316,7 @@ export default function EditTableMayaPanel({
           />
 
           <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
-            {[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((sec) => {
+          {[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((sec) => {
               const active = mayaDur === sec;
               return (
                 <button
@@ -300,6 +337,40 @@ export default function EditTableMayaPanel({
           </div>
         </div>
 
+        <div className="rounded-xl border border-[#D5FF40]/20 bg-[#D5FF40]/[0.05] px-2.5 py-2 space-y-1">
+          <div className="flex items-center justify-between gap-2 text-[10px]">
+            <span className="font-bold uppercase tracking-wide text-[#AEB4C3]">Main Shorts balance</span>
+            <span className="mono tabular-nums font-extrabold text-[#D5FF40]">
+              {balanceLoading ? "Refreshing..." : `${formatShorts(shotsBalance)} ⚡`}
+            </span>
+          </div>
+          {provider === "maya" ? (
+            <>
+              <div className="flex items-center justify-between gap-2 text-[9.5px] text-[#BEC4D3]">
+                <span>Maya {mayaRes} · {mayaRate} ⚡/sec · {mayaDur}s shot</span>
+                <span className="mono shrink-0 font-bold text-white">{mayaQuote} ⚡</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[9px] text-[#858B9C]">
+                <span>About {Math.floor(shotsBalance / mayaRate)}s available at {mayaRes}</span>
+                <span className="shrink-0">After shot: {formatShorts(Math.max(0, shotsBalance - mayaQuote))} ⚡</span>
+              </div>
+              {insufficientMayaBalance && (
+                <div className="text-[9.5px] font-semibold text-[#FF8A9E]">
+                  Need {mayaQuote} ⚡ for this shot; your balance is {formatShorts(shotsBalance)} ⚡.
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="text-[9.5px] text-[#BEC4D3]">
+              {happyQuoteLoading
+                ? "Calculating Happy AI shot cost..."
+                : happyQuote !== null
+                  ? `Happy AI estimate: ${happyQuote} ⚡ · after this shot: ${formatShorts(Math.max(0, shotsBalance - happyQuote))} ⚡`
+                  : "Sign in and upload media to calculate the Happy AI shot cost."}
+            </div>
+          )}
+        </div>
+
         <div className="space-y-1.5">
           <textarea
             rows={2}
@@ -310,7 +381,7 @@ export default function EditTableMayaPanel({
           />
           <button
             type="button"
-            disabled={!hasMedia || !mayaPrompt.trim() || Boolean(activeJob?.active) || (provider === "happy" ? !onRunHappyVideoEdit : !onRunMayaVideoEdit)}
+            disabled={!hasMedia || !mayaPrompt.trim() || Boolean(activeJob?.active) || (provider === "happy" ? !onRunHappyVideoEdit : !onRunMayaVideoEdit || balanceLoading || insufficientMayaBalance)}
             onClick={() =>
               provider === "happy"
                 ? onRunHappyVideoEdit?.({ model: "happywan-prime", prompt: mayaPrompt.trim(), label: mayaPrompt.trim().slice(0, 20), resolution: mayaRes, durationSec: mayaDur })
@@ -326,7 +397,7 @@ export default function EditTableMayaPanel({
             ) : (
               <>
                 <Sparkles className="size-3.5" />
-                <span>Generate with {provider === "happy" ? "Happy AI" : "Maya AI"} ({mayaDur}s){provider === "happy" && ` · ${happyQuoteLoading ? "pricing…" : happyQuote ? `${happyQuote} credits` : "quote unavailable"}`}</span>
+                <span>Generate with {provider === "happy" ? "Happy AI" : "Maya AI"} ({mayaDur}s){currentQuote !== null && ` · ${currentQuote} ⚡`}</span>
               </>
             )}
           </button>
@@ -337,7 +408,7 @@ export default function EditTableMayaPanel({
                 : happyQuote
                 ? `Happy AI estimate: ${happyQuote} credits · charged when generation starts`
                 : "Sign in and upload media to calculate Happy AI credits"
-              : "Maya AI credits are calculated and charged when generation starts"}
+              : `Maya ${mayaRes} is ${mayaRate} ⚡ per second · ${mayaQuote} ⚡ total · charged from the main balance when generation starts`}
           </p>
         </div>
 
@@ -352,7 +423,7 @@ export default function EditTableMayaPanel({
             <button
               key={preset.label}
               type="button"
-              disabled={provider === "happy" || !hasMedia || Boolean(activeJob?.active) || !onRunMayaVideoEdit}
+              disabled={provider === "happy" || !hasMedia || Boolean(activeJob?.active) || !onRunMayaVideoEdit || balanceLoading || insufficientMayaBalance}
               onClick={() =>
                 onRunMayaVideoEdit?.({
                   prompt: preset.prompt,
@@ -369,7 +440,7 @@ export default function EditTableMayaPanel({
                   {preset.label}
                 </span>
                 <span className="mono text-[9.5px] font-bold text-[#00FF87] shrink-0">
-                  + Run {mayaDur}s
+                  Run · {mayaQuote} ⚡
                 </span>
               </div>
               <p className="text-[10px] text-[#8E93A4] leading-snug mt-0.5">

@@ -19,7 +19,6 @@ import {
   MAX_EDIT_TABLE_DURATION_SEC,
   MAX_EDIT_TABLE_TOTAL_BYTES,
   concatAndNormalizeClips,
-  detectFfmpegSilences,
   runQuickCapsuleMotionScan,
   renderEditTableFfmpeg,
 } from './editTableMediaHelpers.js';
@@ -28,14 +27,18 @@ import { detectEditorialWordCuts, probeIsHdrSource } from './editTableVideoUseSk
 import { selectBestTakesAcrossClips } from './editTablePowerFeatures.js';
 import { cacheCompletedMayaVideo } from './editTableMayaBridge.js';
 import { mountEditTableAiRoutes } from './editTableAiRoutes.js';
-import { getEditTableJob, startEditTableAsyncJob } from './editTableJobs.js';
+import { mountEditTableJobRoute, startEditTableAsyncJob } from './editTableJobs.js';
+import { startEditTableProgressHeartbeat } from './editTableProgress.js';
+import { mountEditTableHistoryRoute } from './editTableHistory.js';
+import { mountEditTableLibraryRoutes } from './editTableLibrary.js';
+import { mountEditTableAudioSyncRoute } from './editTableAudioSync.js';
+import { mountEditTableAppendRoute } from './editTableAppend.js';
 import { warmGpuWorker } from '../../../lib/gpuAcceleration.js';
 import { offloadEditTableToModalGpu } from './editTableGpuRender.js';
 import {
   buildRunExportKey,
   buildRunProxyKey,
   cleanupRedundantRawR2Keys,
-  createEditTablePresignedUploads,
   downloadR2BatchForIngest,
   ensureLocalRawVideoFromR2,
   resolveRunUserId,
@@ -97,6 +100,12 @@ export function createEditTableRouter(ctx) {
     return res.sendFile(target);
   });
 
+  mountEditTableHistoryRoute(router, runsRoot);
+  mountEditTableLibraryRoutes(router, { runsRoot, tableUpload });
+  mountEditTableJobRoute(router);
+  mountEditTableAudioSyncRoute(router, runsRoot);
+  mountEditTableAppendRoute(router, { runsRoot, tableUpload });
+
   // POST /api/edit-table/maya-cache — caches a completed Maya AI clip into the run folder
   router.post('/edit-table/maya-cache', async (req, res) => {
     try {
@@ -122,13 +131,9 @@ export function createEditTableRouter(ctx) {
       })
     );
 
-    const [silences, capsuleMotion, isHdr, asrResult, r2Proxy] = await Promise.all([
-      merged.hasAudio ? detectFfmpegSilences(rawVideoPath) : Promise.resolve([]),
+    const [capsuleMotion, isHdr, r2Proxy] = await Promise.all([
       runQuickCapsuleMotionScan(rawVideoPath, merged.totalDuration),
       probeIsHdrSource(rawVideoPath),
-      merged.hasAudio
-        ? transcribeWords({ videoPath: rawVideoPath, runDir: runFolder }).catch(() => ({ words: [], text: '' }))
-        : Promise.resolve({ words: [], text: '' }),
       privateRawKey ? null : uploadLocalVideoToR2({ filePath: rawVideoPath, r2Key: buildRunProxyKey(safeUserId, runId) }).catch(() => null),
     ]);
 
@@ -137,7 +142,9 @@ export function createEditTableRouter(ctx) {
       void cleanupRedundantRawR2Keys(r2RawKeys);
     }
 
-    const words = Array.isArray(asrResult?.words) ? asrResult.words : [];
+    // Audio scanning and transcription are user-triggered from Caption Studio.
+    const silences = [];
+    const words = [];
     const editorialCuts = detectEditorialWordCuts(words, silences, merged.totalDuration);
     const bestTakeRes =
       merged.sourceClips.length >= 2
@@ -163,6 +170,7 @@ export function createEditTableRouter(ctx) {
         hasAudio: merged.hasAudio,
         isHdr,
       },
+      audioSyncComplete: false,
       sourceClips: merged.sourceClips,
       clips,
       editorialCuts,
@@ -274,27 +282,6 @@ export function createEditTableRouter(ctx) {
       return res.json({ success: true, runId: safeRunId, r2Key });
     } catch (err) {
       return res.status(500).json({ success: false, error: err?.message || 'Failed to attach R2 video.' });
-    }
-  });
-
-  // GET /api/edit-table/jobs/:jobId — Redis-backed async job polling endpoint
-  router.get('/edit-table/jobs/:jobId', async (req, res) => {
-    try {
-      const job = await getEditTableJob(req.params.jobId);
-      if (!job) return res.status(404).json({ success: false, error: 'Job not found or expired.' });
-      res.setHeader('Cache-Control', 'no-store');
-      return res.json({ success: true, job });
-    } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || 'Failed to read job state.' });
-    }
-  });
-
-  router.post('/edit-table/r2-presign', async (req, res) => {
-    try {
-      const result = await createEditTablePresignedUploads({ userId: req.body?.userId, files: req.body?.files || [] });
-      return res.json({ success: true, ...result });
-    } catch (err) {
-      return res.status(err?.status || 500).json({ success: false, error: err?.message || 'Presign failed' });
     }
   });
 
@@ -423,6 +410,24 @@ export function createEditTableRouter(ctx) {
     try {
       const runId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
       const runFolder = path.join(runsRoot, runId);
+      const editTableFile = path.join(runFolder, 'edit_table.json');
+      if (fs.existsSync(editTableFile)) {
+        const editTableState = JSON.parse(fs.readFileSync(editTableFile, 'utf8'));
+        if (req.query?.userId && sanitizeUserId(editTableState?.userId) !== sanitizeUserId(req.query.userId)) {
+          return res.status(404).json({ success: false, error: 'Saved Edit Table footage was not found.' });
+        }
+        const rawVideoPath = path.join(runFolder, 'raw_video.mp4');
+        if (!fs.existsSync(rawVideoPath)) {
+          await ensureLocalRawVideoFromR2({ runFolder, rawVideoPath });
+        }
+        if (!fs.existsSync(rawVideoPath)) return res.status(404).json({ success: false, error: 'Raw Edit Table video was not found.' });
+        return res.json({
+          success: true,
+          runId,
+          rawVideoUrl: `/api/edit-table/asset/${runId}/raw_video.mp4`,
+          editTableState,
+        });
+      }
       const stateFile = path.join(runFolder, 'state.json');
       const wordsFile = path.join(runFolder, 'words.json');
       const timelineFile = path.join(runFolder, 'timeline.json');
@@ -510,24 +515,48 @@ export function createEditTableRouter(ctx) {
         // No `.catch(() => null)`: when the GPU worker is configured, a failure throws GpuWorkerError
         // and the export fails loudly. A null return now means only "no GPU configured" (or
         // GPU_RENDER_STRICT=0), which is the one legitimate reason to render on CPU here.
-        let rendered = await offloadEditTableToModalGpu(exportPayload);
-        if (!rendered) {
-          await report(32, 'Preparing source video...');
-          const hasRaw = await ensureLocalRawVideoFromR2({ runFolder, rawVideoPath });
-          if (!hasRaw) {
-            throw Object.assign(new Error('Source raw video not found for this session.'), { status: 404 });
+        await report(35, 'GPU render worker is processing the edit...');
+        const renderProgress = startEditTableProgressHeartbeat(report, {
+          initialProgress: 35,
+          maxProgress: 94,
+          estimateProgress: (elapsedSec) => Math.round(35 + 59 * (1 - Math.exp(-elapsedSec / 170))),
+          getStep: (elapsedSec) => `Rendering video · ${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')} elapsed · progress estimate`,
+          errorTag: 'EDIT_TABLE_RENDER_PROGRESS',
+        });
+        let rendered;
+        try {
+          rendered = await offloadEditTableToModalGpu(exportPayload);
+          if (!rendered) {
+            await renderProgress.publish(40, 'Preparing source video...');
+            const hasRaw = await ensureLocalRawVideoFromR2({ runFolder, rawVideoPath });
+            if (!hasRaw) {
+              throw Object.assign(new Error('Source raw video not found for this session.'), { status: 404 });
+            }
+            await renderProgress.publish(52, 'Rendering Full HD cuts, captions & sound...');
+            rendered = await withFfmpegSlot(() => renderEditTableFfmpeg(exportPayload));
           }
-          await report(52, 'Rendering Full HD cuts, captions & sound...');
-          rendered = await withFfmpegSlot(() =>
-            renderEditTableFfmpeg(exportPayload)
-          );
+        } finally {
+          await renderProgress.stop();
         }
-        await report(86, 'Uploading final MP4 to cloud...');
-        const r2Export = await uploadLocalVideoToR2({
-          filePath: outputPath,
-          r2Key: buildRunExportKey(resolvedUserId, safeRunId),
-          downloadName: `ZeroEdits_Table_${safeRunId}.mp4`,
-        }).catch(() => null);
+        const uploadStartProgress = Math.max(86, renderProgress.progress);
+        const uploadProgress = startEditTableProgressHeartbeat(report, {
+          initialProgress: uploadStartProgress,
+          maxProgress: 98,
+          estimateProgress: (elapsedSec) => uploadStartProgress + (98 - uploadStartProgress) * (1 - Math.exp(-elapsedSec / 90)),
+          getStep: (elapsedSec) => `Uploading final MP4 · ${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')} elapsed · progress estimate`,
+          errorTag: 'EDIT_TABLE_UPLOAD_PROGRESS',
+        });
+        let r2Export;
+        try {
+          await uploadProgress.publish(uploadStartProgress, 'Uploading final MP4 to cloud...');
+          r2Export = await uploadLocalVideoToR2({
+            filePath: outputPath,
+            r2Key: buildRunExportKey(resolvedUserId, safeRunId),
+            downloadName: `ZeroEdits_Table_${safeRunId}.mp4`,
+          }).catch(() => null);
+        } finally {
+          await uploadProgress.stop();
+        }
 
         return {
           success: true,

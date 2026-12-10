@@ -97,14 +97,32 @@ if (R2_CONFIGURED) {
         try {
             const existing = await r2Client.send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucketName }))
                 .catch(() => ({ Rules: [] }));
-            const rules = Array.isArray(existing?.Rules) ? existing.Rules : [];
-            const missing = wantedRules.filter((w) => !rules.some((r) => r.ID === w.ID));
-            if (missing.length > 0) {
+            let rules = Array.isArray(existing?.Rules) ? existing.Rules : [];
+            let changed = false;
+            const wantedIds = new Set(wantedRules.map((rule) => rule.ID));
+            const filteredRules = rules.filter((rule) =>
+                !String(rule.ID || '').startsWith('zeroedits-uploads-7d-expiry') || wantedIds.has(rule.ID)
+            );
+            if (filteredRules.length !== rules.length) {
+                rules = filteredRules;
+                changed = true;
+            }
+            for (const wanted of wantedRules) {
+                const idx = rules.findIndex((rule) => rule.ID === wanted.ID);
+                if (idx < 0) {
+                    rules.push(wanted);
+                    changed = true;
+                } else if (JSON.stringify(rules[idx]) !== JSON.stringify(wanted)) {
+                    rules[idx] = wanted;
+                    changed = true;
+                }
+            }
+            if (changed) {
                 await r2Client.send(new PutBucketLifecycleConfigurationCommand({
                     Bucket: bucketName,
-                    LifecycleConfiguration: { Rules: [...rules, ...missing] },
+                    LifecycleConfiguration: { Rules: rules },
                 }));
-                console.log(`[R2] ✅ 30-day lifecycle expiry enabled on ${bucketName}: ${missing.map((m) => m.Filter.Prefix).join(', ')}`);
+                console.log(`[R2] ✅ Lifecycle expiry rules updated on ${bucketName}: ${wantedRules.map((rule) => `${rule.Filter.Prefix} (${rule.Expiration?.Days || '?'} days)`).join(', ')}`);
             }
         } catch (lcErr) {
             console.warn(`[R2] ⚠️ Could not verify lifecycle rules on ${bucketName}:`, lcErr.message);
@@ -113,12 +131,12 @@ if (R2_CONFIGURED) {
     const videoExpiryRule = (id, prefix, days = 30) => ({ ID: id, Filter: { Prefix: prefix }, Status: 'Enabled', Expiration: { Days: days } });
     ensureR2ExpiryRules(R2_BUCKET, [
         videoExpiryRule('pipeline-b-30d-expiry', 'pipeline-b/', 30),
-        videoExpiryRule('zeroedits-uploads-7d-expiry', 'zeroedits/uploads/', 7),
+        videoExpiryRule('zeroedits-uploads-30d-expiry', 'zeroedits/uploads/', 30),
         videoExpiryRule('zeroedits-exports-30d-expiry', 'zeroedits/exports/', 30),
     ]);
     if (REELS_PRIVATE_R2_BUCKET) {
         ensureR2ExpiryRules(REELS_PRIVATE_R2_BUCKET, [
-            videoExpiryRule('zeroedits-uploads-7d-expiry', 'zeroedits/uploads/', 7),
+            videoExpiryRule('zeroedits-uploads-30d-expiry', 'zeroedits/uploads/', 30),
         ]);
     }
     if (REELS_PRIVATE_R2_BUCKET) {

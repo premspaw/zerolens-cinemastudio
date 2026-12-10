@@ -30,6 +30,7 @@ import {
   pollEditTableJob,
   uploadEditTableClips,
 } from "./edit-table/editTableUploadClient";
+import { probeLocalVideoMetadata } from "./edit-table/browserAudioExtractor";
 import {
   type AnimationTemplateId,
   type CameraStylePresetId,
@@ -118,6 +119,8 @@ export default function EditTableView({
   const userProfile = useAppStore((s: any) => s.userProfile);
   const currentUserId = String(userProfile?.id || "guest");
   const [runId, setRunId] = useState<string | null>(null);
+  const currentRunIdRef = React.useRef(runId);
+  currentRunIdRef.current = runId;
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "16:9">("9:16");
   const [sourceClips, setSourceClips] = useState<SourceClipMeta[]>([]);
@@ -171,9 +174,19 @@ export default function EditTableView({
   currentSnapshot.current = snapshot;
   const [isApplyingRecipe, setIsApplyingRecipe] = useState(false);
   const [isIngesting, setIsIngesting] = useState(false);
+  const [isLibraryUploading, setIsLibraryUploading] = useState(false);
+  const [libraryUploadText, setLibraryUploadText] = useState("");
+  const [libraryRefreshKey, setLibraryRefreshKey] = useState(0);
+  const [localRawClips, setLocalRawClips] = useState<Array<{ id: string; file: File; name: string; duration: number }>>([]);
+  const localRawClipsRef = React.useRef(localRawClips);
+  localRawClipsRef.current = localRawClips;
+  const [audioSyncComplete, setAudioSyncComplete] = useState(false);
+  const [isSyncingAudio, setIsSyncingAudio] = useState(false);
+  const [audioSyncStatus, setAudioSyncStatus] = useState("");
   const [ingestStepText, setIngestStepText] = useState("");
   const [isAssistantThinking, setIsAssistantThinking] = useState(false);
   const [isRenderingMp4, setIsRenderingMp4] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
   const [burnSubtitlesOnExport, setBurnSubtitlesOnExport] = useState(true);
   const [renderedDownloadUrl, setRenderedDownloadUrl] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
@@ -197,7 +210,7 @@ export default function EditTableView({
     {
       id: "welcome-assistant",
       role: "assistant",
-      text: "Drop 1 to 5 raw clips (up to 5 minutes) onto the center stage. Ask me to auto-clean mistakes, add 3D motion graphics, speed up a section, or switch Caption Studio styles.",
+      text: "Drop 1 to 5 raw clips (up to 5 minutes) onto the center stage, then ask me here to auto-clean mistakes, add 3D motion graphics, speed up a section, or switch Caption Studio styles.",
       timestamp: nowClockLabel(),
     },
   ]);
@@ -291,6 +304,8 @@ export default function EditTableView({
     setSilences([]);
     setPendingEditorialCuts([]);
     setCapsuleMotion(null);
+    setAudioSyncComplete(false);
+    setAudioSyncStatus("");
     setSnapshot(INITIAL_SNAPSHOT);
     setUndoStack([]);
     setRedoStack([]);
@@ -323,16 +338,92 @@ export default function EditTableView({
   );
 
   // Hydrate an existing Studio Reel in 1 click
-  const handleLoadExistingRun = useCallback(async (targetRunId: string) => {
+  const handleLoadExistingRun = useCallback(async (targetRunId: string, sourceClipId?: string) => {
+    const addingToCurrentRun = Boolean(sourceClipId && runId === targetRunId);
     setIsIngesting(true);
-    setIngestStepText("Loading your project onto the timeline");
+    setIngestStepText(addingToCurrentRun ? "Adding your selected raw clip to the timeline" : sourceClipId ? "Opening your saved clip on the timeline" : "Loading your project onto the timeline");
     try {
-      const res = await fetch(
-        getApiUrl(`/api/edit-table/from-run/${encodeURIComponent(targetRunId)}`)
-      );
+      const res = sourceClipId
+        ? await fetch(getApiUrl("/api/edit-table/library-clip/open"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ runId: targetRunId, sourceClipId, userId: currentUserId }),
+          })
+        : await fetch(getApiUrl(`/api/edit-table/from-run/${encodeURIComponent(targetRunId)}?userId=${encodeURIComponent(currentUserId)}`));
       const data = await res.json();
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || "Could not load project");
+      }
+      if (data.editTableState) {
+        const editState = data.editTableState;
+        const loadedSources = Array.isArray(editState.sourceClips) ? editState.sourceClips : [];
+        const selectedSource = sourceClipId
+          ? loadedSources.find((clip: SourceClipMeta) => clip.id === sourceClipId)
+          : null;
+        if (sourceClipId && !selectedSource) throw new Error("That raw clip is no longer available in this project.");
+        const allClips = Array.isArray(editState.clips) ? editState.clips : [];
+        let loadedClips = sourceClipId
+          ? allClips.filter((clip: any) => clip.sourceId === sourceClipId)
+          : allClips;
+        if (sourceClipId && loadedClips.length === 0 && selectedSource) {
+          loadedClips = [{
+            id: `clip-${selectedSource.id}`,
+            sourceId: selectedSource.id,
+            label: selectedSource.name || "Raw clip",
+            rawStart: Number(selectedSource.rawStart) || 0,
+            rawEnd: Number(selectedSource.rawEnd) || Number(selectedSource.duration) || 1,
+            playbackRate: 1,
+            zoom: 1,
+            enabled: true,
+          }];
+        }
+        const words = (Array.isArray(editState.words) ? editState.words : []).map((word: any) => ({
+          word: String(word.word || word.text || "").trim(),
+          start: Number(word.start ?? 0),
+          end: Number(word.end ?? 0),
+        })).filter((word: any) => word.word && Number.isFinite(word.start));
+
+        if (sourceClipId && runId === targetRunId && currentSnapshot.current.clips.some((clip) => clip.sourceId === sourceClipId)) {
+          setStatusBanner("That raw clip is already on the timeline.");
+          return;
+        }
+        if (sourceClipId && runId === targetRunId) {
+          commitSnapshot((prev) => ({ ...prev, clips: [...prev.clips, ...loadedClips] }));
+          setStatusBanner(`Added ${selectedSource?.name || "raw clip"} to the timeline.`);
+          return;
+        }
+
+        const nextSnapshot = { ...INITIAL_SNAPSHOT, clips: loadedClips, rawWords: words };
+        const detected = Array.isArray(editState.editorialCuts) ? editState.editorialCuts : [];
+        originalProject.current = { snapshot: nextSnapshot, cuts: detected };
+        setAppliedRecipe("original");
+        setPendingEditorialCuts(detected);
+        const timelineRunId = String(data.runId || targetRunId);
+        setRunId(timelineRunId);
+        const rawVideoUrl = typeof data.rawVideoUrl === "string" && /^https?:\/\//i.test(data.rawVideoUrl)
+          ? data.rawVideoUrl
+          : getApiUrl(data.rawVideoUrl);
+        setVideoUrl(rawVideoUrl);
+        setAspectRatio((Number(editState.metadata?.width) || 1080) > (Number(editState.metadata?.height) || 1920) ? "16:9" : "9:16");
+        setSourceClips(loadedSources);
+        setSilences(Array.isArray(editState.silences) ? editState.silences : []);
+        setAudioSyncComplete(editState.audioSyncComplete === true || words.length > 0);
+        setAudioSyncStatus("");
+        setCapsuleMotion(editState.capsuleMotion || null);
+        setSnapshot(nextSnapshot);
+        setUndoStack([]);
+        setRedoStack([]);
+        setPlayheadSec(0);
+        setSelectedClipId(loadedClips[0]?.id || null);
+        setSelectedRange(null);
+        setRenderedDownloadUrl(null);
+        if (sourceClipId) setLibraryRefreshKey((key) => key + 1);
+        setStatusBanner(sourceClipId
+          ? addingToCurrentRun
+            ? `Added ${selectedSource?.name || "raw clip"} to the timeline.`
+            : `Opened ${selectedSource?.name || "raw clip"} on the timeline.`
+          : "Loaded saved Edit Table footage.");
+        return;
       }
       const st = data.state || {};
       const dur = Number(st?.metadata?.duration || st?.editPlan?.cleanDuration || 30);
@@ -387,6 +478,8 @@ export default function EditTableView({
           hasAudio: true,
         },
       ]);
+      setAudioSyncComplete(words.length > 0);
+      setAudioSyncStatus("");
       setSnapshot({
         ...INITIAL_SNAPSHOT,
         clips: loadedClips,
@@ -401,7 +494,34 @@ export default function EditTableView({
       setIsIngesting(false);
       setIngestStepText("");
     }
-  }, [currentUserId]);
+  }, [currentUserId, runId, commitSnapshot]);
+
+  // Sidebar clips are local media references. Only placing one on the stage
+  // uploads it and creates a timeline project.
+  const handleUploadToClipLibrary = useCallback(async (files: File[]) => {
+    const available = Math.max(0, 5 - localRawClipsRef.current.length);
+    const chosen = files.filter((file) => file.type.startsWith("video/")).slice(0, available);
+    if (!chosen.length) return;
+    setIsLibraryUploading(true);
+    setLibraryUploadText(`Reading ${chosen.length} local clip${chosen.length === 1 ? "" : "s"}...`);
+    try {
+      const entries = await Promise.all(chosen.map(async (file) => ({
+        id: nextTableId("local-raw"), file, name: file.name,
+        duration: (await probeLocalVideoMetadata(file)).duration,
+      })));
+      setLocalRawClips((previous) => [...previous, ...entries].slice(0, 5));
+      setStatusBanner(`Added ${entries.length} local clip${entries.length === 1 ? "" : "s"}. Drag one onto the stage to add it to the timeline.`);
+    } catch (err: any) {
+      setStatusBanner(err?.message || "Could not read the local clip.");
+    } finally {
+      setIsLibraryUploading(false);
+      setLibraryUploadText("");
+    }
+  }, []);
+
+  const handleDiscardLibraryClip = useCallback((sourceClipId: string) => {
+    setLocalRawClips((previous) => previous.filter((clip) => clip.id !== sourceClipId));
+  }, []);
 
   // Multi-clip Drop / Select Ingest Handler (1..5 clips, up to 5 minutes)
   const handleIngestFiles = useCallback(async (files: File[], recording?: RecordingImport) => {
@@ -411,7 +531,7 @@ export default function EditTableView({
     setIsIngesting(true);
     setIsPlaying(false);
     setIngestStepText(
-      `Uploading ${chosen.length} clip${chosen.length > 1 ? "s" : ""} and syncing captions`
+      `Adding ${chosen.length} raw clip${chosen.length > 1 ? "s" : ""} to the timeline`
     );
 
     try {
@@ -433,6 +553,7 @@ export default function EditTableView({
         });
       }
       if (version !== importVersion.current) return;
+      setLibraryRefreshKey((key) => key + 1);
 
       const isHorizontal = (data.metadata?.width || 1080) > (data.metadata?.height || 1920);
       setAspectRatio(isHorizontal ? "16:9" : "9:16");
@@ -445,6 +566,8 @@ export default function EditTableView({
       setVideoUrl(localUrl);
       setSourceClips(data.sourceClips || []);
       setSilences(data.silences || []);
+      setAudioSyncComplete(data.audioSyncComplete === true || (Array.isArray(data.words) && data.words.length > 0));
+      setAudioSyncStatus("");
       const detected = Array.isArray(data.editorialCuts) ? data.editorialCuts : [];
       setPendingEditorialCuts(detected);
       setCapsuleMotion(data.capsuleMotion || null);
@@ -494,8 +617,8 @@ export default function EditTableView({
             data.metadata?.duration || 0
           )}) untouched.${
             detected.length > 0
-              ? ` Found ${detected.length} fillers, double words, retakes, or pauses ready to clean. Click Auto-Clean above the timeline or ask me here when ready.`
-              : " Timeline is ready for your instructions."
+              ? ` Found ${detected.length} moments ready to clean.`
+              : " Run Sync in Captions to find spoken words, or click Auto-Clean when you need it."
           }`,
           timestamp: nowClockLabel(),
         },
@@ -510,6 +633,54 @@ export default function EditTableView({
       }
     }
   }, [currentUserId, onImportComplete]);
+
+  const handleAppendFiles = useCallback(async (files: File[]) => {
+    if (!runId || isIngesting || isSyncingAudio) return;
+    const chosen = files.filter((file) => file.type.startsWith("video/")).slice(0, Math.max(0, 5 - sourceClips.length));
+    if (!chosen.length) {
+      setStatusBanner("This timeline already has five raw source clips.");
+      return;
+    }
+    setIsIngesting(true);
+    setIsPlaying(false);
+    setIngestStepText(`Uploading ${chosen.length} raw clip${chosen.length === 1 ? "" : "s"} to add to this timeline...`);
+    try {
+      const form = new FormData();
+      chosen.forEach((file) => form.append("videos", file));
+      form.append("runId", runId);
+      form.append("userId", currentUserId);
+      const response = await fetch(getApiUrl("/api/edit-table/append"), { method: "POST", body: form });
+      const job = await response.json().catch(() => ({}));
+      if (!response.ok || !job?.jobId) throw new Error(job?.error || "Could not add raw clips to this timeline.");
+      const data = await pollEditTableJob(job.jobId, setIngestStepText);
+      if (currentRunIdRef.current !== runId) return;
+      commitSnapshot((previous) => ({ ...previous, clips: [...previous.clips, ...(data.addedClips || [])] }));
+      setSourceClips(Array.isArray(data.sourceClips) ? data.sourceClips : sourceClips);
+      const rawUrl = getApiUrl(data.rawVideoUrl);
+      setVideoUrl(`${rawUrl}${rawUrl.includes("?") ? "&" : "?"}v=${Date.now()}`);
+      setAspectRatio((Number(data.metadata?.width) || 1080) > (Number(data.metadata?.height) || 1920) ? "16:9" : "9:16");
+      setAudioSyncComplete(false);
+      setAudioSyncStatus("");
+      setPendingEditorialCuts([]);
+      originalProject.current = null;
+      setAppliedRecipe(null);
+      setLibraryRefreshKey((key) => key + 1);
+      setStatusBanner(`Added ${chosen.length} raw clip${chosen.length === 1 ? "" : "s"} to the timeline. Sync captions when needed.`);
+    } catch (err: any) {
+      setStatusBanner(err?.message || "Could not add raw clips to the timeline.");
+    } finally {
+      setIsIngesting(false);
+      setIngestStepText("");
+    }
+  }, [runId, isIngesting, isSyncingAudio, sourceClips, currentUserId, commitSnapshot]);
+
+  const handlePlaceLocalClip = useCallback((clipId: string) => {
+    const clip = localRawClipsRef.current.find((item) => item.id === clipId);
+    if (clip) {
+      if (hasMedia) void handleAppendFiles([clip.file]);
+      else void handleIngestFiles([clip.file]);
+    }
+  }, [hasMedia, handleAppendFiles, handleIngestFiles]);
 
   useEffect(() => {
     if (!recordingImport || lastRecording.current === recordingImport) return;
@@ -700,16 +871,63 @@ export default function EditTableView({
     } catch {}
   }, []);
 
+  const handleSyncAudioCaptions = useCallback(async (force = false): Promise<Array<{ start: number; end: number; type?: string; reason?: string }> | null> => {
+    if (!runId || isSyncingAudio) return null;
+    setIsSyncingAudio(true);
+    setAudioSyncStatus("Starting speech and pause analysis...");
+    try {
+      const res = await fetch(getApiUrl("/api/edit-table/sync-audio-captions"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId, userId: currentUserId, force }),
+      });
+      const response = await res.json().catch(() => ({}));
+      if (!res.ok || !response?.success) throw new Error(response?.error || "Could not sync captions.");
+      const data = response.jobId
+        ? await pollEditTableJob(response.jobId, (step) => setAudioSyncStatus(step))
+        : response;
+      if (runId !== currentRunIdRef.current) return null;
+      const words = (Array.isArray(data.words) ? data.words : []).map((word: any) => ({
+        word: String(word.word || word.text || "").trim(),
+        start: Number(word.start ?? 0),
+        end: Number(word.end ?? 0),
+      })).filter((word: any) => word.word && Number.isFinite(word.start));
+      const cuts = Array.isArray(data.editorialCuts) ? data.editorialCuts : [];
+      setSnapshot((previous) => ({ ...previous, rawWords: words }));
+      setSilences(Array.isArray(data.silences) ? data.silences : []);
+      setPendingEditorialCuts(cuts);
+      setAudioSyncComplete(true);
+      setAudioSyncStatus(words.length ? `Synced ${words.length} spoken words.` : "Sync complete. No spoken words found.");
+      if (originalProject.current) {
+        originalProject.current = {
+          snapshot: { ...originalProject.current.snapshot, rawWords: words },
+          cuts,
+        };
+      }
+      return cuts;
+    } catch (err: any) {
+      setAudioSyncStatus(err?.message || "Audio sync failed.");
+      setStatusBanner(err?.message || "Audio sync failed.");
+      return null;
+    } finally {
+      setIsSyncingAudio(false);
+    }
+  }, [runId, currentUserId, isSyncingAudio]);
+
   // Manual Trigger: Autonomous live-editing movie animation that glides to each mistake and snips it out one by one!
   const handleApplyDetectedCuts = useCallback(async () => {
-    if (pendingEditorialCuts.length === 0) {
+    const availableCuts = audioSyncComplete
+      ? pendingEditorialCuts
+      : await handleSyncAudioCaptions();
+    if (availableCuts === null) return;
+    if (availableCuts.length === 0) {
       setStatusBanner("No pending fillers, double words, or pauses left to clean.");
       return;
     }
     if (autoEditFx?.active) return;
 
     setIsPlaying(false);
-    const sorted = [...pendingEditorialCuts].sort((a, b) => a.start - b.start);
+    const sorted = [...availableCuts].sort((a, b) => a.start - b.start);
     const stepDelayMs = Math.max(220, Math.min(460, Math.round(2800 / Math.max(1, sorted.length))));
 
     // Save one clean Undo checkpoint before the autonomous pass begins
@@ -790,7 +1008,7 @@ export default function EditTableView({
         })),
       },
     ]);
-  }, [pendingEditorialCuts, autoEditFx?.active, snapshot, playEditFxTone]);
+  }, [pendingEditorialCuts, autoEditFx?.active, snapshot, playEditFxTone, audioSyncComplete, handleSyncAudioCaptions]);
 
   // AI Beat-Matched Transparent HTML/SVG Overlay Generator (video-use + Z Animator patterns)
   const handleGenerateHtmlOverlays = useCallback(
@@ -873,25 +1091,22 @@ export default function EditTableView({
         return;
       }
 
-      const startEditSec =
-        typeof req.startSec === "number"
-          ? req.startSec
-          : selectedRange
-          ? selectedRange.start
-          : Math.max(0, Math.min(Math.max(0, layout.totalEditDuration - 1), playheadSec));
-      const requestedSpan =
-        typeof req.endSec === "number" && req.endSec > startEditSec
-          ? req.endSec - startEditSec
-          : selectedRange
-          ? selectedRange.end - selectedRange.start
-          : req.durationSec;
-      const apiDuration = Math.max(4, Math.min(15, Math.round(requestedSpan || req.durationSec || 5)));
+      const requestedStart = Number.isFinite(req.startSec)
+        ? Number(req.startSec)
+        : selectedRange?.start ?? playheadSec;
+      const startEditSec = Math.max(0, Math.min(Math.max(0, layout.totalEditDuration - 0.1), requestedStart));
+      const requestedRangeEnd = Number.isFinite(req.endSec) ? Number(req.endSec) : selectedRange?.end;
+      const requestedEnd = Number.isFinite(requestedRangeEnd) && Number(requestedRangeEnd) > startEditSec
+        ? Number(requestedRangeEnd)
+        : null;
+      const rangeSpan = requestedEnd === null ? 0 : requestedEnd - startEditSec;
+      const requestedSpan = Math.max(5, Math.min(15, Number(req.durationSec) || rangeSpan || 5));
+      const apiDuration = Math.round(requestedSpan);
       const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + requestedSpan).toFixed(2);
       const rawStart = editTimeToRawTime(startEditSec, layout.activeClips).rawSec;
-      const rawEnd = Math.min(
-        Math.max(rawStart + 1.5, rawStart + Math.min(15, requestedSpan)),
-        sourceClips.reduce((mx, sc) => Math.max(mx, sc.rawEnd), rawStart + apiDuration)
-      );
+      const mappedRawEnd = editTimeToRawTime(endEditSec, layout.activeClips).rawSec;
+      const maxRawEnd = sourceClips.reduce((mx, sc) => Math.max(mx, sc.rawEnd), rawStart + apiDuration);
+      const rawEnd = Math.min(maxRawEnd, Math.max(rawStart + 1.5, mappedRawEnd));
 
       setIsPlaying(false);
       setMayaJob({
@@ -921,6 +1136,7 @@ export default function EditTableView({
         if (!startRes.ok || !startJson?.jobId) {
           throw new Error(startJson?.error || `Maya AI failed to start (${startRes.status})`);
         }
+        void useAppStore.getState().fetchBalance?.(currentUserId);
 
         const jobId = String(startJson.jobId);
         let finalUrl = startJson.url || "";
@@ -991,6 +1207,7 @@ export default function EditTableView({
           },
         ]);
       } catch (err: any) {
+        void useAppStore.getState().fetchBalance?.(currentUserId);
         const msg = err?.message || "Maya AI edit failed.";
         setMayaJob({
           active: false,
@@ -1013,10 +1230,10 @@ export default function EditTableView({
         setHappyJob({ active: false, label: req.label, statusText: "Upload required", error: "Upload a video while connected to the server to run Happy AI edits." });
         return;
       }
-      const startEditSec = selectedRange ? selectedRange.start : Math.max(0, Math.min(Math.max(0, layout.totalEditDuration - 1), playheadSec));
-      const requestedSpan = selectedRange ? selectedRange.end - selectedRange.start : req.durationSec;
-      const apiDuration = Math.max(1, Math.min(15, Math.round(requestedSpan || req.durationSec || 5)));
-      const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + (requestedSpan || apiDuration)).toFixed(2);
+      const startEditSec = Math.max(0, Math.min(Math.max(0, layout.totalEditDuration - 0.1), playheadSec));
+      const requestedSpan = Math.max(5, Math.min(15, Number(req.durationSec) || 5));
+      const apiDuration = Math.round(requestedSpan);
+      const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + requestedSpan).toFixed(2);
       const inputDuration = Math.max(sourceClips.reduce((max, clip) => Math.max(max, Number(clip.rawEnd) || Number(clip.duration) || 0), 0), apiDuration);
       setIsPlaying(false);
       setHappyJob({ active: true, label: req.label, statusText: "Preparing clip for Happy AI...", error: null });
@@ -1591,6 +1808,7 @@ export default function EditTableView({
       return;
     }
     setIsRenderingMp4(true);
+    setExportProgress(5);
     setStatusBanner("Checking cloud video sync...");
     try {
       const res = await fetch(getApiUrl("/api/edit-table/render-ffmpeg"), {
@@ -1621,13 +1839,16 @@ export default function EditTableView({
       }
       if (data.async && data.jobId) {
         setStatusBanner("Export queued in cloud...");
-        data = await pollEditTableJob(data.jobId, (step) => setStatusBanner(step));
+        data = await pollEditTableJob(data.jobId, (step, progress) => {
+          setStatusBanner(step);
+          if (progress > 0) setExportProgress((current) => Math.max(current, Math.min(99, progress)));
+        }, 22 * 60 * 1000);
       }
-      const dlUrl =
-        typeof data.downloadUrl === "string" && /^https?:\/\//i.test(data.downloadUrl)
-          ? data.downloadUrl
-          : getApiUrl(data.downloadUrl);
+      // Keep downloads on the app origin. Fetching signed R2 URLs as blobs is
+      // blocked by bucket CORS in local/dev and some production origins.
+      const dlUrl = getApiUrl(data.downloadUrl || data.videoUrl);
       setRenderedDownloadUrl(dlUrl);
+      setExportProgress(100);
       const qaTag = data?.qa
         ? ` · Audio ${data.qa.integratedLufs} LUFS (${data.qa.passed ? "Verified" : "Check Levels"})`
         : "";
@@ -1711,7 +1932,7 @@ export default function EditTableView({
   return (
     <div className="w-full h-dvh pt-0 bg-[#0A0B0E] text-white flex flex-col overflow-hidden">
       {/* Flush Top Header Bar (Zero Gap at Top) */}
-      <header className="relative h-12 px-3.5 sm:px-5 border-b border-white/[0.08] bg-gradient-to-b from-[#161924] to-[#10131B] flex items-center justify-between gap-3 shrink-0 shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+      <header className="relative hidden h-12 px-3.5 sm:px-5 border-b border-white/[0.08] bg-gradient-to-b from-[#161924] to-[#10131B] lg:flex items-center justify-between gap-3 shrink-0 shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
         <div className="flex items-center gap-2.5 min-w-0">
           {onBackToStudio && (
             <EditorModeSwitch
@@ -1795,29 +2016,74 @@ export default function EditTableView({
         </div>
       </header>
 
+      <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+12px)] z-[9998] flex items-center justify-end gap-2 lg:hidden">
+        <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setMobilePane(mobilePane === "editor" ? "chat" : "editor")}
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-2xl border border-white/20 bg-[#171B22]/95 px-3.5 text-xs font-bold text-white shadow-[0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-xl"
+          aria-label={mobilePane === "editor" ? "Open Assistant" : "Open Timeline"}
+        >
+          {mobilePane === "editor" ? <MessageSquare className="size-3.5 text-[#D5FF40]" /> : <Film className="size-3.5 text-[#D5FF40]" />}
+          <span>{mobilePane === "editor" ? "Assistant" : "Timeline"}</span>
+        </button>
+        <button
+          type="button"
+          disabled={!runId || !hasMedia || isIngesting || isApplyingRecipe || isRenderingMp4}
+          onClick={() => void handleRenderAndExportMp4()}
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-2xl border border-[#D5FF40]/80 bg-[#D5FF40] px-3.5 text-xs font-extrabold text-[#0A0B0E] shadow-[0_8px_24px_rgba(0,0,0,0.55),0_0_16px_rgba(213,255,64,0.24)] disabled:opacity-40"
+        >
+          <Download className="size-3.5" />
+          <span>{isRenderingMp4 ? "Exporting" : "Export"}</span>
+        </button>
+        </div>
+      </div>
+
       {/* Clean Status Banner */}
       {statusBanner && (
-        <div className="px-4 py-1.5 bg-[#141722] border-b border-white/[0.08] flex items-center justify-between gap-2 text-xs text-[#D5FF40] shrink-0">
-          <span className="inline-flex items-center gap-1.5 truncate">
-            <Sparkles className="size-3.5 shrink-0" />
-            <span className="truncate">{statusBanner}</span>
-          </span>
-          {recordingImport && !isIngesting && (
+        <div className="px-4 py-1.5 bg-[#141722] border-b border-white/[0.08] flex flex-col gap-1.5 text-xs text-[#D5FF40] shrink-0">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Sparkles className="size-3.5 shrink-0" />
+              <span className="truncate">{statusBanner}</span>
+            </span>
+            {recordingImport && !isIngesting && (
+              <button
+                type="button"
+                onClick={() => void handleIngestFiles(recordingImport.file ? [recordingImport.file] : [], recordingImport)}
+                className="shrink-0 rounded-lg border border-[#D5FF40]/50 bg-[#D5FF40]/15 px-2 py-0.5 text-[10px] font-bold text-[#D5FF40] hover:bg-[#D5FF40]/25 cursor-pointer"
+              >
+                Retry import
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => void handleIngestFiles(recordingImport.file ? [recordingImport.file] : [], recordingImport)}
-              className="shrink-0 rounded-lg border border-[#D5FF40]/50 bg-[#D5FF40]/15 px-2 py-0.5 text-[10px] font-bold text-[#D5FF40] hover:bg-[#D5FF40]/25 cursor-pointer"
+              onClick={() => setStatusBanner(null)}
+              className="mono text-[10px] text-[#C0C2B8] hover:text-white cursor-pointer shrink-0"
             >
-              Retry import
+              Dismiss
             </button>
+          </div>
+          {isRenderingMp4 && (
+            <div className="flex items-center gap-2 pl-5">
+              <div
+                role="progressbar"
+                aria-label="Video export progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(exportProgress)}
+                className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10"
+              >
+                <div
+                  className="h-full rounded-full bg-[#D5FF40] transition-[width] duration-1000 ease-out"
+                  style={{ width: `${Math.max(5, Math.min(100, exportProgress))}%` }}
+                />
+              </div>
+              <span className="mono w-9 shrink-0 text-right text-[10px] tabular-nums text-[#D5FF40]">
+                {Math.round(exportProgress)}%
+              </span>
+            </div>
           )}
-          <button
-            type="button"
-            onClick={() => setStatusBanner(null)}
-            className="mono text-[10px] text-[#C0C2B8] hover:text-white cursor-pointer"
-          >
-            Dismiss
-          </button>
         </div>
       )}
 
@@ -1869,7 +2135,18 @@ export default function EditTableView({
               </div>
             ) : null
           }
-          onReplaceFiles={handleIngestFiles}
+          onAddToLibrary={handleUploadToClipLibrary}
+          onLoadExistingRun={(id) => void handleLoadExistingRun(id)}
+          localRawClips={localRawClips}
+          onPlaceLocalClip={handlePlaceLocalClip}
+          onDiscardLibraryClip={handleDiscardLibraryClip}
+          libraryRefreshKey={libraryRefreshKey}
+          isLibraryUploading={isLibraryUploading}
+          libraryUploadText={libraryUploadText}
+          isIngesting={isIngesting}
+          currentUserId={currentUserId}
+          currentRunId={runId}
+          activeSourceIds={[...new Set(snapshot.clips.map((clip) => clip.sourceId))]}
           onDeleteSourceClip={handleDeleteSourceClip}
           onClearAllMedia={handleClearAllMedia}
           onPickBestTakes={() => void handlePickBestTakes()}
@@ -1892,6 +2169,10 @@ export default function EditTableView({
           }}
           activeBgPreset={activeBgPreset}
           captionsEnabled={snapshot.captionsEnabled}
+          onSyncAudioCaptions={() => void handleSyncAudioCaptions(audioSyncComplete)}
+          audioSyncComplete={audioSyncComplete}
+          isSyncingAudio={isSyncingAudio}
+          audioSyncStatus={audioSyncStatus}
           onToggleCaptions={() =>
             commitSnapshot((prev) => ({ ...prev, captionsEnabled: !prev.captionsEnabled }))
           }
@@ -1934,7 +2215,11 @@ export default function EditTableView({
             onAspectRatioChange={setAspectRatio}
             isIngesting={isIngesting}
             ingestStepText={ingestStepText}
-            onDropFiles={handleIngestFiles}
+            onDropFiles={(files) => {
+              if (hasMedia) void handleAppendFiles(files);
+              else void handleIngestFiles(files);
+            }}
+            onDropLocalClip={handlePlaceLocalClip}
             onClearAllMedia={handleClearAllMedia}
             onOpenAnimationsShowcase={() => setIsAnimModalOpen(true)}
             recentPipelineBRunId={recentPipelineBRunId}
@@ -1975,6 +2260,9 @@ export default function EditTableView({
             backgrounds={snapshot.backgrounds}
             editedWords={editedWords}
             captionsEnabled={snapshot.captionsEnabled}
+            onSyncAudioCaptions={() => void handleSyncAudioCaptions(audioSyncComplete)}
+            audioSyncComplete={audioSyncComplete}
+            isSyncingAudio={isSyncingAudio}
             onToggleCaptions={() =>
               commitSnapshot((prev) => ({ ...prev, captionsEnabled: !prev.captionsEnabled }))
             }
