@@ -11,9 +11,16 @@ interface Props {
   onApply: (s: MotionSuggestion) => void;
   onApplyAll?: () => void;
   compact?: boolean;
+  emptyMessage?: string;
 }
 
-export default function EditTableMotionSuggestions({ suggestions, onApply, onApplyAll, compact }: Props) {
+export default function EditTableMotionSuggestions({
+  suggestions,
+  onApply,
+  onApplyAll,
+  compact,
+  emptyMessage = "Sync speech in Captions to get animation suggestions matched to the words in your clip.",
+}: Props) {
   return (
     <div className="rounded-2xl border border-[#D5FF40]/30 bg-[#10131B] p-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -34,7 +41,7 @@ export default function EditTableMotionSuggestions({ suggestions, onApply, onApp
 
       {suggestions.length === 0 ? (
         <p className="text-[10.5px] text-[#8E93A4] leading-snug">
-          Upload a clip with speech and I will suggest animations that match what you say, at the exact second you say it.
+          {emptyMessage}
         </p>
       ) : (
         <div className={compact ? "grid grid-cols-1 sm:grid-cols-2 gap-1.5" : "space-y-1.5"}>

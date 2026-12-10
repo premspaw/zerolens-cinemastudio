@@ -20,6 +20,7 @@ import {
 } from "../../components/SketchDirectorIcons";
 import { ensureGoogleFontsLoaded } from "../../lib/captions/styles";
 import MotionTemplateSampleCard from "./MotionTemplateSampleCard";
+import EditTableMotionSuggestions from "./EditTableMotionSuggestions";
 import EditTableCaptionsPanel from "./EditTableCaptionsPanel";
 import EditTableMayaPanel, {
   type MayaEditRequest,
@@ -33,6 +34,7 @@ import {
   type CapsuleMotionTelemetry,
   type CaptionStyleId,
   type EditedCaptionWord,
+  type PinpointRange,
   type SamBgPresetId,
   type SourceClipMeta,
   formatTimecode,
@@ -54,6 +56,7 @@ interface EditTableLeftDrawerProps {
   capsuleMotion: CapsuleMotionTelemetry | null;
   editedWords: EditedCaptionWord[];
   playheadSec: number;
+  selectedRange: PinpointRange | null;
   onSeekTo: (sec: number) => void;
   recipeControl?: React.ReactNode;
   onAddToLibrary: (files: File[]) => void;
@@ -206,6 +209,7 @@ export default function EditTableLeftDrawer({
   capsuleMotion,
   editedWords,
   playheadSec,
+  selectedRange,
   onSeekTo,
   recipeControl,
   onAddToLibrary,
@@ -568,6 +572,31 @@ export default function EditTableLeftDrawer({
                 Matches animated graphics to your spoken words — pick a style below.
               </p>
 
+              <EditTableMotionSuggestions
+                suggestions={motionSuggestions}
+                onApply={onApplySuggestion}
+                onApplyAll={onApplyAllSuggestions}
+                compact
+                emptyMessage={
+                  !hasMedia
+                    ? "Add a video to see animation ideas for its spoken words."
+                    : audioSyncComplete
+                    ? "Speech sync is ready, but there are not enough clear spoken words to suggest a visual beat."
+                    : "Analyze the clip's speech to find spoken beats and suggest animations that match each one."
+                }
+              />
+
+              {hasMedia && !audioSyncComplete && (
+                <button
+                  type="button"
+                  disabled={isSyncingAudio}
+                  onClick={() => void onSyncAudioCaptions()}
+                  className="w-full rounded-xl border border-[#00FF87]/35 bg-[#00FF87]/10 px-3 py-2 text-left text-[10.5px] font-bold text-[#00FF87] hover:bg-[#00FF87]/15 disabled:opacity-50"
+                >
+                  {isSyncingAudio ? audioSyncStatus || "Analyzing speech..." : "Analyze spoken words"}
+                </button>
+              )}
+
               {/* 3 Z Animator Educational & Image Overlay Templates with Live Visual Samples */}
               <div className="space-y-2">
                 {Z_ANIMATOR_OVERLAY_TEMPLATES.map((tpl) => (
@@ -593,7 +622,7 @@ export default function EditTableLeftDrawer({
               <div className="space-y-1.5 pt-0.5">
                 <button
                   type="button"
-                  disabled={!hasMedia || isGeneratingOverlays || !onGenerateHtmlOverlays}
+                  disabled={!hasMedia || editedWords.length === 0 || isGeneratingOverlays || !onGenerateHtmlOverlays}
                   onClick={() =>
                     onGenerateHtmlOverlays?.({
                       templateId: selectedEduTemplate,
@@ -618,7 +647,7 @@ export default function EditTableLeftDrawer({
 
                 <button
                   type="button"
-                  disabled={!hasMedia || isGeneratingOverlays || !onGenerateHtmlOverlays}
+                  disabled={!hasMedia || editedWords.length === 0 || isGeneratingOverlays || !onGenerateHtmlOverlays}
                   onClick={() =>
                     onGenerateHtmlOverlays?.({
                       templateId: selectedEduTemplate,

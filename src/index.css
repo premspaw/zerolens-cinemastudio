@@ -160,6 +160,22 @@ option {
   100% { transform: translateY(100vh); }
 }
 
+@keyframes edit-table-auto-cut-sweep {
+  from { transform: translateX(-105%); }
+  to { transform: translateX(265%); }
+}
+
+.auto-cut-analysis-sweep {
+  animation: edit-table-auto-cut-sweep 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auto-cut-analysis-sweep {
+    animation: none;
+    width: 100%;
+  }
+}
+
 @keyframes spin-slow {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }

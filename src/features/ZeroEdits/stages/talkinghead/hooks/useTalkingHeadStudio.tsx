@@ -559,8 +559,10 @@ export function useTalkingHeadStudio({
         captionStyleId,
         captionSizeScale,
         hideCaptions: true,
-        // Disable legacy hardcoded Canvas 2D rocket/step/pillar widgets — render only the AI-coded TSX animation + CC Studio captions.
-        hideStoryVisuals: true,
+        // Prefer the generated Spark layer when it has mounted. Keep the spoken-word
+        // story graphics visible as a useful fallback when no code layer exists or
+        // Hydrogen's layer fails to load.
+        hideStoryVisuals: hasSparkAtCurrentTime && sparkOverlayReady && !sparkOverlayFailed,
         hiddenCalloutIds,
         cutoutPosition: isCustomCutoutPos
           ? { xPercent: cutoutXPercent, yPercent: cutoutYPercent }

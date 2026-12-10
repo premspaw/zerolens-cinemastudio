@@ -1074,9 +1074,17 @@ export function useZeroEditsStudio() {
   }, []);
 
   const triggerUserDownload = useCallback((url: string, filename: string, title?: string, blob?: Blob | null) => {
-    const resolvedBaseUrl = url.startsWith("/api/") ? getApiUrl(url) : url;
+    // Older Edit Table exports passed signed R2 URLs to getApiUrl in localhost
+    // mode, producing paths like `/https://...`; Vite then returned index.html.
+    // Repair that saved URL so a completed export can still be downloaded without
+    // rendering it again.
+    const normalizedInputUrl = String(url || "").trim().replace(/^\/(?=https?:\/\/)/i, "");
+    const resolvedBaseUrl = normalizedInputUrl.startsWith("/api/")
+      ? getApiUrl(normalizedInputUrl)
+      : normalizedInputUrl;
     const isMediaStream = !resolvedBaseUrl.startsWith("blob:") && !resolvedBaseUrl.startsWith("data:");
-    const initialDownloadUrl = isMediaStream
+    const isAbsoluteHttpUrl = /^https?:\/\//i.test(resolvedBaseUrl);
+    const initialDownloadUrl = isMediaStream && !isAbsoluteHttpUrl
       ? (resolvedBaseUrl.includes("?")
           ? (!resolvedBaseUrl.includes("download=") ? `${resolvedBaseUrl}&download=1` : resolvedBaseUrl)
           : `${resolvedBaseUrl}?download=1`)
@@ -1133,7 +1141,7 @@ export function useZeroEditsStudio() {
         // 2. Validate media endpoint and choose mobile Gallery Save vs desktop blob download
         const downloadUrl = initialDownloadUrl;
         const isSameOriginApi =
-          url.startsWith("/api/") ||
+          normalizedInputUrl.startsWith("/api/") ||
           downloadUrl.startsWith("/") ||
           (typeof window !== "undefined" && downloadUrl.startsWith(window.location.origin));
 
@@ -1153,6 +1161,32 @@ export function useZeroEditsStudio() {
                   status: "ready",
                   downloadUrl,
                   message: 'Ready! Tap "Save to Gallery" to save directly to your Photos / Gallery.',
+                }
+              : null
+          );
+          return;
+        }
+
+        // A signed R2 MP4 URL already carries Content-Disposition: attachment.
+        // Navigate to it directly: fetching it into a Blob is blocked by bucket
+        // CORS and can otherwise turn a completed export into a false download error.
+        if (/\.mp4(?:$|[?#])/i.test(filename) && isAbsoluteHttpUrl) {
+          const a = document.createElement("a");
+          a.href = downloadUrl;
+          a.download = filename;
+          a.rel = "noopener";
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {
+            try { document.body.removeChild(a); } catch {}
+          }, 1000);
+          setActiveDownloadNotification((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: "ready",
+                  downloadUrl,
+                  message: "Download started. If it did not save automatically, click MP4 below.",
                 }
               : null
           );

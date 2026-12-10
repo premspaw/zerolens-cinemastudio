@@ -137,10 +137,15 @@ export async function uploadEditTableClips({
 
   if (presignRes && !presignRes.ok) {
     const errBody = await presignRes.json().catch(() => null);
-    // A configured R2 service can fail while signing (bad credentials, bucket,
-    // or transient storage outage). Avoid sending a potentially huge video
-    // through the app server in that case; surface the useful server message.
-    throw new Error(errBody?.error || "Could not prepare secure video upload.");
+    const totalBytes = chosen.reduce((sum, file) => sum + file.size, 0);
+    const smallUploadFallbackLimit = 30 * 1024 * 1024;
+    // Keep large uploads direct-to-R2, but let a small clip proceed through the
+    // existing multipart endpoint if cloud signing is temporarily unavailable.
+    if (presignRes.status >= 500 && totalBytes <= smallUploadFallbackLimit) {
+      onProgressText?.("Cloud upload is unavailable; sending this small clip through the app server...");
+    } else {
+      throw new Error(errBody?.error || "Could not prepare secure video upload.");
+    }
   }
 
   const presign = presignRes && presignRes.ok ? await presignRes.json().catch(() => null) : null;

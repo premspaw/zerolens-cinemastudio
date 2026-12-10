@@ -73,6 +73,7 @@ interface EditTableTimelineProps {
   onCutClipOrRange: () => void;
   pendingAutoCutsCount?: number;
   onTriggerAutoClean?: () => void;
+  isApplyingAutoCuts?: boolean;
   autoEditFx?: {
     active: boolean;
     currentIndex: number;
@@ -129,6 +130,7 @@ export default function EditTableTimeline({
   onCutClipOrRange,
   pendingAutoCutsCount = 0,
   onTriggerAutoClean,
+  isApplyingAutoCuts = false,
   autoEditFx = null,
   onRestoreSingleClip,
   onRestoreAllCuts,
@@ -403,18 +405,28 @@ export default function EditTableTimeline({
 
         {/* Center: Auto-Clean Trigger, Plain-English Edit Tools, Speed, Zoom & + Animation */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {hasMedia && (pendingAutoCutsCount > 0 || !audioSyncComplete) && onTriggerAutoClean && (
+          {hasMedia && (pendingAutoCutsCount > 0 || !audioSyncComplete || isSyncingAudio || isApplyingAutoCuts || Boolean(autoEditFx?.active)) && onTriggerAutoClean && (
             <button
               type="button"
+              disabled={isApplyingAutoCuts || isSyncingAudio || Boolean(autoEditFx?.active)}
+              aria-busy={isApplyingAutoCuts || isSyncingAudio || Boolean(autoEditFx?.active)}
               onMouseEnter={() =>
                 setToolHint("Auto-Clean: automatically snips out fillers (uhh/um), double words, retakes, and long pauses.")
               }
               onMouseLeave={() => setToolHint(null)}
               onClick={onTriggerAutoClean}
-              className="h-7 px-2.5 rounded-lg border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-[11px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 active:translate-y-[1px] transition cursor-pointer"
+              className="h-7 px-2.5 rounded-lg border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-[11px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 active:translate-y-[1px] transition cursor-pointer disabled:opacity-65 disabled:cursor-wait"
             >
-              <Sparkles className="size-3" />
-              <span>{audioSyncComplete ? `Auto-Clean (${pendingAutoCutsCount})` : "Auto-Clean"}</span>
+              {isApplyingAutoCuts || isSyncingAudio ? <Sparkles className="size-3 animate-pulse" /> : <Sparkles className="size-3" />}
+              <span>
+                {isSyncingAudio
+                  ? "Analyzing…"
+                  : isApplyingAutoCuts || autoEditFx?.active
+                    ? "Auto-Cutting…"
+                    : audioSyncComplete
+                      ? `Auto-Clean (${pendingAutoCutsCount})`
+                      : "Auto-Clean"}
+              </span>
             </button>
           )}
 
@@ -690,6 +702,27 @@ export default function EditTableTimeline({
           Space: Play · S: Split · Del: Remove · Ctrl+Z: Undo
         </span>
       </div>
+
+      {isApplyingAutoCuts && isSyncingAudio && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-3.5 py-1.5 bg-gradient-to-r from-[#38BDF8]/20 via-[#D5FF40]/12 to-[#14161D] border-b border-[#38BDF8]/40 flex items-center justify-between gap-3 shrink-0"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Scissors className="size-3.5 text-[#7DD3FC] animate-bounce shrink-0" />
+            <span className="mono text-[10.5px] font-extrabold text-[#7DD3FC] shrink-0">
+              AUTO-CUT · ANALYZING
+            </span>
+            <span className="text-xs font-bold text-white truncate">
+              Listening for speech, fillers &amp; pauses
+            </span>
+          </div>
+          <div className="relative w-32 h-1.5 rounded-full bg-[#0A0B0E] overflow-hidden shrink-0">
+            <div className="auto-cut-analysis-sweep absolute inset-y-0 left-0 w-[38%] rounded-full bg-gradient-to-r from-[#38BDF8] via-[#D5FF40] to-[#00FF87] shadow-[0_0_10px_rgba(56,189,248,0.7)]" />
+          </div>
+        </div>
+      )}
 
       {/* Live Autonomous Editing Progress Strip */}
       {autoEditFx?.active && (

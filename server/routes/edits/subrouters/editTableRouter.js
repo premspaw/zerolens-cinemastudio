@@ -562,7 +562,10 @@ export function createEditTableRouter(ctx) {
           success: true,
           runId: safeRunId,
           videoUrl: r2Export?.publicUrl || localUrl,
-          downloadUrl: r2Export?.downloadUrl || `${localUrl}?download=1`,
+          // The rendered MP4 is already on this run's disk. Return the same-origin
+          // asset route for downloads so localhost does not rewrite a signed R2 URL
+          // into a Vite path and browsers do not need cross-origin blob access.
+          downloadUrl: `${localUrl}?download=1`,
           r2Stored: Boolean(r2Export?.r2Key),
           ...rendered,
         };
