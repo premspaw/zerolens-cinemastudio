@@ -1043,6 +1043,11 @@ export default function createRouter(deps) {
             views_label: merged.views_label || null,
             likes_label: merged.likes_label || null,
             badge: merged.badge || null,
+            engine_mode: ['non_ai', 'hybrid', 'ai'].includes(merged.engine_mode) ? merged.engine_mode : 'ai',
+            edit_preset: merged.edit_preset || null,
+            default_grade: merged.default_grade || null,
+            default_texts: (typeof merged.default_texts === 'object' && merged.default_texts) ? merged.default_texts : null,
+            credit_cost: Number.isFinite(Number(merged.credit_cost)) ? Number(merged.credit_cost) : null,
             created_by: merged.created_by || 'admin',
             created_at: merged.created_at || new Date().toISOString()
         };
@@ -1209,6 +1214,11 @@ export default function createRouter(deps) {
                 likes_count,
                 views_label,
                 likes_label,
+                engine_mode,
+                edit_preset,
+                default_grade,
+                default_texts,
+                credit_cost,
                 created_by
             } = req.body;
 
@@ -1255,6 +1265,11 @@ export default function createRouter(deps) {
                 likes_count: parsedLikesCount,
                 views_label: views_label ? String(views_label).trim() : null,
                 likes_label: likes_label ? String(likes_label).trim() : null,
+                engine_mode: ['non_ai', 'hybrid', 'ai'].includes(engine_mode) ? engine_mode : 'ai',
+                edit_preset: edit_preset ? String(edit_preset).trim() : null,
+                default_grade: default_grade ? String(default_grade).trim() : null,
+                default_texts: (typeof default_texts === 'object' && default_texts) ? default_texts : null,
+                credit_cost: Number.isFinite(Number(credit_cost)) ? Number(credit_cost) : (engine_mode === 'non_ai' ? 0 : null),
                 created_by: created_by || 'admin',
                 created_at: new Date().toISOString()
             };

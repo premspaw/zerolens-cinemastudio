@@ -15,6 +15,9 @@ export function TemplateCard({
   const isImageTemplate =
     template.media_type === 'image' ||
     (!template.video_url && Boolean(template.image_url || template.thumbnail_url));
+  const engineMode = template.engine_mode || 'ai';
+  const isHybridOrNonAi = engineMode === 'non_ai' || engineMode === 'hybrid';
+  const hasExternalMedia = Boolean(template.video_url || template.image_url || template.thumbnail_url);
 
   const containerRef = useRef(null);
   const videoRef = useRef(null);
@@ -161,8 +164,8 @@ export function TemplateCard({
     >
       {/* 9:16 Clean Media Preview (full uncropped fit for images, no dark overlay covering media) */}
       <div className="relative w-full aspect-[9/16] overflow-hidden bg-[#0A0B0E] flex items-center justify-center">
-        {/* Placeholder / Skeleton before load */}
-        {!isLoaded && (
+        {/* Placeholder / Skeleton before load (skip for built-in visual edit cards) */}
+        {!isLoaded && hasExternalMedia && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#14161F] animate-pulse z-0">
             <div className="w-7 h-7 rounded-full border-2 border-[#D5FF40]/30 border-t-[#D5FF40] animate-spin" />
             <span className="text-[8px] font-mono text-[#C0C2B8] mt-2 uppercase tracking-widest">
@@ -171,8 +174,69 @@ export function TemplateCard({
           </div>
         )}
 
-        {/* Image Template OR Video Thumbnail */}
-        {isImageTemplate ? (
+        {/* Built-in Editing Template Visual Cover (when no external video/image URL is attached) */}
+        {!hasExternalMedia && isHybridOrNonAi ? (
+          <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#161925] via-[#0E1018] to-[#0A0B0F] p-3 flex flex-col items-center justify-center text-center gap-3">
+            {template.edit_preset === 'infinite_photo_zoom' ? (
+              <div className="w-full max-w-[120px] aspect-[9/14] rounded-xl overflow-hidden border border-white/15 bg-gradient-to-br from-indigo-600/40 via-slate-900 to-fuchsia-600/35 relative shadow-xl p-2">
+                {/* Nested mini target photo with keyframe focus box */}
+                <div className="absolute top-3 right-2.5 w-11 h-16 rounded-md bg-gradient-to-br from-amber-400/70 to-rose-500/70 border-2 border-white shadow-[0_0_14px_rgba(213,255,64,0.55)] flex items-center justify-center">
+                  <div className="w-4 h-6 rounded-[2px] bg-[#D5FF40]/85 border border-white/90" />
+                </div>
+                <div className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-black/75 border border-[#D5FF40]/40 text-[7px] font-mono font-bold text-[#D5FF40]">
+                  KEYFRAME ZOOM
+                </div>
+              </div>
+            ) : template.edit_preset === 'split_screen_tips' ? (
+              <div className="w-full max-w-[120px] aspect-[9/14] rounded-xl overflow-hidden border border-white/15 flex flex-col shadow-xl">
+                <div className="flex-1 bg-rose-500/20 flex items-center justify-center text-[8px] font-black uppercase text-rose-300 border-b border-white/60">
+                  MISTAKE
+                </div>
+                <div className="flex-1 bg-emerald-500/20 flex items-center justify-center text-[8px] font-black uppercase text-emerald-300">
+                  PRO EDIT
+                </div>
+              </div>
+            ) : template.edit_preset === 'before_after_wipe' ? (
+              <div className="w-full max-w-[120px] aspect-[9/14] rounded-xl overflow-hidden border border-white/15 flex relative shadow-xl">
+                <div className="w-1/2 bg-zinc-800/80 flex items-end justify-center pb-2 text-[8px] font-black text-white/70">
+                  RAW
+                </div>
+                <div className="w-[2px] bg-[#D5FF40] shadow-[0_0_10px_#D5FF40]" />
+                <div className="flex-1 bg-gradient-to-br from-amber-500/35 to-cyan-500/35 flex items-end justify-center pb-2 text-[8px] font-black text-[#D5FF40]">
+                  EDITED
+                </div>
+              </div>
+            ) : template.edit_preset === 'cinematic_grade_reel' ? (
+              <div className="w-full max-w-[120px] aspect-[9/14] rounded-xl overflow-hidden border border-white/15 flex flex-col bg-black shadow-xl">
+                <div className="h-4 bg-black flex items-center justify-center text-[6px] font-mono text-white/60 tracking-widest">
+                  CINEMA
+                </div>
+                <div className="flex-1 bg-gradient-to-tr from-teal-700/60 via-slate-800 to-orange-500/50 flex items-center justify-center text-[8px] font-black text-white">
+                  2.35:1 LUT
+                </div>
+                <div className="h-4 bg-black" />
+              </div>
+            ) : template.edit_preset === 'editorial_photo_edit' ? (
+              <div className="w-full max-w-[120px] aspect-[9/14] rounded-xl bg-[#F4F1EA] p-2 flex flex-col justify-between shadow-xl">
+                <div className="text-[7px] font-black tracking-widest text-black text-center">
+                  VISUAL DIARY
+                </div>
+                <div className="flex-1 my-1 rounded bg-gradient-to-br from-amber-600/70 to-zinc-900 border border-black/40" />
+                <div className="text-[6px] font-mono text-zinc-700 text-center">EDITION 01</div>
+              </div>
+            ) : (
+              <div className="w-full max-w-[120px] aspect-[9/14] rounded-xl border border-white/15 bg-gradient-to-b from-[#D5FF40]/15 via-purple-500/15 to-cyan-500/15 p-2 grid grid-cols-2 gap-1 shadow-xl">
+                <div className="rounded bg-white/15" />
+                <div className="rounded bg-[#D5FF40]/25" />
+                <div className="rounded bg-cyan-400/20" />
+                <div className="rounded bg-white/10" />
+              </div>
+            )}
+            <p className="text-[10px] font-bold text-white/80 line-clamp-2 px-1">
+              Drop your {isImageTemplate ? 'photo' : 'photos / clips'} &amp; export
+            </p>
+          </div>
+        ) : isImageTemplate ? (
           hasEnteredView && cleanImageUrl && !hasMediaError && (
             <>
               {/* Subtle ambient backdrop so non-9:16 images sit cleanly inside the 9:16 frame */}
@@ -272,19 +336,33 @@ export function TemplateCard({
           </div>
         )}
 
-        {/* Top-Left Expand Preview Button (view full uncropped image/video & swipe) */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onPreview?.(template);
-          }}
-          className="absolute top-1.5 left-1.5 z-10 w-6 h-6 rounded-md bg-black/65 hover:bg-[#D5FF40] text-white/90 hover:text-[#0C0C0E] border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
-          title="Expand Preview"
-          aria-label="Expand Preview"
-        >
-          <Maximize2 size={10} />
-        </button>
+        {/* Top-Left Engine Badge (Instant No-AI / Hybrid) OR Expand Preview Button */}
+        {isHybridOrNonAi ? (
+          <div
+            className={cn(
+              'absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded-md text-[8px] sm:text-[9px] font-black uppercase tracking-wider border backdrop-blur-md flex items-center gap-0.5',
+              engineMode === 'non_ai'
+                ? 'bg-[#D5FF40]/90 text-[#0C0C0E] border-[#D5FF40]'
+                : 'bg-cyan-500/90 text-[#0C0C0E] border-cyan-300'
+            )}
+          >
+            {engineMode === 'non_ai' ? <Zap size={8} /> : <Sparkles size={8} />}
+            <span>{engineMode === 'non_ai' ? 'No AI • Free' : 'Hybrid'}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPreview?.(template);
+            }}
+            className="absolute top-1.5 left-1.5 z-10 w-6 h-6 rounded-md bg-black/65 hover:bg-[#D5FF40] text-white/90 hover:text-[#0C0C0E] border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
+            title="Expand Preview"
+            aria-label="Expand Preview"
+          >
+            <Maximize2 size={10} />
+          </button>
+        )}
 
         {/* Top-Right Admin Delete Only (keeps image completely unobstructed) */}
         {isAdmin && onDelete && (
@@ -301,8 +379,8 @@ export function TemplateCard({
           </button>
         )}
 
-        {/* Center Play Button Overlay (Video only, when paused) */}
-        {!isImageTemplate && !isPlaying && isLoaded && (
+        {/* Center Play Button Overlay (Video only, when paused & video URL exists) */}
+        {!isImageTemplate && Boolean(cleanVideoUrl) && !isPlaying && isLoaded && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
             <button
               type="button"
@@ -335,18 +413,20 @@ export function TemplateCard({
                   <Zap size={8} className="text-[#D5FF40]" />
                   <span>{liveDuration || template.duration || '5s'}</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  className="w-5 h-5 rounded bg-white/10 hover:bg-[#D5FF40] text-[#C0C2B8] hover:text-[#0C0C0E] flex items-center justify-center transition-all shrink-0 cursor-pointer"
-                  title={isPlaying ? 'Pause' : 'Play'}
-                >
-                  {isPlaying ? (
-                    <Pause size={9} className="fill-current" />
-                  ) : (
-                    <Play size={9} className="fill-current translate-x-0.2" />
-                  )}
-                </button>
+                {Boolean(cleanVideoUrl) && (
+                  <button data-zl-action="play"
+                    type="button"
+                    onClick={togglePlay}
+                    className="w-5 h-5 rounded bg-white/10 hover:bg-[#D5FF40] text-[#C0C2B8] hover:text-[#0C0C0E] flex items-center justify-center transition-all shrink-0 cursor-pointer"
+                    title={isPlaying ? 'Pause' : 'Play'}
+                  >
+                    {isPlaying ? (
+                      <Pause size={9} className="fill-current" />
+                    ) : (
+                      <Play size={9} className="fill-current translate-x-0.2" />
+                    )}
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -391,7 +471,12 @@ export function TemplateCard({
           className="w-full py-1.5 px-2 rounded-lg bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 shadow-[0_0_12px_rgba(213,255,64,0.25)] active:scale-95 transition-all cursor-pointer"
           title={isImageTemplate ? 'Use this template as the source image' : 'Use this template as the source video'}
         >
-          {isImageTemplate ? (
+          {isHybridOrNonAi ? (
+            <>
+              <Zap size={11} className="fill-[#0C0C0E] text-[#0C0C0E]" />
+              <span>Use Template</span>
+            </>
+          ) : isImageTemplate ? (
             <>
               <Sparkles size={11} className="text-[#0C0C0E]" />
               <span>Recreate</span>

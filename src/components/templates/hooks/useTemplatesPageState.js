@@ -171,9 +171,14 @@ export function useTemplatesPageState() {
 
   // Image Remix Modal
 
+  // Hybrid / Non-AI Editing Template Studio Modal
+  const [activeHybridTemplate, setActiveHybridTemplate] = useState(null);
+
   // Admin Upload Modal
   const [showAdminUpload, setShowAdminUpload] = useState(false);
   const [uploadMediaType, setUploadMediaTypeState] = useState('video'); // 'video' | 'image'
+  const [uploadEngineMode, setUploadEngineMode] = useState('non_ai'); // 'non_ai' | 'hybrid' | 'ai'
+  const [uploadEditPreset, setUploadEditPreset] = useState('beat_photo_dump');
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCategory, setUploadCategory] = useState('trending');
   const [uploadPrompt, setUploadPrompt] = useState('');
@@ -237,6 +242,8 @@ export function useTemplatesPageState() {
     setUploadPrompt('');
     setUploadViews('');
     setUploadLikes('');
+    setUploadEngineMode('non_ai');
+    setUploadEditPreset(activeMediaTab === 'image' ? 'editorial_photo_edit' : 'beat_photo_dump');
     setUploadDefaultModel(DEFAULT_IMAGE_TEMPLATE_MODEL);
     setUploadUseTemplateAsRef(true);
     setUploadExtraRefs([]);
@@ -297,6 +304,13 @@ export function useTemplatesPageState() {
   const handleRemix = (template, e) => {
     e?.stopPropagation();
     if (!template) return;
+
+    // Smart Engine Router: Non-AI & Hybrid templates open the instant slot-based Editing Studio!
+    if (template.engine_mode === 'non_ai' || template.engine_mode === 'hybrid') {
+      setActiveHybridTemplate(template);
+      return;
+    }
+
     const isImage = isImageItem(template);
     const imageUrl = isImage ? template.image_url || template.thumbnail_url : '';
     const videoUrl = isImage ? '' : template.video_url;
@@ -534,6 +548,9 @@ export function useTemplatesPageState() {
         likes_count: parsedLikesCount,
         views_label: parsedViewsCount ? formatCompactCount(parsedViewsCount) : null,
         likes_label: parsedLikesCount ? formatCompactCount(parsedLikesCount) : null,
+        engine_mode: uploadEngineMode || 'ai',
+        edit_preset: (uploadEngineMode === 'non_ai' || uploadEngineMode === 'hybrid') ? uploadEditPreset : null,
+        credit_cost: uploadEngineMode === 'non_ai' ? 0 : null,
         created_by: userProfile?.email || authUser?.email || 'admin',
         created_at: new Date().toISOString(),
       };
@@ -670,11 +687,17 @@ export function useTemplatesPageState() {
     copiedPrompt,
     previewVideoRef,
     copyPromptText,
+    activeHybridTemplate,
+    setActiveHybridTemplate,
     showAdminUpload,
     setShowAdminUpload,
     openAdminUpload,
     uploadMediaType,
     setUploadMediaType,
+    uploadEngineMode,
+    setUploadEngineMode,
+    uploadEditPreset,
+    setUploadEditPreset,
     uploadTitle,
     setUploadTitle,
     uploadCategory,

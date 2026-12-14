@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Upload, X, RefreshCw, Film, Image as ImageIcon, Plus, Cpu, Sparkles, Eye, Heart } from 'lucide-react';
-import { CATEGORIES, IMAGE_TEMPLATE_MODELS, VIEW_PRESETS } from '../templatesConstants';
+import { CATEGORIES, IMAGE_TEMPLATE_MODELS, VIEW_PRESETS, HYBRID_EDIT_PRESETS_CLIENT } from '../templatesConstants';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 
@@ -26,6 +26,10 @@ export function TemplateAdminUploadModal({
   setUploadViews,
   uploadLikes,
   setUploadLikes,
+  uploadEngineMode,
+  setUploadEngineMode,
+  uploadEditPreset,
+  setUploadEditPreset,
   uploadDefaultModel,
   setUploadDefaultModel,
   uploadUseTemplateAsRef,
@@ -121,6 +125,52 @@ export function TemplateAdminUploadModal({
 
             {/* Form */}
             <form onSubmit={handleAdminUploadSubmit} className="space-y-3.5">
+              {/* Engine Mode Selector (Instant No-AI vs Hybrid vs AI Remix) */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-black uppercase tracking-wider text-[#C0C2B8] block">
+                  Engine Mode (How Followers Recreate It)
+                </label>
+                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-black/60 border border-[#2A2E3D]">
+                  {[
+                    { id: 'non_ai', label: 'Instant (No AI)' },
+                    { id: 'hybrid', label: 'Hybrid (Opt AI)' },
+                    { id: 'ai', label: 'AI Remix' },
+                  ].map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setUploadEngineMode?.(mode.id)}
+                      className={cn(
+                        'py-2 px-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition cursor-pointer',
+                        (uploadEngineMode || 'ai') === mode.id
+                          ? 'bg-[#D5FF40] text-[#0C0C0E]'
+                          : 'text-[#C0C2B8] hover:text-white'
+                      )}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+                {(uploadEngineMode === 'non_ai' || uploadEngineMode === 'hybrid') && (
+                  <div className="pt-1">
+                    <label className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8] block mb-1">
+                      Editing Template Recipe
+                    </label>
+                    <select
+                      value={uploadEditPreset || 'beat_photo_dump'}
+                      onChange={(e) => setUploadEditPreset?.(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-[#2A2E3D] text-xs text-white focus:outline-none focus:border-[#D5FF40]"
+                    >
+                      {Object.values(HYBRID_EDIT_PRESETS_CLIENT).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title} ({p.media_type === 'image' ? 'Photo' : 'Video'})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
               {/* Media Picker (File or URL) */}
               <div className="space-y-1.5">
                 <label className="text-[11px] font-black uppercase tracking-wider text-[#C0C2B8] block">

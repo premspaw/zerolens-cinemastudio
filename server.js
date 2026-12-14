@@ -1994,6 +1994,7 @@ import createAdminRouter from './server/routes/adminRoutes.js';
 import createAvatarRouter from './server/routes/avatar.js';
 import createYourVoiceRouter from './server/routes/yourVoiceRoutes.js';
 import createRemixRouter from './server/routes/remixRoutes.js';
+import createHybridTemplateRouter from './server/routes/hybridTemplateRoutes.js';
 import createAdsStudioRouter from './server/routes/adsStudioRoutes.js';
 import createMcpRouter from './server/routes/mcpRoutes.js';
 import createMotionStudioRouter from './server/routes/motionStudioRoutes.js';
@@ -2035,8 +2036,10 @@ app.options([
   '/.well-known/oauth-authorization-server',
   '/.well-known/openid-configuration',
   '/.well-known/oauth-authorization-server/api/mcp',
+  '/.well-known/oauth-authorization-server/mcp',
   '/.well-known/oauth-protected-resource',
-  '/.well-known/oauth-protected-resource/api/mcp'
+  '/.well-known/oauth-protected-resource/api/mcp',
+  '/.well-known/oauth-protected-resource/mcp'
 ], (_req, res) => {
   setPublicDiscoveryCors(res);
   res.status(204).end();
@@ -2045,21 +2048,25 @@ app.options([
 app.get([
   '/.well-known/oauth-authorization-server',
   '/.well-known/openid-configuration',
-  '/.well-known/oauth-authorization-server/api/mcp'
+  '/.well-known/oauth-authorization-server/api/mcp',
+  '/.well-known/oauth-authorization-server/mcp'
 ], (req, res) => {
   setPublicDiscoveryCors(res);
   res.setHeader('Content-Type', 'application/json');
   res.json(getOAuthMetadata());
 });
 
-// RFC 9728 protected resource metadata for root origin and ChatGPT/Codex MCP OAuth discovery.
+// RFC 9728 protected resource metadata for root origin and ChatGPT/Claude/Codex MCP OAuth discovery.
 app.get('/.well-known/oauth-protected-resource', (_req, res) => {
   setPublicDiscoveryCors(res);
   res.setHeader('Content-Type', 'application/json');
   res.json(getProtectedResourceMetadata(MCP_ISSUER));
 });
 
-app.get('/.well-known/oauth-protected-resource/api/mcp', (_req, res) => {
+app.get([
+  '/.well-known/oauth-protected-resource/api/mcp',
+  '/.well-known/oauth-protected-resource/mcp'
+], (_req, res) => {
   setPublicDiscoveryCors(res);
   res.setHeader('Content-Type', 'application/json');
   res.json(getProtectedResourceMetadata(MCP_RESOURCE));
@@ -2184,6 +2191,9 @@ app.use('/api', createYourVoiceRouter(deps));
 // ── Remix Studio (Higgsfield Genjutsu Motion Transfer) ────────────────────────
 app.use('/api/remix', createRemixRouter(deps));
 app.use('/api', createRemixRouter(deps));
+
+// ── Hybrid Editing Templates (Non-AI FFmpeg + Optional AI Photo/Video Edits) ──
+app.use('/api/hybrid-templates', createHybridTemplateRouter(deps));
 
 // ── Ads Studio (Higgsfield Ads Studio v1.0 & Multi-Engine Workflows) ──────────
 app.use('/api', createAdsStudioRouter(deps));

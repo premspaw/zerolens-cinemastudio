@@ -6,6 +6,7 @@ import { CategoryChipsBar } from '../templates/components/CategoryChipsBar';
 import { TemplateCard } from '../templates/components/TemplateCard';
 import { TemplatePreviewModal } from '../templates/components/TemplatePreviewModal';
 import { TemplateAdminUploadModal } from '../templates/components/TemplateAdminUploadModal';
+import { HybridTemplateStudioModal } from '../templates/components/HybridTemplateStudioModal';
 
 export default function TemplatesPage() {
   const {
@@ -42,11 +43,17 @@ export default function TemplatesPage() {
     copiedPrompt,
     previewVideoRef,
     copyPromptText,
+    activeHybridTemplate,
+    setActiveHybridTemplate,
     showAdminUpload,
     setShowAdminUpload,
     openAdminUpload,
     uploadMediaType,
     setUploadMediaType,
+    uploadEngineMode,
+    setUploadEngineMode,
+    uploadEditPreset,
+    setUploadEditPreset,
     uploadTitle,
     setUploadTitle,
     uploadCategory,
@@ -211,6 +218,14 @@ export default function TemplatesPage() {
         onUseImageTemplate={handleRemix}
       />
 
+      {/* 5. Hybrid / Non-AI Photo & Video Editing Template Studio Modal */}
+      {activeHybridTemplate && (
+        <HybridTemplateStudioModal
+          template={activeHybridTemplate}
+          onClose={() => setActiveHybridTemplate(null)}
+        />
+      )}
+
       {/* 6. Admin Upload Modal (Video & Image) */}
       <TemplateAdminUploadModal
         showAdminUpload={showAdminUpload}
@@ -218,6 +233,10 @@ export default function TemplatesPage() {
         handleAdminUploadSubmit={handleAdminUploadSubmit}
         uploadMediaType={uploadMediaType}
         setUploadMediaType={setUploadMediaType}
+        uploadEngineMode={uploadEngineMode}
+        setUploadEngineMode={setUploadEngineMode}
+        uploadEditPreset={uploadEditPreset}
+        setUploadEditPreset={setUploadEditPreset}
         fileInputRef={fileInputRef}
         handleFileChange={handleFileChange}
         uploadPreview={uploadPreview}

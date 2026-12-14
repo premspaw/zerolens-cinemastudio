@@ -1,11 +1,155 @@
-import { TrendingUp, Cake, Heart, Megaphone, Zap, Sparkles } from 'lucide-react';
+import { TrendingUp, Cake, Heart, Megaphone, Zap, Sparkles, Scissors } from 'lucide-react';
 
-export const SEED_TEMPLATES = [];
+export const COLOR_GRADE_OPTIONS = [
+  { id: 'original', label: 'Original' },
+  { id: 'crisp_pop', label: 'Crisp Reel Pop' },
+  { id: 'teal_orange', label: 'Teal & Orange' },
+  { id: 'kodak_warm', label: 'Kodak Warm' },
+  { id: 'moody_noir', label: 'Moody Dark' },
+  { id: 'bw_editorial', label: 'B&W Editorial' },
+];
+
+export const HYBRID_EDIT_PRESETS_CLIENT = {
+  infinite_memory_zoom: {
+    id: 'infinite_memory_zoom',
+    title: 'Infinite Memory Zoom',
+    subtitle: '10 photos → continuous recursive directional zoom-out (↗ ↙ ↘ ↖ ↖ ↘ ↙ ↖ ↗, FFmpeg only, ₹0 AI)',
+    engine_mode: 'non_ai',
+    media_type: 'video',
+    default_grade: 'original',
+    min_slots: 10,
+    max_slots: 10,
+    accept: 'image/*',
+    ai_credit_cost: 0,
+    slots: Array.from({ length: 10 }, (_, i) => ({
+      key: `slot_${i + 1}`,
+      label: `Photo ${i + 1}`,
+      required: true,
+      accept: 'image/*',
+    })),
+    default_texts: { line1: 'my 2026', line2: 'in pictures', brandText: '' },
+    text_fields: [
+      { key: 'line1', label: 'Line 1 Text', placeholder: 'my 2026' },
+      { key: 'line2', label: 'Line 2 Text', placeholder: 'in pictures' },
+      { key: 'brandText', label: 'Outro Branding (Optional)', placeholder: 'e.g. @yourhandle' },
+    ],
+  },
+  memory_zoom_collage: {
+    id: 'memory_zoom_collage',
+    title: 'Memory Zoom Collage',
+    subtitle: '10 photos → shrinking picture-in-picture collage with smooth cubic easing (16.5s, ₹0 AI)',
+    engine_mode: 'non_ai',
+    media_type: 'video',
+    default_grade: 'original',
+    min_slots: 10,
+    max_slots: 10,
+    accept: 'image/*',
+    ai_credit_cost: 0,
+    slots: Array.from({ length: 10 }, (_, i) => ({
+      key: `slot_${i + 1}`,
+      label: `Photo ${i + 1}`,
+      required: true,
+      accept: 'image/*',
+    })),
+    default_texts: { line1: 'my 2026', line2: 'in pictures', brandText: '' },
+    text_fields: [
+      { key: 'line1', label: 'Line 1 Text', placeholder: 'my 2026' },
+      { key: 'line2', label: 'Line 2 Text', placeholder: 'in pictures' },
+      { key: 'brandText', label: 'Outro Branding (Optional)', placeholder: 'e.g. @yourhandle' },
+    ],
+  },
+  infinite_photo_zoom: {
+    id: 'infinite_photo_zoom',
+    title: 'Infinite Keyframe Photo Zoom',
+    subtitle: 'Viral nested photo zoom — each photo pops inside the frame & zooms in',
+    engine_mode: 'non_ai',
+    media_type: 'video',
+    default_grade: 'crisp_pop',
+    min_slots: 2,
+    max_slots: 6,
+    accept: 'image/*',
+    ai_credit_cost: 2,
+    slots: [
+      { key: 'slot_1', label: 'Photo 1 (Start)', required: true, accept: 'image/*' },
+      { key: 'slot_2', label: 'Photo 2 (Zoom Target 1)', required: true, accept: 'image/*' },
+      { key: 'slot_3', label: 'Photo 3 (Zoom Target 2)', required: false, accept: 'image/*' },
+      { key: 'slot_4', label: 'Photo 4 (Zoom Target 3)', required: false, accept: 'image/*' },
+      { key: 'slot_5', label: 'Photo 5 (Zoom Target 4)', required: false, accept: 'image/*' },
+      { key: 'slot_6', label: 'Photo 6 (Finale)', required: false, accept: 'image/*' },
+    ],
+    default_texts: { headline: '', subtext: '' },
+    text_fields: [
+      { key: 'headline', label: 'Optional Top Title', placeholder: 'Leave blank for clean zoom' },
+      { key: 'subtext', label: 'Optional Bottom Caption', placeholder: 'e.g. Keyframe Zoom Trend' },
+    ],
+  },
+  cinematic_grade_reel: {
+    id: 'cinematic_grade_reel',
+    title: 'Cinematic Film Grade Reel',
+    subtitle: 'Pro LUT grade + 2.35:1 cinema bars + optional AI relight',
+    engine_mode: 'hybrid',
+    media_type: 'video',
+    default_grade: 'teal_orange',
+    min_slots: 1,
+    max_slots: 1,
+    accept: 'image/*,video/*',
+    ai_credit_cost: 2,
+    slots: [
+      { key: 'hero', label: 'Your Photo or Video Clip', required: true },
+    ],
+    default_texts: { headline: 'CINEMA MODE', subtext: 'Teal & Orange • 24fps Look' },
+    text_fields: [
+      { key: 'headline', label: 'Cinema Title', placeholder: 'e.g. CINEMA MODE' },
+      { key: 'subtext', label: 'Bottom Subtitle', placeholder: 'e.g. Shot on Phone' },
+    ],
+  },
+  editorial_photo_edit: {
+    id: 'editorial_photo_edit',
+    title: 'Editorial Poster Photo Edit',
+    subtitle: 'Instant magazine frame + film grade + optional AI studio polish',
+    engine_mode: 'hybrid',
+    media_type: 'image',
+    default_grade: 'kodak_warm',
+    min_slots: 1,
+    max_slots: 1,
+    accept: 'image/*',
+    ai_credit_cost: 1.5,
+    slots: [
+      { key: 'hero', label: 'Your Photo', required: true },
+    ],
+    default_texts: { headline: 'VISUAL DIARY', subtext: 'EDITION 01 • ZERO LENS' },
+    text_fields: [
+      { key: 'headline', label: 'Magazine Headline', placeholder: 'e.g. VISUAL DIARY' },
+      { key: 'subtext', label: 'Bottom Tagline', placeholder: 'e.g. EDITION 01' },
+    ],
+  },
+};
+
+export const SEED_TEMPLATES = [
+  {
+    id: 'seed-infinite-memory-zoom',
+    title: 'Infinite Memory Zoom',
+    media_type: 'video',
+    category: 'editing_tips',
+    engine_mode: 'non_ai',
+    edit_preset: 'infinite_memory_zoom',
+    video_url: 'https://cdn.zerolens.in/templates/videos/infinite-memory-zoom-demo.mp4',
+    thumbnail_url: 'https://cdn.zerolens.in/templates/thumbnails/infinite-memory-zoom-poster.jpg',
+    default_grade: 'original',
+    duration: '16.5s',
+    aspect_ratio: '4:3',
+    credit_cost: 0,
+    views_count: 4100000,
+    likes_count: 245000,
+    prompt: 'Continuous recursive directional zoom-out across 10 photos (↗ ↙ ↘ ↖ ↖ ↘ ↙ ↖ ↗) with coordinated camera pull-back. Pure FFmpeg, ₹0 AI cost.',
+  },
+];
 
 export const DEFAULT_TEMPLATE_CATEGORY = 'trending';
 
 export const CATEGORIES = [
   { id: 'trending', label: 'Trending', icon: TrendingUp, color: 'text-amber-400' },
+  { id: 'editing_tips', label: 'Editing Templates', icon: Scissors, color: 'text-[#D5FF40]' },
   { id: 'birthday', label: 'Happy Birthday', icon: Cake, color: 'text-pink-400' },
   { id: 'wedding', label: 'Wedding & Romance', icon: Heart, color: 'text-rose-400' },
   { id: 'marketing', label: 'Marketing & Ads', icon: Megaphone, color: 'text-cyan-400' },
