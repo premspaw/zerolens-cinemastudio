@@ -2,11 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Check,
   Download,
   Film,
   Loader2,
   MessageSquare,
   Sparkles,
+  X,
 } from "lucide-react";
 import { STYLE_RECIPES, buildRecipeSnapshot, requestOverlayOperations, trimDetectedCut, type AppliedRecipe, type EditTimelineSummary, type RecordingImport, type RecipeId } from "./edit-table/editTableRecipes";
 import { getApiUrl } from "../../../config/apiConfig";
@@ -24,7 +26,11 @@ import EditTableLeftDrawer, {
 } from "./edit-table/EditTableLeftDrawer";
 import EditTableStageCanvas from "./edit-table/EditTableStageCanvas";
 import EditTableTimeline from "./edit-table/EditTableTimeline";
-import EditTableHydrogenChat from "./edit-table/EditTableHydrogenChat";
+import EditTableHydrogenChat, {
+  type AssistantEffortId,
+  type AssistantEngineId,
+  type EditTableBillingSummary,
+} from "./edit-table/EditTableHydrogenChat";
 import { buildMotionSuggestions, buildSpokenHeadlineAt, type MotionSuggestion } from "./edit-table/editTableMotionMatcher";
 import {
   pollEditTableJob,
@@ -71,7 +77,7 @@ export interface EditTableViewProps {
   isActive?: boolean;
 }
 
-const PREFS_STORAGE_KEY = "zeroedits_edit_table_prefs_v1";
+const PREFS_STORAGE_KEY = "zeroedits_edit_table_prefs_v2";
 
 function loadSavedPrefs(): Partial<Pick<EditTableSnapshot, "captionStyle" | "captionSizeScale" | "captionYPercent">> {
   if (typeof window === "undefined") return {};
@@ -97,7 +103,7 @@ const INITIAL_SNAPSHOT: EditTableSnapshot = {
   rawWords: [],
   captionsEnabled: true,
   captionStyle: "hormozi",
-  captionSizeScale: 1.0,
+  captionSizeScale: 0.5,
   captionYPercent: 80,
   colorGrade: "none",
 };
@@ -152,6 +158,7 @@ export default function EditTableView({
   const currentUserId = String(userProfile?.id || "guest");
   const [runId, setRunId] = useState<string | null>(null);
   const currentRunIdRef = React.useRef(runId);
+  const latestRawWordsRef = React.useRef<EditTableSnapshot["rawWords"]>([]);
   currentRunIdRef.current = runId;
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "16:9">("9:16");
@@ -221,19 +228,47 @@ export default function EditTableView({
   } | null>(null);
   const autoCutInFlightRef = React.useRef(false);
   const [isApplyingAutoCuts, setIsApplyingAutoCuts] = useState(false);
+  const [isPolishingReel, setIsPolishingReel] = useState(false);
   const [audioSyncStatus, setAudioSyncStatus] = useState("");
   const [ingestStepText, setIngestStepText] = useState("");
   const [isAssistantThinking, setIsAssistantThinking] = useState(false);
+  const [assistantEngine, setAssistantEngine] = useState<AssistantEngineId>("codex");
+  const [assistantEffort, setAssistantEffort] = useState<AssistantEffortId>("medium");
+  const [chatBilling, setChatBilling] = useState<EditTableBillingSummary | null>(null);
+
+  const recordEditTableBilling = useCallback((b: any) => {
+    if (!b || !Number(b.totalTokens)) return;
+    const inp = Number(b.inputTokens) || 0;
+    const out = Number(b.outputTokens) || 0;
+    const tot = Number(b.totalTokens) || inp + out;
+    const shorts = Number(b.shortsBilled) || 0;
+    setChatBilling((prev) => ({
+      lastInputTokens: inp,
+      lastOutputTokens: out,
+      lastTotalTokens: tot,
+      lastShortsBilled: shorts,
+      sessionTotalTokens: (prev?.sessionTotalTokens || 0) + tot,
+      sessionShortsBilled: (prev?.sessionShortsBilled || 0) + shorts,
+    }));
+    if (shorts > 0) {
+      void (useAppStore.getState() as any).fetchUserShorts?.();
+    }
+  }, []);
   const [isRenderingMp4, setIsRenderingMp4] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [burnSubtitlesOnExport, setBurnSubtitlesOnExport] = useState(true);
   const [renderedDownloadUrl, setRenderedDownloadUrl] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [mobilePane, setMobilePane] = useState<"editor" | "chat">("editor");
+  const [mobilePane, setMobilePane] = useState<"editor" | "chat" | "tools">("editor");
   const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState<boolean>(true);
   const [leftDrawerTab, setLeftDrawerTab] = useState<LeftDrawerTab>("clips");
   const [isAnimModalOpen, setIsAnimModalOpen] = useState<boolean>(false);
   const [isGeneratingOverlays, setIsGeneratingOverlays] = useState<boolean>(false);
+  const [speakerCutoutUrl, setSpeakerCutoutUrl] = useState<string | null>(null);
+  const [behindSpeakerEnabled, setBehindSpeakerEnabled] = useState(false);
+  const [isGeneratingCutout, setIsGeneratingCutout] = useState(false);
+  const [isRemakingVideo, setIsRemakingVideo] = useState(false);
+  const [showWorkflowStrip, setShowWorkflowStrip] = useState(false);
   const [mayaJob, setMayaJob] = useState<MayaJobState | null>(null);
   const [happyJob, setHappyJob] = useState<MayaJobState | null>(null);
   const [autoEditFx, setAutoEditFx] = useState<{
@@ -245,14 +280,61 @@ export default function EditTableView({
     snipFlashKey: number;
   } | null>(null);
 
-  const [chatMessages, setChatMessages] = useState<HydrogenChatMessage[]>([
-    {
-      id: "welcome-assistant",
-      role: "assistant",
-      text: "Drop 1 to 5 raw clips (up to 5 minutes) onto the center stage, then ask me here to auto-clean mistakes, add 3D motion graphics, speed up a section, or switch Caption Studio styles.",
-      timestamp: nowClockLabel(),
-    },
+  // Auto-dismiss idle status banners after 5 seconds (keep visible while active jobs run)
+  useEffect(() => {
+    if (
+      !statusBanner ||
+      isIngesting ||
+      isRenderingMp4 ||
+      isApplyingAutoCuts ||
+      isPolishingReel ||
+      isGeneratingOverlays ||
+      isSyncingAudio
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => setStatusBanner(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [
+    statusBanner,
+    isIngesting,
+    isRenderingMp4,
+    isApplyingAutoCuts,
+    isPolishingReel,
+    isGeneratingOverlays,
+    isSyncingAudio,
   ]);
+
+  // Show the 3-step guided workflow strip briefly when media loads, then auto-dismiss after 5 seconds
+  useEffect(() => {
+    if (snapshot.clips.length === 0 || isIngesting) {
+      setShowWorkflowStrip(false);
+      return;
+    }
+    setShowWorkflowStrip(true);
+  }, [snapshot.clips.length, isIngesting, runId]);
+
+  useEffect(() => {
+    if (
+      !showWorkflowStrip ||
+      isRenderingMp4 ||
+      isPolishingReel ||
+      isGeneratingOverlays ||
+      isSyncingAudio
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => setShowWorkflowStrip(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [
+    showWorkflowStrip,
+    isRenderingMp4,
+    isPolishingReel,
+    isGeneratingOverlays,
+    isSyncingAudio,
+  ]);
+
+  const [chatMessages, setChatMessages] = useState<HydrogenChatMessage[]>([]);
 
   const hasMedia = Boolean(videoUrl && snapshot.clips.length > 0);
 
@@ -341,6 +423,7 @@ export default function EditTableView({
       return null;
     });
     setRunId(null);
+    setChatMessages([]);
     setSourceClips([]);
     setSilences([]);
     setPendingEditorialCuts([]);
@@ -440,6 +523,7 @@ export default function EditTableView({
         setAppliedRecipe("original");
         setPendingEditorialCuts(detected);
         const timelineRunId = String(data.runId || targetRunId);
+        setChatMessages([]);
         setRunId(timelineRunId);
         const rawVideoUrl = typeof data.rawVideoUrl === "string" && /^https?:\/\//i.test(data.rawVideoUrl)
           ? data.rawVideoUrl
@@ -506,6 +590,7 @@ export default function EditTableView({
       originalProject.current = null;
       setAppliedRecipe(null);
       setPendingEditorialCuts([]);
+      setChatMessages([]);
       setRunId(targetRunId);
       setVideoUrl(getApiUrl(data.rawVideoUrl || `/api/pipeline-b/media/${targetRunId}/raw`));
       setSourceClips([
@@ -657,7 +742,7 @@ export default function EditTableView({
             throw new Error("No spoken words were found, so Yapping animations could not be matched to this clip.");
           }
           setIngestStepText("Applying recording style...");
-          styled = await buildRecipeSnapshot(original, detected, recording.recipe, data.runId);
+          styled = await buildRecipeSnapshot(original, detected, recording.recipe, data.runId, isHorizontal ? "16:9" : "9:16");
           styledRecipe = recording.recipe;
           message = `Applied ${STYLE_RECIPES[recording.recipe]}.`;
         } catch (err) {
@@ -675,8 +760,7 @@ export default function EditTableView({
       setSelectedRange(null);
       setRenderedDownloadUrl(null);
 
-      setChatMessages((prev) => [
-        ...prev,
+      setChatMessages([
         {
           id: nextTableId("msg"),
           role: "assistant",
@@ -685,7 +769,7 @@ export default function EditTableView({
           )}) untouched.${
             detected.length > 0
               ? ` Found ${detected.length} moments ready to clean.`
-              : " Run Sync in Captions to find spoken words, or click Auto-Clean when you need it."
+              : " Speech sync runs automatically when needed."
           }`,
           timestamp: nowClockLabel(),
         },
@@ -721,7 +805,12 @@ export default function EditTableView({
       if (!response.ok || !job?.jobId) throw new Error(job?.error || "Could not add raw clips to this timeline.");
       const data = await pollEditTableJob(job.jobId, setIngestStepText);
       if (currentRunIdRef.current !== runId) return;
-      commitSnapshot((previous) => ({ ...previous, clips: [...previous.clips, ...(data.addedClips || [])] }));
+      setSpeakerCutoutUrl(null);
+      setBehindSpeakerEnabled(false);
+      commitSnapshot(previous => ({
+        ...previous, clips: [...previous.clips, ...(data.addedClips || [])],
+        animations: previous.animations.map(anim => anim.behindSpeaker ? { ...anim, behindSpeaker: false } : anim),
+      }));
       setSourceClips(Array.isArray(data.sourceClips) ? data.sourceClips : sourceClips);
       const rawUrl = getApiUrl(data.rawVideoUrl);
       setVideoUrl(`${rawUrl}${rawUrl.includes("?") ? "&" : "?"}v=${Date.now()}`);
@@ -780,7 +869,7 @@ export default function EditTableView({
         }
       }
 
-      const styled = await buildRecipeSnapshot(recipeSource.snapshot, recipeSource.cuts, recipe, runId);
+      const styled = await buildRecipeSnapshot(recipeSource.snapshot, recipeSource.cuts, recipe, runId, aspectRatio);
       const timelineChangedDuringApply = Object.keys(before).some(
         (key) => key !== "rawWords" && (currentSnapshot.current as any)[key] !== (before as any)[key]
       );
@@ -851,6 +940,10 @@ export default function EditTableView({
 
   const handleTrimClipRawEdge = useCallback(
     (clipId: string, edge: "left" | "right", deltaSec: number) => {
+      const maxSourceEnd = sourceClips.reduce(
+        (max, sc) => Math.max(max, (Number(sc.rawStart) || 0) + (Number(sc.duration) || 0)),
+        0
+      );
       setSnapshot((prev) => ({
         ...prev,
         clips: prev.clips.map((c) => {
@@ -864,13 +957,17 @@ export default function EditTableView({
             );
             return { ...c, rawStart: nextStart };
           }
-          const nextEnd = Math.max(c.rawStart + 0.15, +(c.rawEnd + rawDelta).toFixed(2));
+          const rawLimit = maxSourceEnd > 0 ? maxSourceEnd : c.rawEnd + 60;
+          const nextEnd = Math.min(
+            rawLimit,
+            Math.max(c.rawStart + 0.15, +(c.rawEnd + rawDelta).toFixed(2))
+          );
           return { ...c, rawEnd: nextEnd };
         }),
       }));
       setRenderedDownloadUrl(null);
     },
-    []
+    [sourceClips]
   );
 
   const handleSetSpeed = useCallback(
@@ -976,6 +1073,7 @@ export default function EditTableView({
         );
         if (runId !== currentRunIdRef.current) return null;
         const { words, cuts } = analysis;
+        latestRawWordsRef.current = words;
         setSnapshot((previous) => ({ ...previous, rawWords: words }));
         setRenderedDownloadUrl(null);
         setSilences(analysis.silences);
@@ -1107,54 +1205,135 @@ export default function EditTableView({
     }
   }, [pendingEditorialCuts, autoEditFx?.active, snapshot, playEditFxTone, audioSyncComplete, handleSyncAudioCaptions]);
 
+  useEffect(() => {
+    setSpeakerCutoutUrl(null);
+    setBehindSpeakerEnabled(false);
+  }, [runId]);
+
+  const ensureSpeakerCutout = useCallback(async () => {
+    if (speakerCutoutUrl) return;
+    if (!runId || !hasMedia || isGeneratingCutout) throw new Error("Wait for the speaker cutout to finish.");
+    setIsGeneratingCutout(true);
+    setStatusBanner("Creating speaker cutout so animations can play behind you...");
+    try {
+      const res = await fetch(getApiUrl("/api/edit-table/speaker-cutout"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId, userId: currentUserId, quality: "balanced" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) throw new Error(data?.error || "Could not create speaker cutout.");
+      const finalData = data.jobId
+        ? await pollEditTableJob(data.jobId, (step) => setStatusBanner(step), 42 * 60 * 1000)
+        : data;
+      const url = finalData?.speakerCutoutUrl ? getApiUrl(finalData.speakerCutoutUrl) : null;
+      if (!url) throw new Error("Speaker cutout did not return a video.");
+      if (runId !== currentRunIdRef.current) return;
+      setSpeakerCutoutUrl(`${url}${url.includes("?") ? "&" : "?"}v=${Date.now()}`);
+    } finally {
+      setIsGeneratingCutout(false);
+    }
+  }, [runId, hasMedia, isGeneratingCutout, speakerCutoutUrl, currentUserId]);
+
+  const handleToggleBehindSpeaker = useCallback(async () => {
+    if (!hasMedia || isGeneratingCutout) return;
+    const enabled = !behindSpeakerEnabled;
+    try {
+      if (enabled) await ensureSpeakerCutout();
+      if (runId !== currentRunIdRef.current) return;
+      setBehindSpeakerEnabled(enabled);
+      commitSnapshot(prev => ({
+        ...prev,
+        animations: prev.animations.map(a => a.htmlOverlay && a.placement !== "fullscreen"
+          ? { ...a, behindSpeaker: enabled } : a),
+      }));
+      setStatusBanner(enabled ? "Speaker cutout ready." : "Animations moved in front.");
+    } catch (err: any) {
+      setStatusBanner(err?.message || "Could not create the speaker cutout.");
+    }
+  }, [hasMedia, isGeneratingCutout, behindSpeakerEnabled, ensureSpeakerCutout, runId, commitSnapshot]);
+
   // AI Beat-Matched Transparent HTML/SVG Overlay Generator (video-use + Z Animator patterns)
   const handleGenerateHtmlOverlays = useCallback(
     async (opts: {
       templateId: HtmlOverlayTemplateId;
       mode: "full" | "beat";
+      range?: PinpointRange;
+      titleStyle?: "outline" | "solid";
+      titleText?: string;
       userInstruction?: string;
+      behindSpeaker?: boolean;
     }) => {
       if (!hasMedia || isGeneratingOverlays) return;
       setIsGeneratingOverlays(true);
-      setStatusBanner("Analyzing your spoken script and generating beat-matched HTML overlays...");
+      setStatusBanner("Analyzing your spoken script and generating beat-matched motion graphics...");
       try {
-        const targetStartSec =
-          opts.mode === "beat"
-            ? selectedRange
-              ? selectedRange.start
-              : playheadSec
-            : null;
-        const targetEndSec =
-          opts.mode === "beat"
-            ? selectedRange
-              ? selectedRange.end
-              : Math.min(layout.totalEditDuration, playheadSec + 3.6)
-            : null;
-
-        const { ops, summary } = await requestOverlayOperations({
-          runId, templateId: opts.templateId, durationSec: layout.totalEditDuration,
-          words: editedWords.map(w => ({ word: w.word, start: w.editStart, end: w.editEnd })),
-          targetStartSec, targetEndSec, userInstruction: opts.userInstruction,
-        });
-        if (ops.length > 0) {
-          commitSnapshot((prev) => applyHydrogenOperations(prev, ops, silences));
-          const firstStart = Number(ops[0].startSec) || 0;
-          setPlayheadSec(+Math.min(layout.totalEditDuration, firstStart + 0.5).toFixed(2));
+        let wordsForOverlays = editedWords;
+        if (!opts.titleText && wordsForOverlays.length === 0 && runId && !audioSyncComplete) {
+          setStatusBanner("Syncing spoken words first to match your exact beats...");
+          const synced = await handleSyncAudioCaptions();
+          if (currentRunIdRef.current !== runId) return;
+          if (synced !== null && latestRawWordsRef.current.length > 0) {
+            wordsForOverlays = mapWordsToEditedTimeline(
+              latestRawWordsRef.current,
+              layout.activeClips
+            );
+          }
         }
 
-        setStatusBanner(summary || `Added ${ops.length} beat-matched HTML overlay(s).`);
+        const range = selectedRange ?? opts.range;
+        const targetStartSec = opts.mode === "beat" ? range?.start ?? playheadSec : null;
+        const targetEndSec = targetStartSec === null ? null
+          : range?.end ?? Math.min(layout.totalEditDuration, targetStartSec + 3.6);
+
+        const wantBehind = opts.behindSpeaker ?? behindSpeakerEnabled;
+        if (wantBehind) {
+          await ensureSpeakerCutout();
+          if (currentRunIdRef.current !== runId) return;
+        }
+        setStatusBanner("Creating animations matched to your video...");
+        const { ops, summary, billing } = await requestOverlayOperations({
+          runId, aspectRatio, templateId: opts.templateId, durationSec: layout.totalEditDuration,
+          words: wordsForOverlays.map(w => ({ word: w.word, start: w.editStart, end: w.editEnd })),
+          targetStartSec, targetEndSec, userInstruction: opts.userInstruction,
+          engine: assistantEngine, reasoningEffort: assistantEffort, userId: currentUserId,
+          behindSpeaker: wantBehind,
+          titleStyle: opts.titleStyle, titleText: opts.titleText,
+          captionsEnabled: snapshot.captionsEnabled,
+        });
+        if (billing) recordEditTableBilling(billing);
+        if (currentRunIdRef.current !== runId) return;
+        if (ops.length > 0) {
+          const taggedOps = ops.map((op) => ({
+            ...op,
+            behindSpeaker:
+              op.placement === "fullscreen"
+                ? false
+                : typeof op.behindSpeaker === "boolean"
+                ? op.behindSpeaker
+                : wantBehind,
+          }));
+          commitSnapshot((prev) => applyHydrogenOperations(prev, taggedOps, silences));
+          const firstStart = Number(ops[0].startSec) || 0;
+          setPlayheadSec(+Math.min(layout.totalEditDuration, firstStart + Math.min(0.5, (Number(ops[0].endSec) - firstStart) / 2)).toFixed(2));
+        }
+
+        setStatusBanner(summary || `Added ${ops.length} animation${ops.length === 1 ? "" : "s"} to your video.`);
         setChatMessages((prev) => [
           ...prev,
           {
             id: nextTableId("ov"),
             role: "assistant",
-            text: summary || `Added ${ops.length} beat-matched HTML overlay(s) to Track 01.`,
+            text: summary || `Added ${ops.length} animation${ops.length === 1 ? "" : "s"} to your timeline.`,
             timestamp: nowClockLabel(),
             operations: ops,
           },
         ]);
       } catch (err: any) {
-        setStatusBanner(err?.message || "Could not generate beat-matched overlays.");
+        if (currentRunIdRef.current !== runId) return;
+        const text = err?.message || "Could not generate animations. Try a different phrase.";
+        setStatusBanner(text);
+        setChatMessages(prev => [...prev, { id: nextTableId("error"), role: "assistant", text, timestamp: nowClockLabel() }]);
       } finally {
         setIsGeneratingOverlays(false);
       }
@@ -1162,11 +1341,114 @@ export default function EditTableView({
     [
       hasMedia,
       isGeneratingOverlays,
+      aspectRatio,
       selectedRange,
       playheadSec,
       layout.totalEditDuration,
+      layout.activeClips,
       runId,
       editedWords,
+      audioSyncComplete,
+      handleSyncAudioCaptions,
+      commitSnapshot,
+      silences,
+      assistantEngine,
+      assistantEffort,
+      currentUserId,
+      recordEditTableBilling,
+      behindSpeakerEnabled,
+      ensureSpeakerCutout,
+      snapshot.captionsEnabled,
+    ]
+  );
+
+  // Remake Any Video Style: measures a reference clip and remakes the current timeline to match
+  const handleRemakeFromReferenceVideo = useCallback(
+    async (file: File) => {
+      if (!runId || !hasMedia || isRemakingVideo) return;
+      setIsRemakingVideo(true);
+      setStatusBanner(`Analyzing "${file.name}" to match its pacing, look, and animations...`);
+      try {
+        let wordsForRemake = editedWords;
+        if (!audioSyncComplete) {
+          const synced = await handleSyncAudioCaptions();
+          if (synced !== null) {
+            wordsForRemake = mapWordsToEditedTimeline(latestRawWordsRef.current, layout.activeClips);
+          }
+        }
+        const form = new FormData();
+        form.append("referenceVideo", file);
+        form.append("runId", runId);
+        form.append("engine", assistantEngine);
+        form.append("durationSec", String(layout.totalEditDuration));
+        form.append(
+          "words",
+          JSON.stringify(wordsForRemake.map((w) => ({ word: w.word, start: w.editStart, end: w.editEnd })))
+        );
+        const res = await fetch(getApiUrl("/api/edit-table/remake-video"), {
+          method: "POST",
+          body: form,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.success) throw new Error(data?.error || "Could not remake video style.");
+
+        const overlayOps: HydrogenOperation[] = (Array.isArray(data.overlays) ? data.overlays : []).map((ov: any) => ({
+          tool: "add_animation" as const,
+          startSec: Number(ov.startSec) || 0,
+          endSec: Number(ov.endSec) || 3.5,
+          template: (ov.template || "callout_pill") as AnimationTemplateId,
+          headline: String(ov.headline || "Animation"),
+          metric: ov.metric ? String(ov.metric) : undefined,
+          subtext: ov.subtext ? String(ov.subtext) : undefined,
+          placement: ov.placement || "above_head",
+          behindSpeaker: Boolean(ov.behindSpeaker),
+          htmlOverlay: ov.htmlOverlay,
+          imageUrl: ov.imageUrl,
+        }));
+
+        if (overlayOps.some(op => op.behindSpeaker)) await ensureSpeakerCutout();
+        if (currentRunIdRef.current !== runId) return;
+        commitSnapshot((prev) => {
+          let next = applyCameraMotionPreset(prev, (data.cameraPreset || "beast_fast") as CameraStylePresetId, null);
+          next = {
+            ...next,
+            colorGrade: (data.colorGrade || next.colorGrade) as any,
+            captionStyle: (data.captionStyle || next.captionStyle) as CaptionStyleId,
+            captionsEnabled: true,
+          };
+          if (overlayOps.length > 0) {
+            next = applyHydrogenOperations(next, overlayOps, silences);
+          }
+          return next;
+        });
+
+        setStatusBanner(data.summary || "Remade your video style to match the reference clip.");
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: nextTableId("remake"),
+            role: "assistant",
+            text: data.summary || "Remade your video pacing, color, captions, and animations to match the reference video.",
+            timestamp: nowClockLabel(),
+          },
+        ]);
+      } catch (err: any) {
+        setStatusBanner(err?.message || "Could not remake video style.");
+      } finally {
+        setIsRemakingVideo(false);
+      }
+    },
+    [
+      runId,
+      hasMedia,
+      isRemakingVideo,
+      ensureSpeakerCutout,
+      editedWords,
+      audioSyncComplete,
+      handleSyncAudioCaptions,
+      layout.activeClips,
+      layout.totalEditDuration,
+      assistantEngine,
       commitSnapshot,
       silences,
     ]
@@ -1197,9 +1479,11 @@ export default function EditTableView({
         ? Number(requestedRangeEnd)
         : null;
       const rangeSpan = requestedEnd === null ? 0 : requestedEnd - startEditSec;
-      const requestedSpan = Math.max(5, Math.min(15, Number(req.durationSec) || rangeSpan || 5));
-      const apiDuration = Math.round(requestedSpan);
-      const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + requestedSpan).toFixed(2);
+      const hasTargetRange = requestedEnd !== null;
+      const requestedSpan = Math.max(5, Math.min(15, Math.ceil(hasTargetRange ? rangeSpan : Number(req.durationSec) || 5)));
+      const apiDuration = requestedSpan;
+      const targetSpan = hasTargetRange ? Math.min(15, rangeSpan) : requestedSpan;
+      const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + targetSpan).toFixed(2);
       const rawStart = editTimeToRawTime(startEditSec, layout.activeClips).rawSec;
       const mappedRawEnd = editTimeToRawTime(endEditSec, layout.activeClips).rawSec;
       const maxRawEnd = sourceClips.reduce((mx, sc) => Math.max(mx, sc.rawEnd), rawStart + apiDuration);
@@ -1287,10 +1571,31 @@ export default function EditTableView({
           }
         } catch {}
 
-        commitSnapshot((prev) => ({
-          ...prev,
-          clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, req.label),
-        }));
+        commitSnapshot((prev) => {
+          const isBgEdit =
+            /\b(background|backdrop|studio|loft|rooftop|office|room|scene)\b/i.test(
+              `${req.label || ""} ${req.prompt || ""}`
+            );
+          const bgStart = selectedRange ? selectedRange.start : 0;
+          const bgEnd = selectedRange ? selectedRange.end : Math.max(endEditSec, layout.totalEditDuration);
+          return {
+            ...prev,
+            clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, req.label),
+            backgrounds: isBgEdit
+              ? [
+                  ...prev.backgrounds.filter((b) => b.endSec <= bgStart || b.startSec >= bgEnd),
+                  {
+                    id: nextTableId("bg"),
+                    startSec: bgStart,
+                    endSec: bgEnd,
+                    preset: "midnight_slate" as SamBgPresetId,
+                    label: `AI BG · ${req.label}`,
+                    cutoutMode: "depth_behind_speaker" as const,
+                  },
+                ]
+              : prev.backgrounds,
+          };
+        });
         setPlayheadSec(+Math.min(layout.totalEditDuration, startEditSec + 0.1).toFixed(2));
         setMayaJob(null);
         setStatusBanner(`Maya AI "${req.label}" applied from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)}.`);
@@ -1332,20 +1637,22 @@ export default function EditTableView({
       const apiDuration = Math.round(requestedSpan);
       const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + requestedSpan).toFixed(2);
       const inputDuration = Math.max(sourceClips.reduce((max, clip) => Math.max(max, Number(clip.rawEnd) || Number(clip.duration) || 0), 0), apiDuration);
+      const resolvedHappyModel = req.model === "happywan-standard" ? "happywan-standard" : "happywan-prime";
+      const happyTierLabel = resolvedHappyModel === "happywan-standard" ? "HappyWan Standard" : "HappyWan Prime";
       setIsPlaying(false);
-      setHappyJob({ active: true, label: req.label, statusText: "Preparing clip for Happy AI...", error: null });
+      setHappyJob({ active: true, label: req.label, statusText: `Preparing clip for ${happyTierLabel}...`, error: null });
       try {
         const startRes = await fetch(getApiUrl("/api/magi2/generate"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: req.model || "happywan-prime",
+            model: resolvedHappyModel,
             mode: "multi_reference",
             prompt: req.prompt,
             duration: apiDuration,
             resolution: req.resolution || "720p",
             aspect_ratio: aspectRatio,
-            videos: [videoUrl],
+            videos: [videoUrl.startsWith("blob:") ? `/api/edit-table/asset/${runId}/raw_video.mp4` : videoUrl],
             inputVideoDuration: inputDuration,
             projectId: runId,
             purpose: "edit_table",
@@ -1359,7 +1666,7 @@ export default function EditTableView({
         let status = String(startJson.status || "queued");
         const deadline = Date.now() + 8 * 60 * 1000;
         while (!finalUrl && Date.now() < deadline) {
-          setHappyJob({ active: true, label: req.label, statusText: status === "processing" ? `Rendering "${req.label}"...` : "Happy AI queued...", error: null });
+          setHappyJob({ active: true, label: req.label, statusText: status === "processing" ? `Rendering "${req.label}" (${happyTierLabel})...` : `${happyTierLabel} queued...`, error: null });
           await new Promise((resolve) => setTimeout(resolve, 3200));
           const pollRes = await fetch(getApiUrl(`/api/magi2/status/${encodeURIComponent(jobId)}`));
           const pollJson = await pollRes.json().catch(() => ({}));
@@ -1376,7 +1683,31 @@ export default function EditTableView({
           const cacheJson = await cacheRes.json().catch(() => null);
           if (cacheRes.ok && cacheJson?.localAssetUrl) usableUrl = getApiUrl(cacheJson.localAssetUrl);
         } catch {}
-        commitSnapshot((prev) => ({ ...prev, clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, `Happy AI: ${req.label}`) }));
+        commitSnapshot((prev) => {
+          const isBgEdit =
+            /\b(background|backdrop|studio|loft|rooftop|office|room|scene)\b/i.test(
+              `${req.label || ""} ${req.prompt || ""}`
+            );
+          const bgStart = selectedRange ? selectedRange.start : 0;
+          const bgEnd = selectedRange ? selectedRange.end : Math.max(endEditSec, layout.totalEditDuration);
+          return {
+            ...prev,
+            clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, `${happyTierLabel}: ${req.label}`),
+            backgrounds: isBgEdit
+              ? [
+                  ...prev.backgrounds.filter((b) => b.endSec <= bgStart || b.startSec >= bgEnd),
+                  {
+                    id: nextTableId("bg"),
+                    startSec: bgStart,
+                    endSec: bgEnd,
+                    preset: "midnight_slate" as SamBgPresetId,
+                    label: `AI BG · ${req.label}`,
+                    cutoutMode: "depth_behind_speaker" as const,
+                  },
+                ]
+              : prev.backgrounds,
+          };
+        });
         setPlayheadSec(+Math.min(layout.totalEditDuration, startEditSec + 0.1).toFixed(2));
         setHappyJob(null);
         setStatusBanner(`Happy AI "${req.label}" applied from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)}.`);
@@ -1390,25 +1721,156 @@ export default function EditTableView({
     [hasMedia, videoUrl, runId, selectedRange, layout.totalEditDuration, playheadSec, sourceClips, aspectRatio, commitSnapshot]
   );
 
+  const handleEditCaptionPhrase = useCallback(
+    (phraseWords: Array<{ word: string; rawStart: number; rawEnd: number }>, nextText: string) => {
+      const tokens = nextText.trim().split(/\s+/).filter(Boolean);
+      if (tokens.length === 0 || phraseWords.length === 0) return;
+      commitSnapshot((prev) => {
+        const nextRaw = prev.rawWords.map((w) => ({ ...w }));
+        const matchedIndices: number[] = [];
+        for (const pw of phraseWords) {
+          const idx = nextRaw.findIndex(
+            (rw, i) =>
+              !matchedIndices.includes(i) &&
+              Math.abs(Number(rw.start) - pw.rawStart) < 0.03
+          );
+          if (idx >= 0) matchedIndices.push(idx);
+        }
+        if (matchedIndices.length === 0) return prev;
+        // Update words in-place; if user shortened or lengthened the phrase, merge extra words cleanly into the last slot
+        matchedIndices.forEach((rawIdx, pos) => {
+          if (pos < tokens.length - 1) {
+            nextRaw[rawIdx] = { ...nextRaw[rawIdx], word: tokens[pos] };
+          } else if (pos === matchedIndices.length - 1) {
+            nextRaw[rawIdx] = { ...nextRaw[rawIdx], word: tokens.slice(pos).join(" ") };
+          } else if (pos < tokens.length) {
+            nextRaw[rawIdx] = { ...nextRaw[rawIdx], word: tokens[pos] };
+          } else {
+            nextRaw[rawIdx] = { ...nextRaw[rawIdx], word: "" };
+          }
+        });
+        return { ...prev, rawWords: nextRaw.filter((w) => w.word.trim().length > 0) };
+      });
+    },
+    [commitSnapshot]
+  );
+
+  const handlePolishMyReel = useCallback(async () => {
+    if (!hasMedia || isPolishingReel || isApplyingAutoCuts) return;
+    setIsPolishingReel(true);
+    setStatusBanner("Polishing reel: syncing speech, cleaning pauses, pacing camera & building motion graphics...");
+    try {
+      // 1. Auto-Clean fillers (uhh/um), double words & dead pauses (auto-runs speech sync if needed)
+      await handleApplyDetectedCuts();
+
+      // 2. Apply Beast fast-paced camera motion + enable Captions
+      commitSnapshot((prev) => ({
+        ...applyCameraMotionPreset(prev, "beast_fast", null),
+        captionsEnabled: true,
+      }));
+
+      // 3. Generate script-matched visual animations (AI auto-picks best style)
+      await handleGenerateHtmlOverlays({
+        templateId: "auto",
+        mode: "full",
+      });
+
+      setStatusBanner("Reel polished: fillers trimmed, camera paced, captions on, and motion graphics added.");
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: nextTableId("polish"),
+          role: "assistant",
+          text: "Polished your reel in 1 click:\n• Cleaned fillers (uhh/um) and dead pauses\n• Applied dynamic camera pacing\n• Enabled synced captions\n• Added animations on key moments",
+          timestamp: nowClockLabel(),
+        },
+      ]);
+    } catch (err: any) {
+      setStatusBanner(err?.message || "Could not finish polishing reel.");
+    } finally {
+      setIsPolishingReel(false);
+    }
+  }, [
+    hasMedia,
+    isPolishingReel,
+    isApplyingAutoCuts,
+    handleApplyDetectedCuts,
+    commitSnapshot,
+    handleGenerateHtmlOverlays,
+  ]);
+
   // Free FFmpeg Camera Motion & Beast Fast-Cut Pacing
   const handleApplyCameraPreset = useCallback(
     (preset: CameraStylePresetId) => {
       if (!hasMedia) return;
-      const targetId = preset === "beast_fast" || preset === "reset" ? null : selectedClipId;
-      commitSnapshot((prev) => applyCameraMotionPreset(prev, preset, targetId));
+      commitSnapshot((prev) => {
+        // If user highlighted a green range on the timeline, slice at the range edges
+        // and apply the camera motion specifically to the clips inside that range.
+        if (selectedRange && preset !== "reset") {
+          let slicedClips = applyPinpointSplit(prev.clips, selectedRange.start);
+          slicedClips = applyPinpointSplit(slicedClips, selectedRange.end);
+          const slicedLayout = computeTimelineLayout(slicedClips);
+          const inRangeIds = new Set(
+            slicedLayout.activeClips
+              .filter(
+                (c) =>
+                  c.editEnd > selectedRange.start + 0.04 &&
+                  c.editStart < selectedRange.end - 0.04
+              )
+              .map((c) => c.id)
+          );
+          if (inRangeIds.size > 0) {
+            if (preset === "beast_fast") {
+              // Apply beast_fast only to clips inside the selected range
+              const rangeOnly = applyCameraMotionPreset(
+                { ...prev, clips: slicedClips.filter((c) => inRangeIds.has(c.id)) },
+                "beast_fast"
+              ).clips;
+              const nextClips: typeof slicedClips = [];
+              let inserted = false;
+              for (const c of slicedClips) {
+                if (inRangeIds.has(c.id)) {
+                  if (!inserted) {
+                    nextClips.push(...rangeOnly);
+                    inserted = true;
+                  }
+                } else {
+                  nextClips.push(c);
+                }
+              }
+              return { ...prev, clips: nextClips };
+            }
+            let idx = 0;
+            return {
+              ...prev,
+              clips: slicedClips.map((c) => {
+                if (!inRangeIds.has(c.id)) return c;
+                const motion =
+                  preset === "pan_sweep"
+                    ? idx++ % 2 === 0
+                      ? "pan_right"
+                      : "pan_left"
+                    : preset;
+                return { ...c, cameraMotion: motion };
+              }),
+            };
+          }
+        }
+        const targetId = preset === "beast_fast" || preset === "reset" ? null : selectedClipId;
+        return applyCameraMotionPreset(prev, preset, targetId);
+      });
       const label =
         preset === "beast_fast"
-          ? "Applied Beast fast-paced cuts & punch-in zooms across your timeline."
+          ? "Applied Beast fast-paced cuts and punch-in zooms across your timeline."
           : preset === "zoom_in"
-          ? "Added smooth slow push-in zoom."
+          ? "Added smooth push-in zoom."
           : preset === "zoom_out"
           ? "Added smooth pull-back zoom."
           : preset === "pan_sweep"
           ? "Added smooth horizontal cinema pan."
           : "Reset camera motion and zoom back to 1.0x.";
       setStatusBanner(label);
-      setChatMessages((prev) => [
-        ...prev,
+      setChatMessages([
         {
           id: nextTableId("msg"),
           role: "assistant",
@@ -1417,7 +1879,7 @@ export default function EditTableView({
         },
       ]);
     },
-    [hasMedia, selectedClipId, commitSnapshot]
+    [hasMedia, selectedClipId, selectedRange, commitSnapshot]
   );
 
   // On-demand ElevenLabs SFX Director (only runs when user explicitly asks for sound effects)
@@ -1428,14 +1890,28 @@ export default function EditTableView({
         return;
       }
       setIsAssistantThinking(true);
-      setStatusBanner("Planning & generating ElevenLabs sound effects...");
+      setStatusBanner("Analyzing script & generating ElevenLabs sound effects...");
       try {
+        let wordsForSfx = editedWords;
+        if (wordsForSfx.length === 0 && !audioSyncComplete) {
+          setStatusBanner("Syncing spoken script first for context-matched SFX...");
+          const synced = await handleSyncAudioCaptions();
+          if (currentRunIdRef.current !== runId) return;
+          if (synced !== null && latestRawWordsRef.current.length > 0) {
+            wordsForSfx = mapWordsToEditedTimeline(
+              latestRawWordsRef.current,
+              layout.activeClips
+            );
+          }
+        }
+
+        setStatusBanner("Generating ElevenLabs sound effects from your script...");
         const res = await fetch(getApiUrl("/api/edit-table/plan-sfx"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             runId,
-            words: editedWords,
+            words: wordsForSfx,
             animations: snapshot.animations,
             durationSec: Math.max(3, layout.totalEditDuration || 20),
             userInstruction,
@@ -1459,13 +1935,18 @@ export default function EditTableView({
           ...prev,
           sfxCues: cues,
         }));
+        const bulletSummary =
+          cues.length > 0
+            ? `Added ${cues.length} ElevenLabs sound effects from your script:\n` +
+              cues.map((c: any) => `• ${formatTimecode(c.timeSec)} — ${c.label}`).join("\n")
+            : data.summary || "No sound effects were added.";
         setStatusBanner(data.summary || `Added ${cues.length} ElevenLabs sound effects.`);
         setChatMessages((prev) => [
           ...prev,
           {
             id: nextTableId("msg"),
             role: "assistant",
-            text: data.summary || `Added ${cues.length} ElevenLabs sound effects synced to your edits and overlays. They will mix cleanly under your voice on export.`,
+            text: bulletSummary,
             timestamp: nowClockLabel(),
           },
         ]);
@@ -1475,12 +1956,23 @@ export default function EditTableView({
         setIsAssistantThinking(false);
       }
     },
-    [runId, editedWords, snapshot.animations, layout.totalEditDuration, commitSnapshot]
+    [
+      runId,
+      editedWords,
+      audioSyncComplete,
+      handleSyncAudioCaptions,
+      layout.activeClips,
+      snapshot.animations,
+      layout.totalEditDuration,
+      commitSnapshot,
+    ]
   );
 
   // Right-Side Edit Assistant Handler (Backend AI first, instant local timeline engine fallback if server unavailable)
   const handleSendAssistantMessage = useCallback(
-    async (text: string) => {
+    async (text: string, mode: "edit" | "ask" = "edit") => {
+      const adviceOnly = mode === "ask" || /^(?:how (?:do|can|would|should)|what|where|why|when|which|suggest|recommend|should I|give me ideas|can you (?:suggest|recommend|explain))\b/i.test(text);
+      const shortcut = !adviceOnly && !/\b(?:don't|do not|never|without|except|and|then|instead|remove animations?|delete animations?|clear animations?|replace|change|move)\b|\d+:\d+|\d+\s*(?:s\b|seconds?\b|to\b|-)/i.test(text);
       const userMsg: HydrogenChatMessage = {
         id: nextTableId("u"),
         role: "user",
@@ -1489,8 +1981,22 @@ export default function EditTableView({
       };
       setChatMessages((prev) => [...prev, userMsg]);
 
+      const depth = /\b(?:behind|backside|back side|in the background)\b/i.test(text);
+      const kinetic = /\b(?:kinetic (?:energy|text|typography|title)|animated? text|typography|outline[d]? (?:text|title|words?))\b/i.test(text)
+        || (depth && /\b(?:text|title|words?|headline)\b/i.test(text));
+      const titleText = text.match(/["\u201c]([^"\u201d]{1,38})["\u201d]/)?.[1];
+      const titleStyle = /outline|stroke|hollow/i.test(text) ? "outline" : "solid";
+      if (shortcut && kinetic && !/\b(?:remove|delete|disable|off|clear|hide|stop|no)\b/i.test(text)) {
+        await handleGenerateHtmlOverlays({
+          templateId: "auto", titleStyle, titleText, behindSpeaker: depth || behindSpeakerEnabled,
+          mode: selectedRange || titleText || /\bhere\b/i.test(text) ? "beat" : "full",
+          userInstruction: text,
+        });
+        return;
+      }
+
       // Direct trigger from chat for Free FFmpeg Camera Motion & Beast Fast Cuts
-      if (/\b(beast\s*(edit|cut|cuts|zoom|pace)|fast[- ]?paced?\s*cut|punch[- ]?in|zoom[- ]?in|zoom[- ]?out|pull[- ]?back|cinema pan|camera pan|reset camera)\b/i.test(text) && !/\bmaya\b/i.test(text)) {
+      if (shortcut && /\b(beast\s*(edit|cut|cuts|zoom|pace)|fast[- ]?paced?\s*cut|punch[- ]?in|zoom[- ]?in|zoom[- ]?out|pull[- ]?back|cinema pan|camera pan|reset camera)\b/i.test(text) && !/\bmaya\b/i.test(text)) {
         const preset: CameraStylePresetId = /reset camera/i.test(text)
           ? "reset"
           : /zoom[- ]?out|pull[- ]?back/i.test(text)
@@ -1505,23 +2011,39 @@ export default function EditTableView({
       }
 
       // Direct trigger from chat for ElevenLabs SFX Director (talking-head sparse mode)
-      if (/\b(sfx|sound effect|sound effects|elevenlabs|whoosh|foley|audio accent)\b/i.test(text)) {
+      if (shortcut && /\b(sfx|sound effect|sound effects|elevenlabs|whoosh|foley|audio accent)\b/i.test(text)) {
         void handlePlanElevenLabsSfx(text);
         return;
       }
 
-      // Direct trigger from chat for Paper Card, Manim Studio, or Story Art motion graphics
+      // Direct trigger from chat for AI visual animations & motion graphics
       if (
-        /\b(paper card|manim|story art|motion graphic|edu|educational|chalkboard|diagram|illustrated|overlays matched|beat[- ]?matched)\b/i.test(
+        shortcut &&
+        !/\bmaya\b/i.test(text) &&
+        /\b(animations?|animate|visuals?|b[- ]?roll|cutaways?|paper card|manim|story art|motion graphic|edu|educational|chalkboard|diagram|illustrated|overlays matched|beat[- ]?matched|clay 3d|stickman|anime|paper cut|spatial glass)\b/i.test(
           text
-        )
+        ) &&
+        !/\b(remove|delete|clear|hide)\s+(the\s+)?(animations?|overlays?|graphics?)\b/i.test(text) &&
+        !/\b(cut\s*out|cutout|behind\s+(?:me|speaker|the\s+speaker)|text\s+behind)\b/i.test(text)
       ) {
         const tpl: HtmlOverlayTemplateId = /manim|chalk|blackboard|3blue1brown|3b1b|formula|vector|geometry/i.test(text)
           ? "chalkboard_edu"
           : /story art|illustrat|image|picture|artwork/i.test(text)
           ? "illustrated_card"
-          : "minimal_edu";
-        const isSingle = /\b(here|this beat|at \d|selected)\b/i.test(text);
+          : /clay 3d|clay/i.test(text)
+          ? "clay3d"
+          : /stickman|stick figure/i.test(text)
+          ? "stickman"
+          : /anime|manga/i.test(text)
+          ? "anime"
+          : /glass|spatial/i.test(text)
+          ? "glass"
+          : /paper cut|diorama/i.test(text)
+          ? "paperCut"
+          : /paper card|editorial/i.test(text)
+          ? "minimal_edu"
+          : "auto";
+        const isSingle = Boolean(selectedRange) || /\b(here|this beat|at \d|selected)\b/i.test(text);
         void handleGenerateHtmlOverlays({
           templateId: tpl,
           mode: isSingle ? "beat" : "full",
@@ -1530,14 +2052,16 @@ export default function EditTableView({
         return;
       }
 
-      // Direct trigger from chat for pending filler / double-word / retake / pause auto-clean
+      // Direct trigger from chat for filler ("uhh"/"um") / double-word / retake / pause auto-clean
+      // Also works before manual speech sync by auto-running sync first inside handleApplyDetectedCuts.
       if (
-        pendingEditorialCuts.length > 0 &&
-        /\b(auto[- ]?clean|clean|filler|uhh|um|double word|repeat|retake|silence|pause|dead air|auto[- ]?edit)\b/i.test(
+        shortcut &&
+        (pendingEditorialCuts.length > 0 || !audioSyncComplete) &&
+        /\b(auto[- ]?clean|clean|trim\s+(uh+|um+|filler|pause|silence)|filler|uh+|um+|double word|repeat|retake|silence|pause|dead air|auto[- ]?edit)\b/i.test(
           text
         )
       ) {
-        handleApplyDetectedCuts();
+        void handleApplyDetectedCuts();
         return;
       }
 
@@ -1688,35 +2212,64 @@ export default function EditTableView({
       };
 
       try {
+        let wordsForChat = editedWords;
+        let chatSilences = silences;
+        if (!audioSyncComplete && runId && hasMedia) {
+          if (adviceOnly) {
+            // Advice can use speech without turning on captions or invalidating an export.
+            const analysis = await analyzeEditTableSpeech(runId, currentUserId).catch(() => null);
+            if (analysis) {
+              wordsForChat = mapWordsToEditedTimeline(analysis.words, layout.activeClips);
+              chatSilences = analysis.silences;
+            }
+          } else {
+            setStatusBanner("Syncing speech automatically before running your edit...");
+            const synced = await handleSyncAudioCaptions();
+            if (synced !== null) {
+              wordsForChat = mapWordsToEditedTimeline(latestRawWordsRef.current, layout.activeClips);
+            }
+          }
+          if (currentRunIdRef.current !== runId) return;
+        }
         const res = await fetch(getApiUrl("/api/edit-table/hydrogen-agent"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             runId,
+            userId: currentUserId,
             message: text,
+            mode: adviceOnly ? "ask" : "edit",
+            history: chatMessages.slice(-6).map(({ role, text }) => ({ role, text })),
+            engine: assistantEngine,
+            reasoningEffort: assistantEffort,
             playheadSec,
             editDuration: layout.totalEditDuration,
             selectedRange,
             clips: snapshot.clips,
-            animations: snapshot.animations,
+            animations: snapshot.animations.map(({ id, template, headline, startSec, endSec }) => ({ id, template, headline, startSec, endSec })),
             backgrounds: snapshot.backgrounds,
-            words: editedWords.map((w) => ({ word: w.word, start: w.editStart, end: w.editEnd })),
-            silences,
+            words: wordsForChat.map((w) => ({ word: w.word, start: w.editStart, end: w.editEnd })),
+            silences: chatSilences,
+            captionsEnabled: snapshot.captionsEnabled,
           }),
         });
         const data = await res.json().catch(() => null);
         if (!res.ok || !data?.success) {
           throw new Error(data?.error || `HTTP ${res.status}`);
         }
+        if (data.billing) recordEditTableBilling(data.billing);
 
-        const ops: HydrogenOperation[] = Array.isArray(data.operations) ? data.operations : [];
+        if (currentRunIdRef.current !== runId) return;
+        const ops: HydrogenOperation[] = !adviceOnly && Array.isArray(data.operations) ? data.operations : [];
         const mayaOp = ops.find((o) => o.tool === "maya_video_edit");
         const overlayOp = ops.find((o) => o.tool === "generate_motion_overlays");
+        const cutoutOp = ops.find((o) => o.tool === "enable_speaker_cutout");
         const sfxPlanOp = ops.find((o) => o.tool === "plan_elevenlabs_sfx");
         const standardOps = ops.filter(
           (o) =>
             o.tool !== "maya_video_edit" &&
             o.tool !== "generate_motion_overlays" &&
+            o.tool !== "enable_speaker_cutout" &&
             o.tool !== "plan_elevenlabs_sfx"
         );
         if (standardOps.length > 0) {
@@ -1734,11 +2287,22 @@ export default function EditTableView({
           },
         ]);
 
+        const wantsCutoutOn = cutoutOp?.enabled !== false && Boolean(cutoutOp || overlayOp?.behindSpeaker);
+        if (cutoutOp && cutoutOp.enabled === false && behindSpeakerEnabled) {
+          void handleToggleBehindSpeaker();
+        } else if (!overlayOp && wantsCutoutOn && !behindSpeakerEnabled) {
+          void handleToggleBehindSpeaker();
+        }
         if (overlayOp) {
           void handleGenerateHtmlOverlays({
-            templateId: overlayOp.overlayTemplate || "minimal_edu",
-            mode: overlayOp.overlayMode || "full",
+            templateId: (overlayOp.overlayTemplate as HtmlOverlayTemplateId) || "auto",
+            mode: selectedRange || typeof overlayOp.startSec === "number" ? "beat" : overlayOp.overlayMode || "full",
+            range: typeof overlayOp.startSec === "number"
+              ? { start: overlayOp.startSec, end: overlayOp.endSec ?? overlayOp.startSec + 3.6 }
+              : undefined,
             userInstruction: overlayOp.prompt || text,
+            behindSpeaker: cutoutOp?.enabled !== false && Boolean(wantsCutoutOn || depth || behindSpeakerEnabled),
+            ...(kinetic ? { titleStyle, titleText } : {}),
           });
         }
         if (sfxPlanOp) {
@@ -1758,7 +2322,10 @@ export default function EditTableView({
           });
         }
       } catch {
-        const local = buildLocalFallback();
+        if (currentRunIdRef.current !== runId) return;
+        const local = adviceOnly
+          ? { reply: "I couldn't get advice right now. Your timeline is unchanged.", operations: [] }
+          : buildLocalFallback();
         const mayaOp = local.operations.find((o) => o.tool === "maya_video_edit");
         const standardOps = local.operations.filter((o) => o.tool !== "maya_video_edit");
         if (standardOps.length > 0) {
@@ -1792,12 +2359,23 @@ export default function EditTableView({
     },
     [
       runId,
+      hasMedia,
+      assistantEngine,
+      assistantEffort,
+      currentUserId,
+      recordEditTableBilling,
+      audioSyncComplete,
+      handleSyncAudioCaptions,
       playheadSec,
       layout.totalEditDuration,
+      layout.activeClips,
       selectedRange,
       snapshot,
       editedWords,
       silences,
+      chatMessages,
+      handleToggleBehindSpeaker,
+      behindSpeakerEnabled,
       pendingEditorialCuts.length,
       handleApplyDetectedCuts,
       handleApplyCameraPreset,
@@ -2135,42 +2713,175 @@ export default function EditTableView({
         </div>
       </header>
 
-      <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+12px)] z-[9998] flex items-center justify-end gap-2 lg:hidden">
-        <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setMobilePane(mobilePane === "editor" ? "chat" : "editor")}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-2xl border border-white/20 bg-[#171B22]/95 px-3.5 text-xs font-bold text-white shadow-[0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-xl"
-          aria-label={mobilePane === "editor" ? "Open Assistant" : "Open Timeline"}
-        >
-          {mobilePane === "editor" ? <MessageSquare className="size-3.5 text-[#D5FF40]" /> : <Film className="size-3.5 text-[#D5FF40]" />}
-          <span>{mobilePane === "editor" ? "Assistant" : "Timeline"}</span>
-        </button>
-        {renderedDownloadUrl && (
+      {/* Dedicated Mobile Top Bar (non-overlapping, crisp Assistant + Export controls) */}
+      <div className="flex lg:hidden min-h-12 flex-wrap py-1 px-2 border-b border-white/[0.08] bg-[#11141E]/95 backdrop-blur-md items-center justify-between gap-2 shrink-0">
+        {/* Segmented Editor / Assistant Switch */}
+        <div className="inline-flex items-center rounded-xl border border-white/[0.1] bg-[#0B0D14] p-0.5 shrink-0">
           <button
             type="button"
-            disabled={isRenderingMp4}
-            onClick={() => void handleRenderAndExportMp4()}
-            className="inline-flex h-10 items-center justify-center rounded-2xl border border-white/20 bg-[#171B22]/95 px-3 text-xs font-bold text-white/75 shadow-[0_8px_24px_rgba(0,0,0,0.55)] disabled:opacity-40"
+            onClick={() => setMobilePane("editor")}
+            aria-pressed={mobilePane === "editor"}
+            className={cn(
+              "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer",
+              mobilePane === "editor"
+                ? "bg-[#1E2434] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                : "text-[#8E93A4] hover:text-white"
+            )}
           >
-            Re-export
+            <Film className={cn("size-3.5", mobilePane === "editor" ? "text-[#D5FF40]" : "text-[#8E93A4]")} />
+            <span>Editor</span>
           </button>
-        )}
-        <button
-          type="button"
-          disabled={!runId || !hasMedia || isIngesting || isApplyingRecipe || isRenderingMp4}
-          onClick={() => renderedDownloadUrl ? handleDownloadRenderedMp4() : void handleRenderAndExportMp4()}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-2xl border border-[#D5FF40]/80 bg-[#D5FF40] px-3.5 text-xs font-extrabold text-[#0A0B0E] shadow-[0_8px_24px_rgba(0,0,0,0.55),0_0_16px_rgba(213,255,64,0.24)] disabled:opacity-40"
-        >
-          <Download className="size-3.5" />
-          <span>{isRenderingMp4 ? "Exporting" : renderedDownloadUrl ? "Download MP4" : "Export"}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane("chat")}
+            aria-pressed={mobilePane === "chat"}
+            className={cn(
+              "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer",
+              mobilePane === "chat"
+                ? "bg-[#1E2434] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                : "text-[#8E93A4] hover:text-white"
+            )}
+          >
+            <MessageSquare className={cn("size-3.5", mobilePane === "chat" ? "text-[#D5FF40]" : "text-[#8E93A4]")} />
+            <span>Chat</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={mobilePane === "tools"}
+            onClick={() => { setIsLeftDrawerOpen(true); setMobilePane("tools"); }}
+            className="h-8 rounded-lg px-2 text-xs font-bold text-[#ABB2C6] aria-pressed:bg-[#1E2434] aria-pressed:text-white"
+          >
+            Tools
+          </button>
+        </div>
+
+        {/* Clear Export Action */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {renderedDownloadUrl && (
+            <button
+              type="button"
+              disabled={isRenderingMp4}
+              onClick={() => void handleRenderAndExportMp4()}
+              className="inline-flex h-9 items-center justify-center rounded-xl border border-white/[0.14] bg-[#181C28] px-2.5 text-[11px] font-bold text-white/85 disabled:opacity-40 cursor-pointer"
+            >
+              Re-export
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!runId || !hasMedia || isIngesting || isApplyingRecipe || isRenderingMp4}
+            onClick={() => renderedDownloadUrl ? handleDownloadRenderedMp4() : void handleRenderAndExportMp4()}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] px-3.5 text-xs font-extrabold text-[#0A0B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_10px_rgba(213,255,64,0.22)] disabled:opacity-40 active:translate-y-[1px] transition cursor-pointer"
+          >
+            {isRenderingMp4 ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin" />
+                <span>Exporting</span>
+              </>
+            ) : (
+              <>
+                <Download className="size-3.5 stroke-[2.4]" />
+                <span>{renderedDownloadUrl ? "Download" : "Export"}</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* Clean Status Banner */}
+      {/* Streamlined Desktop Upload-to-Polish Guided Workflow Strip (auto-dismisses after 5s) */}
+      {hasMedia && !isIngesting && showWorkflowStrip && (
+        <div className="hidden lg:flex items-center justify-between gap-2 px-4 py-1.5 bg-[#0F121B] border-b border-white/[0.07] shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0 text-[11px]">
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#161B28] border border-emerald-400/25 px-2 py-0.5 font-semibold text-emerald-300">
+              <Check className="size-3" />
+              <span>1. Video Ready</span>
+            </span>
+            <span className="text-white/25">→</span>
+            <button
+              type="button"
+              disabled={isGeneratingOverlays || isPolishingReel || isSyncingAudio}
+              onClick={() => setIsAnimModalOpen(true)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-semibold transition cursor-pointer disabled:opacity-50",
+                snapshot.animations.length > 0
+                  ? "bg-[#161B28] border-emerald-400/25 text-emerald-300 hover:border-emerald-400/50"
+                  : "bg-[#D5FF40]/12 border-[#D5FF40]/45 text-[#D5FF40] hover:bg-[#D5FF40]/20"
+              )}
+            >
+              {isGeneratingOverlays || isSyncingAudio ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : snapshot.animations.length > 0 ? (
+                <Check className="size-3" />
+              ) : null}
+              <span>
+                {isSyncingAudio
+                  ? "Syncing Speech..."
+                  : isGeneratingOverlays
+                  ? "Adding Animations..."
+                  : snapshot.animations.length > 0
+                  ? `2. Animations (${snapshot.animations.length})`
+                  : "2. Add Animations"}
+              </span>
+            </button>
+            <span className="text-white/25">→</span>
+            <button
+              type="button"
+              disabled={!runId || isRenderingMp4 || isApplyingRecipe}
+              onClick={() =>
+                renderedDownloadUrl ? handleDownloadRenderedMp4() : void handleRenderAndExportMp4()
+              }
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-semibold transition cursor-pointer disabled:opacity-50",
+                renderedDownloadUrl
+                  ? "bg-[#161B28] border-emerald-400/25 text-emerald-300 hover:border-emerald-400/50"
+                  : "bg-[#161B28] border-white/[0.1] text-[#C0C2B8] hover:text-white hover:border-white/25"
+              )}
+            >
+              {isRenderingMp4 ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : renderedDownloadUrl ? (
+                <Check className="size-3" />
+              ) : null}
+              <span>
+                {isRenderingMp4
+                  ? `3. Exporting (${Math.round(exportProgress)}%)`
+                  : renderedDownloadUrl
+                  ? "3. MP4 Ready"
+                  : "3. Export MP4"}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={isPolishingReel || isApplyingAutoCuts || isRenderingMp4 || isSyncingAudio}
+              onClick={() => void handlePolishMyReel()}
+              title="Auto-sync speech, clean pauses & fillers, apply dynamic camera pacing, enable captions, and add animations in 1 click"
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-[#D5FF40]/45 bg-[#D5FF40]/12 px-2.5 py-0.5 text-[11px] font-bold text-[#D5FF40] hover:bg-[#D5FF40]/22 transition cursor-pointer disabled:opacity-45"
+            >
+              {isPolishingReel ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <Sparkles className="size-3" />
+              )}
+              <span>{isPolishingReel ? "Polishing..." : "1-Click Polish"}</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss workflow bar"
+              onClick={() => setShowWorkflowStrip(false)}
+              className="size-6 rounded-lg grid place-items-center text-[#8E93A4] hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Clean Status Banner (desktop only so mobile viewport stays uncluttered) */}
       {statusBanner && (
-        <div className="px-4 py-1.5 bg-[#141722] border-b border-white/[0.08] flex flex-col gap-1.5 text-xs text-[#D5FF40] shrink-0">
+        <div className="hidden lg:flex px-4 py-1.5 bg-[#141722] border-b border-white/[0.08] flex-col gap-1.5 text-xs text-[#D5FF40] shrink-0">
           <div className="flex items-center justify-between gap-2 min-w-0">
             <span className="inline-flex items-center gap-1.5 min-w-0">
               <Sparkles className="size-3.5 shrink-0" />
@@ -2218,9 +2929,13 @@ export default function EditTableView({
 
       {/* Main 3-Column Body */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className={cn("min-h-0 lg:contents", mobilePane === "tools" ? "contents" : "hidden")}>
         <EditTableLeftDrawer
           isOpen={isLeftDrawerOpen}
-          onToggleOpen={setIsLeftDrawerOpen}
+          onToggleOpen={(open) => {
+            setIsLeftDrawerOpen(open);
+            if (!open) setMobilePane("editor");
+          }}
           activeTab={leftDrawerTab}
           onChangeTab={setLeftDrawerTab}
           hasMedia={hasMedia}
@@ -2330,17 +3045,24 @@ export default function EditTableView({
           onRunHappyVideoEdit={(req) => void handleRunHappyVideoEdit(req)}
           happyJob={happyJob}
           sourceVideoUrl={videoUrl}
+          timelineDuration={layout.totalEditDuration}
           inputVideoDuration={sourceClips.reduce((max, clip) => Math.max(max, Number(clip.rawEnd) || Number(clip.duration) || 0), 0)}
           onGenerateHtmlOverlays={(opts) => void handleGenerateHtmlOverlays(opts)}
           isGeneratingOverlays={isGeneratingOverlays}
-          onApplyCameraPreset={handleApplyCameraPreset}
+          behindSpeakerEnabled={behindSpeakerEnabled}
+          isGeneratingCutout={isGeneratingCutout}
+          onToggleBehindSpeaker={() => void handleToggleBehindSpeaker()}
+          isRemakingVideo={isRemakingVideo}
+          onRemakeFromReferenceVideo={(file) => void handleRemakeFromReferenceVideo(file)}
         />
+
+        </div>
 
         {/* Center Stage + Timeline */}
         <div
           className={cn(
             "flex-1 min-w-0 min-h-0 flex-col overflow-hidden",
-            mobilePane === "chat" ? "hidden lg:flex" : "flex"
+            mobilePane !== "editor" ? "hidden lg:flex" : "flex"
           )}
         >
           <EditTableStageCanvas
@@ -2377,11 +3099,21 @@ export default function EditTableView({
             captionYPercent={snapshot.captionYPercent}
             colorGrade={snapshot.colorGrade}
             sfxCues={snapshot.sfxCues}
+            speakerCutoutUrl={speakerCutoutUrl}
+            onMoveAnimation={(animId, pos) => {
+              commitSnapshot((prev) => ({
+                ...prev,
+                animations: prev.animations.map((a) =>
+                  a.id === animId ? { ...a, offsetX: pos.offsetX, offsetY: pos.offsetY } : a
+                ),
+              }));
+            }}
             autoEditFx={autoEditFx}
           />
 
           <EditTableTimeline
             hasMedia={hasMedia}
+            videoUrl={videoUrl}
             isPlaying={isPlaying}
             setIsPlaying={setIsPlaying}
             playheadSec={playheadSec}
@@ -2506,6 +3238,9 @@ export default function EditTableView({
               }))
             }
             onApplyCameraPreset={handleApplyCameraPreset}
+            onPolishMyReel={() => void handlePolishMyReel()}
+            isPolishingReel={isPolishingReel}
+            onEditCaptionPhrase={handleEditCaptionPhrase}
           />
         </div>
 
@@ -2518,8 +3253,14 @@ export default function EditTableView({
         >
           <EditTableHydrogenChat
             hasMedia={hasMedia}
+            key={runId ?? "empty"}
             messages={chatMessages}
-            isThinking={isAssistantThinking}
+            isThinking={isAssistantThinking || isGeneratingOverlays || isGeneratingCutout}
+            onOpenVideo={() => {
+              setLeftDrawerTab("backdrop");
+              setIsLeftDrawerOpen(true);
+              setMobilePane("tools");
+            }}
             playheadSec={playheadSec}
             selectedRange={selectedRange}
             onClearSelectedRange={() => setSelectedRange(null)}
@@ -2527,6 +3268,11 @@ export default function EditTableView({
             onSendMessage={handleSendAssistantMessage}
             canUndo={undoStack.length > 0}
             onUndo={handleUndo}
+            engine={assistantEngine}
+            onChangeEngine={setAssistantEngine}
+            effort={assistantEffort}
+            onChangeEffort={setAssistantEffort}
+            billing={chatBilling}
           />
         </div>
       </div>

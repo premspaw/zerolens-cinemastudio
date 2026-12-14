@@ -12,6 +12,7 @@ import {
   isR2Configured,
   createPublicR2UploadUrl,
   createR2ReadUrl,
+  createPrivateR2ReadUrl,
   downloadPrivateR2ToFile,
   uploadToGCS,
   listAssetsGCS,
@@ -282,6 +283,176 @@ export function writeEditTableRunState(runFolder, initialState) {
   if (!fs.existsSync(path.join(runFolder, 'state.json'))) {
     fs.writeFileSync(path.join(runFolder, 'state.json'), JSON.stringify(initialState, null, 2), 'utf8');
   }
+}
+
+/**
+ * Persists the R2 export key onto edit_table.json so /api/edit-table/asset/:runId/edit_*.mp4
+ * can redirect to R2 when local disk lacks the file or the MP4 exceeds Cloud Run's 32 MiB limit.
+ */
+export function recordRunExportInState(runFolder, { exportName, r2Key }) {
+  if (!runFolder || !r2Key) return;
+  const statePath = path.join(runFolder, 'edit_table.json');
+  try {
+    const state = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : {};
+    const prevExports = state?.r2Exports && typeof state.r2Exports === 'object' ? state.r2Exports : {};
+    const entries = Object.entries(prevExports).slice(-9);
+    if (exportName) entries.push([exportName, r2Key]);
+    state.r2ExportKey = r2Key;
+    state.r2Exports = Object.fromEntries(entries);
+    fs.mkdirSync(runFolder, { recursive: true });
+    fs.writeFileSync(statePath, JSON.stringify(state, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('[EditTable-R2] Could not record export key:', err?.message || err);
+  }
+}
+
+/**
+ * Resolves a signed R2 read/download URL for an Edit Table MP4 asset when local serving
+ * is unavailable (multi-instance / janitor sweep) or would exceed Cloud Run's 32 MiB limit.
+ */
+export async function resolveEditTableAssetR2Redirect({ runsRoot, runId, filename, asDownload = false }) {
+  if (!isR2Configured() || !runsRoot || !runId || !filename) return null;
+  const isExport = /^edit_[\w-]+\.mp4$/i.test(filename);
+  const isRaw = filename === 'raw_video.mp4';
+  if (!isExport && !isRaw) return null;
+  const statePath = path.join(runsRoot, runId, 'edit_table.json');
+  if (!fs.existsSync(statePath)) return null;
+  try {
+    const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    const key = isExport
+      ? (state?.r2Exports?.[filename] || state?.r2ExportKey || null)
+      : (state?.r2ProxyKey || null);
+    if (!key) return null;
+    return await createR2ReadUrl({
+      key,
+      contentType: 'video/mp4',
+      downloadName: asDownload ? `ZeroEdits_${runId}.mp4` : undefined,
+      expiresIn: 3600,
+    });
+  } catch (err) {
+    console.warn('[EditTable-R2] Asset redirect lookup failed:', err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * Resolves an Edit Table run's video asset to a public HTTPS URL (R2 CDN or signed R2 read URL)
+ * suitable for external AI video providers (Magic 2 / HappyWan). Falls back to uploading the local
+ * MP4 to R2/GCS when no R2 copy is recorded in edit_table.json.
+ */
+export async function resolveEditTablePublicVideoUrl({
+  runsRoot = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs'),
+  runId,
+  filename = 'raw_video.mp4',
+  userId = null,
+  storageService = null,
+} = {}) {
+  const safeRunId = sanitizeRunId(runId);
+  const safeFile = path.basename(String(filename || 'raw_video.mp4'));
+  if (!safeRunId) return null;
+
+  const runFolder = path.join(runsRoot, safeRunId);
+  const statePath = path.join(runFolder, 'edit_table.json');
+  let state = null;
+  if (fs.existsSync(statePath)) {
+    try { state = JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch {}
+  }
+
+  const isExport = /^edit_[\w-]+\.mp4$/i.test(safeFile);
+  if (state) {
+    if (isExport) {
+      const exportKey = state?.r2Exports?.[safeFile] || state?.r2ExportKey || null;
+      if (exportKey && isR2Configured()) {
+        const url = await createR2ReadUrl({ key: exportKey, contentType: 'video/mp4', expiresIn: 3600 }).catch(() => null);
+        if (url && /^https:\/\//i.test(url)) return url;
+      }
+    } else {
+      if (state.r2ProxyUrl && /^https:\/\//i.test(state.r2ProxyUrl)) return state.r2ProxyUrl;
+      const key = state.r2ProxyKey || (Array.isArray(state.r2RawKeys) && state.r2RawKeys.length === 1 ? state.r2RawKeys[0] : null);
+      if (key && isR2Configured()) {
+        const url = await createR2ReadUrl({ key, contentType: 'video/mp4', expiresIn: 3600 }).catch(() => null);
+        if (url && /^https:\/\//i.test(url)) return url;
+      }
+      if (state.privateRawKey) {
+        const url = await createPrivateR2ReadUrl({ key: state.privateRawKey, contentType: 'video/mp4', expiresIn: 3600 }).catch(() => null);
+        if (url && /^https:\/\//i.test(url)) return url;
+      }
+    }
+  }
+
+  // Multi-instance Cloud Run fallback: look up the run's R2 object directly by user/run prefix
+  // when edit_table.json lives on a different container instance.
+  if (isR2Configured() && userId) {
+    const safeUser = sanitizeUserId(userId);
+    const prefix = isExport
+      ? `zeroedits/exports/${safeUser}/${safeRunId}/`
+      : `zeroedits/uploads/${safeUser}/${safeRunId}/`;
+    try {
+      const items = await listAssetsGCS(prefix);
+      if (Array.isArray(items) && items.length > 0) {
+        const preferred = isExport
+          ? items[items.length - 1]
+          : (items.find((i) => String(i.name || '').endsWith('/proxy.mp4')) || items[0]);
+        if (preferred?.url && /^https:\/\//i.test(preferred.url)) return preferred.url;
+        if (preferred?.name) {
+          const signed = await createR2ReadUrl({ key: preferred.name, contentType: 'video/mp4', expiresIn: 3600 }).catch(() => null);
+          if (signed && /^https:\/\//i.test(signed)) return signed;
+        }
+      }
+    } catch {}
+  }
+
+  // Fallback: stage local MP4 file to R2/GCS so external providers can fetch it over HTTPS
+  const localPath = path.join(runFolder, safeFile);
+  if (fs.existsSync(localPath)) {
+    const uid = resolveRunUserId(runFolder, state?.userId);
+    const r2Key = isExport
+      ? buildRunExportKey(uid, safeRunId)
+      : buildRunProxyKey(uid, safeRunId);
+    try {
+      const uploaded = await uploadLocalVideoToR2({ filePath: localPath, r2Key });
+      if (uploaded?.publicUrl && /^https:\/\//i.test(uploaded.publicUrl)) return uploaded.publicUrl;
+    } catch {}
+    if (storageService && typeof storageService.uploadToGCS === 'function') {
+      try {
+        const url = await storageService.uploadToGCS(fs.readFileSync(localPath), r2Key, 'video/mp4');
+        if (url && /^https:\/\//i.test(url)) return url;
+      } catch {}
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Express handler for GET /api/edit-table/asset/:runId/:filename.
+ * Falls back to a 302 signed R2 redirect when the file is missing locally or exceeds Cloud Run's 32 MiB HTTP/1.1 limit.
+ */
+export function createEditTableAssetHandler(runsRoot) {
+  return async (req, res) => {
+    const runId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const filename = path.basename(String(req.params.filename || ''));
+    if (!runId || !filename || !/\.(png|jpg|jpeg|webp|mp4|webm|mp3|wav)$/i.test(filename)) {
+      return res.status(400).json({ error: 'Invalid asset path' });
+    }
+    const target = path.join(runsRoot, runId, filename);
+    const exists = fs.existsSync(target);
+    const sizeBytes = exists ? (fs.statSync(target)?.size || 0) : 0;
+    const asDownload = req.query.download === '1';
+    if (!exists || (sizeBytes > 28 * 1024 * 1024 && /\.mp4$/i.test(filename))) {
+      const r2Url = await resolveEditTableAssetR2Redirect({ runsRoot, runId, filename, asDownload });
+      if (r2Url) return res.redirect(302, r2Url);
+      if (!exists) return res.status(404).json({ error: 'Asset not found' });
+    }
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    if (/\.(mp4|webm|mp3|wav)$/i.test(filename)) res.setHeader('x-no-compression', '1');
+    const onDone = (err) => {
+      if (err && !res.headersSent) {
+        res.status(err.statusCode || 500).json({ error: err.message || 'Asset delivery failed' });
+      }
+    };
+    return asDownload ? res.download(target, filename, onDone) : res.sendFile(target, onDone);
+  };
 }
 
 /**

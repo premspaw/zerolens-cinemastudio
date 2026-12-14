@@ -15,6 +15,7 @@ import { cn } from "../../../../lib/utils";
 import BrandPlayButton from "../../../../components/common/BrandPlayButton";
 import CaptionLayerOverlay from "../../components/CaptionLayerOverlay";
 import { ensureGoogleFontsLoaded } from "../../lib/captions/styles";
+import EditTableArt from "./EditTableArt";
 import EditTableThreeOverlay, { isThreeJsTemplate } from "./EditTableThreeOverlay";
 import {
   Icon3DLayers,
@@ -62,6 +63,8 @@ interface EditTableStageCanvasProps {
   captionYPercent: number;
   colorGrade: ColorGradePresetId;
   sfxCues: SfxCueItem[];
+  speakerCutoutUrl?: string | null;
+  onMoveAnimation?: (animId: string, pos: { offsetX: number; offsetY: number }) => void;
   autoEditFx?: {
     active: boolean;
     currentIndex: number;
@@ -136,16 +139,49 @@ function playProceduralSfxHit(kind: string) {
   } catch {}
 }
 
+const SANDBOX_SW_GUARD_SCRIPT = `<script>(function(){try{Object.defineProperty(Navigator.prototype,'serviceWorker',{get:function(){return undefined;},configurable:true});}catch(_){}})();</script>`;
+
+function withSandboxedSwGuard(html?: string): string {
+  const src = String(html || "");
+  if (!src) return src;
+  if (/<head[^>]*>/i.test(src)) {
+    return src.replace(/<head[^>]*>/i, (match) => `${match}${SANDBOX_SW_GUARD_SCRIPT}`);
+  }
+  return `${SANDBOX_SW_GUARD_SCRIPT}${src}`;
+}
+
 function HtmlOverlayFrame({
   anim,
   playheadSec,
+  onMoveAnimation,
 }: {
   anim: TalkingPointAnimation;
   playheadSec: number;
+  onMoveAnimation?: (animId: string, pos: { offsetX: number; offsetY: number }) => void;
 }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
+  // Use the same CSS viewport as captureHtmlCards even on narrow previews.
+  useEffect(() => {
+    const frame = frameRef.current;
+    const parent = frame?.parentElement;
+    if (!frame || !parent) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (!width || !height) return;
+      const viewport = width > height ? 640 : 360;
+      frame.style.width = `${viewport}px`;
+      frame.style.height = `${Math.round(viewport * height / width)}px`;
+      frame.style.transform = `scale(${width / viewport})`;
+    });
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
   const dur = Math.max(0.5, anim.endSec - anim.startSec);
   const localSec = Math.max(0, playheadSec - anim.startSec);
+
+  const curX = dragPos ? dragPos.x : (Number(anim.offsetX) || 0);
+  const curY = dragPos ? dragPos.y : (Number(anim.offsetY) || 0);
 
   useEffect(() => {
     const win = frameRef.current?.contentWindow;
@@ -155,23 +191,75 @@ function HtmlOverlayFrame({
     } catch {}
   }, [localSec, dur]);
 
+  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!onMoveAnimation) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const container = e.currentTarget.parentElement;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const baseX = Number(anim.offsetX) || 0;
+    const baseY = Number(anim.offsetY) || 0;
+    let latest = { x: baseX, y: baseY };
+
+    const onMove = (ev: PointerEvent) => {
+      const dxPct = ((ev.clientX - startClientX) / Math.max(1, rect.width)) * 100;
+      const dyPct = ((ev.clientY - startClientY) / Math.max(1, rect.height)) * 100;
+      latest = {
+        x: Math.max(-35, Math.min(35, +(baseX + dxPct).toFixed(1))),
+        y: Math.max(-10, Math.min(72, +(baseY + dyPct).toFixed(1))),
+      };
+      setDragPos(latest);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setDragPos(null);
+      onMoveAnimation(anim.id, { offsetX: latest.x, offsetY: latest.y });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const safeOverlayDoc = useMemo(() => withSandboxedSwGuard(anim.htmlOverlay), [anim.htmlOverlay]);
+
   return (
-    <iframe
-      ref={frameRef}
-      srcDoc={anim.htmlOverlay}
-      sandbox="allow-scripts"
-      title={anim.headline}
-      onLoad={() => {
-        try {
-          frameRef.current?.contentWindow?.postMessage(
-            { type: "seek", localSec, durationSec: dur },
-            "*"
-          );
-        } catch {}
-      }}
-      className="pointer-events-none absolute inset-0 z-20 w-full h-full border-none bg-transparent"
-      style={{ backgroundColor: "transparent" }}
-    />
+    <div
+      className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+      style={{ transform: `translate(${curX}%, ${curY}%)` }}
+    >
+      <iframe
+        ref={frameRef}
+        srcDoc={safeOverlayDoc}
+        sandbox="allow-scripts"
+        title={anim.headline}
+        onLoad={() => {
+          try {
+            frameRef.current?.contentWindow?.postMessage(
+              { type: "seek", localSec, durationSec: dur },
+              "*"
+            );
+          } catch {}
+        }}
+        className="pointer-events-none absolute left-0 top-0 origin-top-left border-none bg-transparent"
+        style={{ backgroundColor: "transparent" }}
+      />
+      {onMoveAnimation && anim.placement !== "fullscreen" && (
+        <div
+          onPointerDown={startDrag}
+          title="Drag to move animation anywhere in the frame"
+          className={cn(
+            "pointer-events-auto absolute left-[6%] right-[6%] h-[36%] rounded-2xl border transition cursor-grab active:cursor-grabbing",
+            anim.placement === "below_chin" ? "bottom-[16%]" : "top-[4%]",
+            dragPos
+              ? "border-[#D5FF40] bg-[#D5FF40]/10"
+              : "border-transparent hover:border-[#D5FF40]/60 hover:bg-[#D5FF40]/5"
+          )}
+        />
+      )}
+    </div>
   );
 }
 
@@ -300,6 +388,8 @@ export default function EditTableStageCanvas({
   captionYPercent,
   colorGrade,
   sfxCues,
+  speakerCutoutUrl = null,
+  onMoveAnimation,
   autoEditFx = null,
 }: EditTableStageCanvasProps) {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -326,7 +416,7 @@ export default function EditTableStageCanvas({
   const activeAiClip = currentMapping.clip?.aiVideoUrl ? currentMapping.clip : null;
 
   const activeAnimations = useMemo(
-    () => animations.filter((a) => playheadSec >= a.startSec && playheadSec <= a.endSec),
+    () => animations.filter((a) => playheadSec >= a.startSec && playheadSec < a.endSec),
     [animations, playheadSec]
   );
 
@@ -348,6 +438,32 @@ export default function EditTableStageCanvas({
     [editedWords]
   );
 
+  const cutoutRef = useRef<HTMLVideoElement>(null);
+  const showCutout = activeAnimations.some(a => a.behindSpeaker) && !activeAiClip;
+  useEffect(() => {
+    const layer = cutoutRef.current;
+    if (!layer) return;
+    if (!showCutout) {
+      layer.pause();
+      return;
+    }
+    const sync = () => {
+      const rate = Math.max(0.5, Math.min(4, currentMapping.clip?.playbackRate || 1));
+      if (layer.playbackRate !== rate) layer.playbackRate = rate;
+      if (Math.abs(layer.currentTime - currentMapping.rawSec) > (isPlaying ? 0.09 : 0.015)) {
+        layer.currentTime = currentMapping.rawSec;
+      }
+      if (!isPlaying) layer.pause();
+      else if (layer.paused) void layer.play().catch(() => {});
+    };
+    if (layer.readyState >= 1) sync();
+    else layer.addEventListener("loadedmetadata", sync);
+    return () => layer.removeEventListener("loadedmetadata", sync);
+  }, [showCutout, currentMapping, isPlaying, speakerCutoutUrl]);
+
+  const lastSyncedClipIdRef = useRef<string | null>(null);
+  const pendingVideoSeekRef = useRef<number | null>(null);
+
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid || !hasMedia || !currentMapping.clip) return;
@@ -355,10 +471,20 @@ export default function EditTableStageCanvas({
     if (Math.abs(vid.playbackRate - targetRate) > 0.02) {
       vid.playbackRate = targetRate;
     }
+    const clipChanged = lastSyncedClipIdRef.current !== currentMapping.clip.id;
+    lastSyncedClipIdRef.current = currentMapping.clip.id;
+
     const drift = Math.abs(vid.currentTime - currentMapping.rawSec);
     if (!isPlaying && drift > 0.04) {
-      vid.currentTime = currentMapping.rawSec;
-    } else if (isPlaying && drift > 0.28) {
+      // Single-flight seek while scrubbing so rapid timeline drags never stall the H.264 decoder
+      if (vid.seeking) {
+        pendingVideoSeekRef.current = currentMapping.rawSec;
+      } else {
+        pendingVideoSeekRef.current = null;
+        vid.currentTime = currentMapping.rawSec;
+      }
+    } else if (isPlaying && !vid.seeking && vid.readyState >= 2 && (clipChanged ? drift > 0.06 : drift > 0.65)) {
+      // Seek immediately across cut boundaries (including short 0.15s-0.25s filler cuts)
       vid.currentTime = currentMapping.rawSec;
     }
 
@@ -404,17 +530,52 @@ export default function EditTableStageCanvas({
     }
     let rafId = 0;
     let prevTs = performance.now();
+    let lastUiCommitTs = 0;
 
     const tick = (now: number) => {
-      const dt = Math.min(0.1, (now - prevTs) / 1000);
+      const dt = Math.min(0.08, (now - prevTs) / 1000);
       prevTs = now;
-      const nextEdit = playheadRef.current + dt;
+
+      // Use the <video> clock as master while playing inside the same clip so
+      // playback never drifts ahead of the decoder and causes stutter seeks.
+      let nextEdit = playheadRef.current;
+      const activeMap = editTimeToRawTime(playheadRef.current, activeClips);
+      if (activeMap.clip && !activeMap.clip.aiVideoUrl) {
+        // If the video decoder is currently seeking across a cut or buffering from network,
+        // hold the playhead steady instead of drifting ahead (which would trigger an infinite re-seek hang loop).
+        if (vid.seeking || vid.readyState < 2) {
+          rafId = requestAnimationFrame(tick);
+          return;
+        }
+        if (!vid.paused) {
+          const c = activeMap.clip;
+          const speed = Math.max(0.5, Math.min(8, c.playbackRate || 1));
+          if (vid.currentTime >= c.rawEnd - 0.015) {
+            // Immediately jump video element over the cut slice in the same frame so short "uh" cuts are never heard
+            nextEdit = c.editEnd + 0.008;
+            const nextMap = editTimeToRawTime(nextEdit, activeClips);
+            if (nextMap.clip && !nextMap.clip.aiVideoUrl && Math.abs(vid.currentTime - nextMap.rawSec) > 0.04) {
+              try { vid.currentTime = nextMap.rawSec; } catch {}
+              lastSyncedClipIdRef.current = nextMap.clip.id;
+            }
+          } else if (vid.currentTime >= c.rawStart - 0.08) {
+            nextEdit = c.editStart + Math.max(0, vid.currentTime - c.rawStart) / speed;
+          } else {
+            nextEdit = playheadRef.current + dt;
+          }
+        }
+      } else {
+        nextEdit = playheadRef.current + dt;
+      }
 
       if (nextEdit >= totalEditDuration) {
+        playheadRef.current = 0;
         setPlayheadSec(0);
         setIsPlaying(false);
         return;
       }
+
+      playheadRef.current = nextEdit;
 
       if (!isMuted) {
         const hit = sfxCues.find(
@@ -426,13 +587,18 @@ export default function EditTableStageCanvas({
         }
       }
 
-      setPlayheadSec(+nextEdit.toFixed(3));
+      // Throttle React state updates to ~24fps (every 42ms) instead of 60fps
+      // so the entire Edit Table doesn't re-render 60x/sec while video plays at full 60fps.
+      if (now - lastUiCommitTs >= 42) {
+        lastUiCommitTs = now;
+        setPlayheadSec(+nextEdit.toFixed(3));
+      }
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [hasMedia, isPlaying, totalEditDuration, sfxCues, isMuted, setPlayheadSec, setIsPlaying]);
+  }, [hasMedia, isPlaying, totalEditDuration, activeClips, sfxCues, isMuted, setPlayheadSec, setIsPlaying]);
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -477,13 +643,13 @@ export default function EditTableStageCanvas({
             if (!isIngesting) fileInputRef.current?.click();
           }}
           className={cn(
-            "relative w-full h-full rounded-[22px] px-6 sm:px-10 py-3 text-center transition-all duration-200 cursor-pointer overflow-hidden flex flex-col items-center justify-center",
-            "bg-gradient-to-b from-[#171B26] via-[#12151E] to-[#0D0F15]",
+            "et-art-card relative w-full h-full rounded-[20px] sm:rounded-[22px] px-4 py-3 sm:px-10 sm:py-4 text-center transition-all duration-200 cursor-pointer overflow-y-auto overflow-x-hidden flex flex-col items-center justify-center",
             "shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_20px_50px_rgba(0,0,0,0.65)]",
             isDraggingOver
               ? "border-2 border-[#D5FF40] scale-[1.01]"
               : "border border-white/[0.1] hover:border-[#D5FF40]/50"
           )}
+          style={{ "--tone": "#d5ff52" } as React.CSSProperties}
         >
           {/* Ambient Top 3D Spotlight */}
           <div
@@ -494,36 +660,38 @@ export default function EditTableStageCanvas({
             }}
           />
 
-          {/* 3D Tactile Upload Pedestal */}
-          <div className="relative mx-auto mb-2 size-10 rounded-2xl shrink-0 border border-[#EAFF8A]/45 bg-gradient-to-b from-[#232938] to-[#131722] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_0_#090B10,0_10px_22px_rgba(0,0,0,0.6)] grid place-items-center">
+          {/* Interactive Upload Art (Voice / Studio style) */}
+          <div className="relative mx-auto mb-1.5 sm:mb-2 shrink-0 grid place-items-center">
             {isIngesting ? (
-              <Loader2 className="size-6 animate-spin text-[#D5FF40]" />
+              <div className="size-10 sm:size-12 rounded-2xl border border-[#EAFF8A]/45 bg-[#191E2B] grid place-items-center">
+                <Loader2 className="size-5 sm:size-6 animate-spin text-[#D5FF40]" />
+              </div>
             ) : (
-              <Icon3DUpload className="size-6" />
+              <EditTableArt kind="upload" className="w-16 h-12 sm:w-28 sm:h-20" />
             )}
           </div>
 
-          <h2 className="relative text-base sm:text-lg font-extrabold tracking-tight text-white text-balance">
+          <h2 className="relative text-sm sm:text-lg font-extrabold tracking-tight text-white text-balance">
             {isIngesting ? "Preparing Your Timeline" : "Drop Raw Videos to Start Editing"}
           </h2>
 
-          <p className="relative mt-1 text-xs text-[#C0C2B8] text-pretty max-w-xl mx-auto leading-snug">
+          <p className="relative mt-1 text-[11px] sm:text-xs text-[#C0C2B8] text-pretty max-w-md sm:max-w-xl mx-auto leading-snug line-clamp-2 sm:line-clamp-none">
             {isIngesting
               ? ingestStepText || "Loading your raw clip."
-              : "Drag a clip from the local media panel, or choose raw video files here. Speech and captions run only when you press Sync or Auto-Clean."}
+              : "Choose raw video files here or drag a clip onto the stage. Speech & captions run when you press Sync or Auto-Clean."}
           </p>
 
           {!isIngesting && (
             <div
-              className="relative mt-3 flex flex-wrap items-center justify-center gap-2.5"
+              className="relative mt-2.5 sm:mt-3 flex flex-wrap items-center justify-center gap-2"
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-2 rounded-2xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] px-5 py-2.5 text-xs sm:text-sm font-extrabold text-[#0A0B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_3px_0_#597505,0_8px_20px_rgba(213,255,64,0.25)] hover:brightness-105 active:translate-y-[2px] active:shadow-[0_1px_0_#597505] transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] px-4 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-extrabold text-[#0A0B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_3px_0_#597505,0_8px_20px_rgba(213,255,64,0.25)] hover:brightness-105 active:translate-y-[2px] active:shadow-[0_1px_0_#597505] transition-all cursor-pointer"
               >
-                <Icon3DUpload className="size-4" />
+                <Icon3DUpload className="size-3.5 sm:size-4" />
                 <span>Choose Raw Videos</span>
               </button>
 
@@ -531,18 +699,18 @@ export default function EditTableStageCanvas({
                 <button
                   type="button"
                   onClick={() => onLoadRecentRun(recentPipelineBRunId)}
-                  className="inline-flex items-center gap-2 rounded-2xl border border-white/[0.12] bg-gradient-to-b from-[#202534] to-[#141823] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_3px_0_#0A0C12] hover:border-[#D5FF40]/50 active:translate-y-[2px] transition-all cursor-pointer"
+                  className="inline-flex items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border border-white/[0.12] bg-gradient-to-b from-[#202534] to-[#141823] px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_3px_0_#0A0C12] hover:border-[#D5FF40]/50 active:translate-y-[2px] transition-all cursor-pointer"
                 >
-                  <Icon3DLayers className="size-4" />
+                  <Icon3DLayers className="size-3.5 sm:size-4" />
                   <span>Open Recent Project</span>
                 </button>
               )}
             </div>
           )}
 
-          {/* Clean 3-Pill Capability Strip */}
+          {/* Clean 3-Pill Capability Strip (desktop / tablet only so mobile never overflows) */}
           {!isIngesting && (
-            <div className="relative mt-3 pt-3 border-t border-white/[0.07] grid grid-cols-3 gap-2 text-left w-full max-w-3xl">
+            <div className="relative mt-3 pt-3 border-t border-white/[0.07] hidden sm:grid grid-cols-3 gap-2 text-left w-full max-w-3xl">
               <div className="rounded-xl border border-white/[0.06] bg-[#0F1219]/90 p-2 flex items-center gap-2">
                 <Icon3DScissors className="size-4 shrink-0" />
                 <div className="min-w-0">
@@ -586,19 +754,19 @@ export default function EditTableStageCanvas({
     : 0;
   const liveScale =
     currentCamMotion === "zoom_in"
-      ? currentZoom * (1 + 0.14 * clipProgress)
+      ? currentZoom * (1 + 0.18 * clipProgress)
       : currentCamMotion === "zoom_out"
-      ? currentZoom * (1.14 - 0.14 * clipProgress)
+      ? currentZoom * (1.18 - 0.18 * clipProgress)
       : currentCamMotion === "beast_punch"
-      ? Math.max(1.12, currentZoom) * (1 + 0.05 * clipProgress)
+      ? Math.max(1.14, currentZoom) * (1 + 0.08 * clipProgress)
       : currentCamMotion === "pan_left" || currentCamMotion === "pan_right"
-      ? Math.max(1.14, currentZoom)
+      ? Math.max(1.16, currentZoom)
       : currentZoom;
   const liveTxPct =
     currentCamMotion === "pan_right"
-      ? 4 - 8 * clipProgress
+      ? 5 - 10 * clipProgress
       : currentCamMotion === "pan_left"
-      ? -4 + 8 * clipProgress
+      ? -5 + 10 * clipProgress
       : 0;
   const hasBackdrop = Boolean(activeBackground);
 
@@ -613,7 +781,7 @@ export default function EditTableStageCanvas({
       className="flex-1 min-h-0 flex flex-col items-center justify-center p-2.5 sm:p-3.5 bg-[#0A0B0E] relative overflow-hidden"
     >
       {/* Top Stage Controls */}
-      <div className="w-full flex items-center justify-between px-2 mb-2 shrink-0">
+      <div className="w-full flex flex-wrap gap-y-1 items-center justify-between sm:px-2 mb-2 shrink-0">
         <div className="flex items-center gap-2">
           <div className="inline-flex items-center rounded-xl border border-white/[0.1] bg-[#141720] p-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
             {(["9:16", "16:9"] as const).map((ratio) => (
@@ -642,17 +810,18 @@ export default function EditTableStageCanvas({
           {onOpenAnimationsShowcase && (
             <button
               type="button"
+              aria-label="Add Animation"
               onClick={onOpenAnimationsShowcase}
-              className="h-7 px-2.5 rounded-xl border border-[#D5FF40]/45 bg-[#D5FF40]/12 hover:bg-[#D5FF40]/20 inline-flex items-center gap-1.5 text-[11px] font-bold text-[#D5FF40] transition cursor-pointer"
+              className="h-7 px-2 sm:px-2.5 rounded-xl border border-[#D5FF40]/45 bg-[#D5FF40]/12 hover:bg-[#D5FF40]/20 inline-flex items-center gap-1.5 text-[11px] font-bold text-[#D5FF40] transition cursor-pointer"
             >
               <Sparkles className="size-3.5" />
-              <span>Add Animation</span>
+              <span className="hidden sm:inline">Add Animation</span>
             </button>
           )}
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className="mono tabular-nums text-xs font-bold text-white bg-[#141720] border border-white/[0.08] rounded-xl px-2.5 py-1">
+          <span className="mono tabular-nums whitespace-nowrap text-[10px] sm:text-xs font-bold text-white bg-[#141720] border border-white/[0.08] rounded-xl px-2.5 py-1">
             {formatTimecode(playheadSec)}{" "}
             <span className="text-[#7E828E]">/ {formatTimecode(totalEditDuration)}</span>
           </span>
@@ -718,8 +887,20 @@ export default function EditTableStageCanvas({
               muted={isMuted}
               playsInline
               preload="auto"
+              onSeeked={(e) => {
+                const pending = pendingVideoSeekRef.current;
+                if (pending !== null) {
+                  pendingVideoSeekRef.current = null;
+                  if (Math.abs(e.currentTarget.currentTime - pending) > 0.04) {
+                    e.currentTarget.currentTime = pending;
+                  }
+                }
+              }}
               onClick={() => setIsPlaying(!isPlaying)}
-              className="w-full h-full object-cover cursor-pointer transition-transform duration-150 ease-out"
+              className={cn(
+                "w-full h-full object-cover cursor-pointer will-change-transform",
+                !isPlaying && "transition-transform duration-150 ease-out"
+              )}
               style={{
                 transform: `scale(${liveScale.toFixed(4)}) translateX(${liveTxPct.toFixed(2)}%)`,
                 filter: COLOR_GRADE_CSS[colorGrade] || "none",
@@ -766,16 +947,48 @@ export default function EditTableStageCanvas({
           </div>
         )}
 
-        {/* AI Beat-Matched Transparent HTML/SVG Overlays, 3D & 2D Visual Callouts */}
-        {activeAnimations.map((anim) =>
-          anim.htmlOverlay ? (
-            <HtmlOverlayFrame key={anim.id} anim={anim} playheadSec={playheadSec} />
-          ) : isThreeJsTemplate(anim.template) ? (
-            <EditTableThreeOverlay key={anim.id} anim={anim} playheadSec={playheadSec} />
-          ) : (
-            <VisualCalloutOverlay key={anim.id} anim={anim} playheadSec={playheadSec} />
-          )
+        {/* Behind-Speaker Animations (layered behind foreground speaker cutout) */}
+        {activeAnimations
+          .filter((anim) => Boolean(anim.behindSpeaker && speakerCutoutUrl))
+          .map((anim) =>
+            anim.htmlOverlay ? (
+              <HtmlOverlayFrame key={anim.id} anim={anim} playheadSec={playheadSec} onMoveAnimation={onMoveAnimation} />
+            ) : isThreeJsTemplate(anim.template) ? (
+              <EditTableThreeOverlay key={anim.id} anim={anim} playheadSec={playheadSec} />
+            ) : (
+              <VisualCalloutOverlay key={anim.id} anim={anim} playheadSec={playheadSec} />
+            )
+          )}
+
+        {/* Foreground Speaker Cutout (transparent cutout synced to video so speaker sits in front of animations) */}
+        {speakerCutoutUrl && (
+          <video
+            ref={cutoutRef}
+            preload="auto"
+            src={speakerCutoutUrl}
+            muted
+            playsInline
+            className="pointer-events-none absolute inset-0 z-20 w-full h-full object-cover"
+            style={{
+              visibility: showCutout ? "visible" : "hidden",
+              transform: `scale(${liveScale.toFixed(4)}) translateX(${liveTxPct.toFixed(2)}%)`,
+              filter: COLOR_GRADE_CSS[colorGrade] || "none",
+            }}
+          />
         )}
+
+        {/* Front Animations */}
+        {activeAnimations
+          .filter((anim) => !(anim.behindSpeaker && speakerCutoutUrl))
+          .map((anim) =>
+            anim.htmlOverlay ? (
+              <HtmlOverlayFrame key={anim.id} anim={anim} playheadSec={playheadSec} onMoveAnimation={onMoveAnimation} />
+            ) : isThreeJsTemplate(anim.template) ? (
+              <EditTableThreeOverlay key={anim.id} anim={anim} playheadSec={playheadSec} />
+            ) : (
+              <VisualCalloutOverlay key={anim.id} anim={anim} playheadSec={playheadSec} />
+            )
+          )}
 
         {/* Official ZeroEdits Caption Studio Layer */}
         <CaptionLayerOverlay

@@ -19,6 +19,7 @@ import {
   Icon3DMotionCube,
 } from "../../components/SketchDirectorIcons";
 import { ensureGoogleFontsLoaded } from "../../lib/captions/styles";
+import EditTableArt, { type EditTableArtKind } from "./EditTableArt";
 import MotionTemplateSampleCard from "./MotionTemplateSampleCard";
 import EditTableMotionSuggestions from "./EditTableMotionSuggestions";
 import EditTableCaptionsPanel from "./EditTableCaptionsPanel";
@@ -30,7 +31,6 @@ import EditTableMayaPanel, {
 import type { MotionSuggestion } from "./editTableMotionMatcher";
 import {
   type AnimationTemplateId,
-  type CameraStylePresetId,
   type CapsuleMotionTelemetry,
   type CaptionStyleId,
   type EditedCaptionWord,
@@ -42,7 +42,19 @@ import {
 
 export type LeftDrawerTab = "clips" | "captions" | "motion" | "backdrop" | "history";
 
-export type HtmlOverlayTemplateId = "minimal_edu" | "chalkboard_edu" | "illustrated_card";
+export type HtmlOverlayTemplateId =
+  | "auto"
+  | "minimal_edu"
+  | "chalkboard_edu"
+  | "blackNeon"
+  | "minimal"
+  | "cutout"
+  | "anime"
+  | "glass"
+  | "clay3d"
+  | "paperCut"
+  | "stickman"
+  | "illustrated_card";
 
 export type { MayaEditRequest, MayaJobState, HappyEditRequest };
 
@@ -100,14 +112,22 @@ interface EditTableLeftDrawerProps {
   onRunHappyVideoEdit?: (req: HappyEditRequest) => void;
   happyJob?: MayaJobState | null;
   sourceVideoUrl?: string | null;
+  timelineDuration?: number;
   inputVideoDuration?: number;
   onGenerateHtmlOverlays?: (opts: {
+    titleStyle?: "outline" | "solid";
+    titleText?: string;
+    behindSpeaker?: boolean;
     templateId: HtmlOverlayTemplateId;
     mode: "full" | "beat";
     userInstruction?: string;
   }) => void;
   isGeneratingOverlays?: boolean;
-  onApplyCameraPreset?: (preset: CameraStylePresetId) => void;
+  behindSpeakerEnabled?: boolean;
+  isGeneratingCutout?: boolean;
+  onToggleBehindSpeaker?: () => void;
+  isRemakingVideo?: boolean;
+  onRemakeFromReferenceVideo?: (file: File) => void;
 }
 
 const THREE_3D_ANIMATIONS: Array<{
@@ -172,31 +192,90 @@ const Z_ANIMATOR_OVERLAY_TEMPLATES: Array<{
   desc: string;
 }> = [
   {
+    id: "auto",
+    title: "Auto (AI Picks)",
+    badge: "SMART",
+    desc: "AI matches the best visual animation style automatically from what you say.",
+  },
+  {
     id: "minimal_edu",
-    title: "Paper Card",
+    title: "Paper Editorial",
     badge: "EDITORIAL",
-    desc: "Warm ivory paper cards with orange highlighter sweeps, live counters, charts & checklists.",
+    desc: "Warm cream editorial cards with animated diagrams, charts & visual callouts.",
+  },
+  {
+    id: "cutout",
+    title: "Pop Cutout",
+    badge: "POP ART",
+    desc: "Bold street-collage stickers, offset shadows, and punchy visual hits.",
+  },
+  {
+    id: "clay3d",
+    title: "Clay 3D",
+    badge: "3D CLAY",
+    desc: "Tactile rounded clay visuals with glossy highlights and bouncy motion.",
+  },
+  {
+    id: "stickman",
+    title: "Stickman Story",
+    badge: "STORY",
+    desc: "Minimalist stick-figure storytelling and visual comparisons on warm parchment.",
   },
   {
     id: "chalkboard_edu",
-    title: "Manim Studio",
+    title: "Chalkboard Explainer",
     badge: "EXPLAINER",
-    desc: "3Blue1Brown-style animated geometry, smooth vector curves, axes & step-by-step diagrams.",
+    desc: "Dark chalkboard animations with glowing curves, vectors & concept diagrams.",
+  },
+  {
+    id: "blackNeon",
+    title: "Cyber Neon",
+    badge: "TECH / AI",
+    desc: "Dark glowing neon graphics, circuit traces, and live visual meters.",
+  },
+  {
+    id: "minimal",
+    title: "Clean Minimal",
+    badge: "KEYNOTE",
+    desc: "Sleek minimal bento visuals, clean geometric icons, and smooth motion.",
+  },
+  {
+    id: "anime",
+    title: "Anime Blitz",
+    badge: "ACTION",
+    desc: "High-impact manga panels, speed lines, and energetic slash visuals.",
+  },
+  {
+    id: "glass",
+    title: "Spatial Glass",
+    badge: "GLASS",
+    desc: "Frosted translucent glass cards with smooth aurora glow and depth.",
+  },
+  {
+    id: "paperCut",
+    title: "Paper-Cut Diorama",
+    badge: "CRAFT",
+    desc: "Layered paper-cut shadowbox visuals with warm depth and craft textures.",
   },
   {
     id: "illustrated_card",
-    title: "Story Art",
+    title: "AI B-Roll Cutaway",
     badge: "VISUAL",
-    desc: "Bespoke illustrated scene cards framed cleanly over your key speaking moments.",
+    desc: "Bespoke cinematic scene illustrations framed cleanly over key moments.",
   },
 ];
 
-const DRAWER_NAV_ITEMS: Array<{ id: LeftDrawerTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: "clips", label: "Clips", icon: Icon3DClapper },
-  { id: "motion", label: "Motion", icon: Icon3DMotionCube },
-  { id: "captions", label: "Captions", icon: Icon3DCaptions },
-  { id: "backdrop", label: "Maya AI", icon: Icon3DBackdrop },
-  { id: "history", label: "History", icon: Clock3 },
+const DRAWER_NAV_ITEMS: Array<{
+  id: LeftDrawerTab;
+  label: string;
+  art: EditTableArtKind;
+  tone: string;
+}> = [
+  { id: "clips", label: "Clips", art: "clips", tone: "#d5ff52" },
+  { id: "motion", label: "Motion", art: "motion", tone: "#5ce1e6" },
+  { id: "captions", label: "Captions", art: "captions", tone: "#ffd074" },
+  { id: "backdrop", label: "AI Video", art: "backdrop", tone: "#ff7a90" },
+  { id: "history", label: "History", art: "history", tone: "#b39dff" },
 ];
 
 export default function EditTableLeftDrawer({
@@ -254,13 +333,22 @@ export default function EditTableLeftDrawer({
   happyJob = null,
   sourceVideoUrl = null,
   inputVideoDuration = 0,
+  timelineDuration = inputVideoDuration,
   onGenerateHtmlOverlays,
   isGeneratingOverlays = false,
-  onApplyCameraPreset,
+  behindSpeakerEnabled = false,
+  isGeneratingCutout = false,
+  onToggleBehindSpeaker,
+  isRemakingVideo = false,
+  onRemakeFromReferenceVideo,
 }: EditTableLeftDrawerProps) {
-  const [selectedEduTemplate, setSelectedEduTemplate] = React.useState<HtmlOverlayTemplateId>("minimal_edu");
+  const [selectedEduTemplate, setSelectedEduTemplate] = React.useState<HtmlOverlayTemplateId>("auto");
+  const [titleText, setTitleText] = React.useState("");
+  const [titleStyle, setTitleStyle] = React.useState<"outline" | "solid">("outline");
+  const [titleBehind, setTitleBehind] = React.useState(true);
   const [overlayNote, setOverlayNote] = React.useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const remakeRef = useRef<HTMLInputElement | null>(null);
   const [historyRuns, setHistoryRuns] = React.useState<Array<{
     runId: string;
     name: string;
@@ -289,49 +377,53 @@ export default function EditTableLeftDrawer({
     ensureGoogleFontsLoaded();
   }, []);
 
-  // COLLAPSED STATE: Slim 58px 3D Icon Rail so Timeline & Stage expand across full width!
+  // COLLAPSED STATE: Slim Icon Rail with pinned glowing Expand button at top + scrollable tool cards below
   if (!isOpen) {
     return (
       <aside
         aria-label="Collapsed Tools Rail"
-        className="hidden md:flex w-[58px] shrink-0 border-r border-white/[0.08] bg-[#11131B] flex-col items-center py-2.5 gap-2 h-full"
+        className="edit-panel-glass hidden md:flex w-[72px] shrink-0 border-r border-white/[0.08] bg-[#11131B] flex-col items-center py-2.5 px-1.5 gap-2 h-full min-h-0"
       >
         <button
           type="button"
           title="Expand Tools Drawer"
           aria-label="Expand Tools Drawer"
           onClick={() => onToggleOpen(true)}
-          className="size-8 rounded-xl border border-white/[0.1] bg-[#191D29] hover:border-[#D5FF40]/55 text-[#C0C2B8] hover:text-white grid place-items-center transition cursor-pointer"
+          className="group relative shrink-0 w-10 h-10 rounded-full border border-[#D5FF40]/60 bg-gradient-to-br from-[#2A3714] via-[#172011] to-[#0E130D] hover:border-[#D5FF40] text-[#D5FF40] shadow-[0_0_14px_rgba(213,255,64,0.28)] hover:shadow-[0_0_20px_rgba(213,255,64,0.5)] grid place-items-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer"
         >
-          <ChevronRight className="size-4" />
+          <span className="pointer-events-none absolute inset-0 rounded-full border border-[#D5FF40]/35 animate-pulse" />
+          <ChevronRight className="size-4.5 stroke-[2.6] transition-transform duration-200 group-hover:translate-x-0.5" />
         </button>
 
-        <div className="w-7 h-px bg-white/[0.08] my-0.5" />
+        <div className="w-10 h-px bg-white/[0.1] shrink-0" />
 
-        {DRAWER_NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isAct = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              title={item.label}
-              onClick={() => {
-                onChangeTab(item.id);
-                onToggleOpen(true);
-              }}
-              className={cn(
-                "w-12 py-2 rounded-xl flex flex-col items-center gap-1 text-[9.5px] font-bold transition cursor-pointer",
-                isAct
-                  ? "border border-[#D5FF40]/65 bg-gradient-to-b from-[#23293A] to-[#141824] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_2px_0_#090B10]"
-                  : "border border-transparent text-[#9BA1B2] hover:text-white hover:bg-white/[0.05]"
-              )}
-            >
-              <Icon className="size-5" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+        <div className="flex-1 min-h-0 w-full overflow-y-auto flex flex-col items-center gap-2 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {DRAWER_NAV_ITEMS.map((item) => {
+            const isAct = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                title={item.label}
+                aria-pressed={isAct}
+                style={{ "--tone": item.tone } as React.CSSProperties}
+                onClick={() => {
+                  onChangeTab(item.id);
+                  onToggleOpen(true);
+                }}
+                className={cn(
+                  "et-art-btn shrink-0 w-[58px] min-h-[56px] py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 text-[10px] font-bold cursor-pointer",
+                  isAct ? "text-white" : "text-[#9BA1B2] hover:text-white"
+                )}
+              >
+                <EditTableArt kind={item.art} className="w-9 h-6" />
+                <span className={cn("leading-none whitespace-nowrap", isAct ? "text-[var(--tone)]" : "text-[#C5CAD8]")}>
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </aside>
     );
   }
@@ -339,7 +431,7 @@ export default function EditTableLeftDrawer({
   return (
     <aside
       aria-label="Clips, Motion Animations, Caption Studio, and Backdrop"
-      className="hidden md:flex md:w-[276px] xl:w-[292px] shrink-0 border-r border-white/[0.08] bg-gradient-to-b from-[#141722] to-[#0E1017] flex-col h-full min-h-0 transition-all"
+      className="edit-panel-glass flex w-full lg:w-[276px] xl:w-[292px] shrink-0 border-r border-white/[0.08] bg-gradient-to-b from-[#141722] to-[#0E1017] flex-col h-full min-h-0"
     >
       <input
         ref={fileRef}
@@ -354,26 +446,24 @@ export default function EditTableLeftDrawer({
         }}
       />
 
-      {/* Top Drawer Bar: 4 Colored 3D Icon Tabs + Single Collapse Chevron */}
-      <div className="p-2 border-b border-white/[0.08] bg-[#11131B] flex items-center gap-1.5 shrink-0 min-w-0">
-        <div className="flex-1 min-w-0 flex gap-1 overflow-x-auto scrollbar-none">
+      {/* Top Drawer Bar: Scrollable Art Tab Cards (hidden scrollbar) + Slim Animated Collapse Handle */}
+      <div className="px-2 py-1.5 border-b border-white/[0.08] bg-[#11131B] flex items-center gap-1.5 shrink-0 min-w-0">
+        <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scrollbar-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {DRAWER_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
+                aria-pressed={active}
+                style={{ "--tone": item.tone } as React.CSSProperties}
                 onClick={() => onChangeTab(item.id)}
-                className={cn(
-                  "shrink-0 min-w-[52px] py-1.5 px-1 rounded-xl text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-1 transition-all cursor-pointer",
-                  active
-                    ? "border border-[#D5FF40]/75 bg-gradient-to-b from-[#23293A] to-[#141824] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_0_#090B10]"
-                    : "border border-transparent text-[#9BA1B2] hover:text-white hover:bg-white/[0.05]"
-                )}
+                className="et-art-btn shrink-0 min-w-[66px] h-[56px] px-2.5 py-1.5 rounded-xl text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-1 cursor-pointer"
               >
-                <Icon className="size-4" />
-                <span>{item.label}</span>
+                <EditTableArt kind={item.art} className="w-9 h-6 shrink-0" />
+                <span className={cn("leading-none whitespace-nowrap", active ? "text-[var(--tone)]" : "text-white/90")}>
+                  {item.label}
+                </span>
               </button>
             );
           })}
@@ -384,14 +474,15 @@ export default function EditTableLeftDrawer({
           title="Collapse Drawer for Wider Timeline"
           aria-label="Collapse Drawer"
           onClick={() => onToggleOpen(false)}
-          className="size-8 rounded-xl border border-white/[0.08] bg-[#181C28] hover:border-[#D5FF40]/50 text-[#C0C2B8] hover:text-white grid place-items-center shrink-0 cursor-pointer"
+          className="group relative shrink-0 w-9 h-[48px] rounded-full border border-[#D5FF40]/60 bg-gradient-to-b from-[#2A3714] via-[#172011] to-[#0E130D] hover:border-[#D5FF40] text-[#D5FF40] shadow-[0_0_14px_rgba(213,255,64,0.28)] hover:shadow-[0_0_20px_rgba(213,255,64,0.5)] grid place-items-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer"
         >
-          <ChevronLeft className="size-4" />
+          <span className="pointer-events-none absolute inset-0 rounded-full border border-[#D5FF40]/35 animate-pulse" />
+          <ChevronLeft className="size-4.5 stroke-[2.6] transition-transform duration-200 group-hover:-translate-x-0.5" />
         </button>
       </div>
 
       {/* Tab Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+      <div key={activeTab} className="edit-panel-enter flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
         {activeTab === "history" && (
           <section className="space-y-2">
             <div><h3 className="text-xs font-extrabold text-white">Recent footage</h3><p className="mt-1 text-[10px] leading-relaxed text-[#8E93A4]">Click a saved Edit Table run to load its footage and timeline.</p></div>
@@ -403,26 +494,39 @@ export default function EditTableLeftDrawer({
         {activeTab === "clips" && (
           <>
             <section className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-[11px] font-bold tracking-tight text-white">Local raw clips ({localRawClips.length}/5)</h3>
-                  <p className="mt-0.5 text-[9px] leading-snug text-[#8E93A4]">Keep clips here as local references. Drag one onto the stage to put it on the timeline.</p>
+              {localRawClips.length > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[11px] font-bold tracking-tight text-white">
+                    Clip Folder ({localRawClips.length}/5)
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    disabled={isLibraryUploading || isIngesting || localRawClips.length >= 5}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/[0.12] bg-[#1A1E2B] hover:border-[#D5FF40]/50 px-2 py-1 text-[10px] font-bold text-[#D5FF40] disabled:opacity-50 cursor-pointer"
+                  >
+                    {isLibraryUploading ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />}
+                    <span>{isLibraryUploading ? "Reading…" : "Add"}</span>
+                  </button>
                 </div>
+              )}
+              {isLibraryUploading && <p className="text-[9px] text-[#D5FF40]">{libraryUploadText || "Reading raw clips…"}</p>}
+              {localRawClips.length === 0 && (
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  disabled={isLibraryUploading || isIngesting || localRawClips.length >= 5}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/[0.12] bg-[#1A1E2B] hover:border-[#D5FF40]/50 px-2 py-1.5 text-[10px] font-bold text-[#D5FF40] disabled:opacity-50 cursor-pointer"
+                  disabled={isLibraryUploading || isIngesting}
+                  style={{ "--tone": "#d5ff52" } as React.CSSProperties}
+                  className="et-art-card w-full rounded-2xl px-3.5 py-4 text-center flex flex-col items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  {isLibraryUploading ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />}
-                  <span>{isLibraryUploading ? "Reading…" : "Add clips"}</span>
+                  <EditTableArt kind="folder" className="w-24 h-16" />
+                  <span className="text-[11.5px] font-extrabold text-white tracking-tight">
+                    Clip Folder (0/5)
+                  </span>
+                  <span className="text-[9.5px] leading-snug text-[#9EA3B5] max-w-[195px]">
+                    Click to add raw clips, then drag onto the stage.
+                  </span>
                 </button>
-              </div>
-              {isLibraryUploading && <p className="text-[9px] text-[#D5FF40]">{libraryUploadText || "Reading raw clips…"}</p>}
-              {localRawClips.length === 0 && (
-                <div className="rounded-xl border border-dashed border-white/[0.12] bg-[#0B0D13] p-3 text-center text-[10px] leading-relaxed text-[#8E93A4]">
-                  Add local raw clips here, or choose a file on the center stage to put it directly on the timeline.
-                </div>
               )}
               <div className="space-y-1.5">
                 {localRawClips.map((clip) => (
@@ -557,157 +661,174 @@ export default function EditTableLeftDrawer({
         )}
 
         {activeTab === "motion" && (
-          <div className="space-y-3">
-            <div className="rounded-2xl border border-[#D5FF40]/30 bg-gradient-to-b from-[#171C2A] to-[#10131C] p-3 space-y-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-extrabold text-white">
-                  <Icon3DMotionCube className="size-4" />
-                  <span>Motion Graphics</span>
-                </span>
-                <span className="rounded-md bg-[#D5FF40]/15 border border-[#D5FF40]/35 px-1.5 py-0.5 mono text-[9px] font-bold text-[#D5FF40]">
-                  BEAT-SYNC
-                </span>
-              </div>
-              <p className="text-[10.5px] text-[#9EA3B5] leading-snug">
-                Matches animated graphics to your spoken words — pick a style below.
-              </p>
-
-              <EditTableMotionSuggestions
-                suggestions={motionSuggestions}
-                onApply={onApplySuggestion}
-                onApplyAll={onApplyAllSuggestions}
-                compact
-                emptyMessage={
-                  !hasMedia
-                    ? "Add a video to see animation ideas for its spoken words."
-                    : audioSyncComplete
-                    ? "Speech sync is ready, but there are not enough clear spoken words to suggest a visual beat."
-                    : "Analyze the clip's speech to find spoken beats and suggest animations that match each one."
-                }
-              />
-
-              {hasMedia && !audioSyncComplete && (
-                <button
-                  type="button"
-                  disabled={isSyncingAudio}
-                  onClick={() => void onSyncAudioCaptions()}
-                  className="w-full rounded-xl border border-[#00FF87]/35 bg-[#00FF87]/10 px-3 py-2 text-left text-[10.5px] font-bold text-[#00FF87] hover:bg-[#00FF87]/15 disabled:opacity-50"
-                >
-                  {isSyncingAudio ? audioSyncStatus || "Analyzing speech..." : "Analyze spoken words"}
-                </button>
-              )}
-
-              {/* 3 Z Animator Educational & Image Overlay Templates with Live Visual Samples */}
-              <div className="space-y-2">
-                {Z_ANIMATOR_OVERLAY_TEMPLATES.map((tpl) => (
-                  <MotionTemplateSampleCard
-                    key={tpl.id}
-                    template={tpl}
-                    isSelected={selectedEduTemplate === tpl.id}
-                    onSelect={() => setSelectedEduTemplate(tpl.id)}
-                  />
-                ))}
-              </div>
-
-              {/* Optional Custom Visual Direction */}
-              <input
-                type="text"
-                value={overlayNote}
-                onChange={(e) => setOverlayNote(e.target.value)}
-                placeholder="Optional visual note (e.g. diagram of process)"
-                className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D14] px-2.5 py-2 text-[11px] text-white placeholder:text-[#666B7A] focus:outline-none focus:border-[#D5FF40]"
-              />
-
-              {/* Primary AI Actions */}
-              <div className="space-y-1.5 pt-0.5">
-                <button
-                  type="button"
-                  disabled={!hasMedia || editedWords.length === 0 || isGeneratingOverlays || !onGenerateHtmlOverlays}
-                  onClick={() =>
-                    onGenerateHtmlOverlays?.({
-                      templateId: selectedEduTemplate,
-                      mode: "full",
-                      userInstruction: overlayNote.trim(),
-                    })
-                  }
-                  className="w-full py-2 rounded-xl border border-[#F0FF9E]/75 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 disabled:opacity-40 cursor-pointer"
-                >
-                  {isGeneratingOverlays ? (
-                    <>
-                      <Loader2 className="size-3.5 animate-spin" />
-                      <span>Analyzing Script &amp; Building...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="size-3.5" />
-                      <span>Auto-Generate Across Video</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!hasMedia || editedWords.length === 0 || isGeneratingOverlays || !onGenerateHtmlOverlays}
-                  onClick={() =>
-                    onGenerateHtmlOverlays?.({
-                      templateId: selectedEduTemplate,
-                      mode: "beat",
-                      userInstruction: overlayNote.trim(),
-                    })
-                  }
-                  className="w-full py-1.5 rounded-xl border border-white/[0.12] bg-[#161B28] hover:border-[#D5FF40]/60 text-[11px] font-bold text-white disabled:opacity-40 transition cursor-pointer"
-                >
-                  + Generate for This Beat ({formatTimecode(playheadSec)})
-                </button>
-              </div>
-            </div>
-
-            {/* Free FFmpeg Camera Motion & Beast Fast-Cut Pacing */}
-            <div className="rounded-2xl border border-white/[0.09] bg-[#121622] p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-extrabold text-white">
-                  Camera Motion &amp; Pacing
-                </span>
-                <span className="rounded-md bg-[#00FF87]/15 border border-[#00FF87]/35 px-1.5 py-0.5 mono text-[8.5px] font-bold text-[#00FF87]">
-                  FREE
-                </span>
-              </div>
-              <p className="text-[10px] text-[#8E93A4] leading-snug">
-                Add fast-paced punch-in cuts, smooth push-ins, or sweeps directly in export.
-              </p>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(
-                  [
-                    { id: "beast_fast", label: "Beast Fast Cuts", highlight: true },
-                    { id: "zoom_in", label: "Smooth Zoom-In", highlight: false },
-                    { id: "zoom_out", label: "Pull-Back Zoom", highlight: false },
-                    { id: "pan_sweep", label: "Cinema Pan", highlight: false },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={!hasMedia || !onApplyCameraPreset}
-                    onClick={() => onApplyCameraPreset?.(item.id)}
-                    className={cn(
-                      "py-1.5 px-2 rounded-xl border text-[10.5px] font-bold transition disabled:opacity-40 cursor-pointer",
-                      item.highlight
-                        ? "border-[#D5FF40]/50 bg-[#D5FF40]/12 text-[#D5FF40] hover:bg-[#D5FF40]/20"
-                        : "border-white/[0.09] bg-[#181D2C] text-white hover:border-[#D5FF40]/45"
-                    )}
-                  >
-                    {item.label}
+          <div className="space-y-2.5">
+            <section className="space-y-2.5 border-b border-white/10 pb-4">
+              <h3 className="text-sm font-semibold text-white">Talking Head Text</h3>
+              <input aria-label="Title text" value={titleText} maxLength={38}
+                onChange={event => setTitleText(event.target.value)}
+                placeholder="Use spoken words or type a title"
+                className="h-10 w-full rounded-lg border border-white/15 bg-[#0B0D14] px-2.5 text-xs text-white focus:border-[#D5FF40] focus:outline-none" />
+              <div className="grid grid-cols-2 gap-2">
+                {(["outline", "solid"] as const).map(style => (
+                  <button key={style} type="button" aria-pressed={titleStyle === style}
+                    onClick={() => setTitleStyle(style)}
+                    className="rounded-lg border border-white/15 bg-black/20 py-2 text-xs text-white aria-pressed:border-[#D5FF40]">
+                    <span aria-hidden="true" className="block text-2xl font-black"
+                      style={style === "outline" ? { WebkitTextStroke: "1px white", color: "transparent" } : undefined}>Aa</span>
+                    {style === "outline" ? "Outline" : "Solid"}
                   </button>
                 ))}
               </div>
+              <label className="flex items-center gap-2 text-xs text-white">
+                <input type="checkbox" className="size-4 accent-[#D5FF40]" checked={titleBehind}
+                  onChange={event => setTitleBehind(event.target.checked)} />
+                Behind Speaker
+              </label>
+              <p className="text-[11px] leading-4 text-[#B5BDCD]">
+                {selectedRange ? "Uses your selected range." : titleText.trim() ? "Starts at the playhead." : "Picks key words across your video."}
+                {titleBehind && " The first cutout can take a few minutes."}
+              </p>
+              <button type="button" disabled={!hasMedia || isGeneratingOverlays || isGeneratingCutout || !onGenerateHtmlOverlays}
+                onClick={() => onGenerateHtmlOverlays?.({
+                  templateId: "auto", titleStyle, titleText: titleText.trim(), behindSpeaker: titleBehind,
+                  mode: selectedRange || titleText.trim() ? "beat" : "full",
+                })}
+                className="w-full rounded-lg bg-[#D5FF40] py-2.5 text-xs font-bold text-black disabled:opacity-40">
+                {isGeneratingCutout ? "Separating Speaker" : isGeneratingOverlays ? "Animating" : "Add Animated Text"}
+              </button>
+            </section>
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-xs font-extrabold tracking-tight text-white">
+                Video Animations
+              </span>
+              <span className="text-[10px] font-semibold text-[#8E93A4]">
+                12 Styles
+              </span>
+            </div>
+
+            {/* All 12 Motion Templates with Live Mini Visual Previews */}
+            <div className="space-y-2">
+              {Z_ANIMATOR_OVERLAY_TEMPLATES.map((tpl) => (
+                <MotionTemplateSampleCard
+                  key={tpl.id}
+                  template={tpl}
+                  isSelected={selectedEduTemplate === tpl.id}
+                  onSelect={() => setSelectedEduTemplate(tpl.id)}
+                />
+              ))}
+            </div>
+
+            {/* Optional Custom Visual Direction */}
+            <input
+              type="text"
+              value={overlayNote}
+              onChange={(e) => setOverlayNote(e.target.value)}
+              placeholder="Optional note (e.g. flowchart, 3 steps)"
+              className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D14] px-2.5 py-2 text-[11px] text-white placeholder:text-[#666B7A] focus:outline-none focus:border-[#D5FF40]"
+            />
+
+            {/* Primary Actions */}
+            <div className="space-y-1.5 pt-0.5">
+              <button data-zl-action="generate"
+                type="button"
+                disabled={!hasMedia || isGeneratingOverlays || !onGenerateHtmlOverlays}
+                onClick={() =>
+                  onGenerateHtmlOverlays?.({
+                    templateId: selectedEduTemplate,
+                    mode: "full",
+                    userInstruction: overlayNote.trim(),
+                  })
+                }
+                className="w-full py-2.5 rounded-xl border border-[#F0FF9E]/75 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 disabled:opacity-40 cursor-pointer"
+              >
+                {isGeneratingOverlays ? (
+                  <>
+                    <Loader2 className="size-3.5 animate-spin" />
+                    <span>Building Graphics...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="size-3.5" />
+                    <span>Generate Motion Graphics</span>
+                  </>
+                )}
+              </button>
+
               <button
                 type="button"
-                disabled={!hasMedia || !onApplyCameraPreset}
-                onClick={() => onApplyCameraPreset?.("reset")}
-                className="w-full py-1 rounded-lg border border-white/[0.07] bg-black/30 hover:text-white text-[10px] font-semibold text-[#8E93A4] disabled:opacity-40 transition cursor-pointer"
+                disabled={!hasMedia || isGeneratingOverlays || !onGenerateHtmlOverlays}
+                onClick={() =>
+                  onGenerateHtmlOverlays?.({
+                    templateId: selectedEduTemplate,
+                    mode: "beat",
+                    userInstruction: overlayNote.trim(),
+                  })
+                }
+                className="w-full py-2 rounded-xl border border-white/[0.12] bg-[#161B28] hover:border-[#D5FF40]/60 text-[11px] font-bold text-white disabled:opacity-40 transition cursor-pointer"
               >
-                Reset Camera Motion
+                + Add at {formatTimecode(playheadSec)}
               </button>
+
+              {/* Behind-Speaker Cutout Layer Toggle */}
+              {onToggleBehindSpeaker && (
+                <button
+                  type="button"
+                  disabled={!hasMedia || isGeneratingCutout || isGeneratingOverlays}
+                  onClick={onToggleBehindSpeaker}
+                  className={cn(
+                    "w-full py-2 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40",
+                    behindSpeakerEnabled
+                      ? "border-[#D5FF40]/65 bg-[#D5FF40]/15 text-[#D5FF40]"
+                      : "border-white/[0.12] bg-[#121622] text-[#C0C2B8] hover:text-white hover:border-white/25"
+                  )}
+                >
+                  {isGeneratingCutout ? (
+                    <>
+                      <Loader2 className="size-3.5 animate-spin" />
+                      <span>Separating Speaker...</span>
+                    </>
+                  ) : (
+                    <span>
+                      {behindSpeakerEnabled ? "Behind Speaker: ON" : "Place Animations Behind Speaker"}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {/* Remake Any Video Style */}
+              {onRemakeFromReferenceVideo && (
+                <>
+                  <input
+                    ref={remakeRef}
+                    type="file"
+                    accept="video/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) onRemakeFromReferenceVideo(f);
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={!hasMedia || isRemakingVideo}
+                    onClick={() => remakeRef.current?.click()}
+                    className="w-full py-2 rounded-xl border border-cyan-400/35 bg-cyan-400/10 hover:bg-cyan-400/20 text-[11px] font-bold text-cyan-200 inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+                  >
+                    {isRemakingVideo ? (
+                      <>
+                        <Loader2 className="size-3.5 animate-spin" />
+                        <span>Remaking Style...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="size-3.5" />
+                        <span>Remake Any Video Style</span>
+                      </>
+                    )}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -746,8 +867,10 @@ export default function EditTableLeftDrawer({
             onRunHappyVideoEdit={onRunHappyVideoEdit}
             happyJob={happyJob}
             sourceVideoUrl={sourceVideoUrl}
+            timelineDuration={timelineDuration}
             inputVideoDuration={inputVideoDuration}
             playheadSec={playheadSec}
+            selectedRange={selectedRange}
           />
         )}
       </div>

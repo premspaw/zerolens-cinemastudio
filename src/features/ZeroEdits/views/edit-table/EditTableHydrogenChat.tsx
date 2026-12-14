@@ -2,23 +2,56 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ArrowUpRight,
   Brackets,
-  Camera,
+  ChevronUp,
   Loader2,
-  Scissors,
-  Send,
   Sparkles,
   Undo2,
   X,
+  Zap,
 } from "lucide-react";
 import { cn } from "../../../../lib/utils";
-import Pip from "../../components/Pip";
+
 import {
   type HydrogenChatMessage,
   type PinpointRange,
   formatTimecode,
 } from "./editTableTypes";
-import type { MotionSuggestion } from "./editTableMotionMatcher";
+
+export type AssistantEngineId = "neon" | "codex" | "claude";
+export type AssistantEffortId = "low" | "medium" | "high";
+
+export interface EditTableBillingSummary {
+  lastInputTokens: number;
+  lastOutputTokens: number;
+  lastTotalTokens: number;
+  lastShortsBilled: number;
+  sessionTotalTokens: number;
+  sessionShortsBilled: number;
+}
+
+const EFFORT_OPTIONS: Array<{
+  id: AssistantEffortId;
+  label: string;
+  desc: string;
+}> = [
+  { id: "low", label: "Low", desc: "Minimal tokens · Fast" },
+  { id: "medium", label: "Med", desc: "Balanced detail" },
+  { id: "high", label: "High", desc: "Maximum clarity" },
+];
+
+const ENGINE_OPTIONS: Array<{
+  id: AssistantEngineId;
+  label: string;
+  desc: string;
+  dot: string;
+  disabled?: boolean;
+}> = [
+  { id: "neon", label: "Neon", desc: "Fast edit brain", dot: "bg-[#D5FF40]" },
+  { id: "codex", label: "OpenAI", desc: "GPT-6.3 Astra", dot: "bg-[#00FF87]" },
+  { id: "claude", label: "Claude", desc: "Creative storytelling", dot: "bg-[#FFB067]" },
+];
 
 interface EditTableHydrogenChatProps {
   hasMedia: boolean;
@@ -28,32 +61,69 @@ interface EditTableHydrogenChatProps {
   selectedRange: PinpointRange | null;
   onClearSelectedRange: () => void;
   onSeekTo: (sec: number) => void;
-  onSendMessage: (text: string) => void;
-  motionSuggestions?: MotionSuggestion[];
-  onApplySuggestion?: (s: MotionSuggestion) => void;
+  onSendMessage: (text: string, mode: "ask" | "edit") => void;
+  onOpenVideo: () => void;
   canUndo: boolean;
   onUndo: () => void;
+  engine?: AssistantEngineId;
+  onChangeEngine?: (engine: AssistantEngineId) => void;
+  effort?: AssistantEffortId;
+  onChangeEffort?: (effort: AssistantEffortId) => void;
+  billing?: EditTableBillingSummary | null;
 }
 
-const BASE_QUICK_CHIPS = [
-  { label: "Auto-Clean Video", prompt: "Auto-clean fillers, double words, retakes, and pauses" },
-  { label: "Beast Fast Cuts", prompt: "Apply Beast fast-paced cuts and punch-in zooms" },
-  { label: "Add Sound Effects", prompt: "Add sound effects matched to my video" },
-  { label: "Paper Card Graphics", prompt: "Generate Paper Card motion graphics matched to my spoken words" },
-  { label: "Manim Diagrams", prompt: "Generate Manim explainer diagrams matched to my spoken words" },
-  { label: "Maya: Neon Studio", prompt: "Maya: change background to a sleek neon studio" },
-  { label: "Maya: Orbit Cam", prompt: "Maya: add smooth 360 camera orbit movement" },
-  { label: "Maya: 45° Angle", prompt: "Maya: switch to a 45 degree side camera angle" },
-  { label: "2x Speed", prompt: "Speed up this range to 2x" },
-  { label: "Beast Captions", prompt: "Switch captions to Beast style" },
-];
+function ChatMessageBody({ text, isUser }: { text: string; isUser: boolean }) {
+  const lines = String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
 
-const REFERENCE_CAMERA_EDIT_TEMPLATE = [
-  "Maya AI: Edit the selected timeline range using its source video as the visual reference.",
-  "Match the source clip's camera height, starting framing, lens perspective, subject placement, lighting, and pacing. Preserve the same person's identity, wardrobe, location, performance, dialogue, and timing.",
-  "Camera move: begin from the source framing, then make a smooth, deliberate dolly push-in toward the subject while keeping the same eye-line and perspective.",
-  "Apply only this requested move. Keep the subject clearly framed, avoid extra cuts, pans, orbiting, or switching to a different viewpoint, and preserve natural motion.",
-].join("\n");
+  if (lines.length <= 1) {
+    return <p className="text-pretty">{text}</p>;
+  }
+
+  const blocks: Array<{ type: "p" | "ul"; items: string[] }> = [];
+  for (const line of lines) {
+    const bulletMatch = line.match(/^(?:[•\-*]|\d+[.)])\s+(.*)$/);
+    if (bulletMatch) {
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.type === "ul") {
+        prev.items.push(bulletMatch[1]);
+      } else {
+        blocks.push({ type: "ul", items: [bulletMatch[1]] });
+      }
+    } else {
+      blocks.push({ type: "p", items: [line] });
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      {blocks.map((block, idx) =>
+        block.type === "p" ? (
+          <p key={idx} className="text-pretty font-medium text-white/95">
+            {block.items[0]}
+          </p>
+        ) : (
+          <ul key={idx} className="space-y-1.5 pl-0.5">
+            {block.items.map((item, itemIdx) => (
+              <li key={itemIdx} className="flex items-start gap-2 text-pretty">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "mt-[7px] size-1.5 rounded-full shrink-0",
+                    isUser ? "bg-[#0A0B0E]" : "bg-[#D5FF40]"
+                  )}
+                />
+                <span className={isUser ? "text-[#0A0B0E]" : "text-[#E6E9F2]"}>{item}</span>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+    </div>
+  );
+}
 
 export default function EditTableHydrogenChat({
   hasMedia,
@@ -64,13 +134,25 @@ export default function EditTableHydrogenChat({
   onClearSelectedRange,
   onSeekTo,
   onSendMessage,
-  motionSuggestions = [],
-  onApplySuggestion,
+  onOpenVideo,
   canUndo,
   onUndo,
+  engine = "neon",
+  onChangeEngine,
+  effort = "low",
+  onChangeEffort,
+  billing = null,
 }: EditTableHydrogenChatProps) {
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [mode, setMode] = useState<"edit" | "ask">("edit");
   const [draft, setDraft] = useState("");
+  const [engineMenuOpen, setEngineMenuOpen] = useState(false);
+  const [effortMenuOpen, setEffortMenuOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const activeEngineOption =
+    ENGINE_OPTIONS.find((opt) => opt.id === engine && !opt.disabled) || ENGINE_OPTIONS[0];
+  const activeEffortOption =
+    EFFORT_OPTIONS.find((opt) => opt.id === effort) || EFFORT_OPTIONS[0];
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -78,151 +160,92 @@ export default function EditTableHydrogenChat({
     }
   }, [messages, isThinking]);
 
+
   const submit = () => {
     const clean = draft.trim();
     if (!clean || isThinking || !hasMedia) return;
     setDraft("");
-    onSendMessage(clean);
-  };
-
-  const insertReferenceCameraTemplate = () => {
-    setDraft((current) =>
-      current.trim()
-        ? `${current.trim()}\n\n${REFERENCE_CAMERA_EDIT_TEMPLATE}`
-        : REFERENCE_CAMERA_EDIT_TEMPLATE
-    );
+    onSendMessage(clean, mode);
   };
 
   return (
     <aside
       aria-label="AI Edit Assistant"
       style={{ fontFamily: "'Poppins', 'Plus Jakarta Sans', sans-serif" }}
-      className="w-full lg:w-[332px] xl:w-[356px] shrink-0 border-l border-white/[0.08] bg-gradient-to-b from-[#141722] to-[#0D0F16] flex flex-col h-full min-h-0"
+      className="edit-panel-glass w-full lg:w-[332px] xl:w-[356px] shrink-0 border-l border-white/[0.08] bg-gradient-to-b from-[#141722] to-[#0D0F16] flex flex-col h-full min-h-0"
     >
-      {/* Stylish Studio Director Banner */}
-      <div
-        className="relative overflow-hidden px-3.5 py-3 border-b border-white/[0.1] shrink-0"
-        style={{
-          background:
-            "linear-gradient(135deg, #1B2318 0%, #121724 52%, #0E121D 100%)",
-        }}
-      >
-        {/* Subtle studio halftone grid + ambient lime glow */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-25"
-          style={{
-            backgroundImage:
-              "radial-gradient(rgba(213,255,64,0.32) 1px, transparent 1px)",
-            backgroundSize: "14px 14px",
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-10 -right-8 size-32 rounded-full bg-[#D5FF40]/20 blur-2xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-12 -left-6 size-28 rounded-full bg-[#00FF87]/15 blur-2xl"
-        />
-
-        <div className="relative z-10 flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {/* Live Animated Pip Mascot */}
-            <div className="relative size-12 rounded-2xl border border-[#D5FF40]/35 bg-[#0D111A]/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_8px_20px_rgba(0,0,0,0.45)] grid place-items-center shrink-0 overflow-visible">
-              <Pip
-                size="sm"
-                mood={isThinking ? "thinking" : hasMedia ? "happy" : "idle"}
-                action={isThinking ? "bounce" : "float"}
-                interactive={true}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -top-1 -right-1 size-2.5 rounded-full bg-[#00FF87] border-2 border-[#121724] shadow-[0_0_8px_#00FF87]"
-              />
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h3
-                  style={{ fontFamily: "'Space Grotesk', 'Poppins', sans-serif" }}
-                  className="text-[14px] font-bold tracking-tight text-white truncate"
-                >
-                  Edit Assistant
-                </h3>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#D5FF40]/40 bg-[#D5FF40]/15 px-1.5 py-0.5 mono text-[8.5px] font-extrabold text-[#D5FF40] uppercase tracking-wider shrink-0">
-                  <Sparkles className="size-2.5" />
-                  <span>{isThinking ? "Working" : "Live"}</span>
-                </span>
-              </div>
-              <p className="text-[10.5px] text-[#B8C0D4] font-medium truncate mt-0.5">
-                Direct cuts, overlays, captions &amp; Maya AI in plain English
+      <header className="shrink-0 border-b border-white/10 p-2.5">
+        <div className="relative overflow-hidden rounded-xl border border-white/15 min-h-[76px] px-3.5 py-3 flex items-center justify-between gap-2 shadow-[0_8px_24px_rgba(12,10,32,0.45),inset_0_1px_0_rgba(255,255,255,0.22)]">
+          <img
+            src="/assets/edit-assistant-banner.jpg"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right select-none"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#19113A]/85 via-[#1B1340]/45 to-transparent" />
+          <div className="relative flex items-center justify-between gap-2 w-full">
+            <div className="min-w-0 max-w-[74%]">
+              <h3 className="text-[15px] font-extrabold tracking-tight text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)] truncate">
+                Edit with AI
+              </h3>
+              <p className="mt-0.5 text-[11.5px] font-medium text-white/90 tabular-nums drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] truncate">
+                {hasMedia
+                  ? `Playhead ${formatTimecode(playheadSec)} · Describe any edit`
+                  : "Cut, caption & polish in seconds"}
               </p>
             </div>
+            {canUndo && (
+              <button
+                type="button"
+                onClick={onUndo}
+                className="h-7 px-2.5 rounded-lg border border-white/25 bg-black/55 backdrop-blur-md hover:border-[#D5FF40]/70 inline-flex items-center gap-1 text-[10px] font-bold text-white transition shrink-0 cursor-pointer shadow-sm"
+              >
+                <Undo2 className="size-3" />
+                <span>Undo</span>
+              </button>
+            )}
           </div>
-
-          {canUndo && (
-            <button
-              type="button"
-              onClick={onUndo}
-              className="h-7 px-2.5 rounded-xl border border-white/[0.14] bg-black/45 backdrop-blur-md hover:border-[#D5FF40]/60 inline-flex items-center gap-1 text-[10px] font-bold text-[#D7DBE6] hover:text-white transition shrink-0 cursor-pointer"
-            >
-              <Undo2 className="size-3" />
-              <span>Undo</span>
-            </button>
-          )}
         </div>
+      </header>
 
-        {/* Mini capability pills */}
-        <div className="relative z-10 mt-2.5 flex items-center gap-1.5 flex-wrap">
-          {[
-            { label: "Pinpoint Cuts", tone: "text-[#D5FF40] border-[#D5FF40]/25 bg-[#D5FF40]/10" },
-            { label: "AI Overlays", tone: "text-[#38BDF8] border-[#38BDF8]/25 bg-[#38BDF8]/10" },
-            { label: "Maya AI", tone: "text-[#C084FC] border-[#C084FC]/25 bg-[#C084FC]/10" },
-            { label: "Captions", tone: "text-[#00FF87] border-[#00FF87]/25 bg-[#00FF87]/10" },
-          ].map((tag) => (
-            <span
-              key={tag.label}
-              className={cn(
-                "rounded-md border px-1.5 py-0.5 mono text-[8.5px] font-bold tracking-tight",
-                tag.tone
-              )}
-            >
-              {tag.label}
+      {/* Active Selected Range Pill (only shown when a range is selected) */}
+      {selectedRange && (
+        <div className="px-3.5 py-2 border-b border-white/[0.07] bg-[#0F1219] flex items-center justify-between gap-2 shrink-0">
+          <div className="inline-flex items-center gap-1.5 mono tabular-nums text-[10.5px] font-bold text-[#00FF87]">
+            <Brackets className="size-3.5" />
+            <span>
+              Selected: {formatTimecode(selectedRange.start)} to {formatTimecode(selectedRange.end)}
             </span>
-          ))}
+          </div>
+          <button
+            type="button"
+            aria-label="Clear Selected Range"
+            onClick={onClearSelectedRange}
+            className="size-5 rounded-lg bg-[#1A1E2B] grid place-items-center text-[#C0C2B8] hover:text-white cursor-pointer"
+          >
+            <X className="size-3" />
+          </button>
         </div>
-      </div>
+      )}
 
-      {/* Active Timestamp Target Pill */}
-      <div className="px-3.5 py-2 border-b border-white/[0.07] bg-[#0F1219] flex items-center justify-between gap-2 shrink-0">
-        {selectedRange ? (
-          <>
-            <div className="inline-flex items-center gap-1.5 mono tabular-nums text-[10.5px] font-bold text-[#00FF87]">
-              <Brackets className="size-3.5" />
-              <span>
-                Selected: {formatTimecode(selectedRange.start)} to {formatTimecode(selectedRange.end)}
-              </span>
+      <div ref={scrollRef} role="log" aria-label="Edit conversation" className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
+        {!hasMedia && (
+          <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 space-y-2">
+            <p className="text-[12.5px] leading-relaxed text-[#C9CFE0]">
+              Upload up to five clips in the editor, then describe any edit or ask for suggestions.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {["Auto Cuts", "Captions", "Motion", "Sound FX"].map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-md border border-white/[0.08] bg-black/35 px-2 py-0.5 text-[10px] font-semibold text-[#9EA6BC]"
+                >
+                  {tag}
+                </span>
+              ))}
             </div>
-            <button
-              type="button"
-              aria-label="Clear Selected Range"
-              onClick={onClearSelectedRange}
-              className="size-5 rounded-lg bg-[#1A1E2B] grid place-items-center text-[#C0C2B8] hover:text-white cursor-pointer"
-            >
-              <X className="size-3" />
-            </button>
-          </>
-        ) : (
-          <div className="inline-flex items-center gap-1.5 mono tabular-nums text-[10.5px] text-[#C0C2B8]">
-            <Scissors className="size-3 text-[#D5FF40]" />
-            <span>At Playhead: {formatTimecode(playheadSec)}</span>
           </div>
         )}
-      </div>
-
-      {/* Chat Stream */}
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
         {messages.map((msg) => {
           const isUser = msg.role === "user";
           return (
@@ -232,13 +255,13 @@ export default function EditTableHydrogenChat({
             >
               <div
                 className={cn(
-                  "max-w-[92%] rounded-2xl px-3.5 py-2.5 text-[12.5px] leading-[1.5] tracking-[-0.01em]",
+                  "max-w-[94%] rounded-2xl px-3.5 py-2.5 font-['Inter',_'Poppins',_system-ui,_sans-serif] text-[13px] leading-[1.6] tracking-[-0.005em] antialiased",
                   isUser
                     ? "border border-[#F0FF9E]/75 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#A6CE18] text-[#0A0B0E] font-semibold rounded-br-sm shadow-[0_6px_18px_rgba(213,255,64,0.18)]"
                     : "border border-white/[0.09] bg-gradient-to-b from-[#1B1F2D] to-[#141722] text-[#F1F3F9] font-normal rounded-bl-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
                 )}
               >
-                <p className="text-pretty">{msg.text}</p>
+                <ChatMessageBody text={msg.text} isUser={isUser} />
 
                 {!isUser && msg.operations && msg.operations.length > 0 && (
                   <div className="mt-2 pt-2 border-t border-white/[0.08] flex flex-wrap gap-1.5">
@@ -257,7 +280,9 @@ export default function EditTableHydrogenChat({
                           : op.tool === "set_camera_preset"
                           ? `Camera · ${(op.cameraPreset || "motion").replace("_", " ")}`
                           : op.tool === "generate_motion_overlays"
-                          ? "Motion Graphics"
+                          ? "Animations"
+                          : op.tool === "enable_speaker_cutout"
+                          ? "Speaker Cutout"
                           : op.tool === "plan_elevenlabs_sfx"
                           ? "Sound Effects"
                           : op.tool === "set_background_sam"
@@ -296,70 +321,241 @@ export default function EditTableHydrogenChat({
           );
         })}
 
+        {hasMedia && !isThinking && !messages.some(m => m.role === "user") && (
+          <div className="grid gap-2">
+            <p className="text-xs text-[#ABB2C6]">Try a prompt</p>
+            {[
+              ["Remove long pauses", "Remove long pauses"],
+              ["Add captions", "Add captions in the spoken language"],
+              ["Animate key ideas", selectedRange ? "Animate the selected phrase" : "Animate the key ideas in my script"],
+              ["Suggest improvements", "Where could I tighten the pacing?"],
+            ].map(([label, prompt]) => (
+              <button key={label} type="button"
+                onClick={() => {
+                  setMode(prompt.endsWith("?") ? "ask" : "edit");
+                  setDraft(prompt);
+                  inputRef.current?.focus();
+                }}
+                className="rounded-lg border border-white/10 px-3 py-2.5 text-left text-xs text-white hover:border-[#D5FF40]/60 focus-visible:ring-2 focus-visible:ring-[#D5FF40]">
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {isThinking && (
           <div className="flex items-center gap-2 rounded-2xl border border-white/[0.09] bg-[#181C28] px-3.5 py-2.5 text-xs text-[#C0C2B8] w-fit">
             <Loader2 className="size-3.5 animate-spin text-[#D5FF40]" />
-            <span>Applying edit to timeline</span>
+            <span>{mode === "ask" ? "Reviewing your timeline" : "Working on your edit"}</span>
           </div>
         )}
       </div>
 
-      {/* Quick Action Chips */}
-      <div className="px-3 pt-2 pb-1 border-t border-white/[0.07] bg-[#12151E] flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0">
-        {BASE_QUICK_CHIPS.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            disabled={!hasMedia || isThinking}
-            onClick={() => onSendMessage(item.prompt)}
-            className="shrink-0 rounded-xl border border-white/[0.09] bg-[#191D29] hover:border-[#D5FF40]/50 px-2.5 py-1 text-[10.5px] font-semibold text-[#C0C2B8] hover:text-white disabled:opacity-40 transition cursor-pointer"
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {/* Sleek Studio Chat Composer */}
+      <div className="p-3 bg-gradient-to-t from-[#0D1018] to-[#111520] border-t border-white/[0.07] shrink-0 space-y-1.5">
+        {hasMedia && (
+          <div className="flex items-center justify-between gap-2 pb-1">
+            <div className="flex rounded-lg bg-black/30 p-0.5" role="group" aria-label="Chat mode">
+              {(["edit", "ask"] as const).map(value => (
+                <button key={value} type="button" aria-pressed={mode === value} disabled={isThinking}
+                  onClick={() => setMode(value)}
+                  className="rounded-md px-3 py-1.5 text-xs font-semibold text-[#B4BBCE] aria-pressed:bg-white/10 aria-pressed:text-[#D5FF40] focus-visible:ring-2 focus-visible:ring-[#D5FF40]">
+                  {value === "edit" ? "Edit" : "Ask"}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={onOpenVideo} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 text-xs text-white hover:border-[#D5FF40] focus-visible:ring-2 focus-visible:ring-[#D5FF40]">
+              <Sparkles className="size-3.5 text-[#D5FF40]" /> AI Video
+            </button>
+          </div>
+        )}
+        {/* Clean Micro Strip Above Chat Bar: Used Tokens */}
+        {billing && billing.sessionTotalTokens > 0 && (
+          <div className="flex items-center justify-between px-1">
+            <span
+              title={`Last run: ${billing.lastTotalTokens.toLocaleString()} tokens (${billing.lastInputTokens.toLocaleString()} in / ${billing.lastOutputTokens.toLocaleString()} out) · ${billing.lastShortsBilled} Short${billing.lastShortsBilled === 1 ? "" : "s"}\nSession total: ${billing.sessionTotalTokens.toLocaleString()} tokens · ${billing.sessionShortsBilled} Short${billing.sessionShortsBilled === 1 ? "" : "s"}`}
+              className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#9EA3B5] mono tabular-nums"
+            >
+              <Zap className="size-3 text-[#D5FF40] shrink-0" />
+              <span>
+                {billing.sessionTotalTokens >= 1000
+                  ? `${(billing.sessionTotalTokens / 1000).toFixed(1)}k`
+                  : billing.sessionTotalTokens}{" "}
+                tokens used
+              </span>
+              <span className="text-white/25">·</span>
+              <span className="text-[#D5FF40]">
+                {billing.sessionShortsBilled} {billing.sessionShortsBilled === 1 ? "Short" : "Shorts"}
+              </span>
+            </span>
+          </div>
+        )}
 
-      {/* Tactile Input Console */}
-      <div className="p-3 bg-[#12151E] shrink-0">
-        <div className="rounded-2xl border border-white/[0.1] bg-[#0A0C12] focus-within:border-[#D5FF40] p-2 flex items-end gap-2 shadow-inner transition-colors">
+        <div className="rounded-[20px] border border-white/[0.11] bg-[#0B0E16] focus-within:border-[#D5FF40]/70 focus-within:shadow-[0_0_0_3px_rgba(213,255,64,0.08)] px-3.5 pt-3 pb-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_24px_rgba(0,0,0,0.4)] transition-all">
           <textarea
+            ref={inputRef}
+            aria-label={mode === "ask" ? "Ask about your video" : "Describe an edit"}
             rows={2}
             value={draft}
             disabled={!hasMedia || isThinking}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 submit();
               }
             }}
             placeholder={
               hasMedia
-                ? 'Ask for an edit (e.g. "Auto-clean pauses", "Add chalkboard diagram", "Maya: neon studio")'
-                : "Drop a video on the stage to start chatting"
+                ? mode === "ask" ? "Ask a question without changing the timeline" : selectedRange ? "Describe a change to this selection" : "Describe an edit or include a time range"
+                : "Upload a video to start"
             }
-            className="flex-1 bg-transparent text-xs text-white placeholder:text-[#7E828E] resize-none focus:outline-none leading-relaxed px-1"
+            className="w-full max-h-32 bg-transparent font-['Inter',_'Poppins',_system-ui,_sans-serif] text-[13px] text-white placeholder:text-[#767C90] resize-none focus:outline-none leading-relaxed"
           />
-          <button
-            type="button"
-            aria-label="Insert reference camera edit template"
-            title="Insert reference camera edit template"
-            disabled={!hasMedia || isThinking}
-            onClick={insertReferenceCameraTemplate}
-            className="h-8 rounded-xl border border-white/[0.12] bg-[#171B25] px-2 text-[#D5FF40] inline-flex items-center justify-center gap-1 hover:border-[#D5FF40]/55 disabled:opacity-35 transition shrink-0 cursor-pointer"
-          >
-            <Camera className="size-3.5" />
-            <span className="text-[9px] font-bold">Template</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Send Edit Instruction"
-            disabled={!hasMedia || isThinking || !draft.trim()}
-            onClick={submit}
-            className="size-8 rounded-xl border border-[#F0FF9E]/75 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] grid place-items-center shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 active:translate-y-[1px] disabled:opacity-35 transition shrink-0 cursor-pointer"
-          >
-            <Send className="size-3.5 stroke-[2.4]" />
-          </button>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {/* Pill Engine Drop-Up Selector */}
+              <div className="relative">
+                {engineMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setEngineMenuOpen(false)}
+                    />
+                    <div className="absolute left-0 bottom-full mb-2 z-40 w-48 rounded-2xl border border-white/[0.12] bg-[#141825]/98 backdrop-blur-xl p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.75)] space-y-0.5">
+                      {ENGINE_OPTIONS.map((opt) => {
+                        const active = activeEngineOption.id === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={opt.disabled}
+                            onClick={() => {
+                              if (opt.disabled) return;
+                              onChangeEngine?.(opt.id);
+                              setEngineMenuOpen(false);
+                            }}
+                            className={cn(
+                              "w-full rounded-xl px-2.5 py-2 text-left flex items-center justify-between gap-2 transition",
+                              opt.disabled
+                                ? "opacity-45 cursor-not-allowed"
+                                : active
+                                ? "bg-[#22283A] text-white cursor-pointer"
+                                : "text-[#C5CAD8] hover:bg-white/[0.06] hover:text-white cursor-pointer"
+                            )}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span className={cn("size-2 rounded-full shrink-0", opt.dot)} />
+                              <span className="min-w-0">
+                                <span className="block text-[11.5px] font-bold leading-tight">{opt.label}</span>
+                                <span className="block text-[9.5px] text-[#858CA0] leading-tight">{opt.desc}</span>
+                              </span>
+                            </span>
+                            {opt.disabled ? (
+                              <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 mono text-[8px] font-bold uppercase text-[#858CA0] shrink-0">
+                                Soon
+                              </span>
+                            ) : active ? (
+                              <span className="size-1.5 rounded-full bg-[#D5FF40] shrink-0" />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+                <button
+                  type="button"
+                  aria-expanded={engineMenuOpen}
+                  onClick={() => {
+                    setEffortMenuOpen(false);
+                    setEngineMenuOpen((open) => !open);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#161B29] hover:border-[#D5FF40]/50 hover:bg-[#1B2133] px-2.5 py-1 text-[10.5px] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition cursor-pointer"
+                >
+                  <span className={cn("size-2 rounded-full shrink-0 shadow-[0_0_6px_currentColor]", activeEngineOption.dot)} />
+                  <span>{activeEngineOption.label}</span>
+                  <ChevronUp className={cn("size-3 text-[#8E93A4] transition-transform", engineMenuOpen && "rotate-180")} />
+                </button>
+              </div>
+
+              {/* Pill Low / Med / High Capacity Drop-Up Selector */}
+              {onChangeEffort && (
+                <div className="relative">
+                  {effortMenuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-30"
+                        onClick={() => setEffortMenuOpen(false)}
+                      />
+                      <div className="absolute left-0 bottom-full mb-2 z-40 w-44 rounded-2xl border border-white/[0.12] bg-[#141825]/98 backdrop-blur-xl p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.75)] space-y-0.5">
+                        {EFFORT_OPTIONS.map((opt) => {
+                          const active = activeEffortOption.id === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                onChangeEffort(opt.id);
+                                setEffortMenuOpen(false);
+                              }}
+                              className={cn(
+                                "w-full rounded-xl px-2.5 py-2 text-left flex items-center justify-between gap-2 transition cursor-pointer",
+                                active
+                                  ? "bg-[#22283A] text-white"
+                                  : "text-[#C5CAD8] hover:bg-white/[0.06] hover:text-white"
+                              )}
+                            >
+                              <span className="min-w-0">
+                                <span className="block text-[11.5px] font-bold leading-tight">{opt.label}</span>
+                                <span className="block text-[9.5px] text-[#858CA0] leading-tight">{opt.desc}</span>
+                              </span>
+                              {active && <span className="size-1.5 rounded-full bg-[#D5FF40] shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    aria-expanded={effortMenuOpen}
+                    aria-label="Select AI capacity"
+                    onClick={() => {
+                      setEngineMenuOpen(false);
+                      setEffortMenuOpen((open) => !open);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#161B29] hover:border-[#D5FF40]/50 hover:bg-[#1B2133] px-2.5 py-1 text-[10.5px] font-bold text-[#D5FF40] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition cursor-pointer"
+                  >
+                    <span>{activeEffortOption.label}</span>
+                    <ChevronUp className={cn("size-3 text-[#8E93A4] transition-transform", effortMenuOpen && "rotate-180")} />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <button data-zl-action="generate"
+              type="button"
+              aria-label={mode === "ask" ? "Send question" : "Send edit"}
+              title="Send (Enter)"
+              disabled={!hasMedia || isThinking || !draft.trim()}
+              onClick={submit}
+              className="group h-9 px-3 rounded-full border border-[#F0FF9E]/85 bg-gradient-to-b from-[#E9FF7A] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_4px_14px_rgba(213,255,64,0.3)] hover:brightness-105 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_6px_18px_rgba(213,255,64,0.42)] active:scale-[0.97] disabled:opacity-35 disabled:shadow-none transition-all shrink-0 cursor-pointer"
+            >
+              {isThinking ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin stroke-[2.5]" />
+                  <span>Working</span>
+                </>
+              ) : (
+                <>
+                  <span>Send</span>
+                  <span className="hidden sm:grid size-5 rounded-full bg-[#0A0B0E]/15 place-items-center transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                    <ArrowUpRight className="size-3.5 stroke-[2.7]" />
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </aside>

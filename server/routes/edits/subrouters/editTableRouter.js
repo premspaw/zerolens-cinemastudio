@@ -33,14 +33,17 @@ import { mountEditTableHistoryRoute } from './editTableHistory.js';
 import { mountEditTableLibraryRoutes } from './editTableLibrary.js';
 import { mountEditTableAudioSyncRoute } from './editTableAudioSync.js';
 import { mountEditTableAppendRoute } from './editTableAppend.js';
+import { mountEditTableCutoutAndRemakeRoutes } from './editTableCutoutAndRemake.js';
 import { warmGpuWorker } from '../../../lib/gpuAcceleration.js';
 import { offloadEditTableToModalGpu } from './editTableGpuRender.js';
 import {
   buildRunExportKey,
   buildRunProxyKey,
   cleanupRedundantRawR2Keys,
+  createEditTableAssetHandler,
   downloadR2BatchForIngest,
   ensureLocalRawVideoFromR2,
+  recordRunExportInState,
   resolveRunUserId,
   sanitizeRunId,
   sanitizeUserId,
@@ -86,25 +89,15 @@ export function createEditTableRouter(ctx) {
   const runsRoot = RUNS_ROOT || path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs');
   startEditTableDiskJanitor(runsRoot);
 
-  // GET /api/edit-table/asset/:runId/:filename — serves generated AI images & cached Maya MP4 clips
-  router.get('/edit-table/asset/:runId/:filename', (req, res) => {
-    const runId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
-    const filename = path.basename(String(req.params.filename || ''));
-    if (!runId || !filename || !/\.(png|jpg|jpeg|webp|mp4|mp3|wav)$/i.test(filename)) {
-      return res.status(400).json({ error: 'Invalid asset path' });
-    }
-    const target = path.join(runsRoot, runId, filename);
-    if (!fs.existsSync(target)) return res.status(404).json({ error: 'Asset not found' });
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    if (req.query.download === '1') return res.download(target);
-    return res.sendFile(target);
-  });
+  // GET /api/edit-table/asset/:runId/:filename — serves generated AI images, Maya clips & MP4 exports
+  router.get('/edit-table/asset/:runId/:filename', createEditTableAssetHandler(runsRoot));
 
   mountEditTableHistoryRoute(router, runsRoot);
   mountEditTableLibraryRoutes(router, { runsRoot, tableUpload });
   mountEditTableJobRoute(router);
   mountEditTableAudioSyncRoute(router, runsRoot);
   mountEditTableAppendRoute(router, { runsRoot, tableUpload });
+  mountEditTableCutoutAndRemakeRoutes(router, { deps, runsRoot, tableUpload });
 
   // POST /api/edit-table/maya-cache — caches a completed Maya AI clip into the run folder
   router.post('/edit-table/maya-cache', async (req, res) => {
@@ -477,7 +470,7 @@ export function createEditTableRouter(ctx) {
         backgrounds = [],
         sfxCues = [],
         captionStyle = 'hormozi',
-        captionSizeScale = 1,
+        captionSizeScale = 0.5,
         captionYPercent,
       } = req.body || {};
       const safeRunId = String(runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -553,7 +546,11 @@ export function createEditTableRouter(ctx) {
             filePath: outputPath,
             r2Key: buildRunExportKey(resolvedUserId, safeRunId),
             downloadName: `ZeroEdits_Table_${safeRunId}.mp4`,
-          }).catch(() => null);
+          }).catch((err) => {
+            console.warn('[EditTable-R2] Export upload failed:', err?.message || err);
+            return null;
+          });
+          if (r2Export?.r2Key) recordRunExportInState(runFolder, { exportName, r2Key: r2Export.r2Key });
         } finally {
           await uploadProgress.stop();
         }
@@ -562,10 +559,7 @@ export function createEditTableRouter(ctx) {
           success: true,
           runId: safeRunId,
           videoUrl: r2Export?.publicUrl || localUrl,
-          // The rendered MP4 is already on this run's disk. Return the same-origin
-          // asset route for downloads so localhost does not rewrite a signed R2 URL
-          // into a Vite path and browsers do not need cross-origin blob access.
-          downloadUrl: `${localUrl}?download=1`,
+          downloadUrl: r2Export?.downloadUrl || `${localUrl}?download=1`,
           r2Stored: Boolean(r2Export?.r2Key),
           ...rendered,
         };

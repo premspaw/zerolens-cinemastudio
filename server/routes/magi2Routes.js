@@ -8,6 +8,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { magi2Queue } from '../queues/magi2Queue.js';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
+import { resolveEditTablePublicVideoUrl } from './edits/subrouters/editTableR2Store.js';
 import { isTopviewMagi2Configured } from '../services/topviewMagi2Fallback.js';
 import {
   HAPPYWAN_PRIME_MODEL,
@@ -152,7 +153,19 @@ function isPublicHttpsUrl(str) {
   return typeof str === 'string' && /^https:\/\/[^/\s?#]+(?:[/?#]\S*)?$/i.test(str.trim());
 }
 
-async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, uploadImageToSupabase, storageService, userId }) {
+function extractEditTableVideoRef(val, { projectId, purpose } = {}) {
+  const s = String(val || '').trim();
+  const assetMatch = s.match(/\/api\/edit-table\/asset\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9._-]+)(?:[?#].*)?$/);
+  if (assetMatch) return { runId: assetMatch[1], filename: assetMatch[2] };
+  const pipeMatch = s.match(/\/api\/pipeline-b\/media\/([a-zA-Z0-9_-]+)\/(raw|clean)(?:[?#].*)?$/);
+  if (pipeMatch) return { runId: pipeMatch[1], filename: pipeMatch[2] === 'clean' ? 'clean_video.mp4' : 'raw_video.mp4' };
+  if (s.startsWith('blob:') && purpose === 'edit_table' && projectId && /^[a-zA-Z0-9_-]{1,96}$/.test(String(projectId))) {
+    return { runId: String(projectId), filename: 'raw_video.mp4' };
+  }
+  return null;
+}
+
+async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, uploadImageToSupabase, storageService, userId, projectId, purpose }) {
   if (!Array.isArray(rawList) || rawList.length === 0) return [];
   const trimmed = rawList.filter(Boolean).slice(0, maxItems);
   const out = [];
@@ -160,6 +173,24 @@ async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, 
   for (const item of trimmed) {
     const val = typeof item === 'string' ? item.trim() : String(item?.url || item?.data || '').trim();
     if (!val) continue;
+
+    // Resolve Edit Table video references (blob:, /api/edit-table/asset/..., /api/pipeline-b/media/...)
+    // to direct public HTTPS R2 URLs so external providers never hit local paths or Cloud Run's 32 MiB cap.
+    if (kind === 'video') {
+      const etRef = extractEditTableVideoRef(val, { projectId, purpose });
+      if (etRef) {
+        const publicEditUrl = await resolveEditTablePublicVideoUrl({
+          runId: etRef.runId,
+          filename: etRef.filename,
+          userId,
+          storageService,
+        }).catch(() => null);
+        if (isPublicHttpsUrl(publicEditUrl)) {
+          out.push(publicEditUrl);
+          continue;
+        }
+      }
+    }
 
     if (isPublicHttpsUrl(val)) {
       out.push(val);
@@ -241,8 +272,11 @@ export default function createMagi2Router(deps = {}) {
    * Price preview for the Cinema side panel. The backend is the single source of truth:
    * the browser never computes a HappyWan price, and every internal cost / margin / FX
    * field is stripped by `toCustomerQuote` before it leaves the server.
+   *
+   * Public so the Generate button's Shorts badge works even while auth is hydrating or
+   * before sign-in; remote FFprobe downloads only run for authenticated callers.
    */
-  router.post('/quote', authGuard, async (req, res) => {
+  router.post('/quote', async (req, res) => {
     try {
       const model = String(req.body?.model || '').trim().toLowerCase();
       if (!isHappyWanModelId(model)) {
@@ -251,21 +285,33 @@ export default function createMagi2Router(deps = {}) {
       const pricingConfig = await loadHappyWanPricing({ supabase: pricingDb });
       const quotedVideos = req.body?.videos || req.body?.video_urls || req.body?.reference_video_urls || [];
       const quotedClips = Array.isArray(quotedVideos) ? quotedVideos : [];
-      // Measure the SAME clip seconds the charge will measure. `/generate` FFprobes every staged
-      // clip, so a preview that trusted only the declared hint would show a flat 5s surcharge for
-      // a 12s driver clip and then charge 13s — the promise is "you pay what you were quoted".
-      // The probe is cache-backed and time-budgeted: a slow or unprobeable clip quotes at its
-      // declared length rather than stalling the price card, and the background probe still
-      // finishes to warm the cache for the charging path.
-      const referenceVideoDurations = await resolveReferenceVideoDurations(
-        {
-          rawVideos: quotedClips,
-          stagedVideos: quotedClips.map((item) => (typeof item === 'string' ? item : item?.url)),
-          inputVideoDuration: req.body?.inputVideoDuration,
-          refVideoDuration: req.body?.refVideoDuration,
-        },
-        { deadlineMs: QUOTE_REFERENCE_PROBE_BUDGET_MS, concurrency: QUOTE_REFERENCE_PROBE_CONCURRENCY },
-      );
+      let isAuthenticated = typeof requireAuth !== 'function';
+      if (!isAuthenticated && req.headers?.authorization) {
+        try {
+          const user = await requireAuth(req);
+          isAuthenticated = Boolean(user?.id);
+        } catch (_) {
+          isAuthenticated = false;
+        }
+      }
+      // Measure the SAME clip seconds the charge will measure for authenticated callers.
+      // Unauthenticated previews use declared clip durations without remote FFprobe downloads.
+      const referenceVideoDurations = isAuthenticated
+        ? await resolveReferenceVideoDurations(
+            {
+              rawVideos: quotedClips,
+              stagedVideos: quotedClips.map((item) => (typeof item === 'string' ? item : item?.url)),
+              inputVideoDuration: req.body?.inputVideoDuration,
+              refVideoDuration: req.body?.refVideoDuration,
+            },
+            { deadlineMs: QUOTE_REFERENCE_PROBE_BUDGET_MS, concurrency: QUOTE_REFERENCE_PROBE_CONCURRENCY },
+          )
+        : collectReferenceVideoDurations({
+            rawVideos: quotedClips,
+            stagedVideos: quotedClips.map((item) => (typeof item === 'string' ? item : item?.url)),
+            inputVideoDuration: req.body?.inputVideoDuration,
+            refVideoDuration: req.body?.refVideoDuration,
+          });
       const quote = calculateHappyWanQuote(
         {
           model,
@@ -329,17 +375,20 @@ export default function createMagi2Router(deps = {}) {
         process.env.TEIN_API_KEY ||
         '';
 
-      if (!String(teinApiKey).trim() && !isTopviewMagi2Configured()) {
-        return res.status(503).json({
-          error: 'Magic 2 credentials (TEIN_API_KEY or TOPVIEW_API_PLATFORM_KEY) are not configured on the server yet.',
-        });
-      }
-
-      // Resolve the Tein model (Magic 2 is the default; HappyWan Prime is selected in the
-      // Cinema engine toggle and pins the same shared panel tab)
+      // Older Magic clients omit the model. Never silently switch an explicit HappyWan tier.
       const requestedModel = String(model || '').trim().toLowerCase();
+      if (requestedModel.startsWith('happywan') && !isHappyWanModelId(requestedModel)) {
+        return res.status(400).json({ error: 'Choose HappyWan Standard or Prime.' });
+      }
       const resolvedModel = ALLOWED_MODELS.has(requestedModel) ? requestedModel : MAGI2_MODEL;
       const isHappyWan = isHappyWanModelId(resolvedModel);
+      if (!String(teinApiKey).trim() && (isHappyWan || !isTopviewMagi2Configured())) {
+        return res.status(503).json({
+          error: isHappyWan
+            ? 'HappyWan requires Tein credentials. Contact the studio administrator.'
+            : 'Magic 2 credentials (TEIN_API_KEY or TOPVIEW_API_PLATFORM_KEY) are not configured on the server yet.',
+        });
+      }
       const modelLabel = resolvedModel === HAPPYWAN_STANDARD_MODEL
         ? 'HappyWan Standard'
         : isHappyWan
@@ -369,7 +418,7 @@ export default function createMagi2Router(deps = {}) {
         : '16:9';
       const resolvedAudio = typeof generate_audio === 'boolean' ? generate_audio : Boolean(generateAudio);
 
-      const stageDeps = { resolveToPublicUrl, uploadImageToSupabase, storageService, userId };
+      const stageDeps = { resolveToPublicUrl, uploadImageToSupabase, storageService, userId, projectId, purpose };
 
       // Stage every input to public HTTPS URLs. Both Tein models accept text, image
       // (first/last frame) and reference media, so nothing is dropped here — the mode

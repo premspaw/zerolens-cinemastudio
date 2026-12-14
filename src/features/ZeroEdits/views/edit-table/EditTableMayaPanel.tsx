@@ -1,12 +1,13 @@
 "use client";
 
 import React from "react";
-import { Camera, Loader2, Sparkles, Zap } from "lucide-react";
+import { Camera, ChevronDown, Loader2, Sparkles } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 import { getApiUrl } from "../../../../config/apiConfig";
 import { EDIT_TABLE_MAYA_SHORTS_PER_SECOND, editTableMayaCredits } from "../../../../config/vivixVideo";
 import { useAppStore } from "../../../../store";
-import type { SamBgPresetId } from "./editTableTypes";
+import type { PinpointRange, SamBgPresetId } from "./editTableTypes";
+import "./editTableGlass.css";
 
 export interface MayaEditRequest {
   prompt: string;
@@ -14,6 +15,8 @@ export interface MayaEditRequest {
   mode: "background" | "camera" | "multi_angle";
   resolution: "720p" | "1080p";
   durationSec: number;
+  startSec?: number;
+  endSec?: number;
 }
 
 export interface MayaJobState {
@@ -23,7 +26,7 @@ export interface MayaJobState {
   error?: string | null;
 }
 
-export interface HappyEditRequest extends Omit<MayaEditRequest, "mode"> {
+export interface HappyEditRequest extends Omit<MayaEditRequest, "mode" | "startSec" | "endSec"> {
   model: "happywan-prime" | "happywan-standard";
 }
 
@@ -37,77 +40,16 @@ const BACKDROP_COLORS: Array<{ id: SamBgPresetId; label: string }> = [
   { id: "soft_cream", label: "Warm Cream" },
 ];
 
-const MAYA_EDIT_PRESETS: Record<
-  "background" | "camera" | "multi_angle",
-  Array<{ label: string; desc: string; prompt: string }>
-> = {
-  background: [
-    {
-      label: "Luxury Studio Loft",
-      desc: "Warm architectural loft with soft bokeh windows",
-      prompt: "Keep the exact speaker, face, outfit, and natural motion unchanged. Replace only the background with an upscale sunlit modern architectural loft, warm oak shelves, subtle plants, and creamy shallow depth of field.",
-    },
-    {
-      label: "Neon Cyber Studio",
-      desc: "Deep obsidian room with lime & cyan rim glow",
-      prompt: "Keep the exact speaker, face, outfit, and performance unchanged. Transform the background environment into a sleek dark futuristic studio with soft volumetric neon rim lighting and smooth bokeh highlights.",
-    },
-    {
-      label: "Sunlit Rooftop Terrace",
-      desc: "Golden-hour city skyline behind speaker",
-      prompt: "Keep the exact speaker, face, and body movement unchanged. Replace the background with a golden-hour city skyline rooftop terrace with warm sunlight rim highlights and cinematic bokeh.",
-    },
-    {
-      label: "Clean Daylight Studio",
-      desc: "Crisp textured plaster & soft window key",
-      prompt: "Keep the exact speaker, face, and gestures unchanged. Replace the background with a clean bright minimalist cyclorama studio lit by soft diffused north window light.",
-    },
-  ],
-  camera: [
-    {
-      label: "Smooth 360° Orbit",
-      desc: "Slow parallax camera arc around speaker",
-      prompt: "Use the selected source clip as the visual reference. Preserve the exact speaker, identity, outfit, performance, lighting, room, and timing. Begin from the source camera's height, distance, and framing, then make one slow, continuous, stabilized 360-degree orbit around the speaker with realistic parallax. Keep the face clearly framed and the speaker's eye-line natural. Do not add cuts, change the room, or alter the performance.",
-    },
-    {
-      label: "Slow Push-In Dolly",
-      desc: "Steady cinema dolly forward toward speaker",
-      prompt: "Use the selected source clip as the visual reference. Preserve the exact speaker, identity, outfit, performance, lighting, room, and timing. Start at the source camera's height, eye-line, lens perspective, and composition. Make a single, deliberate, ultra-smooth dolly push-in toward the speaker, keeping the face in focus and the original perspective believable. Do not add cuts, orbiting, pans, or a new angle.",
-    },
-    {
-      label: "Pull-Back Reveal",
-      desc: "Pulls camera back to reveal the wider room",
-      prompt: "Use the selected source clip as the visual reference. Preserve the exact speaker, identity, outfit, performance, lighting, room, and timing. Begin from the original camera height, eye-line, and framing, then smoothly dolly backward in one continuous move to reveal more of the same room. Keep the speaker naturally framed and do not add cuts, orbiting, pans, or a different location.",
-    },
-    {
-      label: "Handheld Cinema",
-      desc: "Natural organic documentary breathing motion",
-      prompt: "Use the selected source clip as the visual reference. Preserve the exact speaker, identity, outfit, performance, lighting, room, and timing. Keep the source camera height, eye-line, lens perspective, and composition. Add only restrained handheld camera drift, with gentle organic movement and crisp focus; keep the subject stable in frame and avoid shake, reframing, cuts, or added zooms.",
-    },
-  ],
-  multi_angle: [
-    {
-      label: "45° Side Angle",
-      desc: "B-cam three-quarter profile alternate shot",
-      prompt: "Use the selected source clip as the visual reference for the exact same speaker, outfit, performance, location, lighting, and timing. Re-stage the camera at a clear 45-degree three-quarter side position at eye level, keeping a similar camera distance and shot size. Preserve natural facial proportions and depth of field. This is one coherent alternate B-camera view, with no scene or identity changes.",
-    },
-    {
-      label: "Tight Close-Up",
-      desc: "Intimate 85mm shallow-focus reaction frame",
-      prompt: "Use the selected source clip as the visual reference for the exact same speaker, outfit, performance, location, lighting, and timing. Reframe from the source camera position to an eye-level 85mm-feel tight medium close-up, retaining natural facial proportions, realistic headroom, crisp eyes, and soft background separation. Keep the same scene and do not invent a new action.",
-    },
-    {
-      label: "Wide Master Shot",
-      desc: "Environmental wide angle showing full studio",
-      prompt: "Use the selected source clip as the visual reference for the exact same speaker, outfit, performance, location, lighting, and timing. Reframe as an eye-level 24mm-feel wide master that reveals more of the same room while keeping the speaker recognizable and naturally proportioned. Preserve the original scene and do not add people, props, or actions.",
-    },
-    {
-      label: "Low-Angle Hero",
-      desc: "Bold slightly low-angle upward framing",
-      prompt: "Use the selected source clip as the visual reference for the exact same speaker, outfit, performance, location, lighting, and timing. Reframe from a subtle camera position just below eye level, tilted slightly upward for a confident hero composition. Keep the speaker's face and proportions natural, with the same room and no new action or cuts.",
-    },
-  ],
-};
+function buildMayaPrompt(editInstruction: string) {
+  return [
+    `EDIT: ${editInstruction.trim()}`,
+    "REFERENCE: Use the selected source video. Continue the same shot and performance.",
+    "KEEP EXACTLY: Identity, face, hair, skin tone, proportions, wardrobe, expressions, gestures, speech, lip sync, original timing and source audio.",
+    "MATCH: Preserve the source foreground, lighting and exposure. Match the requested background to its perspective and light direction.",
+    "CAMERA: Lock the source framing, lens and position. Apply only the requested scene change.",
+    "AVOID: Identity drift, distorted hands, flicker, extra people, added text or logos, unrequested movement or cuts.",
+  ].join("\n");
+}
 
 interface EditTableMayaPanelProps {
   hasMedia: boolean;
@@ -118,8 +60,10 @@ interface EditTableMayaPanelProps {
   onRunHappyVideoEdit?: (req: HappyEditRequest) => void;
   happyJob?: MayaJobState | null;
   sourceVideoUrl?: string | null;
+  timelineDuration?: number;
   inputVideoDuration?: number;
   playheadSec: number;
+  selectedRange?: PinpointRange | null;
 }
 
 export default function EditTableMayaPanel({
@@ -132,7 +76,9 @@ export default function EditTableMayaPanel({
   happyJob = null,
   sourceVideoUrl = null,
   inputVideoDuration = 0,
+  timelineDuration = inputVideoDuration,
   playheadSec,
+  selectedRange = null,
 }: EditTableMayaPanelProps) {
   const userProfile = useAppStore((s: any) => s.userProfile);
   const shotsBalance = useAppStore((s: any) => Number(s.userShorts) || 0);
@@ -140,14 +86,32 @@ export default function EditTableMayaPanel({
   const isAdmin = useAppStore((s: any) => Boolean(s.isAdmin))
     || userProfile?.role === "admin"
     || userProfile?.email === "premspaw@gmail.com";
-  const [provider, setProvider] = React.useState<"maya" | "happy">("maya");
-  const [mayaMode, setMayaMode] = React.useState<"background" | "camera" | "multi_angle">("background");
+  const [provider, setProvider] = React.useState<"maya" | "happywan-standard" | "happywan-prime">("maya");
+  const isHappyProvider = provider === "happywan-standard" || provider === "happywan-prime";
+  const happyModelLabel = provider === "happywan-standard" ? "HappyWan Standard" : "HappyWan Prime";
   const [mayaPrompt, setMayaPrompt] = React.useState("");
   const [mayaRes, setMayaRes] = React.useState<"720p" | "1080p">("720p");
   const [mayaDur, setMayaDur] = React.useState<number>(5);
   const [happyQuote, setHappyQuote] = React.useState<number | null>(null);
   const [happyQuoteLoading, setHappyQuoteLoading] = React.useState(false);
   const [balanceLoading, setBalanceLoading] = React.useState(false);
+
+  const hasSelectedRange = Boolean(
+    selectedRange
+      && Number.isFinite(selectedRange.start)
+      && Number.isFinite(selectedRange.end)
+      && selectedRange.end > selectedRange.start
+  );
+  const selectedRangeStart = hasSelectedRange ? Math.max(0, selectedRange!.start) : null;
+  const selectedRangeEnd = hasSelectedRange
+    ? Math.min(selectedRange!.end, selectedRangeStart! + 15)
+    : null;
+  const selectedRangeDuration = selectedRangeStart !== null && selectedRangeEnd !== null
+    ? Math.max(0, selectedRangeEnd - selectedRangeStart)
+    : 0;
+  const effectiveMayaDuration = hasSelectedRange
+    ? Math.max(5, Math.min(15, Math.ceil(selectedRangeDuration)))
+    : mayaDur;
 
   React.useEffect(() => {
     if (!userProfile?.id || typeof fetchBalance !== "function") return;
@@ -160,7 +124,7 @@ export default function EditTableMayaPanel({
   }, [userProfile?.id, fetchBalance]);
 
   React.useEffect(() => {
-    if (provider !== "happy" || !sourceVideoUrl || !hasMedia) {
+    if (!isHappyProvider || !sourceVideoUrl || !hasMedia) {
       setHappyQuote(null);
       return;
     }
@@ -173,7 +137,7 @@ export default function EditTableMayaPanel({
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
           body: JSON.stringify({
-            model: "happywan-prime",
+            model: provider,
             duration: mayaDur,
             resolution: mayaRes,
             videos: [sourceVideoUrl],
@@ -194,12 +158,15 @@ export default function EditTableMayaPanel({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [provider, sourceVideoUrl, hasMedia, mayaDur, mayaRes, inputVideoDuration]);
+  }, [provider, isHappyProvider, sourceVideoUrl, hasMedia, mayaDur, mayaRes, inputVideoDuration]);
 
-  const activeJob = provider === "happy" ? happyJob : mayaJob;
-  const rangeEnd = Math.min(inputVideoDuration, playheadSec + mayaDur);
+  const activeJob = isHappyProvider ? happyJob : mayaJob;
+  const rangeStart = provider === "maya" && hasSelectedRange ? selectedRangeStart! : playheadSec;
+  const rangeEnd = provider === "maya" && hasSelectedRange
+    ? selectedRangeEnd!
+    : Math.min(timelineDuration, playheadSec + mayaDur);
   const mayaRate = EDIT_TABLE_MAYA_SHORTS_PER_SECOND[mayaRes];
-  const mayaQuote = editTableMayaCredits(mayaRes, mayaDur);
+  const mayaQuote = editTableMayaCredits(mayaRes, effectiveMayaDuration);
   const currentQuote = provider === "maya" ? mayaQuote : happyQuote;
   const insufficientMayaBalance = provider === "maya"
     && Boolean(userProfile?.id)
@@ -209,8 +176,8 @@ export default function EditTableMayaPanel({
   const formatShorts = (amount: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(amount);
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-[#D5FF40]/30 bg-gradient-to-b from-[#171C2A] to-[#10131C] p-3 space-y-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+    <div className="edit-ai-glass space-y-4">
+      <div className="space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Camera className="size-3.5 text-[#D5FF40]" />
@@ -219,49 +186,39 @@ export default function EditTableMayaPanel({
             </span>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#0B0D14] p-1 border border-white/[0.07]">
-          {([['maya', 'Maya AI'], ['happy', 'Happy AI']] as const).map(([id, label]) => (
-            <button key={id} type="button" onClick={() => setProvider(id)} className={cn("py-1.5 rounded-lg text-[10px] font-extrabold transition cursor-pointer inline-flex items-center justify-center gap-1.5", provider === id ? "bg-[#D5FF40] text-[#0A0B0E]" : "text-[#9BA1B2] hover:text-white")}>
-              {id === "happy" ? <Zap className="size-3" /> : <Camera className="size-3" />} {label}
-            </button>
-          ))}
+        <div className="space-y-1.5">
+          <label htmlFor="edit-ai-provider" className="text-[10px] font-semibold text-[#C0C2B8]">Video Model</label>
+          <div className="relative">
+            <select id="edit-ai-provider" value={provider}
+              onChange={(event) => setProvider(event.target.value as "maya" | "happywan-standard" | "happywan-prime")}
+              disabled={Boolean(mayaJob?.active || happyJob?.active)}
+              className="edit-glass-select w-full appearance-none rounded-xl px-3 py-2.5 pr-9 text-xs font-semibold text-white disabled:opacity-50">
+              <option value="maya">Maya AI</option>
+              <option value="happywan-standard">HappyWan Standard</option>
+              <option value="happywan-prime">HappyWan Prime</option>
+            </select>
+            <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-3 size-3.5 text-[#D5FF40]" />
+          </div>
         </div>
         <p className="text-[10.5px] text-[#9EA3B5] leading-snug">
-          {provider === "happy" ? "Happy AI re-creates the selected video slice with cinematic motion while preserving the source performance." : "Maya AI re-shoots the active slice with a new background, cinema camera motion, or alternate angle."}
+          {isHappyProvider ? `${happyModelLabel} re-creates the video slice with cinematic motion while preserving the source performance.` : "Describe a scene change for the selected range. Use the timeline for camera motion."}
         </p>
 
         {hasMedia && (
           <div className="rounded-lg border border-[#D5FF40]/20 bg-[#D5FF40]/[0.06] px-2.5 py-2 text-[10px] leading-snug text-[#BEC4D3]">
-            Both engines use the playhead as the start: <strong className="text-[#D5FF40]">{playheadSec.toFixed(1)}s–{rangeEnd.toFixed(1)}s</strong> ({Math.max(0, rangeEnd - playheadSec).toFixed(1)}s).
+            {provider === "maya" && hasSelectedRange ? "Selected timeline range:" : "Generation range:"} <strong className="text-[#D5FF40]">{rangeStart.toFixed(1)}s–{rangeEnd.toFixed(1)}s</strong> ({Math.max(0, rangeEnd - rangeStart).toFixed(1)}s).
+            {provider === "maya" && hasSelectedRange && selectedRangeDuration >= 5 && selectedRangeDuration <= 15
+              ? " Maya uses the selected range to set the shot duration."
+              : null}
+            {provider === "maya" && hasSelectedRange && selectedRange!.end - selectedRange!.start > 15
+              ? " Maya processes up to 15 seconds per generation."
+              : provider === "maya" && hasSelectedRange && selectedRangeDuration < 5
+                ? " Maya generates a 5-second source pass, then applies it to this selection."
+                : null}
           </div>
         )}
 
-        <div className={cn("grid grid-cols-3 gap-1 rounded-xl bg-[#0B0D14] p-1 border border-white/[0.07]", provider === "happy" && "opacity-70")}>
-          {(
-            [
-              { id: "background", label: "Background" },
-              { id: "camera", label: "Camera" },
-              { id: "multi_angle", label: "Angles" },
-            ] as const
-          ).map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setMayaMode(cat.id)}
-              disabled={provider === "happy"}
-              className={cn(
-                "py-1 rounded-lg text-[10px] font-bold transition cursor-pointer",
-                mayaMode === cat.id
-                  ? "bg-[#D5FF40] text-[#0A0B0E]"
-                  : "text-[#9BA1B2] hover:text-white"
-              )}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Quality + Smooth 4s-15s Duration Scrubber */}
+        {/* Quality and duration */}
         <div className="rounded-xl border border-white/[0.08] bg-[#0B0D14] p-2 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#131724] p-0.5">
@@ -281,25 +238,8 @@ export default function EditTableMayaPanel({
             </div>
 
             <div className="inline-flex items-center gap-1">
-              <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#131724] p-0.5">
-                {[5, 10, 15].map((presetSec) => (
-                  <button
-                    key={presetSec}
-                    type="button"
-                    onClick={() => setMayaDur(presetSec)}
-                    className={cn(
-                      "px-1.5 py-0.5 rounded-md mono text-[9px] font-bold transition cursor-pointer",
-                      mayaDur === presetSec
-                        ? "bg-[#00FF87] text-[#0A0B0E]"
-                        : "text-[#8E93A4] hover:text-white"
-                    )}
-                  >
-                    {presetSec}s
-                  </button>
-                ))}
-              </div>
               <span className="rounded-md border border-[#D5FF40]/40 bg-[#D5FF40]/15 px-1.5 py-0.5 mono tabular-nums text-[9.5px] font-extrabold text-[#D5FF40]">
-                {mayaDur}s
+                {provider === "maya" && hasSelectedRange ? effectiveMayaDuration : mayaDur}s
               </span>
             </div>
           </div>
@@ -309,32 +249,14 @@ export default function EditTableMayaPanel({
             min={5}
             max={15}
             step={1}
-            aria-label="Maya AI clip duration in seconds"
-            value={mayaDur}
+            aria-label="AI video duration in seconds"
+            value={provider === "maya" && hasSelectedRange ? effectiveMayaDuration : mayaDur}
+            disabled={provider === "maya" && hasSelectedRange}
             onChange={(e) => setMayaDur(Number(e.target.value))}
             className="w-full accent-[#D5FF40] cursor-pointer"
           />
 
-          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
-          {[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((sec) => {
-              const active = mayaDur === sec;
-              return (
-                <button
-                  key={sec}
-                  type="button"
-                  onClick={() => setMayaDur(sec)}
-                  className={cn(
-                    "shrink-0 min-w-[26px] py-0.5 rounded-md mono tabular-nums text-[9.5px] font-bold transition cursor-pointer",
-                    active
-                      ? "bg-[#D5FF40] text-[#0A0B0E] shadow-[0_0_10px_rgba(213,255,64,0.3)]"
-                      : "bg-[#151926] text-[#8E93A4] hover:text-white border border-white/[0.06]"
-                  )}
-                >
-                  {sec}s
-                </button>
-              );
-            })}
-          </div>
+
         </div>
 
         <div className="rounded-xl border border-[#D5FF40]/20 bg-[#D5FF40]/[0.05] px-2.5 py-2 space-y-1">
@@ -347,7 +269,7 @@ export default function EditTableMayaPanel({
           {provider === "maya" ? (
             <>
               <div className="flex items-center justify-between gap-2 text-[9.5px] text-[#BEC4D3]">
-                <span>Maya {mayaRes} · {mayaRate} ⚡/sec · {mayaDur}s shot</span>
+                <span>Maya {mayaRes} · {mayaRate} ⚡/sec · {effectiveMayaDuration}s shot</span>
                 <span className="mono shrink-0 font-bold text-white">{mayaQuote} ⚡</span>
               </div>
               <div className="flex items-center justify-between gap-2 text-[9px] text-[#858B9C]">
@@ -363,30 +285,46 @@ export default function EditTableMayaPanel({
           ) : (
             <div className="text-[9.5px] text-[#BEC4D3]">
               {happyQuoteLoading
-                ? "Calculating Happy AI shot cost..."
+                ? `Calculating ${happyModelLabel} shot cost...`
                 : happyQuote !== null
-                  ? `Happy AI estimate: ${happyQuote} ⚡ · after this shot: ${formatShorts(Math.max(0, shotsBalance - happyQuote))} ⚡`
-                  : "Sign in and upload media to calculate the Happy AI shot cost."}
+                  ? `${happyModelLabel} estimate: ${happyQuote} ⚡ · after this shot: ${formatShorts(Math.max(0, shotsBalance - happyQuote))} ⚡`
+                  : `Sign in and upload media to calculate the ${happyModelLabel} shot cost.`}
             </div>
           )}
         </div>
 
         <div className="space-y-1.5">
           <textarea
-            rows={2}
+            aria-label="Describe the video edit"
+            rows={3}
             value={mayaPrompt}
             onChange={(e) => setMayaPrompt(e.target.value)}
-            placeholder="Describe custom background, camera move, or angle..."
+            placeholder="Describe the change you want; the source performance and timing are preserved..."
             className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D14] px-2.5 py-2 text-[11px] text-white placeholder:text-[#666B7A] focus:border-[#D5FF40] focus:outline-none resize-none"
           />
-          <button
+          <button data-zl-action="generate"
             type="button"
-            disabled={!hasMedia || !mayaPrompt.trim() || Boolean(activeJob?.active) || (provider === "happy" ? !onRunHappyVideoEdit : !onRunMayaVideoEdit || balanceLoading || insufficientMayaBalance)}
-            onClick={() =>
-              provider === "happy"
-                ? onRunHappyVideoEdit?.({ model: "happywan-prime", prompt: mayaPrompt.trim(), label: mayaPrompt.trim().slice(0, 20), resolution: mayaRes, durationSec: mayaDur })
-                : onRunMayaVideoEdit?.({ prompt: mayaPrompt.trim(), label: mayaPrompt.trim().slice(0, 20), mode: mayaMode, resolution: mayaRes, durationSec: mayaDur })
-            }
+            disabled={!hasMedia || !mayaPrompt.trim() || Boolean(activeJob?.active) || (isHappyProvider ? !onRunHappyVideoEdit : !onRunMayaVideoEdit || balanceLoading || insufficientMayaBalance)}
+            onClick={() => {
+              if (isHappyProvider) {
+                onRunHappyVideoEdit?.({
+                  model: provider,
+                  prompt: mayaPrompt.trim(),
+                  label: mayaPrompt.trim().slice(0, 20),
+                  resolution: mayaRes,
+                  durationSec: mayaDur,
+                });
+                return;
+              }
+              onRunMayaVideoEdit?.({
+                prompt: buildMayaPrompt(mayaPrompt),
+                label: mayaPrompt.trim().slice(0, 20),
+                mode: "background",
+                resolution: mayaRes,
+                durationSec: effectiveMayaDuration,
+                ...(hasSelectedRange ? { startSec: selectedRangeStart!, endSec: selectedRangeEnd! } : {}),
+              });
+            }}
             className="w-full py-2 rounded-xl border border-[#F0FF9E]/75 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 disabled:opacity-40 cursor-pointer"
           >
             {activeJob?.active ? (
@@ -397,17 +335,17 @@ export default function EditTableMayaPanel({
             ) : (
               <>
                 <Sparkles className="size-3.5" />
-                <span>Generate with {provider === "happy" ? "Happy AI" : "Maya AI"} ({mayaDur}s){currentQuote !== null && ` · ${currentQuote} ⚡`}</span>
+                <span>Generate with {isHappyProvider ? happyModelLabel : "Maya AI"} ({provider === "maya" ? effectiveMayaDuration : mayaDur}s){currentQuote !== null && ` · ${currentQuote} credits`}</span>
               </>
             )}
           </button>
           <p className="text-[9.5px] text-[#777D8E] text-center">
-            {provider === "happy"
+            {isHappyProvider
               ? happyQuoteLoading
-                ? "Calculating Happy AI credits for this source…"
+                ? `Calculating ${happyModelLabel} credits for this source…`
                 : happyQuote
-                ? `Happy AI estimate: ${happyQuote} credits · charged when generation starts`
-                : "Sign in and upload media to calculate Happy AI credits"
+                ? `${happyModelLabel} estimate: ${happyQuote} credits · charged when generation starts`
+                : `Sign in and upload media to calculate ${happyModelLabel} credits`
               : `Maya ${mayaRes} is ${mayaRate} ⚡ per second · ${mayaQuote} ⚡ total · charged from the main balance when generation starts`}
           </p>
         </div>
@@ -418,37 +356,7 @@ export default function EditTableMayaPanel({
           </div>
         )}
 
-        <div className="space-y-1.5 pt-1">
-          {MAYA_EDIT_PRESETS[mayaMode].map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              disabled={provider === "happy" || !hasMedia || Boolean(activeJob?.active) || !onRunMayaVideoEdit || balanceLoading || insufficientMayaBalance}
-              onClick={() =>
-                onRunMayaVideoEdit?.({
-                  prompt: preset.prompt,
-                  label: preset.label,
-                  mode: mayaMode,
-                  resolution: mayaRes,
-                  durationSec: mayaDur,
-                })
-              }
-              className="w-full rounded-xl border border-white/[0.08] bg-[#151924] hover:border-[#D5FF40]/60 p-2.5 text-left disabled:opacity-40 transition cursor-pointer group"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-white group-hover:text-[#D5FF40] truncate">
-                  {preset.label}
-                </span>
-                <span className="mono text-[9.5px] font-bold text-[#00FF87] shrink-0">
-                  Run · {mayaQuote} ⚡
-                </span>
-              </div>
-              <p className="text-[10px] text-[#8E93A4] leading-snug mt-0.5">
-                {preset.desc}
-              </p>
-            </button>
-          ))}
-        </div>
+
       </div>
 
       <div className="pt-2 border-t border-white/[0.08] space-y-1.5">

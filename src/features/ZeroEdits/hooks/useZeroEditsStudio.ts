@@ -1146,12 +1146,18 @@ export function useZeroEditsStudio() {
           (typeof window !== "undefined" && downloadUrl.startsWith(window.location.origin));
 
         if (isMobileBrowser) {
-          // Verify headers so we never trigger a corrupt ~KB HTML/JSON save on mobile
-          const probe = await fetch(downloadUrl, { method: "HEAD", cache: "no-store" });
-          const ctype = (probe.headers.get("content-type") || "").toLowerCase();
-          const clen = Number(probe.headers.get("content-length") || 0);
-          if (!probe.ok || ctype.includes("text/html") || ctype.includes("application/json") || (clen > 0 && clen < 4096)) {
-            throw new Error(`Video unavailable (${probe.status}, ${ctype || "unknown"}, ${clen} bytes)`);
+          // Verify headers on same-origin endpoints so we never trigger a corrupt ~KB HTML/JSON save on mobile.
+          // Skip cross-origin HEAD for signed R2 URLs whose bucket CORS may block fetch probes.
+          if (!isAbsoluteHttpUrl) {
+            const probe = await fetch(downloadUrl, { method: "HEAD", redirect: "manual", cache: "no-store" });
+            const isRedirect = probe.type === "opaqueredirect" || (probe.status >= 300 && probe.status < 400);
+            if (!isRedirect) {
+              const ctype = (probe.headers.get("content-type") || "").toLowerCase();
+              const clen = Number(probe.headers.get("content-length") || 0);
+              if (!probe.ok || ctype.includes("text/html") || ctype.includes("application/json") || (clen > 0 && clen < 4096)) {
+                throw new Error(`Video unavailable (${probe.status}, ${ctype || "unknown"}, ${clen} bytes)`);
+              }
+            }
           }
           // Never auto-dump into Files on mobile — show the Save to Gallery card instead
           setActiveDownloadNotification((prev) =>
@@ -1194,6 +1200,37 @@ export function useZeroEditsStudio() {
         }
 
         if (isSameOriginApi || /^https?:\/\//i.test(downloadUrl)) {
+          // If a same-origin /api/... MP4 endpoint redirects (302) to signed R2 storage,
+          // navigate directly so the browser handles the download without cross-origin CORS
+          // or buffering a large MP4 into RAM.
+          if (isSameOriginApi && /\.mp4(?:$|[?#])/i.test(filename)) {
+            const headProbe = await fetch(downloadUrl, { method: "HEAD", redirect: "manual", cache: "no-store" }).catch(() => null);
+            const isRedirect = Boolean(
+              headProbe && (headProbe.type === "opaqueredirect" || (headProbe.status >= 300 && headProbe.status < 400))
+            );
+            if (isRedirect) {
+              const a = document.createElement("a");
+              a.href = downloadUrl;
+              a.download = filename;
+              a.rel = "noopener";
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(() => {
+                try { document.body.removeChild(a); } catch {}
+              }, 1000);
+              setActiveDownloadNotification((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      status: "ready",
+                      downloadUrl,
+                      message: "Download started. If it did not save automatically, click MP4 below.",
+                    }
+                  : null
+              );
+              return;
+            }
+          }
           const res = await fetch(downloadUrl, { cache: "no-store" });
           const ctype = (res.headers.get("content-type") || "").toLowerCase();
           if (!res.ok || ctype.includes("text/html") || ctype.includes("application/json")) {

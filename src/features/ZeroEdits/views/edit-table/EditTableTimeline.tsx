@@ -43,6 +43,7 @@ import {
 
 interface EditTableTimelineProps {
   hasMedia: boolean;
+  videoUrl?: string | null;
   isPlaying: boolean;
   setIsPlaying: (v: boolean) => void;
   playheadSec: number;
@@ -96,10 +97,14 @@ interface EditTableTimelineProps {
   onDeleteSfx: (sfxId: string) => void;
   onRevertMayaClip?: (clipId: string) => void;
   onApplyCameraPreset?: (preset: CameraStylePresetId) => void;
+  onPolishMyReel?: () => void;
+  isPolishingReel?: boolean;
+  onEditCaptionPhrase?: (words: EditedCaptionWord[], nextText: string) => void;
 }
 
 export default function EditTableTimeline({
   hasMedia,
+  videoUrl = null,
   isPlaying,
   setIsPlaying,
   playheadSec,
@@ -146,16 +151,91 @@ export default function EditTableTimeline({
   onDeleteSfx,
   onRevertMayaClip,
   onApplyCameraPreset,
+  onPolishMyReel,
+  isPolishingReel = false,
+  onEditCaptionPhrase,
 }: EditTableTimelineProps) {
   const [pxPerSec, setPxPerSec] = useState<number>(34);
-  const [razorMode, setRazorMode] = useState<boolean>(false);
   const [showPrunedSlices, setShowPrunedSlices] = useState<boolean>(false);
   const [toolHint, setToolHint] = useState<string | null>(null);
   const [camMenuPos, setCamMenuPos] = useState<{ left: number; bottom: number } | null>(null);
+  const [autoMenuPos, setAutoMenuPos] = useState<{ left: number; bottom: number } | null>(null);
+  const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
+  const [editingCaptionId, setEditingCaptionId] = useState<string | null>(null);
+  const [editingCaptionDraft, setEditingCaptionDraft] = useState<string>("");
   const camBtnRef = useRef<HTMLButtonElement | null>(null);
+  const autoBtnRef = useRef<HTMLButtonElement | null>(null);
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const rulerDragRef = useRef<{ mode: "scrub" | "range"; anchorSec: number } | null>(null);
   const selectionDragRef = useRef<{ mode: "move" | "start" | "end"; startX: number; initial: PinpointRange } | null>(null);
+
+  // Decode real PCM audio waveform peaks only for small local/blob videos so large remote MP4s
+  // never download twice or starve the <video> player's streaming buffer.
+  React.useEffect(() => {
+    if (!hasMedia || !videoUrl || typeof window === "undefined") {
+      setWaveformPeaks([]);
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const isBlob = videoUrl.startsWith("blob:");
+          if (!isBlob) {
+            const head = await fetch(videoUrl, { method: "HEAD", signal: controller.signal }).catch(() => null);
+            const headLen = Number(head?.headers.get("content-length") || 0);
+            // Skip downloading >15MB remote MP4s a second time for waveform bars (fallback bars stay instant)
+            if (headLen > 15 * 1024 * 1024) return;
+          }
+          const res = await fetch(videoUrl, { signal: controller.signal });
+          if (!res.ok) return;
+          const contentLen = Number(res.headers.get("content-length") || 0);
+          if (contentLen > 15 * 1024 * 1024) return;
+          const buf = await res.arrayBuffer();
+          if (cancelled || buf.byteLength > 15 * 1024 * 1024) return;
+          const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          try {
+            const decoded = await ctx.decodeAudioData(buf);
+            if (cancelled) return;
+            const channel = decoded.getChannelData(0);
+            const barCount = 180;
+            const blockSize = Math.max(1, Math.floor(channel.length / barCount));
+            const rawPeaks: number[] = [];
+            let maxPeak = 0.001;
+            for (let i = 0; i < barCount; i++) {
+              const start = i * blockSize;
+              const end = Math.min(channel.length, start + blockSize);
+              let sumSq = 0;
+              const stride = Math.max(1, Math.floor((end - start) / 64));
+              let count = 0;
+              for (let j = start; j < end; j += stride) {
+                const s = channel[j];
+                sumSq += s * s;
+                count++;
+              }
+              const rms = Math.sqrt(sumSq / Math.max(1, count));
+              rawPeaks.push(rms);
+              if (rms > maxPeak) maxPeak = rms;
+            }
+            const normalized = rawPeaks.map((v) => Math.max(0.08, Math.min(1, v / maxPeak)));
+            if (!cancelled) setWaveformPeaks(normalized);
+          } finally {
+            void ctx.close().catch(() => {});
+          }
+        } catch {
+          // Silently keep fallback bars if CORS or codec blocks Web Audio decode
+        }
+      })();
+    }, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [hasMedia, videoUrl]);
 
   // Auto-follow animated ghost-editor scissors smoothly along the timeline
   React.useEffect(() => {
@@ -173,10 +253,10 @@ export default function EditTableTimeline({
     [computedClips, selectedClipId]
   );
 
-  // Group edited words into clean phrase blocks on Track 2
+  // Group edited words into clean phrase blocks on Track 2 (with click-to-edit word refs)
   const captionBlocks = useMemo(() => {
     if (!editedWords.length) return [];
-    const groups: Array<{ id: string; start: number; end: number; text: string }> = [];
+    const groups: Array<{ id: string; start: number; end: number; text: string; words: EditedCaptionWord[] }> = [];
     for (let i = 0; i < editedWords.length; i += 5) {
       const slice = editedWords.slice(i, i + 5);
       groups.push({
@@ -184,6 +264,7 @@ export default function EditTableTimeline({
         start: slice[0].editStart,
         end: slice[slice.length - 1].editEnd,
         text: slice.map((w) => w.word).join(" "),
+        words: slice,
       });
     }
     return groups;
@@ -280,31 +361,20 @@ export default function EditTableTimeline({
     setSelectedRange({ start: +start.toFixed(2), end: +Math.min(totalEditDuration, start + duration).toFixed(2) });
   };
 
-  const setRangeStart = (value: number) => {
-    if (!selectedRange || !Number.isFinite(value)) return;
-    const duration = selectedRange.end - selectedRange.start;
-    const start = Math.max(0, Math.min(Math.max(0, totalEditDuration - duration), value));
-    setSelectedRange({ start: +start.toFixed(2), end: +(start + duration).toFixed(2) });
-  };
-
-  const setRangeDuration = (value: number) => {
-    if (!selectedRange || !Number.isFinite(value)) return;
-    const duration = Math.max(0.25, Math.min(totalEditDuration - selectedRange.start, value));
-    setSelectedRange({ start: selectedRange.start, end: +(selectedRange.start + duration).toFixed(2) });
-  };
-
   const startTrimDrag = (
     e: React.PointerEvent,
     clipId: string,
     edge: "left" | "right"
   ) => {
+    e.preventDefault();
     e.stopPropagation();
+    setSelectedClipId(clipId);
     const startX = e.clientX;
     let lastDelta = 0;
     const onMove = (ev: PointerEvent) => {
       const totalDeltaSec = (ev.clientX - startX) / pxPerSec;
       const stepDelta = totalDeltaSec - lastDelta;
-      if (Math.abs(stepDelta) >= 0.05) {
+      if (Math.abs(stepDelta) >= 0.02) {
         lastDelta = totalDeltaSec;
         onTrimClipRawEdge(clipId, edge, stepDelta);
       }
@@ -312,9 +382,11 @@ export default function EditTableTimeline({
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   };
 
   const startMoveAnimDrag = (
@@ -343,52 +415,69 @@ export default function EditTableTimeline({
 
   const activeHelperMessage = useMemo(() => {
     if (toolHint) return toolHint;
-    if (razorMode) {
-      return "Cut Tool is active: click anywhere on a Video Clip below to slice it into two parts.";
-    }
     if (selectedRange) {
-      return `Selected ${formatTimecode(selectedRange.start)} to ${formatTimecode(selectedRange.end)} (${(selectedRange.end - selectedRange.start).toFixed(2)}s). Drag the green section to move it, drag an edge to resize it, or set From and Length above.`;
+      return "Part selected. Drag the green section to move it, or drag either edge to adjust the selection.";
     }
     return "Quick guide: hover any button above to see what it does, or click + Animation to add 3D motion graphics.";
-  }, [toolHint, razorMode, selectedRange]);
+  }, [toolHint, selectedRange]);
 
   return (
     <section
       aria-label="Multi-Track Edit Table Timeline"
-      className="h-[272px] sm:h-[286px] shrink-0 border-t border-[#2A2E3D] bg-[#101219] flex flex-col select-none"
+      className="edit-timeline h-[258px] sm:h-[272px] shrink-0 border-t border-white/[0.08] bg-[#0C0E15] flex flex-col select-none"
     >
       {/* Timeline Toolbar */}
-      <div className="h-11 px-3 border-b border-[#2A2E3D] bg-[#14161D] flex items-center justify-between gap-2 overflow-x-auto scrollbar-none shrink-0">
-        {/* Left: Transport & Undo/Redo */}
+      <div className="edit-timeline-toolbar h-11 px-3 border-b border-white/[0.07] bg-[#11141E]/95 backdrop-blur-md flex items-center justify-start gap-2 overflow-x-auto scrollbar-none shrink-0">
+        {/* Left: Transport, Live Timecode & Undo/Redo */}
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             aria-label="Jump to Start"
             disabled={!hasMedia}
             onClick={() => setPlayheadSec(0)}
-            className="size-7 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] grid place-items-center text-[#C0C2B8] hover:text-white disabled:opacity-40 cursor-pointer"
+            className="size-7 rounded-lg border border-white/[0.08] bg-[#171B26] grid place-items-center text-[#C0C2B8] hover:text-white hover:border-white/20 disabled:opacity-40 transition cursor-pointer"
           >
             <SkipBack className="size-3.5" />
           </button>
-          <button
+          <button data-zl-action="play"
             type="button"
             aria-label={isPlaying ? "Pause" : "Play"}
             disabled={!hasMedia}
             onClick={() => setIsPlaying(!isPlaying)}
-            className="h-7 px-2.5 rounded-lg bg-[#D5FF40] text-[#0A0B0E] inline-flex items-center gap-1 text-xs font-extrabold hover:bg-[#C0EC2B] disabled:opacity-40 cursor-pointer"
+            className="h-7 px-3 rounded-lg bg-[#D5FF40] text-[#0A0B0E] inline-flex items-center gap-1.5 text-xs font-extrabold hover:bg-[#E2FF70] shadow-[0_2px_10px_rgba(213,255,64,0.2)] disabled:opacity-40 transition cursor-pointer"
           >
             {isPlaying ? <Pause className="size-3.5 fill-current" /> : <Play className="size-3.5 fill-current" />}
             <span>{isPlaying ? "Pause" : "Play"}</span>
           </button>
 
-          <div className="h-4 w-px bg-[#2A2E3D] mx-1" />
+          <div className="inline-flex h-7 items-center rounded-lg border border-white/[0.08] bg-[#141824] px-1" title="Zoom the timeline in or out">
+            <button
+              type="button"
+              aria-label="Zoom Out Timeline"
+              onClick={() => setPxPerSec((p) => Math.max(8, Math.round(p * 0.75)))}
+              className="size-5 grid place-items-center text-[#9EA3B5] hover:text-white cursor-pointer"
+            >
+              <Minus className="size-3" />
+            </button>
+            <span className="mono tabular-nums text-[9px] text-[#7E828E] px-1">{pxPerSec}px/s</span>
+            <button
+              type="button"
+              aria-label="Zoom In Timeline"
+              onClick={() => setPxPerSec((p) => Math.min(96, Math.round(p * 1.3)))}
+              className="size-5 grid place-items-center text-[#9EA3B5] hover:text-white cursor-pointer"
+            >
+              <Plus className="size-3" />
+            </button>
+          </div>
+
+          <div className="h-4 w-px bg-white/[0.08] mx-0.5" />
 
           <button
             type="button"
             aria-label="Undo Timeline Edit"
             disabled={!canUndo}
             onClick={onUndo}
-            className="size-7 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] grid place-items-center text-[#C0C2B8] hover:text-white disabled:opacity-35 cursor-pointer"
+            className="size-7 rounded-lg border border-white/[0.08] bg-[#141824] grid place-items-center text-[#C0C2B8] hover:text-white hover:border-white/20 disabled:opacity-35 transition cursor-pointer"
           >
             <Undo2 className="size-3.5" />
           </button>
@@ -397,79 +486,77 @@ export default function EditTableTimeline({
             aria-label="Redo Timeline Edit"
             disabled={!canRedo}
             onClick={onRedo}
-            className="size-7 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] grid place-items-center text-[#C0C2B8] hover:text-white disabled:opacity-35 cursor-pointer"
+            className="size-7 rounded-lg border border-white/[0.08] bg-[#141824] grid place-items-center text-[#C0C2B8] hover:text-white hover:border-white/20 disabled:opacity-35 transition cursor-pointer"
           >
             <Redo2 className="size-3.5" />
           </button>
         </div>
 
-        {/* Center: Auto-Clean Trigger, Plain-English Edit Tools, Speed, Zoom & + Animation */}
+        <div className="h-4 w-px bg-white/[0.1] mx-0.5 shrink-0" />
+
+        {/* Center: Unified Auto-Edit Drop-Up, Edit Tools, Camera & + Animation */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {hasMedia && (pendingAutoCutsCount > 0 || !audioSyncComplete || isSyncingAudio || isApplyingAutoCuts || Boolean(autoEditFx?.active)) && onTriggerAutoClean && (
+          {hasMedia && (onPolishMyReel || onTriggerAutoClean) && (
             <button
+              ref={autoBtnRef}
               type="button"
-              disabled={isApplyingAutoCuts || isSyncingAudio || Boolean(autoEditFx?.active)}
-              aria-busy={isApplyingAutoCuts || isSyncingAudio || Boolean(autoEditFx?.active)}
+              disabled={isPolishingReel || isApplyingAutoCuts || isSyncingAudio || Boolean(autoEditFx?.active)}
+              aria-busy={isPolishingReel || isApplyingAutoCuts || isSyncingAudio || Boolean(autoEditFx?.active)}
               onMouseEnter={() =>
-                setToolHint("Auto-Clean: automatically snips out fillers (uhh/um), double words, retakes, and long pauses.")
+                setToolHint("Auto-Edit: choose Full 1-Click Polish or Auto-Clean Cuts Only.")
               }
               onMouseLeave={() => setToolHint(null)}
-              onClick={onTriggerAutoClean}
+              onClick={() => {
+                if (autoMenuPos) {
+                  setAutoMenuPos(null);
+                  return;
+                }
+                const rect = autoBtnRef.current?.getBoundingClientRect();
+                if (rect) {
+                  setAutoMenuPos({
+                    left: Math.max(8, Math.min(window.innerWidth - 260, rect.left)),
+                    bottom: window.innerHeight - rect.top + 8,
+                  });
+                }
+              }}
               className="h-7 px-2.5 rounded-lg border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-[11px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 active:translate-y-[1px] transition cursor-pointer disabled:opacity-65 disabled:cursor-wait"
             >
-              {isApplyingAutoCuts || isSyncingAudio ? <Sparkles className="size-3 animate-pulse" /> : <Sparkles className="size-3" />}
+              <Sparkles className={cn("size-3", (isPolishingReel || isApplyingAutoCuts || isSyncingAudio) && "animate-spin")} />
               <span>
-                {isSyncingAudio
+                {isPolishingReel
+                  ? "Polishing…"
+                  : isSyncingAudio
                   ? "Analyzing…"
                   : isApplyingAutoCuts || autoEditFx?.active
-                    ? "Auto-Cutting…"
-                    : audioSyncComplete
-                      ? `Auto-Clean (${pendingAutoCutsCount})`
-                      : "Auto-Clean"}
+                  ? "Auto-Cutting…"
+                  : "Auto-Edit"}
               </span>
+              <ChevronUp className={cn("size-3 transition-transform", autoMenuPos && "rotate-180")} />
             </button>
           )}
 
           <button
             type="button"
             disabled={!hasMedia}
-            title="Click anywhere on a video clip below to slice it"
+            aria-label="Split clip at playhead"
+            title="Split the video clip at the playhead"
             onMouseEnter={() =>
-              setToolHint("Cut Tool: turns your cursor into scissors so clicking any video clip slices it right where you click.")
-            }
-            onMouseLeave={() => setToolHint(null)}
-            onClick={() => setRazorMode(!razorMode)}
-            className={cn(
-              "h-7 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[11px] font-bold transition cursor-pointer",
-              razorMode
-                ? "border-[#D5FF40] bg-[#D5FF40]/15 text-[#D5FF40]"
-                : "border-[#2A2E3D] bg-[#0A0B0E] text-[#C0C2B8] hover:text-white"
-            )}
-          >
-            <Scissors className="size-3.5" />
-            <span>Cut Tool</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!hasMedia}
-            title="Split the video clip at the yellow playhead line"
-            onMouseEnter={() =>
-              setToolHint(`Split Here: cuts the video clip cleanly at the yellow playhead (${formatTimecode(playheadSec)}).`)
+              setToolHint(`Split clip at playhead (${formatTimecode(playheadSec)}).`)
             }
             onMouseLeave={() => setToolHint(null)}
             onClick={() => onSplitAt(playheadSec)}
-            className="h-7 px-2.5 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] hover:border-[#D5FF40]/50 inline-flex items-center gap-1 text-[11px] font-semibold text-white disabled:opacity-40 cursor-pointer"
+            className="size-7 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] text-[#C0C2B8] hover:border-[#D5FF40]/50 hover:text-[#D5FF40] grid place-items-center disabled:opacity-40 cursor-pointer"
           >
-            <span>Split Here</span>
+            <Scissors className="size-3.5" />
           </button>
 
           <button
+            aria-label="Select Part"
             type="button"
             disabled={!hasMedia}
             title="Highlight a start-to-end section on the timeline"
             onMouseEnter={() =>
-              setToolHint("Select Part: starts at the playhead for 6 seconds. Drag the green range to move it, pull either edge to resize, or enter exact From and Length values.")
+              setToolHint("Select Part: creates a range at the playhead. Drag the green range to move it or either edge to resize it.")
             }
             onMouseLeave={() => setToolHint(null)}
             onClick={createOrClearSelectedRange}
@@ -481,60 +568,11 @@ export default function EditTableTimeline({
             )}
           >
             <Brackets className="size-3.5" />
-            <span>
-              {selectedRange
-                ? `${selectedRange.start.toFixed(2)}s - ${selectedRange.end.toFixed(2)}s`
-                : "Select Part"}
-            </span>
+            <span className="et-tool-label">Select Part</span>
           </button>
 
-          {selectedRange && (
-            <div className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#00FF87]/30 bg-[#0A0B0E] px-1.5 text-[9px] font-semibold text-[#C0C2B8]">
-              <label className="inline-flex items-center gap-1" title="Selection start time in seconds">
-                <span>From</span>
-                <input
-                  aria-label="Selected range start in seconds"
-                  type="number"
-                  min={0}
-                  max={Math.max(0, totalEditDuration - (selectedRange.end - selectedRange.start))}
-                  step={0.01}
-                  value={selectedRange.start.toFixed(2)}
-                  onChange={(e) => setRangeStart(Number(e.target.value))}
-                  className="w-[48px] rounded border border-white/10 bg-[#151924] px-1 py-0.5 mono text-[9px] tabular-nums text-white outline-none focus:border-[#00FF87]/60"
-                />
-                <span>s</span>
-              </label>
-              <label className="inline-flex items-center gap-1" title="Selection length in seconds">
-                <span>Length</span>
-                <input
-                  aria-label="Selected range length in seconds"
-                  type="number"
-                  min={0.25}
-                  max={Math.max(0.25, totalEditDuration - selectedRange.start)}
-                  step={0.01}
-                  value={(selectedRange.end - selectedRange.start).toFixed(2)}
-                  onChange={(e) => setRangeDuration(Number(e.target.value))}
-                  className="w-[48px] rounded border border-white/10 bg-[#151924] px-1 py-0.5 mono text-[9px] tabular-nums text-white outline-none focus:border-[#00FF87]/60"
-                />
-                <span>s</span>
-              </label>
-            </div>
-          )}
-
-          {selectedRange && [5, 6, 10, 15].map((seconds) => (
-            <button
-              key={seconds}
-              type="button"
-              disabled={seconds > totalEditDuration - selectedRange.start + 0.01}
-              title={`Set selected length to ${seconds} seconds from its current start`}
-              onClick={() => setRangeDuration(seconds)}
-              className="h-7 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-1.5 mono text-[9px] font-bold text-[#C0C2B8] hover:border-[#00FF87]/50 hover:text-[#00FF87] disabled:opacity-35 cursor-pointer"
-            >
-              {seconds}s
-            </button>
-          ))}
-
           <button
+            aria-label="Delete Part"
             type="button"
             disabled={!hasMedia || (!selectedClipId && !selectedRange)}
             title="Remove the selected clip or highlighted part"
@@ -546,11 +584,12 @@ export default function EditTableTimeline({
             className="h-7 px-2.5 rounded-lg border border-[#FF3B5C]/40 bg-[#FF3B5C]/12 text-[#FF3B5C] hover:bg-[#FF3B5C]/20 inline-flex items-center gap-1 text-[11px] font-bold disabled:opacity-35 cursor-pointer"
           >
             <Trash2 className="size-3" />
-            <span>Delete Part</span>
+            <span className="et-tool-label">Delete Part</span>
           </button>
 
           {onApplyCameraPreset && (
             <button
+            aria-label="Camera"
               ref={camBtnRef}
               type="button"
               disabled={!hasMedia}
@@ -580,42 +619,15 @@ export default function EditTableTimeline({
               )}
             >
               <Camera className="size-3" />
-              <span>Camera</span>
+              <span className="et-tool-label">Camera</span>
               <ChevronUp className={cn("size-3 transition-transform", camMenuPos && "rotate-180")} />
             </button>
           )}
 
           <div className="h-4 w-px bg-[#2A2E3D] mx-0.5" />
 
-          {/* Speed Pills */}
-          <div
-            onMouseEnter={() =>
-              setToolHint("Speed: makes the selected clip or highlighted part play faster (1.5x, 2x, 4x) or normal (1x).")
-            }
-            onMouseLeave={() => setToolHint(null)}
-            className="inline-flex items-center rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] p-0.5"
-          >
-            <FastForward className="size-3 text-[#7E828E] mx-1" />
-            {[1, 1.5, 2, 4].map((spd) => {
-              const isCurrent = selectedClip?.playbackRate === spd;
-              return (
-                <button
-                  key={spd}
-                  type="button"
-                  disabled={!hasMedia}
-                  onClick={() => onSetSpeed(spd)}
-                  className={cn(
-                    "px-1.5 py-0.5 rounded mono tabular-nums text-[10px] font-bold transition cursor-pointer",
-                    isCurrent ? "bg-[#D5FF40] text-[#0A0B0E]" : "text-[#C0C2B8] hover:text-white"
-                  )}
-                >
-                  {spd}x
-                </button>
-              );
-            })}
-          </div>
-
           <button
+            aria-label="Zoom Closer"
             type="button"
             disabled={!hasMedia}
             title="Zoom camera 18% closer on speaker for emphasis"
@@ -632,10 +644,11 @@ export default function EditTableTimeline({
             )}
           >
             <ZoomIn className="size-3" />
-            <span>Zoom Closer</span>
+            <span className="et-tool-label">Zoom Closer</span>
           </button>
 
           <button
+            aria-label="+ Animation"
             type="button"
             disabled={!hasMedia}
             title="Open 3D & Motion Graphics Showcase"
@@ -647,11 +660,11 @@ export default function EditTableTimeline({
             className="h-7 px-2.5 rounded-lg border border-[#D5FF40]/45 bg-[#D5FF40]/12 hover:bg-[#D5FF40]/20 text-[#D5FF40] inline-flex items-center gap-1.5 text-[11px] font-bold disabled:opacity-35 transition cursor-pointer"
           >
             <Icon3DMotionCube className="size-3.5" />
-            <span>+ Animation</span>
+            <span className="et-tool-label">+ Animation</span>
           </button>
         </div>
 
-        {/* Right: Pruned Dead-Air Restore & Timeline Scale */}
+        {/* Right: Pruned Dead-Air Restore */}
         <div className="flex items-center gap-1.5 shrink-0">
           {prunedClips.length > 0 && (
             <button
@@ -669,39 +682,20 @@ export default function EditTableTimeline({
             </button>
           )}
 
-          <div className="inline-flex items-center rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-1 h-7">
-            <button
-              type="button"
-              aria-label="Zoom Out Timeline"
-              onClick={() => setPxPerSec((p) => Math.max(8, Math.round(p * 0.75)))}
-              className="size-5 grid place-items-center text-[#C0C2B8] hover:text-white cursor-pointer"
-            >
-              <Minus className="size-3" />
-            </button>
-            <span className="mono tabular-nums text-[9px] text-[#7E828E] px-1">
-              {pxPerSec}px/s
-            </span>
-            <button
-              type="button"
-              aria-label="Zoom In Timeline"
-              onClick={() => setPxPerSec((p) => Math.min(96, Math.round(p * 1.3)))}
-              className="size-5 grid place-items-center text-[#C0C2B8] hover:text-white cursor-pointer"
-            >
-              <Plus className="size-3" />
-            </button>
-          </div>
         </div>
       </div>
 
-      {/* Quiet 1-Line Plain-English Tool Guide */}
-      <div className="h-6 px-3.5 border-b border-white/[0.06] bg-[#0D0F16] flex items-center justify-between gap-3 shrink-0">
-        <p className="text-[11px] font-medium text-[#8E93A4] truncate">
-          {activeHelperMessage}
-        </p>
-        <span className="hidden sm:inline mono text-[9.5px] text-[#686D7E] shrink-0">
-          Space: Play · S: Split · Del: Remove · Ctrl+Z: Undo
-        </span>
-      </div>
+      {/* Contextual 1-Line Tool Guide (only shown on hover or active range) */}
+      {(toolHint || selectedRange) && (
+        <div className="h-6 px-3.5 border-b border-white/[0.06] bg-[#0D1018] flex items-center justify-between gap-3 shrink-0">
+          <p className="text-[11px] font-medium text-[#B8BECE] truncate">
+            {activeHelperMessage}
+          </p>
+          <span className="hidden sm:inline mono text-[9.5px] text-[#686D7E] shrink-0">
+            Space: Play · S: Split · Del: Remove · Ctrl+Z: Undo
+          </span>
+        </div>
+      )}
 
       {isApplyingAutoCuts && isSyncingAudio && (
         <div
@@ -776,19 +770,18 @@ export default function EditTableTimeline({
 
       {/* Main 5-Track Timeline Grid (Fixed Left Track Headers + Scrollable Right Canvas) */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Left Track Headers: Crisp Typography & Numbered Layer Order (01 -> 05) */}
-        <div className="w-[152px] sm:w-[168px] shrink-0 border-r border-[#2A2E3D] bg-[#12151E] flex flex-col font-sans">
-          <div className="h-6 border-b border-[#2A2E3D] px-3 flex items-center justify-between text-[10px] font-bold tracking-wider uppercase text-[#7E828E]">
-            <span>Layer Order</span>
-            <span className="mono text-[9px] font-normal">01-05</span>
+        {/* Left Track Headers: Color-Coded Studio Tracks */}
+        <div className="w-[144px] sm:w-[160px] shrink-0 border-r border-white/[0.07] bg-[#10131C] flex flex-col font-sans">
+          <div className="h-6 border-b border-white/[0.07] px-3 flex items-center justify-between text-[10px] font-semibold tracking-wide text-[#7E8599]">
+            <span>Tracks</span>
+            <span className="mono text-[9px] text-[#5B6073]">5</span>
           </div>
 
-          {/* 01: Animations & 3D Motion */}
-          <div className="h-9 border-b border-[#2A2E3D]/70 px-3 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 min-w-0">
-              <span className="mono text-[9.5px] font-bold text-[#7E828E]">01</span>
-              <Icon3DMotionCube className="size-4 shrink-0" />
-              <span className="text-[12px] font-semibold tracking-[-0.01em] text-white/95 truncate">
+          {/* Motion / Animations */}
+          <div className="h-9 border-b border-white/[0.06] px-3 flex items-center justify-between hover:bg-white/[0.02] transition">
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <span className="size-2 rounded-full bg-[#5CE1E6] shadow-[0_0_8px_rgba(92,225,230,0.6)] shrink-0" />
+              <span className="text-[11.5px] font-semibold tracking-[-0.01em] text-white/90 truncate">
                 Animations
               </span>
             </span>
@@ -798,18 +791,17 @@ export default function EditTableTimeline({
               aria-label="Add Animation"
               disabled={!hasMedia}
               onClick={onQuickAddAnimation}
-              className="size-5 rounded-md bg-[#1A1F2E] border border-white/[0.1] grid place-items-center text-[#D5FF40] hover:bg-[#D5FF40] hover:text-[#0A0B0E] disabled:opacity-35 transition cursor-pointer shrink-0"
+              className="size-5 rounded-md bg-white/[0.05] border border-white/[0.09] grid place-items-center text-[#5CE1E6] hover:bg-[#5CE1E6] hover:text-[#0A0B0E] disabled:opacity-30 transition cursor-pointer shrink-0"
             >
               <Plus className="size-3" />
             </button>
           </div>
 
-          {/* 02: Captions */}
-          <div className="h-8 border-b border-[#2A2E3D]/70 px-3 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 min-w-0">
-              <span className="mono text-[9.5px] font-bold text-[#7E828E]">02</span>
-              <Icon3DCaptions className="size-3.5 shrink-0" />
-              <span className="text-[12px] font-semibold tracking-[-0.01em] text-white/90 truncate">
+          {/* Captions */}
+          <div className="h-8 border-b border-white/[0.06] px-3 flex items-center justify-between hover:bg-white/[0.02] transition">
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <span className="size-2 rounded-full bg-[#FFD074] shadow-[0_0_8px_rgba(255,208,116,0.55)] shrink-0" />
+              <span className="text-[11.5px] font-semibold tracking-[-0.01em] text-white/90 truncate">
                 Captions
               </span>
             </span>
@@ -821,36 +813,34 @@ export default function EditTableTimeline({
               className={cn(
                 "px-1.5 py-0.5 rounded-md text-[9.5px] font-bold border transition cursor-pointer shrink-0",
                 captionsEnabled
-                  ? "border-[#D5FF40]/50 bg-[#D5FF40]/15 text-[#D5FF40]"
-                  : "border-[#2A2E3D] text-[#7E828E]"
+                  ? "border-[#FFD074]/50 bg-[#FFD074]/15 text-[#FFD074]"
+                  : "border-white/[0.1] text-[#7E828E]"
               )}
             >
-              {isSyncingAudio ? "Syncing…" : audioSyncComplete ? (captionsEnabled ? "Show" : "Hide") : "Sync"}
+              {isSyncingAudio ? "Syncing…" : audioSyncComplete ? (captionsEnabled ? "On" : "Off") : "Sync"}
             </button>
           </div>
 
-          {/* 03: Video Clips (Primary Footage Track) */}
-          <div className="h-14 border-b border-[#2A2E3D]/70 px-3 bg-[#161A26]/70 flex items-center justify-between">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="mono text-[9.5px] font-bold text-[#D5FF40]">03</span>
-              <Icon3DClapper className="size-4 shrink-0" />
+          {/* Video Clips (Primary Footage Track) */}
+          <div className="h-14 border-b border-white/[0.06] px-3 bg-[#151A27]/80 flex items-center justify-between">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="size-2 rounded-full bg-[#D5FF52] shadow-[0_0_8px_rgba(213,255,82,0.7)] shrink-0" />
               <div className="min-w-0">
-                <div className="text-[12.5px] font-bold tracking-[-0.01em] text-white truncate">
+                <div className="text-[12px] font-bold tracking-[-0.01em] text-white truncate">
                   Video Clips
                 </div>
-                <div className="text-[10px] font-medium text-[#8E93A4] truncate">
+                <div className="text-[9.5px] font-medium text-[#8E93A4] truncate">
                   Main Footage
                 </div>
               </div>
             </div>
           </div>
 
-          {/* 04: Background */}
-          <div className="h-9 border-b border-[#2A2E3D]/70 px-3 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 min-w-0">
-              <span className="mono text-[9.5px] font-bold text-[#7E828E]">04</span>
-              <Icon3DBackdrop className="size-3.5 shrink-0" />
-              <span className="text-[12px] font-semibold tracking-[-0.01em] text-white/90 truncate">
+          {/* Background */}
+          <div className="h-9 border-b border-white/[0.06] px-3 flex items-center justify-between hover:bg-white/[0.02] transition">
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <span className="size-2 rounded-full bg-[#FF7A90] shadow-[0_0_8px_rgba(255,122,144,0.55)] shrink-0" />
+              <span className="text-[11.5px] font-semibold tracking-[-0.01em] text-white/90 truncate">
                 Background
               </span>
             </span>
@@ -860,18 +850,17 @@ export default function EditTableTimeline({
               aria-label="Add Background at Playhead"
               disabled={!hasMedia}
               onClick={onQuickAddSamBg}
-              className="size-5 rounded-md bg-[#1A1F2E] border border-white/[0.1] grid place-items-center text-[#00FF87] hover:bg-[#00FF87] hover:text-[#0A0B0E] disabled:opacity-35 transition cursor-pointer shrink-0"
+              className="size-5 rounded-md bg-white/[0.05] border border-white/[0.09] grid place-items-center text-[#FF7A90] hover:bg-[#FF7A90] hover:text-[#0A0B0E] disabled:opacity-30 transition cursor-pointer shrink-0"
             >
               <Plus className="size-3" />
             </button>
           </div>
 
-          {/* 05: Sound FX */}
-          <div className="flex-1 px-3 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 min-w-0">
-              <span className="mono text-[9.5px] font-bold text-[#7E828E]">05</span>
-              <Icon3DSoundWave className="size-3.5 shrink-0" />
-              <span className="text-[12px] font-semibold tracking-[-0.01em] text-white/90 truncate">
+          {/* Sound FX */}
+          <div className="flex-1 px-3 flex items-center justify-between hover:bg-white/[0.02] transition">
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <span className="size-2 rounded-full bg-[#B39DFF] shadow-[0_0_8px_rgba(179,157,255,0.55)] shrink-0" />
+              <span className="text-[11.5px] font-semibold tracking-[-0.01em] text-white/90 truncate">
                 Sound FX
               </span>
             </span>
@@ -881,7 +870,7 @@ export default function EditTableTimeline({
               aria-label="Add Sound Effect at Playhead"
               disabled={!hasMedia}
               onClick={onQuickAddSfx}
-              className="size-5 rounded-md bg-[#1A1F2E] border border-white/[0.1] grid place-items-center text-white hover:bg-[#D5FF40] hover:text-[#0A0B0E] disabled:opacity-35 transition cursor-pointer shrink-0"
+              className="size-5 rounded-md bg-white/[0.05] border border-white/[0.09] grid place-items-center text-[#B39DFF] hover:bg-[#B39DFF] hover:text-[#0A0B0E] disabled:opacity-30 transition cursor-pointer shrink-0"
             >
               <Plus className="size-3" />
             </button>
@@ -891,10 +880,7 @@ export default function EditTableTimeline({
         {/* Right Scrollable Multi-Track Canvas */}
         <div
           ref={scrollWrapRef}
-          className={cn(
-            "flex-1 min-w-0 overflow-x-auto overflow-y-hidden relative bg-[#0A0B0E]",
-            razorMode && "cursor-crosshair"
-          )}
+          className="flex-1 min-w-0 overflow-x-auto overflow-y-hidden relative bg-[#090B10]"
         >
           <div className="relative h-full min-w-full" style={{ width: `${trackWidthPx}px` }}>
             {/* Timecode Ruler */}
@@ -902,15 +888,15 @@ export default function EditTableTimeline({
               onPointerDown={handleRulerPointerDown}
               onPointerMove={handleRulerPointerMove}
               onPointerUp={handleRulerPointerUp}
-              className="h-6 border-b border-[#2A2E3D] bg-[#12141C] relative cursor-ew-resize"
+              className="h-6 border-b border-white/[0.07] bg-[#0F121B] relative cursor-ew-resize"
             >
               {ticks.map((t) => (
                 <div
                   key={t}
-                  className="absolute top-0 bottom-0 border-l border-[#2A2E3D] pl-1 flex items-center"
+                  className="absolute bottom-0 h-3.5 border-l border-white/[0.14] pl-1.5 flex items-start"
                   style={{ left: `${t * pxPerSec}px` }}
                 >
-                  <span className="mono tabular-nums text-[9px] text-[#7E828E]">
+                  <span className="mono tabular-nums text-[9px] leading-none text-[#7E8599] -mt-0.5">
                     {formatTimecode(t, false)}
                   </span>
                 </div>
@@ -967,7 +953,7 @@ export default function EditTableTimeline({
                     <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
                       {(isHtml || is3d) && (
                         <span className="rounded bg-[#D5FF40] px-1 py-[0.5px] mono text-[8.5px] font-extrabold text-[#0A0B0E] shrink-0">
-                          {isHtml ? "HTML" : "3D"}
+                          {isHtml ? "Animation" : "3D"}
                         </span>
                       )}
                       <span className="truncate">{anim.headline}</span>
@@ -995,12 +981,46 @@ export default function EditTableTimeline({
                 captionBlocks.map((cb) => {
                   const left = cb.start * pxPerSec;
                   const width = Math.max(24, (cb.end - cb.start) * pxPerSec - 2);
+                  const isEditingThis = editingCaptionId === cb.id;
+                  if (isEditingThis) {
+                    const commitCaptionEdit = () => {
+                      const trimmed = editingCaptionDraft.trim();
+                      if (trimmed && trimmed !== cb.text && onEditCaptionPhrase) {
+                        onEditCaptionPhrase(cb.words, trimmed);
+                      }
+                      setEditingCaptionId(null);
+                    };
+                    return (
+                      <input
+                        key={cb.id}
+                        type="text"
+                        autoFocus
+                        value={editingCaptionDraft}
+                        onChange={(e) => setEditingCaptionDraft(e.target.value)}
+                        onBlur={commitCaptionEdit}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === "Enter") commitCaptionEdit();
+                          if (e.key === "Escape") setEditingCaptionId(null);
+                        }}
+                        className="absolute top-0.5 bottom-0.5 z-30 rounded-md border border-[#FFD074] bg-[#0B0E16] px-2 text-[10px] font-semibold text-white shadow-[0_0_12px_rgba(255,208,116,0.35)] focus:outline-none"
+                        style={{ left: `${left}px`, width: `${Math.max(140, width)}px` }}
+                      />
+                    );
+                  }
                   return (
                     <button
                       key={cb.id}
                       type="button"
-                      onClick={() => setPlayheadSec(cb.start)}
-                      className="absolute top-1 bottom-1 rounded-md border border-[#2A2E3D] bg-[#181C26] px-1.5 text-left text-[9.5px] font-medium text-[#C0C2B8] hover:border-[#D5FF40]/50 hover:text-white truncate cursor-pointer"
+                      title="Click to jump · Double-click (or click when selected) to edit caption words"
+                      onClick={() => {
+                        setPlayheadSec(cb.start);
+                        if (onEditCaptionPhrase) {
+                          setEditingCaptionId(cb.id);
+                          setEditingCaptionDraft(cb.text);
+                        }
+                      }}
+                      className="absolute top-1 bottom-1 rounded-md border border-white/[0.09] bg-[#171B26] px-1.5 text-left text-[9.5px] font-medium text-[#D2D6E2] hover:border-[#FFD074]/70 hover:text-white truncate cursor-text transition-colors"
                       style={{ left: `${left}px`, width: `${width}px` }}
                     >
                       {cb.text}
@@ -1021,16 +1041,11 @@ export default function EditTableTimeline({
                     key={clip.id}
                     onClick={(e) => {
                       const clickSec = clientXToSec(e.clientX);
-                      if (razorMode) {
-                        onSplitAt(clickSec);
-                      } else {
-                        setSelectedClipId(clip.id);
-                        setPlayheadSec(clickSec);
-                      }
+                      setSelectedClipId(clip.id);
+                      setPlayheadSec(clickSec);
                     }}
                     className={cn(
-                      "absolute top-1 bottom-1 rounded-xl border overflow-hidden flex flex-col justify-between px-2.5 py-1 transition-colors",
-                      razorMode ? "cursor-crosshair" : "cursor-pointer",
+                      "absolute top-1 bottom-1 rounded-xl border overflow-hidden flex flex-col justify-between px-2.5 py-1 transition-colors cursor-pointer",
                       isSelected
                         ? "border-[#D5FF40] bg-[#1C2230] shadow-[0_0_0_1px_#D5FF40]"
                         : clip.aiVideoUrl
@@ -1041,14 +1056,22 @@ export default function EditTableTimeline({
                   >
                     {/* Left Trim Handle */}
                     <div
+                      title="Drag to trim clip start"
+                      onClick={(e) => e.stopPropagation()}
                       onPointerDown={(e) => startTrimDrag(e, clip.id, "left")}
-                      className="absolute left-0 top-0 bottom-0 w-2 bg-[#D5FF40]/30 hover:bg-[#D5FF40] cursor-ew-resize z-10"
-                    />
+                      className="absolute left-0 top-0 bottom-0 w-2.5 touch-none bg-[#D5FF40]/35 hover:bg-[#D5FF40] cursor-ew-resize z-10 flex items-center justify-center transition-colors"
+                    >
+                      <span className="h-4 w-[2px] rounded-full bg-[#0A0B0E]/70" />
+                    </div>
                     {/* Right Trim Handle */}
                     <div
+                      title="Drag to trim clip end"
+                      onClick={(e) => e.stopPropagation()}
                       onPointerDown={(e) => startTrimDrag(e, clip.id, "right")}
-                      className="absolute right-0 top-0 bottom-0 w-2 bg-[#D5FF40]/30 hover:bg-[#D5FF40] cursor-ew-resize z-10"
-                    />
+                      className="absolute right-0 top-0 bottom-0 w-2.5 touch-none bg-[#D5FF40]/35 hover:bg-[#D5FF40] cursor-ew-resize z-10 flex items-center justify-center transition-colors"
+                    >
+                      <span className="h-4 w-[2px] rounded-full bg-[#0A0B0E]/70" />
+                    </div>
 
                     <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-white truncate">
                       <span className="inline-flex items-center gap-1 min-w-0 truncate">
@@ -1072,6 +1095,19 @@ export default function EditTableTimeline({
                           >
                             <X className="size-2.5" />
                           </button>
+                        )}
+                        {clip.cameraMotion && clip.cameraMotion !== "none" && (
+                          <span className="rounded bg-[#5CE1E6]/20 border border-[#5CE1E6]/50 px-1 mono text-[8px] font-extrabold text-[#5CE1E6] uppercase shrink-0">
+                            {clip.cameraMotion === "zoom_in"
+                              ? "ZOOM IN"
+                              : clip.cameraMotion === "zoom_out"
+                              ? "ZOOM OUT"
+                              : clip.cameraMotion === "beast_punch"
+                              ? "BEAST"
+                              : clip.cameraMotion === "pan_right"
+                              ? "PAN →"
+                              : "PAN ←"}
+                          </span>
                         )}
                         {clip.playbackRate !== 1 && (
                           <span className="rounded bg-[#D5FF40] px-1 mono tabular-nums text-[8.5px] font-extrabold text-[#0A0B0E]">
@@ -1120,7 +1156,7 @@ export default function EditTableTimeline({
             </div>
 
             {/* Track 4: AI Background / Meta SAM Cutout Spans */}
-            <div className="h-9 border-b border-[#2A2E3D]/55 relative bg-[#0C0E14]">
+            <div className="h-9 border-b border-white/[0.06] relative bg-[#0C0E14]">
               {backgrounds.map((bg) => {
                 const left = bg.startSec * pxPerSec;
                 const width = Math.max(42, (bg.endSec - bg.startSec) * pxPerSec);
@@ -1128,15 +1164,15 @@ export default function EditTableTimeline({
                   <div
                     key={bg.id}
                     onClick={() => setPlayheadSec(bg.startSec)}
-                    className="absolute top-1 bottom-1 rounded-lg border border-[#00FF87]/50 bg-[#00FF87]/12 px-2 flex items-center justify-between gap-1 text-[10px] font-bold text-[#00FF87] cursor-pointer overflow-hidden"
+                    className="absolute top-1 bottom-1 rounded-lg border border-[#FF7A90]/55 bg-[#FF7A90]/14 px-2 flex items-center justify-between gap-1 text-[10px] font-bold text-[#FF9EB0] cursor-pointer overflow-hidden"
                     style={{ left: `${left}px`, width: `${width}px` }}
                   >
                     <span className="truncate capitalize">
-                      {bg.preset.replace("_", " ")}
+                      {(bg as any).label || bg.preset.replace("_", " ")}
                     </span>
                     <button
                       type="button"
-                      aria-label="Remove SAM Background"
+                      aria-label="Remove Background"
                       onClick={(e) => {
                         e.stopPropagation();
                         onDeleteSamBg(bg.id);
@@ -1150,25 +1186,38 @@ export default function EditTableTimeline({
               })}
             </div>
 
-            {/* Track 5: Audio Waveform Bars & SFX Cues */}
-            <div className="h-9 relative bg-[#0A0B0E] flex items-center">
+            {/* Track 5: Real Audio Waveform & SFX Cues */}
+            <div className="h-9 relative bg-[#090B10] flex items-center">
               {hasMedia && (
                 <div
-                  className="h-5 flex items-center gap-[2px] px-1 opacity-45 pointer-events-none"
+                  className="h-6 flex items-center gap-[2px] px-1 pointer-events-none"
                   style={{ width: `${totalEditDuration * pxPerSec}px` }}
                 >
-                  {Array.from({ length: Math.min(260, Math.max(24, Math.floor((totalEditDuration * pxPerSec) / 5))) }).map(
-                    (_, idx) => {
-                      const barH = 25 + ((idx * 37 + 13) % 75);
-                      return (
-                        <div
-                          key={idx}
-                          className="w-[2.5px] rounded-full bg-[#C0C2B8]"
-                          style={{ height: `${barH}%` }}
-                        />
-                      );
-                    }
-                  )}
+                  {(waveformPeaks.length > 0
+                    ? waveformPeaks
+                    : Array.from(
+                        { length: Math.min(200, Math.max(24, Math.floor((totalEditDuration * pxPerSec) / 5))) },
+                        (_, idx) => (25 + ((idx * 37 + 13) % 75)) / 100
+                      )
+                  ).map((amp, idx) => {
+                    const barH = Math.max(12, Math.round(amp * 100));
+                    const isPeak = waveformPeaks.length > 0 && amp >= 0.45;
+                    const isQuiet = waveformPeaks.length > 0 && amp < 0.16;
+                    return (
+                      <div
+                        key={idx}
+                        className={cn(
+                          "flex-1 min-w-[2px] max-w-[3.5px] rounded-full transition-colors",
+                          isPeak
+                            ? "bg-[#D5FF40]/75"
+                            : isQuiet
+                            ? "bg-[#3A4055]/45"
+                            : "bg-[#B39DFF]/60"
+                        )}
+                        style={{ height: `${barH}%` }}
+                      />
+                    );
+                  })}
                 </div>
               )}
 
@@ -1224,6 +1273,63 @@ export default function EditTableTimeline({
           </div>
         </div>
       </div>
+      {/* Unified Auto-Edit Drop-Up Menu (Polish My Reel vs Auto-Clean Cuts Only) */}
+      {autoMenuPos && (onPolishMyReel || onTriggerAutoClean) && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setAutoMenuPos(null)}
+          />
+          <div
+            style={{ left: autoMenuPos.left, bottom: autoMenuPos.bottom }}
+            className="fixed z-50 w-64 rounded-2xl border border-[#D5FF40]/35 bg-[#121622]/98 backdrop-blur-xl p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.78)] space-y-1"
+          >
+            <div className="px-2 py-1 flex items-center justify-between border-b border-white/[0.07]">
+              <span className="text-[10px] font-extrabold text-white">Choose Auto-Edit Mode</span>
+              <span className="mono text-[8.5px] font-bold text-[#D5FF40]">1-CLICK</span>
+            </div>
+            {onPolishMyReel && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoMenuPos(null);
+                  onPolishMyReel();
+                }}
+                className="w-full rounded-xl px-2.5 py-2 text-left bg-[#D5FF40]/12 hover:bg-[#D5FF40]/22 border border-[#D5FF40]/40 transition cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold text-[#D5FF40]">Polish My Reel</span>
+                  <span className="rounded bg-[#D5FF40]/20 px-1.5 py-0.5 mono text-[8px] font-bold text-[#D5FF40]">FULL REEL</span>
+                </div>
+                <div className="mt-0.5 text-[9.5px] text-[#B8BECE] leading-snug">
+                  Cuts pauses & fillers + dynamic camera pacing + captions + animations.
+                </div>
+              </button>
+            )}
+            {onTriggerAutoClean && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoMenuPos(null);
+                  onTriggerAutoClean();
+                }}
+                className="w-full rounded-xl px-2.5 py-2 text-left hover:bg-white/[0.07] border border-transparent hover:border-white/[0.1] transition cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-white">
+                    Auto-Clean{audioSyncComplete && pendingAutoCutsCount > 0 ? ` (${pendingAutoCutsCount})` : ""}
+                  </span>
+                  <span className="rounded bg-white/[0.08] px-1.5 py-0.5 mono text-[8px] font-bold text-[#9EA3B5]">CUTS ONLY</span>
+                </div>
+                <div className="mt-0.5 text-[9.5px] text-[#8E93A4] leading-snug">
+                  Only trims uhh/um fillers, double words &amp; pauses — you control camera, captions &amp; motion.
+                </div>
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
       {/* Camera Motion Drop-Up Menu (floating cleanly above the timeline toolbar) */}
       {camMenuPos && onApplyCameraPreset && (
         <>
