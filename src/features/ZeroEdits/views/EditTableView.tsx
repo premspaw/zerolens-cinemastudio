@@ -3273,6 +3273,15 @@ export default function EditTableView({
             effort={assistantEffort}
             onChangeEffort={setAssistantEffort}
             billing={chatBilling}
+            editorContext={{
+              hasCaptions: snapshot.captionsEnabled,
+              hasAnimations: snapshot.animations.length > 0,
+              hasSfx: snapshot.sfxCues.length > 0,
+              hasTranscript: editedWords.length > 0,
+              clipCount: snapshot.clips.length,
+              totalDurationSec: layout.totalEditDuration,
+              activeTab: leftDrawerTab,
+            }}
           />
         </div>
       </div>

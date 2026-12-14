@@ -53,6 +53,139 @@ const ENGINE_OPTIONS: Array<{
   { id: "claude", label: "Claude", desc: "Creative storytelling", dot: "bg-[#FFB067]" },
 ];
 
+export interface EditTableAssistantContext {
+  hasCaptions?: boolean;
+  hasAnimations?: boolean;
+  hasSfx?: boolean;
+  hasTranscript?: boolean;
+  clipCount?: number;
+  totalDurationSec?: number;
+  activeTab?: string;
+}
+
+interface ChatSuggestionPill {
+  label: string;
+  prompt: string;
+}
+
+function buildContextualSuggestions({
+  mode,
+  selectedRange,
+  playheadSec,
+  messages,
+  editorContext,
+}: {
+  mode: "edit" | "ask";
+  selectedRange: PinpointRange | null;
+  playheadSec: number;
+  messages: HydrogenChatMessage[];
+  editorContext?: EditTableAssistantContext;
+}): ChatSuggestionPill[] {
+  const tc = formatTimecode(playheadSec);
+  const hasCaptions = Boolean(editorContext?.hasCaptions);
+  const hasAnimations = Boolean(editorContext?.hasAnimations);
+  const hasSfx = Boolean(editorContext?.hasSfx);
+  const activeTab = editorContext?.activeTab || "";
+
+  // 1. Active timeline selection takes highest priority
+  if (selectedRange && selectedRange.end > selectedRange.start) {
+    const start = formatTimecode(selectedRange.start);
+    const end = formatTimecode(selectedRange.end);
+    if (mode === "ask") {
+      return [
+        { label: `Should I cut ${start}–${end}?`, prompt: `Should I cut out ${start} to ${end}, or keep it?` },
+        { label: "Best visual here?", prompt: `What motion graphic or visual fits best between ${start} and ${end}?` },
+        { label: "Check pacing here", prompt: `How is the pacing and delivery between ${start} and ${end}?` },
+      ];
+    }
+    return [
+      { label: `Cut ${start}–${end}`, prompt: `Cut out ${start} to ${end}` },
+      { label: "Speed 1.5x here", prompt: `Speed up ${start} to ${end} to 1.5x` },
+      { label: "Add motion here", prompt: `Add a motion graphic animation from ${start} to ${end}` },
+      { label: "Zoom punch here", prompt: `Add a smooth camera zoom punch from ${start} to ${end}` },
+    ];
+  }
+
+  // 2. Ask mode (non-destructive advice)
+  if (mode === "ask") {
+    return [
+      { label: "Review my 3s hook", prompt: "Review the first 3 seconds of my video and tell me how to make the hook stronger." },
+      { label: "Where to add visuals?", prompt: "Which timestamps in this video need motion graphics or B-roll?" },
+      { label: "What slows pacing?", prompt: "Which parts or pauses are slowing down the pacing of this video?" },
+      { label: "Best caption style?", prompt: "What caption style and size would fit this video best?" },
+    ];
+  }
+
+  // 3. Follow-up suggestions based on the last applied edit operation
+  const lastAssistantWithOps = [...messages]
+    .reverse()
+    .find((m) => m.role === "assistant" && Array.isArray(m.operations) && m.operations.length > 0);
+  if (lastAssistantWithOps?.operations?.length) {
+    const lastTools = new Set(lastAssistantWithOps.operations.map((o) => o.tool));
+    const pills: ChatSuggestionPill[] = [];
+    if (lastTools.has("pinpoint_cut")) {
+      if (!hasCaptions) pills.push({ label: "Add bold captions", prompt: "Turn on Hormozi bold captions for the whole video" });
+      if (!hasAnimations) pills.push({ label: "Add beat animations", prompt: "Generate beat-matched motion overlays for key moments" });
+      pills.push({ label: "Add zoom cuts", prompt: "Add subtle punch-in camera motion on key emphasis moments" });
+      if (!hasSfx) pills.push({ label: "Add sound effects", prompt: "Add subtle context-aware sound effects on transitions" });
+      return pills.slice(0, 4);
+    }
+    if (lastTools.has("update_captions")) {
+      pills.push({ label: "Make captions bigger", prompt: "Make the captions slightly larger and punchier" });
+      if (!hasAnimations) pills.push({ label: "Add motion callouts", prompt: "Add animated motion callouts at key moments" });
+      if (!hasSfx) pills.push({ label: "Add transition SFX", prompt: "Add crisp sound effects on scene beats" });
+      pills.push({ label: "Tighten pauses", prompt: "Trim dead air and long silent pauses" });
+      return pills.slice(0, 4);
+    }
+    if (lastTools.has("generate_motion_overlays") || lastTools.has("add_animation")) {
+      if (!hasSfx) pills.push({ label: "Add matching SFX", prompt: "Add sound effects synced to the new animations" });
+      pills.push({ label: "Put behind speaker", prompt: "Enable speaker cutout so graphics appear behind me" });
+      if (!hasCaptions) pills.push({ label: "Add bold captions", prompt: "Add bold karaoke captions synced to speech" });
+      pills.push({ label: "Tighten pauses", prompt: "Cut out remaining pauses and filler words" });
+      return pills.slice(0, 4);
+    }
+    if (lastTools.has("plan_elevenlabs_sfx")) {
+      if (!hasCaptions) pills.push({ label: "Add viral captions", prompt: "Add bold viral captions synced to speech" });
+      pills.push({ label: "Add camera zoom", prompt: "Add dynamic camera motion to keep energy high" });
+      pills.push({ label: "Cinematic grade", prompt: "Apply a clean cinematic color grade" });
+      return pills.slice(0, 4);
+    }
+  }
+
+  // 4. Active left-panel tab context
+  if (activeTab === "captions") {
+    return [
+      { label: hasCaptions ? "Make captions bigger" : "Add Hormozi captions", prompt: hasCaptions ? "Make the captions larger and easier to read" : "Add bold Hormozi-style captions" },
+      { label: "Move captions higher", prompt: "Move captions slightly higher into the safe zone" },
+      { label: "Switch to clean style", prompt: "Switch captions to a clean minimal editorial style" },
+    ];
+  }
+  if (activeTab === "motion") {
+    return [
+      { label: `Add motion at ${tc}`, prompt: `Add a clean animated callout graphic at ${tc}` },
+      { label: "Auto beat overlays", prompt: "Generate beat-matched motion overlays across the video" },
+      { label: "Graphic behind speaker", prompt: "Put motion graphics behind the speaker using cutout" },
+    ];
+  }
+  if (activeTab === "backdrop") {
+    return [
+      { label: "Studio backdrop", prompt: "Switch background to a clean dark studio glow behind me" },
+      { label: "Smooth zoom motion", prompt: "Add smooth push-in camera motion" },
+      { label: "Cinematic color", prompt: "Apply a cinematic film color grade" },
+    ];
+  }
+
+  // 5. Default fresh-video editing progression (adapts to what's missing)
+  const fresh: ChatSuggestionPill[] = [
+    { label: "Remove pauses", prompt: "Remove silent pauses and filler words cleanly" },
+  ];
+  if (!hasCaptions) fresh.push({ label: "Add viral captions", prompt: "Add bold viral captions synced to my speech" });
+  if (!hasAnimations) fresh.push({ label: `Add motion at ${tc}`, prompt: `Add a key-point motion graphic at ${tc}` });
+  if (!hasSfx) fresh.push({ label: "Add sound effects", prompt: "Add subtle sound effects on key transitions" });
+  if (fresh.length < 4) fresh.push({ label: "Add zoom cuts", prompt: "Add dynamic punch-in camera motion for higher retention" });
+  return fresh.slice(0, 4);
+}
+
 interface EditTableHydrogenChatProps {
   hasMedia: boolean;
   messages: HydrogenChatMessage[];
@@ -70,6 +203,7 @@ interface EditTableHydrogenChatProps {
   effort?: AssistantEffortId;
   onChangeEffort?: (effort: AssistantEffortId) => void;
   billing?: EditTableBillingSummary | null;
+  editorContext?: EditTableAssistantContext;
 }
 
 function ChatMessageBody({ text, isUser }: { text: string; isUser: boolean }) {
@@ -142,6 +276,7 @@ export default function EditTableHydrogenChat({
   effort = "low",
   onChangeEffort,
   billing = null,
+  editorContext,
 }: EditTableHydrogenChatProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<"edit" | "ask">("edit");
@@ -153,6 +288,19 @@ export default function EditTableHydrogenChat({
     ENGINE_OPTIONS.find((opt) => opt.id === engine && !opt.disabled) || ENGINE_OPTIONS[0];
   const activeEffortOption =
     EFFORT_OPTIONS.find((opt) => opt.id === effort) || EFFORT_OPTIONS[0];
+  const contextualSuggestions = React.useMemo(
+    () =>
+      hasMedia
+        ? buildContextualSuggestions({
+            mode,
+            selectedRange,
+            playheadSec,
+            messages,
+            editorContext,
+          })
+        : [],
+    [hasMedia, mode, selectedRange, playheadSec, messages, editorContext]
+  );
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -387,6 +535,24 @@ export default function EditTableHydrogenChat({
                 {billing.sessionShortsBilled} {billing.sessionShortsBilled === 1 ? "Short" : "Shorts"}
               </span>
             </span>
+          </div>
+        )}
+
+        {hasMedia && !isThinking && contextualSuggestions.length > 0 && (
+          <div
+            aria-label="Contextual edit suggestions"
+            className="flex items-center gap-1.5 overflow-x-auto scrollbar-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5"
+          >
+            {contextualSuggestions.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => onSendMessage(item.prompt, mode)}
+                className="shrink-0 rounded-full border border-white/[0.11] bg-[#141825] hover:border-[#D5FF40]/60 hover:bg-[#1C2414] hover:text-[#D5FF40] px-2.5 py-1 text-[10.5px] font-semibold text-[#C8CEE0] whitespace-nowrap transition cursor-pointer"
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
         )}
 
