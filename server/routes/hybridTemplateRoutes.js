@@ -225,6 +225,10 @@ export default function createHybridTemplateRouter(deps = {}) {
             const aspectRatio = ['9:16', '16:9', '1:1', '4:3'].includes(rawAspect) ? rawAspect : '9:16';
             const outroEnabled = String(req.body?.outroEnabled ?? 'true').toLowerCase() !== 'false';
             const outroBrandText = req.body?.outroBrandText ? String(req.body.outroBrandText).trim() : '';
+            const showTagline = String(req.body?.showTagline ?? 'true').toLowerCase() !== 'false';
+            const fontStyle = ['editorial', 'script', 'cinema'].includes(String(req.body?.fontStyle || '').trim())
+                ? String(req.body.fontStyle).trim()
+                : 'editorial';
             const bpm = Math.max(60, Math.min(200, Number(req.body?.bpm) || 120));
             const beatsPerZoom = Math.max(1, Math.min(8, Number(req.body?.beatsPerZoom) || 4));
             const customAiPrompt = req.body?.aiPrompt ? String(req.body.aiPrompt).trim() : '';
@@ -321,6 +325,8 @@ export default function createHybridTemplateRouter(deps = {}) {
                                 audioPath: localAudioPath,
                                 aspectRatio,
                                 texts,
+                                showTagline,
+                                fontStyle,
                                 outroEnabled,
                                 outroBrandText,
                                 outputDir: tmpDir,

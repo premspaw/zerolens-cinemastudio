@@ -36,6 +36,12 @@ const ASPECT_OPTIONS = [
   { id: '1:1', label: '1:1', sub: 'Square', w: 14, h: 14 },
 ];
 
+const TAGLINE_FONT_STYLES = [
+  { id: 'editorial', label: 'Editorial Serif + Script', preview: 'my year / in pictures' },
+  { id: 'script', label: 'Handwritten Diary', preview: 'Brush Script + Clean Sans' },
+  { id: 'cinema', label: 'Bold Cinema Poster', preview: 'Condensed Display + Italic' },
+];
+
 export function HybridTemplateStudioModal({ template, onClose }) {
   const preset = useMemo(() => {
     if (!template) return null;
@@ -57,6 +63,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const [audioFile, setAudioFile] = useState(null);
   const [aspectRatio, setAspectRatio] = useState('4:3');
   const [outroEnabled, setOutroEnabled] = useState(true);
+  const [showTagline, setShowTagline] = useState(true);
+  const [fontStyle, setFontStyle] = useState('editorial');
   const [bpm, setBpm] = useState(120);
   const [beatsPerZoom, setBeatsPerZoom] = useState(4);
   const [texts, setTexts] = useState({});
@@ -112,6 +120,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
           : '9:16'
     );
     setOutroEnabled(true);
+    setShowTagline(true);
+    setFontStyle('editorial');
     setBpm(120);
     setBeatsPerZoom(4);
     setTexts({
@@ -295,6 +305,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       formData.append('grade', grade);
       formData.append('aspectRatio', aspectRatio);
       formData.append('outroEnabled', String(outroEnabled));
+      formData.append('showTagline', String(showTagline));
+      formData.append('fontStyle', fontStyle);
       formData.append('outroBrandText', texts?.brandText || '');
       formData.append('bpm', String(bpm));
       formData.append('beatsPerZoom', String(beatsPerZoom));
@@ -869,31 +881,111 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                   </div>
                 </div>
 
-                {/* 4. On-Screen Text & Outro Toggle */}
+                {/* 4. Optional Creative Tagline & Font Style */}
                 {Array.isArray(preset.text_fields) && preset.text_fields.length > 0 && (
                   <div className="p-3.5 rounded-2xl bg-[#12141C] border border-white/[0.08] space-y-3">
-                    <span className="text-xs font-black uppercase tracking-wider text-white block">
-                      3. On-Screen Text (Optional)
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {preset.text_fields.map((field) => (
-                        <div key={field.key} className="space-y-1">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#A1A1AA]">
-                            {field.label}
-                          </span>
-                          <input
-                            type="text"
-                            value={texts[field.key] ?? ''}
-                            onChange={(e) =>
-                              setTexts((prev) => ({ ...prev, [field.key]: e.target.value }))
-                            }
-                            placeholder={field.placeholder}
-                            maxLength={60}
-                            className="w-full h-10 px-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] focus:border-[#D5FF40] outline-none text-xs text-white placeholder:text-white/30"
-                          />
-                        </div>
-                      ))}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black uppercase tracking-wider text-white">
+                        3. Tagline Text (Optional)
+                      </span>
+                      <label className="inline-flex items-center gap-2 text-[11px] font-bold text-[#A1A1AA] cursor-pointer">
+                        <span>{showTagline ? 'On' : 'Off'}</span>
+                        <input
+                          type="checkbox"
+                          checked={showTagline}
+                          onChange={(e) => setShowTagline(e.target.checked)}
+                          className="w-4 h-4 accent-[#D5FF40] rounded cursor-pointer"
+                        />
+                      </label>
                     </div>
+
+                    {showTagline && (
+                      <>
+                        {/* Creative Font Style Dropdown */}
+                        <div className="relative space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#A1A1AA] block">
+                            Creative Font Style
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenDropdown((prev) => (prev === 'font' ? null : 'font'));
+                            }}
+                            className="w-full h-10 px-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] hover:border-[#D5FF40]/60 text-xs font-bold text-white flex items-center justify-between gap-2 transition cursor-pointer"
+                          >
+                            <span>
+                              {TAGLINE_FONT_STYLES.find((f) => f.id === fontStyle)?.label || 'Editorial Serif + Script'}
+                            </span>
+                            <ChevronDown
+                              size={14}
+                              className={cn(
+                                'text-[#94A3B8] transition-transform',
+                                openDropdown === 'font' && 'rotate-180 text-[#D5FF40]'
+                              )}
+                            />
+                          </button>
+                          <AnimatePresence>
+                            {openDropdown === 'font' && (
+                              <motion.div
+                                initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                                transition={{ duration: 0.14 }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="absolute left-0 right-0 bottom-full mb-1.5 z-40 rounded-2xl bg-[#141722] border border-[#2E3446] shadow-[0_18px_45px_rgba(0,0,0,0.85)] p-1.5 space-y-0.5"
+                              >
+                                {TAGLINE_FONT_STYLES.map((opt) => {
+                                  const active = fontStyle === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setFontStyle(opt.id);
+                                        setOpenDropdown(null);
+                                      }}
+                                      className={cn(
+                                        'w-full px-3 py-2 rounded-xl text-left flex items-center justify-between transition cursor-pointer',
+                                        active
+                                          ? 'bg-[#D5FF40]/15 text-[#D5FF40]'
+                                          : 'text-white/85 hover:bg-white/[0.06]'
+                                      )}
+                                    >
+                                      <div>
+                                        <span className="text-xs font-bold block">{opt.label}</span>
+                                        <span className="text-[10px] text-white/45 block">{opt.preview}</span>
+                                      </div>
+                                      {active && <Check size={13} className="text-[#D5FF40]" />}
+                                    </button>
+                                  );
+                                })}
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {preset.text_fields.map((field) => (
+                            <div key={field.key} className="space-y-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-[#A1A1AA]">
+                                {field.label}
+                              </span>
+                              <input
+                                type="text"
+                                value={texts[field.key] ?? ''}
+                                onChange={(e) =>
+                                  setTexts((prev) => ({ ...prev, [field.key]: e.target.value }))
+                                }
+                                placeholder={field.placeholder}
+                                maxLength={60}
+                                className="w-full h-10 px-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] focus:border-[#D5FF40] outline-none text-xs text-white placeholder:text-white/30"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
 
                     {isMemoryCollage && (
                       <label className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06] cursor-pointer">

@@ -1,4 +1,5 @@
 import { TrendingUp, Cake, Heart, Megaphone, Zap, Sparkles, Scissors } from 'lucide-react';
+import { NANO3_SHORTS, nano3Resolution } from '../../config/nano3Pricing';
 
 export const COLOR_GRADE_OPTIONS = [
   { id: 'original', label: 'Original' },
@@ -27,11 +28,11 @@ export const HYBRID_EDIT_PRESETS_CLIENT = {
       required: true,
       accept: 'image/*',
     })),
-    default_texts: { line1: 'my 2026', line2: 'in pictures', brandText: '' },
+    default_texts: { line1: 'my year', line2: 'in pictures', brandText: '' },
     text_fields: [
-      { key: 'line1', label: 'Line 1 Text', placeholder: 'my 2026' },
-      { key: 'line2', label: 'Line 2 Text', placeholder: 'in pictures' },
-      { key: 'brandText', label: 'Outro Branding (Optional)', placeholder: 'e.g. @yourhandle' },
+      { key: 'line1', label: 'Tagline Line 1', placeholder: 'my year' },
+      { key: 'line2', label: 'Tagline Line 2', placeholder: 'in pictures' },
+      { key: 'brandText', label: 'Outro Handle (Optional)', placeholder: 'e.g. @yourhandle' },
     ],
   },
   memory_zoom_collage: {
@@ -51,11 +52,11 @@ export const HYBRID_EDIT_PRESETS_CLIENT = {
       required: true,
       accept: 'image/*',
     })),
-    default_texts: { line1: 'my 2026', line2: 'in pictures', brandText: '' },
+    default_texts: { line1: 'my year', line2: 'in pictures', brandText: '' },
     text_fields: [
-      { key: 'line1', label: 'Line 1 Text', placeholder: 'my 2026' },
-      { key: 'line2', label: 'Line 2 Text', placeholder: 'in pictures' },
-      { key: 'brandText', label: 'Outro Branding (Optional)', placeholder: 'e.g. @yourhandle' },
+      { key: 'line1', label: 'Tagline Line 1', placeholder: 'my year' },
+      { key: 'line2', label: 'Tagline Line 2', placeholder: 'in pictures' },
+      { key: 'brandText', label: 'Outro Handle (Optional)', placeholder: 'e.g. @yourhandle' },
     ],
   },
   infinite_photo_zoom: {
@@ -251,6 +252,17 @@ export function getTemplateSocialStats(template) {
 
 export const IMAGE_TEMPLATE_MODELS = [
   {
+    id: 'gemini-nano-banana-3',
+    label: 'NB3 · Nano Banana 3',
+    shortLabel: 'NB3',
+    badge: '1K–4K',
+    provider: 'Google',
+    cost: NANO3_SHORTS['1K'],
+    supportsAdvanced: false,
+    supportsNano3Options: true,
+    desc: 'Latest Google Nano Banana 3 · 1K, 2K, 3K export & 4K',
+  },
+  {
     id: 'gpt-image-2.6-flare',
     label: 'Flare 2.6',
     shortLabel: 'Flare',
@@ -269,16 +281,6 @@ export const IMAGE_TEMPLATE_MODELS = [
     cost: 2.5,
     supportsAdvanced: true,
     desc: 'Better quality · Best photo + prompt remix, sharp text & lighting',
-  },
-  {
-    id: 'nano-banana-2',
-    label: 'NB2 2.1',
-    shortLabel: 'NB2 2.1',
-    badge: 'Free / Normal',
-    provider: 'Google',
-    cost: 1,
-    supportsAdvanced: false,
-    desc: 'Normal quality · 1⚡ — use free starter credits for 3+ images',
   },
 ];
 
@@ -319,8 +321,14 @@ export const IMAGE_ASPECT_RATIOS = [
 const LEGACY_MODEL_ALIASES = {
   'gpt-image-2.5-sunburst': 'gpt-image-2.6-sunburst',
   'gpt-image-2.5-flare': 'gpt-image-2.6-flare',
-  'nano-banana-2.1': 'nano-banana-2',
-  nb2: 'nano-banana-2',
+  'nano-banana-2': 'gemini-nano-banana-3',
+  'nano-banana-2.1': 'gemini-nano-banana-3',
+  'gemini-nano-banana-2.1': 'gemini-nano-banana-3',
+  'gemini-3.1-flash-image': 'gemini-nano-banana-3',
+  'gemini-3.1-flash-image-preview': 'gemini-nano-banana-3',
+  'nano-banana-3': 'gemini-nano-banana-3',
+  nb2: 'gemini-nano-banana-3',
+  nb3: 'gemini-nano-banana-3',
 };
 
 export function getImageModelMeta(modelId) {
@@ -340,6 +348,11 @@ export function getImageQualityMeta(quality) {
 
 export function getImageGenerationCost(modelId, quality = DEFAULT_IMAGE_QUALITY) {
   const modelMeta = getImageModelMeta(modelId);
+  if (modelMeta.id === 'gemini-nano-banana-3') {
+    const q = String(quality || '').toLowerCase();
+    const res = !q || q === 'auto' ? '1K' : nano3Resolution({ quality: q });
+    return NANO3_SHORTS[res] ?? modelMeta.cost;
+  }
   if (!modelMeta.supportsAdvanced) {
     return modelMeta.cost;
   }

@@ -71,14 +71,14 @@ export const HYBRID_EDIT_PRESETS = {
             accept: 'image/*',
         })),
         default_texts: {
-            line1: 'my 2026',
+            line1: 'my year',
             line2: 'in pictures',
             brandText: '',
         },
         text_fields: [
-            { key: 'line1', label: 'Top Line Text', placeholder: 'my 2026' },
-            { key: 'line2', label: 'Second Line Text', placeholder: 'in pictures' },
-            { key: 'brandText', label: 'Outro Branding (Optional)', placeholder: 'e.g. @yourhandle' },
+            { key: 'line1', label: 'Tagline Line 1', placeholder: 'my year' },
+            { key: 'line2', label: 'Tagline Line 2', placeholder: 'in pictures' },
+            { key: 'brandText', label: 'Outro Handle (Optional)', placeholder: 'e.g. @yourhandle' },
         ],
     },
     memory_zoom_collage: {
@@ -103,14 +103,14 @@ export const HYBRID_EDIT_PRESETS = {
             accept: 'image/*',
         })),
         default_texts: {
-            line1: 'my 2026',
+            line1: 'my year',
             line2: 'in pictures',
             brandText: '',
         },
         text_fields: [
-            { key: 'line1', label: 'Top Line Text', placeholder: 'my 2026' },
-            { key: 'line2', label: 'Second Line Text', placeholder: 'in pictures' },
-            { key: 'brandText', label: 'Outro Branding (Optional)', placeholder: 'e.g. @yourhandle' },
+            { key: 'line1', label: 'Tagline Line 1', placeholder: 'my year' },
+            { key: 'line2', label: 'Tagline Line 2', placeholder: 'in pictures' },
+            { key: 'brandText', label: 'Outro Handle (Optional)', placeholder: 'e.g. @yourhandle' },
         ],
     },
     infinite_photo_zoom: {

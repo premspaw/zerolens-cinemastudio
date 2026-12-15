@@ -56,6 +56,44 @@ const ASPECT_DIMENSIONS = {
     '1:1': { width: 1080, height: 1080 },
 };
 
+function formatFfmpegFontPath(p) {
+    return p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, '$1\\:');
+}
+
+function resolveProjectFont(filename) {
+    const projectPath = path.resolve(process.cwd(), 'public', 'fonts', filename);
+    if (fs.existsSync(projectPath)) {
+        return formatFfmpegFontPath(projectPath);
+    }
+    return resolveFontFile();
+}
+
+function resolveTaglineFontPair(fontStyle = 'editorial') {
+    if (fontStyle === 'script') {
+        return {
+            line1Font: resolveProjectFont('Pacifico-Regular.ttf'),
+            line2Font: resolveProjectFont('Montserrat.ttf'),
+            line1Scale: 0.095,
+            line2Scale: 0.044,
+        };
+    }
+    if (fontStyle === 'cinema') {
+        return {
+            line1Font: resolveProjectFont('Anton.ttf'),
+            line2Font: resolveProjectFont('InstrumentSerif-Italic.ttf'),
+            line1Scale: 0.098,
+            line2Scale: 0.064,
+        };
+    }
+    // Default: 'editorial' — Instrument Serif Italic ("my year") + Pacifico Script ("in pictures")
+    return {
+        line1Font: resolveProjectFont('InstrumentSerif-Italic.ttf'),
+        line2Font: resolveProjectFont('Pacifico-Regular.ttf'),
+        line1Scale: 0.112,
+        line2Scale: 0.062,
+    };
+}
+
 function resolveFontFile() {
     const candidates = process.platform === 'win32'
         ? [
@@ -123,6 +161,8 @@ export async function renderInfiniteMemoryZoom({
     audioPath = null,
     aspectRatio = '4:3',
     texts = {},
+    showTagline = true,
+    fontStyle = 'editorial',
     outroEnabled = true,
     outroBrandText = '',
     manifestOverrides = {},
@@ -160,8 +200,8 @@ export async function renderInfiniteMemoryZoom({
     const mainEndSec = Number(manifest.duration) || 12.4;
     const outroDur = outroEnabled ? (Number(manifest.outroDuration) || 4.1) : 0;
 
-    const line1 = texts?.line1 !== undefined ? String(texts.line1) : 'my 2026';
-    const line2 = texts?.line2 !== undefined ? String(texts.line2) : 'in pictures';
+    const line1 = showTagline ? (texts?.line1 !== undefined ? String(texts.line1) : 'my year') : '';
+    const line2 = showTagline ? (texts?.line2 !== undefined ? String(texts.line2) : 'in pictures') : '';
     const brandText = String(outroBrandText || texts?.brandText || '').trim();
 
     const outDir = outputDir || path.join(os.tmpdir(), 'zerolens-inf-mem-zoom');
@@ -358,18 +398,20 @@ export async function renderInfiniteMemoryZoom({
         const textFilters = [];
         const cleanLine1 = escapeDrawtext(line1);
         const cleanLine2 = escapeDrawtext(line2);
-        const fontPart = fontfile ? `fontfile='${fontfile}':` : '';
-        const fontSize1 = Math.round(H * 0.078);
-        const fontSize2 = Math.round(H * 0.056);
+        const pair = resolveTaglineFontPair(fontStyle);
+        const font1Part = pair.line1Font ? `fontfile='${pair.line1Font}':` : '';
+        const font2Part = pair.line2Font ? `fontfile='${pair.line2Font}':` : '';
+        const fontSize1 = Math.round(H * pair.line1Scale);
+        const fontSize2 = Math.round(H * pair.line2Scale);
 
         if (cleanLine1) {
             textFilters.push(
-                `drawtext=${fontPart}text='${cleanLine1}':x=(w-text_w)/2:y=${Math.round(H * 0.44)}:fontsize=${fontSize1}:fontcolor=white:shadowcolor=black@0.75:shadowx=3:shadowy=3:enable='lt(t\\,${mainEndSec})'`
+                `drawtext=${font1Part}text='${cleanLine1}':x=(w-text_w)/2:y=${Math.round(H * 0.415)}:fontsize=${fontSize1}:fontcolor=white:shadowcolor=black@0.72:shadowx=3:shadowy=4:enable='lt(t\\,${mainEndSec})'`
             );
         }
         if (cleanLine2) {
             textFilters.push(
-                `drawtext=${fontPart}text='${cleanLine2}':x=(w-text_w)/2:y=${Math.round(H * 0.44 + fontSize1 * 1.15)}:fontsize=${fontSize2}:fontcolor=white:shadowcolor=black@0.75:shadowx=3:shadowy=3:enable='lt(t\\,${mainEndSec})'`
+                `drawtext=${font2Part}text='${cleanLine2}':x=(w-text_w)/2:y=${Math.round(H * 0.415 + fontSize1 * 0.96)}:fontsize=${fontSize2}:fontcolor=#FFFDF5:shadowcolor=black@0.72:shadowx=2:shadowy=3:enable='lt(t\\,${mainEndSec})'`
             );
         }
 
