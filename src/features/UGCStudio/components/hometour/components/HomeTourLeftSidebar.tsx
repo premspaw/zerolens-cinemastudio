@@ -27,9 +27,14 @@ import {
 } from 'lucide-react';
 import { DEFAULT_ROOMS } from '../homeTourConstants';
 import { resolveUrl } from '../../../../../config/apiConfig';
+import { useAppStore } from '../../../../../store';
+import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../../../utils/freeTierTracker';
 import { type HomeTourState } from '../hooks/useHomeTourState';
 
 export function HomeTourLeftSidebar({ state }: { state: HomeTourState }) {
+  const userProfile = useAppStore((s) => s.userProfile);
+  const isAdmin = useAppStore((s) => s.isAdmin);
+  const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
   const {
     isSidebarOpen,
     sidebarWidth,
@@ -298,19 +303,29 @@ export function HomeTourLeftSidebar({ state }: { state: HomeTourState }) {
               {/* Model/Engine Selector */}
               <select
                 value={imgEngine}
-                onChange={e => setImgEngine(e.target.value as any)}
+                onChange={e => {
+                  const val = e.target.value;
+                  if (!isPaidPlan && !isFreeImageModelAllowed(val)) {
+                    useAppStore.getState().showToast?.('GPT Image 2.6 requires a paid plan. Free plan supports Nano Banana 3 & Lite.', 'info');
+                    useAppStore.getState().setActiveTab?.('pricing');
+                    return;
+                  }
+                  setImgEngine(val as any);
+                }}
                 className="bg-black/40 border border-[#1e1e24] px-2.5 py-1.5 rounded-lg text-[9px] font-bold uppercase text-white/80 outline-none cursor-pointer hover:border-white/20 transition-colors"
               >
-                <option value="nb2-lite" className="bg-[#0a0a0c]">NB2 Lite (0.5 cr)</option>
-                <option value="nb2" className="bg-[#0a0a0c]">NB2 (1 cr)</option>
-                <option value="nb2-open" className="bg-[#0a0a0c]">NB2 GA (1 cr)</option>
-                <option value="gpt-image-2.6-flare" className="bg-[#0a0a0c]">Flare 2.6 (1.5⚡)</option>
-                <option value="gpt-image-2.6-sunburst" className="bg-[#0a0a0c]">Sunburst 2.6 (2.5⚡)</option>
-                <option value="gpt2" className="bg-[#0a0a0c]">GPT 2 (2 cr)</option>
+                <option value="nb2-lite" className="bg-[#0a0a0c]">NB Lite (0.5 cr)</option>
+                <option value="nb2" className="bg-[#0a0a0c]">Nano Banana 3 (1 cr)</option>
+                <option value="gpt-image-2.6-flare" className="bg-[#0a0a0c]">
+                  {isPaidPlan ? 'Flare 2.6 (1.5⚡)' : 'Flare 2.6 (PRO)'}
+                </option>
+                <option value="gpt-image-2.6-sunburst" className="bg-[#0a0a0c]">
+                  {isPaidPlan ? 'Sunburst 2.6 (2.5⚡)' : 'Sunburst 2.6 (PRO)'}
+                </option>
               </select>
             </div>
           </div>
-          <button 
+          <button data-zl-action="generate" 
             onClick={generateActiveRoomImage}
             disabled={!!generatingRoomId}
             className={`w-full py-2.5 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${

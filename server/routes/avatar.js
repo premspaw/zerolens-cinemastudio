@@ -4,9 +4,11 @@ import {fetchAllowedProxyResource} from '../utils/safeProxy.js';
 import { v4 as uuidv4 } from 'uuid';
 import fetch from 'node-fetch';
 import { buildBoardPrompt } from '../services/avatarPromptBuilder.js';
+import { NANO_3, NANO3_SAFETY_SETTINGS, isNanoBanana3Model, nano3Endpoint, nano3Config } from '../services/nanoBanana3.js';
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
+import { isFreePlanAllowedImageModel, resolveUserPlanRankFromDb } from '../lib/planTiers.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
@@ -150,10 +152,12 @@ export default function createRouter(deps) {
                 return res.status(400).json({ error: 'Board type is required.' });
             }
 
-            // 1. Charge credits conditionally (5 cr Nano Banana Pro, 4 cr Seedream 5, 3.5 cr 2.6 Sunburst, 2.5 cr 2.6 Flare, 2 cr Nano Banana 2.1)
-            const modelLower = String(model || 'banana2').toLowerCase();
+            // 1. Charge credits conditionally (5 cr Nano Banana Pro, 4 cr Seedream 5, 3.5 cr 2.6 Sunburst, 2.5 cr 2.6 Flare, 2 cr Nano Banana 3)
+            const modelLower = String(model || NANO_3).toLowerCase();
             const isBananaPro = modelLower === 'banana' || modelLower === 'banana-pro' || modelLower === 'gemini-3-pro-image-preview';
-            const isBanana2 = modelLower === 'banana2' || modelLower === 'banana-2' || modelLower === 'nb2' || modelLower === 'nano-banana-2.1' || modelLower === 'gemini-nano-banana-2.1' || modelLower === 'nano-banana-2-lite';
+            const isLiteModel = modelLower === 'nano-banana-2-lite' || modelLower === 'nb2-lite' || modelLower === 'gemini-3.1-flash-lite-image';
+            const isBanana3 = !isBananaPro && !isLiteModel && (modelLower === NANO_3 || isNanoBanana3Model(modelLower));
+            const isBanana2 = isBanana3 || isLiteModel;
             const isSeedream = modelLower === 'seedream5' || modelLower === 'seedream-5-pro';
             const isGpt26Flare = modelLower.includes('2.6-flare') || modelLower === 'flare';
             const isGpt26Sunburst = modelLower.includes('2.6-sunburst') || modelLower === 'sunburst';
@@ -177,6 +181,17 @@ export default function createRouter(deps) {
 
             const seedreamRefs = [refImageUrl, leftProfileRefUrl, rightProfileRefUrl, wardrobeRefUrl, propRefUrl]
                 .filter((u) => u && !['null', 'undefined', 'none'].includes(String(u).trim().toLowerCase()));
+
+            const planRank = await resolveUserPlanRankFromDb({
+                supabaseClient: supabaseAdmin || supabase,
+                userId,
+                userEmail: req.utilityUser?.email,
+            });
+            if (planRank < 1 && !isFreePlanAllowedImageModel(model)) {
+                return res.status(403).json({
+                    error: 'Seedream 5.0 Pro, GPT Image 2.6, and Nano Banana 2 Pro require a paid plan. On the Free plan, please use Nano Banana 3 or Nano Banana Lite.',
+                });
+            }
 
             const isFreeTier = Boolean(req.body.isFreeTier && isBanana2 && !isBananaPro);
             if (isFreeTier) {
@@ -386,12 +401,12 @@ export default function createRouter(deps) {
                 r2Url = await storageService.uploadToGCS(sdBuffer, outputFileName, 'image/png');
             } else if (isBananaPro || isBanana2) {
                 const apiKey = await resolveGoogleApiKey(req, userId, true);
-                const isLiteModel = model === 'nano-banana-2-lite' || model === 'nb2-lite';
                 const activeModel = isBananaPro
                     ? 'gemini-3-pro-image-preview'
                     : isLiteModel
                     ? 'gemini-3.1-flash-lite-image'
-                    : 'gemini-nano-banana-2.1';
+                    : NANO_3;
+                const useNano3Rest = activeModel === NANO_3;
                 const targetImageSize = isLiteModel ? '1K' : '2K';
                 const resolvedAspectRatio = ['1:1', '16:9', '9:16', '3:4', '4:3'].includes(aspectRatio)
                     ? aspectRatio
@@ -467,19 +482,27 @@ export default function createRouter(deps) {
                     { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
                 ];
 
-                const generationBody = JSON.stringify({
-                    contents: [{ role: 'user', parts }],
-                    safetySettings,
-                    generationConfig: {
-                        maxOutputTokens: 8192,
-                        responseModalities: ["TEXT", "IMAGE"],
-                        imageConfig: {
-                            aspectRatio: resolvedAspectRatio,
-                            imageSize: targetImageSize,
-                            personGeneration: "ALLOW_ALL"
-                        }
-                    }
-                });
+                const generationBody = JSON.stringify(
+                    useNano3Rest
+                        ? {
+                              contents: [{ role: 'user', parts }],
+                              safetySettings: NANO3_SAFETY_SETTINGS,
+                              generationConfig: nano3Config(targetImageSize, resolvedAspectRatio),
+                          }
+                        : {
+                              contents: [{ role: 'user', parts }],
+                              safetySettings,
+                              generationConfig: {
+                                  maxOutputTokens: 8192,
+                                  responseModalities: ["TEXT", "IMAGE"],
+                                  imageConfig: {
+                                      aspectRatio: resolvedAspectRatio,
+                                      imageSize: targetImageSize,
+                                      personGeneration: "ALLOW_ALL"
+                                  }
+                              }
+                          }
+                );
 
                 let b64 = null;
                 let result = null;
@@ -487,8 +510,23 @@ export default function createRouter(deps) {
                 const canUseVertex = Boolean(VERTEX_KEY || apiKey === 'VERTEX_AI_CLIENT' || tokenCheck);
                 const studioKey = (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || process.env.VITE_GOOGLE_API_KEY);
 
-                // 1. Primary: Vertex AI GoogleGenAI SDK (supports true 2K imageSize on gemini-nano-banana-2.1 & gemini-3-pro-image-preview)
-                if (canUseVertex && VERTEX_PROJECT_ID) {
+                // 1. Primary: Vertex AI global REST for Nano Banana 3, or Vertex AI SDK for Pro/Lite
+                if (useNano3Rest) {
+                    const nb3Ep = nano3Endpoint(VERTEX_PROJECT_ID, tokenCheck);
+                    console.log(`[Avatar Board] [Vertex AI NB3 PRIMARY] Calling ${nb3Ep.url} (aspectRatio: ${resolvedAspectRatio}, imageSize: ${targetImageSize})`);
+                    const nb3Resp = await fetch(nb3Ep.url, {
+                        method: 'POST',
+                        headers: nb3Ep.headers,
+                        body: generationBody
+                    });
+                    const nb3Json = await nb3Resp.json().catch(() => ({}));
+                    result = nb3Json;
+                    if (nb3Resp.ok) {
+                        b64 = nb3Json?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData && !p.thought)?.inlineData?.data || null;
+                    } else {
+                        console.warn(`[Avatar Board] [Vertex AI NB3] HTTP ${nb3Resp.status}:`, JSON.stringify(nb3Json).slice(0, 300));
+                    }
+                } else if (canUseVertex && VERTEX_PROJECT_ID) {
                     try {
                         const authOptions = {};
                         if (VERTEX_KEY) {
@@ -550,8 +588,8 @@ export default function createRouter(deps) {
                     return { ok: resp.ok, status: resp.status, data: resJson };
                 };
 
-                // 2. Fallback: Vertex REST -> AI Studio REST if SDK didn't yield inlineData
-                if (!b64) {
+                // 2. Fallback: Vertex REST -> AI Studio REST if SDK didn't yield inlineData (skip for strict NB3)
+                if (!b64 && !useNano3Rest) {
                     if (canUseVertex) {
                         try {
                             const res = await executeGeneration(true);
@@ -604,7 +642,7 @@ export default function createRouter(deps) {
                 }
 
                 if (!b64) {
-                    b64 = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+                    b64 = candidate?.content?.parts?.find(p => p.inlineData && (!useNano3Rest || !p.thought))?.inlineData?.data;
                 }
                 if (!b64) {
                     console.error('[Avatar Board] Google API error response:', JSON.stringify(result));
@@ -938,8 +976,11 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                 return res.status(401).json({ error: 'User must be authenticated to generate.' });
             }
 
+            const requestedEngine = String(req.body?.engine || req.body?.model || NANO_3).trim().toLowerCase();
+            const useNano3Influencer = requestedEngine === NANO_3 || isNanoBanana3Model(requestedEngine);
+
             const hfCredentials = process.env.HF_CREDENTIALS || process.env.HF_KEY;
-            if (!hfCredentials) {
+            if (!useNano3Influencer && !hfCredentials) {
                 return res.status(503).json({
                     error: 'Higgsfield credentials (HF_CREDENTIALS / HF_KEY) are not configured on the server.',
                 });
@@ -1043,15 +1084,77 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                 variation_index,
             };
 
-            const { config: hfConfig, higgsfield } = await import('@higgsfield/client/v2');
-            hfConfig({
-                credentials: hfCredentials,
-                baseURL: 'https://api.higgsfield.ai',
-            });
-
-            console.log(`[AI Influencer] Calling higgsfield/ai-influencer (tier: ${rawTier}, items: ${item_image_urls.length}, identity: ${Boolean(image_url)})...`);
             const r2Url = await activeImageQueue.run(
                 async () => {
+                    if (useNano3Influencer) {
+                        const token = await getVertexToken().catch(() => null);
+                        const ep = nano3Endpoint(VERTEX_PROJECT_ID, token);
+                        const parts = [];
+                        const refList = [image_url, ...item_image_urls].filter(Boolean);
+                        for (const refSrc of refList) {
+                            try {
+                                const resolved = await resolveImageToBuffer(refSrc);
+                                if (resolved?.buffer) {
+                                    parts.push({
+                                        inlineData: {
+                                            mimeType: resolved.mimeType || 'image/png',
+                                            data: resolved.buffer.toString('base64'),
+                                        },
+                                    });
+                                }
+                            } catch (refErr) {
+                                console.warn('[AI Influencer NB3] Failed to resolve ref image:', refErr.message);
+                            }
+                        }
+                        const traitsDesc = Object.entries(selection || {})
+                            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
+                            .filter(Boolean)
+                            .join('; ');
+                        const sheetPrompt = [
+                            `Create a clean 16:9 2K photorealistic character turnaround reference sheet (front portrait, 3/4 view, side profile, and full-body outfit view on a neutral studio cyclorama backdrop).`,
+                            `Category/Tier: ${rawTier}.`,
+                            pinned_species ? `Species: ${pinned_species}.` : '',
+                            body_color ? `Primary body color: ${body_color}.` : '',
+                            traitsDesc ? `Selected traits: ${traitsDesc}.` : '',
+                            brief ? `Creative brief: ${brief}.` : '',
+                            image_url ? 'Preserve the exact facial likeness and identity of the first reference photo across every angle.' : '',
+                            item_image_urls.length > 0 ? 'Incorporate the exact wardrobe/accessory items from the additional reference photos.' : '',
+                            'Strictly NO text, NO words, NO labels, NO watermarks anywhere on the image.',
+                        ].filter(Boolean).join(' ');
+                        parts.push({ text: sheetPrompt });
+
+                        console.log(`[AI Influencer] Calling Nano Banana 3 (${NANO_3}) (tier: ${rawTier}, refs: ${refList.length})...`);
+                        const nb3Resp = await fetch(ep.url, {
+                            method: 'POST',
+                            headers: ep.headers,
+                            signal: aiController.signal,
+                            body: JSON.stringify({
+                                contents: [{ role: 'user', parts }],
+                                safetySettings: NANO3_SAFETY_SETTINGS,
+                                generationConfig: nano3Config('2K', '16:9'),
+                            }),
+                        });
+                        const nb3Json = await nb3Resp.json().catch(() => ({}));
+                        if (!nb3Resp.ok) {
+                            throw new Error(nb3Json?.error?.message || `Nano Banana 3 failed (${nb3Resp.status})`);
+                        }
+                        const nb3B64 = nb3Json?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData && !p.thought)?.inlineData?.data;
+                        if (!nb3B64) {
+                            throw new Error('Nano Banana 3 returned no image.');
+                        }
+                        const imgBuffer = Buffer.from(nb3B64, 'base64');
+                        const outputKey = `outputs/ai-influencer/${userId}/${uuidv4()}.jpg`;
+                        console.log(`[AI Influencer] Uploading NB3 2K sheet to R2: ${outputKey}`);
+                        return await storageService.uploadToGCS(imgBuffer, outputKey, 'image/jpeg');
+                    }
+
+                    const { config: hfConfig, higgsfield } = await import('@higgsfield/client/v2');
+                    hfConfig({
+                        credentials: hfCredentials,
+                        baseURL: 'https://api.higgsfield.ai',
+                    });
+
+                    console.log(`[AI Influencer] Calling higgsfield/ai-influencer (tier: ${rawTier}, items: ${item_image_urls.length}, identity: ${Boolean(image_url)})...`);
                     const hfResult = await higgsfield.subscribe('higgsfield/ai-influencer', {
                         input: inputPayload,
                         withPolling: true,
@@ -1098,7 +1201,7 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                     output_url: r2Url,
                     prompt: brief || `AI Influencer ${rawTier} sheet`,
                     metadata: {
-                        model: 'higgsfield/ai-influencer',
+                        model: useNano3Influencer ? NANO_3 : 'higgsfield/ai-influencer',
                         tier: rawTier,
                         seed,
                         variation_index,

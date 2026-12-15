@@ -1,17 +1,32 @@
-// Centralized Tracker for Free Tier (3 Nano Banana 2 Images & 1 UGC 10s Video)
+import { resolveUserTierRank } from '../config/planTiers';
+
+// Centralized Tracker for Free Tier (Nano Banana 3 & Nano Banana Lite only)
 const MAX_FREE_IMAGES = 3;
 const FREE_IMAGE_KEY_PREFIX = 'zerolens_free_images_used_';
 const FREE_VIDEO_KEY_PREFIX = 'zerolens_free_video_used_';
 
 export const FREE_IMAGE_MODELS = new Set([
-  'banana2',
-  'banana-2',
-  'nb2',
-  'nb2-lite',
-  'nano-banana-2',
-  'nano-banana-2.1',
+  'gemini-nano-banana-3',
+  'nano-banana-3',
+  'nb3',
+  'banana3',
+  'gemini-3.1-flash-image',
   'nano-banana-2-lite',
+  'nb2-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.1-flash-lite-image',
+  'nb2',
+  'nb2-open',
+  'nano-banana-2-open',
 ]);
+
+/**
+ * Returns true if the user is on ANY paid plan (Starter, Creator, Studio, Director, Agency) or Admin.
+ * Free-tier users (rank 0) return false.
+ */
+export const isPaidPlanUser = (userProfile, isAdmin = false) => {
+  return resolveUserTierRank(userProfile, isAdmin) >= 1;
+};
 
 const getStorageKey = (prefix, userId) => {
   const cleanId = (userId && userId !== 'anon') ? userId : 'local_guest';
@@ -93,18 +108,31 @@ export const resetFreeVideo = (userId) => {
 export const isGptImageModel = (model) => {
   if (!model) return false;
   const m = String(model).toLowerCase();
-  return m.includes('gpt') || m.includes('chatgpt') || m.includes('sunburst') || m.includes('flare');
+  return m.includes('gpt') || m.includes('chatgpt') || m.includes('sunburst') || m.includes('flare') || m.includes('openai');
 };
 
 export const isFreeImageModelAllowed = (model) => {
   if (!model) return false;
-  const m = String(model).toLowerCase();
+  const m = String(model).trim().toLowerCase();
+  if (
+    m.includes('gpt') ||
+    m.includes('sunburst') ||
+    m.includes('flare') ||
+    m.includes('openai') ||
+    m.includes('dall') ||
+    m.includes('seedream') ||
+    m.includes('higgsfield') ||
+    m.includes('ads-studio') ||
+    m === 'banana' ||
+    m.includes('banana-pro') ||
+    m.includes('3-pro-image')
+  ) {
+    return false;
+  }
   return (
-    m === 'banana2' ||
-    m === 'banana-2' ||
-    m === 'nb2' ||
-    m === 'nb2-lite' ||
-    m.includes('nano-banana-2') ||
-    m.includes('nano-banana-2-lite')
+    FREE_IMAGE_MODELS.has(m) ||
+    m.includes('nano-banana-3') ||
+    m.includes('nano-banana-2-lite') ||
+    m.includes('flash-lite')
   );
 };

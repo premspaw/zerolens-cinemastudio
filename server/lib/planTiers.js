@@ -169,3 +169,110 @@ export async function assertFeatureTierAccess({
   return { allowed: true, rank };
 }
 
+/**
+ * Free-plan image model allowlist:
+ * Free users may ONLY use Nano Banana 3 (NB3) and Nano Banana Lite.
+ * GPT Image 2.6 (Sunburst/Flare), Seedream 5 Pro, Nano Banana Pro, Higgsfield Ads Studio, etc.
+ * require any paid plan (Starter rank >= 1 or above).
+ */
+export function isFreePlanAllowedImageModel(model) {
+  if (!model) return true; // default route falls back to NB3
+  const m = String(model).trim().toLowerCase();
+  if (
+    m.includes('gpt') ||
+    m.includes('sunburst') ||
+    m.includes('flare') ||
+    m.includes('openai') ||
+    m.includes('dall') ||
+    m.includes('seedream') ||
+    m.includes('higgsfield') ||
+    m.includes('ads-studio') ||
+    m === 'banana' ||
+    m === 'pro' ||
+    m.includes('banana-pro') ||
+    m.includes('3-pro-image')
+  ) {
+    return false;
+  }
+  return (
+    m === 'gemini' ||
+    m === 'gemini-nano-banana-3' ||
+    m === 'nano-banana-3' ||
+    m === 'nb3' ||
+    m === 'banana3' ||
+    m === 'gemini-3.1-flash-image' ||
+    m === 'nano-banana-2-lite' ||
+    m === 'nb2-lite' ||
+    m === 'gemini-3.1-flash-lite' ||
+    m === 'gemini-3.1-flash-lite-image' ||
+    m === 'nb2' ||
+    m === 'nb2-open' ||
+    m === 'nano-banana-2-open' ||
+    m.includes('nano-banana-3') ||
+    m.includes('flash-lite')
+  );
+}
+
+/**
+ * Resolves a user's effective plan rank (0 = FREE, >=1 = Paid, 99 = Admin)
+ * checking both `profiles.tier` and `billing_history` fallback so paid users always get full access.
+ */
+export async function resolveUserPlanRankFromDb({
+  supabaseClient,
+  userId,
+  userEmail,
+  profile = null,
+}) {
+  if (String(userEmail || profile?.email || '').toLowerCase() === ADMIN_EMAIL) {
+    return 99;
+  }
+  if (profile?.role === 'admin') {
+    return 99;
+  }
+
+  let resolvedProfile = profile;
+  if (!resolvedProfile && supabaseClient && userId && userId !== 'local_user' && userId !== 'local_admin') {
+    try {
+      const { data } = await supabaseClient
+        .from('profiles')
+        .select('tier, role, email')
+        .eq('id', userId)
+        .maybeSingle();
+      resolvedProfile = data;
+    } catch (_) {
+      // ignore lookup error
+    }
+  }
+
+  let rank = getTierRank(resolvedProfile?.tier, {
+    role: resolvedProfile?.role,
+    email: resolvedProfile?.email || userEmail,
+  });
+
+  if (rank < 1 && supabaseClient && userId && userId !== 'local_user' && userId !== 'local_admin') {
+    try {
+      const { data: payments } = await supabaseClient
+        .from('billing_history')
+        .select('amount, status')
+        .eq('user_id', userId)
+        .limit(25);
+      if (Array.isArray(payments)) {
+        for (const p of payments) {
+          const st = String(p?.status || '').toUpperCase();
+          if (st && st !== 'SUCCESS' && st !== 'PAID' && st !== 'CAPTURED') continue;
+          const amt = Number(p?.amount || 0);
+          if (amt >= 9999) rank = Math.max(rank, 5);
+          else if (amt >= 4999 || amt === 3999) rank = Math.max(rank, 4);
+          else if (amt >= 2499 || amt === 1999) rank = Math.max(rank, 3);
+          else if (amt >= 999) rank = Math.max(rank, 2);
+          else if (amt >= 299) rank = Math.max(rank, 1);
+        }
+      }
+    } catch (_) {
+      // ignore billing_history lookup failure
+    }
+  }
+
+  return rank;
+}
+

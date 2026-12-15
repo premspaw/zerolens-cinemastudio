@@ -1,10 +1,16 @@
 import React, { useState, useRef } from 'react';
 import {
   Sparkles, Zap, Image as ImageIcon, Video, Upload, X, Loader2,
-  Trash2, Wand2, Plus, Building, ChevronRight, LayoutGrid, Volume2, VolumeX, Clock, Layers, Check, Slash, Palette, Copy, ScanEye
+  Trash2, Wand2, Plus, Building, ChevronRight, Volume2, VolumeX, Clock, Layers, Check, Slash, Palette, Copy, ScanEye, SlidersHorizontal
 } from 'lucide-react';
+import { NANO3_SHORTS } from '../../../config/nano3Pricing';
+import { NANO_3 } from '../../common/imageLightbox/lightboxConfig';
+import { CampaignArt } from './CampaignArt';
+import './marketingMobile.css';
+import { MarketingTemplateTabs } from './MarketingTemplateTabs';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
+import { isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
 import { resolveUrl } from '../../../config/apiConfig';
 import { redirectToAuthForGeneration, saveMarketingGuestDraft } from '../../../utils/authRedirect';
 import { mapMarketingContextToSlashCategory, expandSlashPrompt, getActiveSlashQuery } from '../../../constants/slashCommands';
@@ -84,7 +90,7 @@ export function MarketingGeneratorSidebar({ studio }) {
     handlePlanCampaign,
     handleUpdateSlidePrompt,
     pollMsg,
-    promptText, setPromptText,
+    promptText, setPromptText, showingScanPrompt,
     selectedTemplate, setSelectedTemplate,
     activeCategory,
     showPropertyDetails, setShowPropertyDetails,
@@ -105,8 +111,12 @@ export function MarketingGeneratorSidebar({ studio }) {
     getRequiredCredits,
     userCredits,
     isSignedIn,
+    isPaidPlan,
   } = studio;
 
+  const { mobileCampaign } = studio;
+  const nanoQuality = imageEngine === NANO_3.id || imageEngine === 'nano-banana-2';
+  const settingsRef = useRef(null);
   const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
   const [slashMenuOpenFor, setSlashMenuOpenFor] = useState(null); // 'ads' | 'campaign' | null
   const [slashDismissedValue, setSlashDismissedValue] = useState(null);
@@ -181,8 +191,95 @@ export function MarketingGeneratorSidebar({ studio }) {
       : marketingCampaignType === 'brand_story'
         ? 'Beat'
         : 'Slide';
-  const slideCountChoices =
-    marketingCampaignType === 'offer' ? [1, 3, 5] : [1, 3, 5, 7];
+  const slideCountChoices = [
+    1, ...(mobileCampaign ? [2] : []), 3, 5, ...(marketingCampaignType === 'offer' ? [] : [7]),
+  ];
+
+  const showDirector = isSkillBackedCampaign && !activeCampaignSlashCmd;
+  const scanCampaign = async () => {
+    try {
+      const plan = await handlePlanCampaign();
+      if (mobileCampaign && plan?.slides?.length) {
+        setExpandedPlanSlide(0);
+        requestAnimationFrame(() => {
+          const input = campaignTextareaRef.current;
+          if (!input) return;
+          input.scrollTop = 0;
+          input.scrollIntoView({ block: 'center' });
+        });
+      }
+    } catch {
+      // handlePlanCampaign already reports the failure to the user.
+    }
+  };
+
+  const scanButton = (
+    <button
+      type="button"
+      disabled={isPlanningCampaign || isGenerating}
+      onClick={scanCampaign}
+      className={cn(
+        "w-[32%] min-w-[104px] shrink-0 px-2.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation",
+        mobileCampaign && "w-auto min-w-[120px] h-10",
+        isPlanningCampaign
+          ? "bg-cyan-500/20 text-cyan-200 border-cyan-400/40 cursor-wait"
+          : "bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/40"
+      )}
+      title="Scan uploaded images and direct structured per-slide prompts before generating"
+    >
+      {isPlanningCampaign ? (
+        <Loader2 className="size-3.5 animate-spin shrink-0" />
+      ) : (
+        <ScanEye className="size-3.5 shrink-0" />
+      )}
+      <span className="truncate">{isPlanningCampaign ? 'Scanning' : 'Scan & Direct'}</span>
+    </button>
+  );
+
+  const slideControls = (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[11px] font-medium text-neutral-400">
+        {slideUnitLabel}s
+      </span>
+      <div className={cn("flex items-center gap-1", mobileCampaign && "flex-1 max-w-[240px]")}>
+        {slideCountChoices.map((count) => {
+          const active = campaignSlideCount === count;
+          const lockedForFree = !isPaidPlan && count > 1;
+          return (
+            <button
+              key={count}
+              aria-pressed={active}
+              disabled={mobileCampaign && isPlanningCampaign}
+              type="button"
+              onClick={() => {
+                if (lockedForFree) {
+                  useAppStore.getState().showToast?.('Free plan supports 1 photo at a time in Marketing. Upgrade to any paid plan for multi-slide carousels.', 'info');
+                  useAppStore.getState().setActiveTab?.('pricing');
+                  return;
+                }
+                setCampaignSlideCount(count);
+                if (campaignPlan && campaignPlan.slides?.length !== count) {
+                  setCampaignPlan(null);
+                }
+              }}
+              className={cn(
+                "h-6 min-w-[30px] px-2 rounded-lg text-[11px] font-bold tabular-nums border transition-all cursor-pointer",
+                mobileCampaign && "h-10 min-w-0 w-full px-0",
+                active
+                  ? "bg-[#c8f135] text-black border-[#c8f135] shadow-[0_2px_8px_rgba(200,241,53,0.25)]"
+                  : lockedForFree
+                    ? "bg-neutral-950/50 text-neutral-500 border-amber-500/25 hover:border-amber-400/50"
+                    : "bg-neutral-950/80 text-neutral-400 border-white/[0.08] hover:border-white/20 hover:text-neutral-200"
+              )}
+              title={lockedForFree ? 'Paid plan required for multi-photo sets' : `${count} ${slideUnitLabel}${count > 1 ? 's' : ''}`}
+            >
+              {lockedForFree ? `${count} 🔒` : count}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   const handleCopyCaption = async () => {
     if (!campaignPlan?.captionText) return;
@@ -221,10 +318,184 @@ export function MarketingGeneratorSidebar({ studio }) {
     }
   };
 
+  const outputControls = (
+    <div className={mobileCampaign ? "campaign-output" : "flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar"}>
+      {/* Workspace Mode Pill (Campaign / Ads Studio) */}
+      <DropUpSelect
+        compact
+        value={workspaceMode}
+        onChange={val => setWorkspaceMode(val)}
+        options={workspaceModeOptions}
+        accentColor={workspaceMode === 'ads-studio' ? 'pink' : 'lime'}
+        menuTitle="Workspace"
+        ariaLabel="Switch Campaign or Ads Studio"
+        minMenuWidth={230}
+        triggerClassName={
+          workspaceMode === 'ads-studio'
+            ? "bg-rose-500/15 border-rose-500/35 text-rose-200 hover:border-rose-400/50"
+            : "bg-neutral-900/95 border-white/[0.09] hover:border-white/25"
+        }
+      />
+
+      {/* Mode-Specific Compact Pills */}
+      {workspaceMode === 'ads-studio' ? (
+        <>
+          <DropUpSelect
+            compact
+            value={adsEngine}
+            onChange={val => {
+              if (!isPaidPlan && !isFreeImageModelAllowed(val)) {
+                useAppStore.getState().showToast?.('GPT Image 2.6 and Ads Studio 1.0 require a paid plan. On Free plan, please use Nano Banana 3.', 'info');
+                useAppStore.getState().setActiveTab?.('pricing');
+                return;
+              }
+              setAdsEngine(val);
+            }}
+            options={ADS_STUDIO_ENGINES.map((eng) =>
+              !isPaidPlan && !isFreeImageModelAllowed(eng.id)
+                ? { ...eng, badge: 'PRO', desc: 'Upgrade to any paid plan to unlock' }
+                : eng
+            )}
+            accentColor="pink"
+            menuTitle="Ads Engine"
+            ariaLabel="Select Ads Engine"
+            triggerIcon={<Sparkles className="size-3 text-rose-400" />}
+            minMenuWidth={260}
+          />
+          <DropUpSelect
+            compact
+            value={adsAspectRatio}
+            onChange={val => setAdsAspectRatio(val)}
+            options={ADS_ASPECT_RATIOS}
+            accentColor="fuchsia"
+            menuTitle="Aspect Ratio"
+            ariaLabel="Select Ad Aspect Ratio"
+            triggerIcon={
+              <span
+                className={cn(
+                  "inline-block rounded-[2px] border-[1.5px] border-fuchsia-400",
+                  RATIO_BOX_MAP[adsAspectRatio] || 'w-3 h-3'
+                )}
+              />
+            }
+            minMenuWidth={210}
+          />
+          <DropUpSelect
+            compact
+            value={adsBatchSize}
+            onChange={val => {
+              const nextBatch = Number(val);
+              if (!isPaidPlan && nextBatch > 1) {
+                useAppStore.getState().showToast?.('Free plan supports 1 photo at a time in Marketing. Upgrade to any paid plan for multi-photo variations.', 'info');
+                useAppStore.getState().setActiveTab?.('pricing');
+                return;
+              }
+              setAdsBatchSize(nextBatch);
+            }}
+            options={ADS_VARIATION_OPTIONS.map((opt) =>
+              !isPaidPlan && opt.id > 1
+                ? { ...opt, badge: 'PRO', desc: 'Upgrade to any paid plan for batch variations' }
+                : opt
+            )}
+            accentColor="lime"
+            menuTitle="Variations"
+            ariaLabel="Select Ad Variations"
+            triggerIcon={<Layers className="size-3 text-[#c8f135]" />}
+            minMenuWidth={200}
+          />
+        </>
+      ) : (
+        <>
+          <DropUpSelect
+            compact
+            value={imageEngine}
+            onChange={val => {
+              if (!isPaidPlan && !isFreeImageModelAllowed(val)) {
+                useAppStore.getState().showToast?.('GPT Image 2.6 requires a paid plan. On Free plan, please use Nano Banana 3.', 'info');
+                useAppStore.getState().setActiveTab?.('pricing');
+                return;
+              }
+              setImageEngine(val);
+              if (val !== NANO_3.id && quality === '3k') setQuality('high');
+              if ((val === NANO_3.id || val === 'nano-banana-2') && quality === 'xhigh') {
+                setQuality('high');
+              }
+            }}
+            options={IMAGE_ENGINES.map((eng) =>
+              !isPaidPlan && !isFreeImageModelAllowed(eng.id)
+                ? { ...eng, badge: 'PRO', desc: 'Upgrade to any paid plan to unlock' }
+                : eng
+            )}
+            accentColor="lime"
+            menuTitle="Image Engine"
+            ariaLabel="Select Image Engine"
+            triggerIcon={<Sparkles className="size-3 text-[#c8f135]" />}
+            minMenuWidth={260}
+          />
+          <DropUpSelect
+            compact
+            value={nanoQuality && quality === 'xhigh' ? 'high' : (quality || 'low')}
+            onChange={val => setQuality(val)}
+            options={
+              nanoQuality
+                ? [
+                    { value: 'low', label: 'Low · 1K', shortLabel: 'Low 1K', badge: imageEngine === NANO_3.id ? `${NANO_3.cost}⚡` : '1⚡', desc: 'Fast 1K output (default)' },
+                    { value: 'medium', label: 'Medium · 2K', shortLabel: 'Med 2K', badge: imageEngine === NANO_3.id ? `${NANO3_SHORTS['2K']}⚡` : '1.5⚡', desc: 'Balanced 2K HD detail' },
+                    ...(imageEngine === NANO_3.id ? [{
+                      value: '3k', label: '3K export', shortLabel: '3K export',
+                      badge: `${NANO3_SHORTS['3K']}⚡`, desc: 'Resized from 4K to 3072 px on the long edge',
+                    }] : []),
+                    { value: 'high', label: 'High · 4K', shortLabel: 'High 4K', badge: imageEngine === NANO_3.id ? `${NANO3_SHORTS['4K']}⚡` : '2.5⚡', desc: 'Ultra-sharp 4K print quality' },
+                  ]
+                : imageEngine.includes('sunburst')
+                  ? [
+                      { value: 'low', label: 'Low', shortLabel: 'Low', badge: '2⚡', desc: 'Fast draft · lowest Shorts (default)' },
+                      { value: 'medium', label: 'Medium', shortLabel: 'Med', badge: '2.5⚡', desc: 'Balanced studio quality' },
+                      { value: 'high', label: 'High', shortLabel: 'High', badge: '3⚡', desc: 'Crisp billboard typography & detail' },
+                      { value: 'xhigh', label: 'Extra High', shortLabel: 'Extra', badge: '3.5⚡', desc: 'Maximum 2.6 fidelity' },
+                    ]
+                  : [
+                      { value: 'low', label: 'Low', shortLabel: 'Low', badge: '1⚡', desc: 'Fast draft · lowest Shorts (default)' },
+                      { value: 'medium', label: 'Medium', shortLabel: 'Med', badge: '1.5⚡', desc: 'Balanced commercial detail' },
+                      { value: 'high', label: 'High', shortLabel: 'High', badge: '2⚡', desc: 'Sharp typography & textures' },
+                      { value: 'xhigh', label: 'Extra High', shortLabel: 'Extra', badge: '2.5⚡', desc: 'Maximum 2.6 fidelity' },
+                    ]
+            }
+            accentColor="lime"
+            menuTitle="Image Quality"
+            ariaLabel="Select Image Quality"
+            triggerIcon={<Zap className="size-3 text-amber-400" />}
+            minMenuWidth={230}
+          />
+          <DropUpSelect
+            compact
+            value={imageSize}
+            onChange={val => setImageSize(val)}
+            options={availableSizes}
+            accentColor="fuchsia"
+            menuTitle="Aspect Ratio"
+            ariaLabel="Select Canvas Ratio"
+            triggerIcon={
+              <span
+                className={cn(
+                  "inline-block rounded-[2px] border-[1.5px] border-[#c8f135]",
+                  RATIO_BOX_MAP[activeRatioCode] || 'w-3 h-3'
+                )}
+              />
+            }
+            minMenuWidth={220}
+          />
+        </>
+      )}
+    </div>
+  );
+
   return (
     <div
       className={cn(
         "border-r border-white/[0.08] bg-neutral-950 flex-col h-full min-h-0 transition-colors duration-200 relative shrink-0",
+        "marketing-generator",
+        mobileCampaign && "mobile-campaign",
         showGeneratorPanel
           ? showTemplatePanel
             ? "hidden md:flex md:w-[370px] lg:w-[400px] xl:w-[420px]"
@@ -232,60 +503,28 @@ export function MarketingGeneratorSidebar({ studio }) {
           : "hidden"
       )}
     >
-      {/* Top Bar: Credits Pill (desktop) + Templates Trigger + Compact Mobile Vault Button */}
+      {/* Template navigation and mobile vault */}
       {workspaceMode === 'marketing' ? (
         <div className={cn(
           "px-3 py-2 border-b border-white/[0.07] bg-neutral-950/70 shrink-0",
           isMobileKeyboardOpen && "hidden md:block"
         )}>
-          <div className="flex items-center gap-1.5">
-            <div
-              className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-neutral-900 border border-white/[0.09] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums shrink-0"
-              title="Available Shorts Credits"
-            >
-              <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
-              <span>{userCredits}</span>
-            </div>
-
-            <div className="grid flex-1 grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-900/90 border border-white/[0.08]">
-              <button
-                type="button"
-                onClick={() => openTemplatesTab('image')}
-                className={cn(
-                  "h-8 px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135] truncate",
-                  (showTemplatePanel && templateTab !== 'carousel') || (selectedTemplate && selectedTemplate.kind !== 'carousel')
-                    ? "bg-[#c8f135]/18 text-[#e6ff70]"
-                    : "text-neutral-300 hover:bg-white/[0.06] hover:text-white"
-                )}
-              >
-                <LayoutGrid className="size-3.5 shrink-0 text-[#c8f135]" />
-                <span className="truncate">Browse Templates</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openTemplatesTab('carousel')}
-                className={cn(
-                  "h-8 px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135] truncate",
-                  (showTemplatePanel && templateTab === 'carousel') || selectedTemplate?.kind === 'carousel'
-                    ? "bg-[#c8f135] text-black font-bold"
-                    : "text-neutral-300 hover:bg-white/[0.06] hover:text-white"
-                )}
-              >
-                <Layers className="size-3.5 shrink-0" />
-                <span className="truncate">Carousels</span>
-              </button>
-            </div>
+          <div className="flex items-center gap-2">
+            <MarketingTemplateTabs
+              activeTab={showTemplatePanel ? templateTab : selectedTemplate && (selectedTemplate.kind === 'carousel' ? 'carousel' : 'image')}
+              onSelect={openTemplatesTab}
+            />
 
             <button
               type="button"
               onClick={() => { setShowGeneratorPanel(false); setShowTemplatePanel(false); }}
               aria-label="Open Asset Vault"
-              className="md:hidden shrink-0 inline-flex items-center gap-1.5 h-[38px] px-3 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+              className="md:hidden shrink-0 inline-flex items-center gap-1.5 h-11 px-2.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
             >
               <Layers className="size-3.5 stroke-[2.4]" />
               <span>Vault</span>
               {generationHistory.length > 0 && (
-                <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
+                <span className="hidden min-[380px]:inline rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
                   {generationHistory.length}
                 </span>
               )}
@@ -676,13 +915,10 @@ export function MarketingGeneratorSidebar({ studio }) {
               )}
             </div>
 
-            {/* Campaign Format Card */}
-            <div className="p-3 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2">
+            <section aria-label="Campaign director" className="p-3 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-neutral-200">
-                  Campaign Format
-                </label>
-                {activeCampaignSlashCmd ? (
+                <h3 className="text-xs font-semibold text-neutral-200">Campaign Format</h3>
+                {mobileCampaign && showDirector ? scanButton : activeCampaignSlashCmd ? (
                   <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#c8f135]/15 text-[#c8f135] border border-[#c8f135]/35 truncate max-w-[175px]">
                     Using {activeCampaignSlashCmd.command}
                   </span>
@@ -693,10 +929,16 @@ export function MarketingGeneratorSidebar({ studio }) {
                 )}
               </div>
               <div className="flex items-stretch gap-2">
-                <div className={cn("min-w-0", isSkillBackedCampaign && !activeCampaignSlashCmd ? "w-[68%] flex-1" : "w-full")}>
+                <div className={cn("min-w-0", !mobileCampaign && showDirector ? "w-[68%] flex-1" : "w-full")}>
                   <DropUpSelect
+                    disabled={mobileCampaign && isPlanningCampaign}
                     value={marketingCampaignType}
-                    onChange={val => (handleCampaignTypeChange ? handleCampaignTypeChange(val) : setMarketingCampaignType(val))}
+                    onChange={val => {
+                      if (mobileCampaign && val === 'offer' && campaignSlideCount > 5) {
+                        setCampaignSlideCount(5);
+                      }
+                      (handleCampaignTypeChange || setMarketingCampaignType)(val);
+                    }}
                     options={MARKETING_CAMPAIGN_TYPES}
                     accentColor="lime"
                     menuTitle="Campaign Format"
@@ -704,67 +946,18 @@ export function MarketingGeneratorSidebar({ studio }) {
                     triggerClassName="bg-neutral-950/85 border-white/[0.09] hover:border-white/20"
                   />
                 </div>
-                {isSkillBackedCampaign && !activeCampaignSlashCmd && (
-                  <button
-                    type="button"
-                    disabled={isPlanningCampaign || isGenerating}
-                    onClick={() => handlePlanCampaign()}
-                    className={cn(
-                      "w-[32%] min-w-[104px] shrink-0 px-2.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation",
-                      isPlanningCampaign
-                        ? "bg-cyan-500/20 text-cyan-200 border-cyan-400/40 cursor-wait"
-                        : "bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/40"
-                    )}
-                    title="Scan uploaded images and direct structured per-slide prompts before generating"
-                  >
-                    {isPlanningCampaign ? (
-                      <Loader2 className="size-3.5 animate-spin shrink-0" />
-                    ) : (
-                      <ScanEye className="size-3.5 shrink-0" />
-                    )}
-                    <span className="truncate">{isPlanningCampaign ? 'Scanning...' : 'Scan & Direct'}</span>
-                  </button>
-                )}
+                {!mobileCampaign && showDirector && scanButton}
               </div>
 
               {/* Skill-Directed Campaign Controls (Slide/Shot Count + Upload Scan Role + Saved Brand) */}
-              {isSkillBackedCampaign && !activeCampaignSlashCmd && (
+              {showDirector && (
                 <div className="pt-2 border-t border-white/[0.07] space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-neutral-400">
-                      {slideUnitLabel}s
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {slideCountChoices.map((count) => {
-                        const active = campaignSlideCount === count;
-                        return (
-                          <button
-                            key={count}
-                            type="button"
-                            onClick={() => {
-                              setCampaignSlideCount(count);
-                              if (campaignPlan && campaignPlan.slides?.length !== count) {
-                                setCampaignPlan(null);
-                              }
-                            }}
-                            className={cn(
-                              "h-6 min-w-[30px] px-2 rounded-lg text-[11px] font-bold tabular-nums border transition-all cursor-pointer",
-                              active
-                                ? "bg-[#c8f135] text-black border-[#c8f135] shadow-[0_2px_8px_rgba(200,241,53,0.25)]"
-                                : "bg-neutral-950/80 text-neutral-400 border-white/[0.08] hover:border-white/20 hover:text-neutral-200"
-                            )}
-                          >
-                            {count}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  {slideControls}
 
                   {referenceImages.length > 0 && (
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap md:flex-nowrap items-center justify-between gap-2">
                       <span className="text-[11px] font-medium text-neutral-400 shrink-0">
-                        Scan Upload As
+                        {mobileCampaign ? 'Photo role' : 'Scan Upload As'}
                       </span>
                       <div className="flex items-center gap-1">
                         {[
@@ -778,6 +971,7 @@ export function MarketingGeneratorSidebar({ studio }) {
                             onClick={() => setReferenceRole(opt.id)}
                             className={cn(
                               "h-6 px-2 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer",
+                              mobileCampaign && "h-9",
                               referenceRole === opt.id
                                 ? "bg-cyan-500/20 text-cyan-200 border-cyan-400/45"
                                 : "bg-neutral-950/75 text-neutral-400 border-white/[0.08] hover:text-neutral-200"
@@ -836,13 +1030,34 @@ export function MarketingGeneratorSidebar({ studio }) {
                   )}
                 </div>
               )}
-            </div>
+            </section>
+
+            {mobileCampaign && (
+              <dialog
+                ref={settingsRef}
+                aria-label="Campaign settings"
+                className="campaign-sheet space-y-3"
+                onClick={event => {
+                  if (event.target === event.currentTarget && event.clientY < event.currentTarget.getBoundingClientRect().top) {
+                    settingsRef.current.close();
+                  }
+                }}
+              >
+                <h3 className="text-sm font-semibold text-neutral-200">Campaign settings</h3>
+                {outputControls}
+                <button type="button" onClick={() => settingsRef.current.close()}
+                  className="w-full h-11 rounded-xl bg-[#c8f135] text-black text-sm font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-white">
+                  Done
+                </button>
+              </dialog>
+            )}
 
             {/* Prompt Card — Single-Line Colorful Chips Above Input */}
             <div className="p-3 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-neutral-200">
-                  Prompt
+                <label className={cn("text-xs font-semibold text-neutral-200", mobileCampaign && "flex items-center gap-1")}>
+                  {mobileCampaign && <CampaignArt />}
+                  {showingScanPrompt && campaignPlan.slides.length > 1 ? 'Slide 1 prompt' : 'Prompt'}
                 </label>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <button
@@ -922,6 +1137,9 @@ export function MarketingGeneratorSidebar({ studio }) {
                 />
                 <textarea
                   ref={campaignTextareaRef}
+                  aria-label={showingScanPrompt ? 'First slide prompt' : 'Campaign prompt'}
+                  readOnly={mobileCampaign && isPlanningCampaign}
+                  aria-busy={isPlanningCampaign}
                   value={promptText}
                   onChange={e => {
                     setPromptText(e.target.value);
@@ -929,7 +1147,11 @@ export function MarketingGeneratorSidebar({ studio }) {
                     if (!e.target.value.startsWith('/')) setSlashMenuOpenFor(null);
                   }}
                   placeholder={
-                    selectedTemplate && generateMode === 'image'
+                    mobileCampaign && showDirector
+                      ? isPlanningCampaign
+                        ? 'Analyzing your campaign…'
+                        : 'Tap Scan & Direct to create a prompt from your photos, or type a brief.'
+                      : selectedTemplate && generateMode === 'image'
                       ? `Template "${selectedTemplate.name}" prompt is active in payload — optionally type custom headline, dish name, offer, or tweaks...`
                       : "Type / for marketing prompts (e.g. /product-ad, /food-ad)..."
                   }
@@ -1025,6 +1247,7 @@ export function MarketingGeneratorSidebar({ studio }) {
                               </p>
                             )}
                             <textarea
+                              aria-label={`Blueprint slide ${idx + 1} prompt`}
                               value={slide.image_prompt || ''}
                               onChange={(e) => handleUpdateSlidePrompt(idx, e.target.value)}
                               rows={3}
@@ -1094,6 +1317,7 @@ export function MarketingGeneratorSidebar({ studio }) {
 
       {/* Fixed Bottom Action Dock (hidden on mobile while soft keyboard is active so prompt & paste stay clear) */}
       <div className={cn(
+        mobileCampaign && "campaign-dock",
         "px-3 pt-2 pb-3 border-t border-white/[0.09] bg-neutral-950/95 backdrop-blur-xl shrink-0 z-20 space-y-2 mt-auto shadow-[0_-12px_32px_rgba(0,0,0,0.55)]",
         isMobileKeyboardOpen && "hidden md:block"
       )}>
@@ -1128,7 +1352,7 @@ export function MarketingGeneratorSidebar({ studio }) {
               Sign In
             </button>
           </div>
-        ) : workspaceMode === 'marketing' && generateMode === 'image' ? (
+        ) : !mobileCampaign && workspaceMode === 'marketing' && generateMode === 'image' ? (
           <div className="flex items-center justify-between gap-2 px-1 text-[10px] text-neutral-400">
             <span className="truncate">
               Normal / free credits:{' '}
@@ -1157,150 +1381,29 @@ export function MarketingGeneratorSidebar({ studio }) {
           </div>
         ) : null}
 
-        {/* Compact Single-Line Pill Controls Row (Drop-Ups) */}
-        <div className="flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar">
-          {/* Workspace Mode Pill (Campaign / Ads Studio) */}
-          <DropUpSelect
-            compact
-            value={workspaceMode}
-            onChange={val => setWorkspaceMode(val)}
-            options={workspaceModeOptions}
-            accentColor={workspaceMode === 'ads-studio' ? 'pink' : 'lime'}
-            menuTitle="Workspace"
-            ariaLabel="Switch Campaign or Ads Studio"
-            minMenuWidth={230}
-            triggerClassName={
-              workspaceMode === 'ads-studio'
-                ? "bg-rose-500/15 border-rose-500/35 text-rose-200 hover:border-rose-400/50"
-                : "bg-neutral-900/95 border-white/[0.09] hover:border-white/25"
-            }
-          />
-
-          {/* Mode-Specific Compact Pills */}
-          {workspaceMode === 'ads-studio' ? (
-            <>
-              <DropUpSelect
-                compact
-                value={adsEngine}
-                onChange={val => setAdsEngine(val)}
-                options={ADS_STUDIO_ENGINES}
-                accentColor="pink"
-                menuTitle="Ads Engine"
-                ariaLabel="Select Ads Engine"
-                triggerIcon={<Sparkles className="size-3 text-rose-400" />}
-                minMenuWidth={260}
-              />
-              <DropUpSelect
-                compact
-                value={adsAspectRatio}
-                onChange={val => setAdsAspectRatio(val)}
-                options={ADS_ASPECT_RATIOS}
-                accentColor="fuchsia"
-                menuTitle="Aspect Ratio"
-                ariaLabel="Select Ad Aspect Ratio"
-                triggerIcon={
-                  <span
-                    className={cn(
-                      "inline-block rounded-[2px] border-[1.5px] border-fuchsia-400",
-                      RATIO_BOX_MAP[adsAspectRatio] || 'w-3 h-3'
-                    )}
-                  />
-                }
-                minMenuWidth={210}
-              />
-              <DropUpSelect
-                compact
-                value={adsBatchSize}
-                onChange={val => setAdsBatchSize(Number(val))}
-                options={ADS_VARIATION_OPTIONS}
-                accentColor="lime"
-                menuTitle="Variations"
-                ariaLabel="Select Ad Variations"
-                triggerIcon={<Layers className="size-3 text-[#c8f135]" />}
-                minMenuWidth={200}
-              />
-            </>
-          ) : (
-            <>
-              <DropUpSelect
-                compact
-                value={imageEngine}
-                onChange={val => {
-                  setImageEngine(val);
-                  if (val === 'nano-banana-2' && quality === 'xhigh') {
-                    setQuality('high');
-                  }
-                }}
-                options={IMAGE_ENGINES}
-                accentColor="lime"
-                menuTitle="Image Engine"
-                ariaLabel="Select Image Engine"
-                triggerIcon={<Sparkles className="size-3 text-[#c8f135]" />}
-                minMenuWidth={260}
-              />
-              <DropUpSelect
-                compact
-                value={imageEngine === 'nano-banana-2' && quality === 'xhigh' ? 'high' : (quality || 'low')}
-                onChange={val => setQuality(val)}
-                options={
-                  imageEngine === 'nano-banana-2'
-                    ? [
-                        { value: 'low', label: 'Low · 1K', shortLabel: 'Low 1K', badge: '1⚡', desc: 'Fast 1K output (default)' },
-                        { value: 'medium', label: 'Medium · 2K', shortLabel: 'Med 2K', badge: '1.5⚡', desc: 'Balanced 2K HD detail' },
-                        { value: 'high', label: 'High · 4K', shortLabel: 'High 4K', badge: '2.5⚡', desc: 'Ultra-sharp 4K print quality' },
-                      ]
-                    : imageEngine.includes('sunburst')
-                      ? [
-                          { value: 'low', label: 'Low', shortLabel: 'Low', badge: '2⚡', desc: 'Fast draft · lowest Shorts (default)' },
-                          { value: 'medium', label: 'Medium', shortLabel: 'Med', badge: '2.5⚡', desc: 'Balanced studio quality' },
-                          { value: 'high', label: 'High', shortLabel: 'High', badge: '3⚡', desc: 'Crisp billboard typography & detail' },
-                          { value: 'xhigh', label: 'Extra High', shortLabel: 'Extra', badge: '3.5⚡', desc: 'Maximum 2.6 fidelity' },
-                        ]
-                      : [
-                          { value: 'low', label: 'Low', shortLabel: 'Low', badge: '1⚡', desc: 'Fast draft · lowest Shorts (default)' },
-                          { value: 'medium', label: 'Medium', shortLabel: 'Med', badge: '1.5⚡', desc: 'Balanced commercial detail' },
-                          { value: 'high', label: 'High', shortLabel: 'High', badge: '2⚡', desc: 'Sharp typography & textures' },
-                          { value: 'xhigh', label: 'Extra High', shortLabel: 'Extra', badge: '2.5⚡', desc: 'Maximum 2.6 fidelity' },
-                        ]
-                }
-                accentColor="lime"
-                menuTitle="Image Quality"
-                ariaLabel="Select Image Quality"
-                triggerIcon={<Zap className="size-3 text-amber-400" />}
-                minMenuWidth={230}
-              />
-              <DropUpSelect
-                compact
-                value={imageSize}
-                onChange={val => setImageSize(val)}
-                options={availableSizes}
-                accentColor="fuchsia"
-                menuTitle="Aspect Ratio"
-                ariaLabel="Select Canvas Ratio"
-                triggerIcon={
-                  <span
-                    className={cn(
-                      "inline-block rounded-[2px] border-[1.5px] border-[#c8f135]",
-                      RATIO_BOX_MAP[activeRatioCode] || 'w-3 h-3'
-                    )}
-                  />
-                }
-                minMenuWidth={220}
-              />
-            </>
-          )}
-        </div>
+        {!mobileCampaign && outputControls}
 
         {/* Big Primary Generate CTA Fixed at Bottom (with compact Shorts balance indicator like Remix) */}
         <div className="flex items-center justify-between px-1 pb-0.5 text-[10.5px] font-mono text-neutral-400 md:hidden">
-          <span>Balance</span>
+          {mobileCampaign ? (
+            <span className="truncate">
+              {IMAGE_ENGINES.find(engine => engine.id === imageEngine)?.shortLabel} &middot; {activeRatioCode}
+            </span>
+          ) : <span>Balance</span>}
           <span className="inline-flex items-center gap-1 font-bold text-[#c8f135] tabular-nums">
             <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
             <span>{userCredits} Shorts</span>
           </span>
         </div>
+        {mobileCampaign && (
+          <button type="button" aria-haspopup="dialog" onClick={() => settingsRef.current.showModal()}
+            className="campaign-settings-trigger flex flex-col items-center justify-center gap-0.5 h-12 rounded-xl border border-white/15 bg-neutral-900 text-[10px] font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-[#c8f135]">
+            <SlidersHorizontal className="size-4 text-[#c8f135]" />
+            Settings
+          </button>
+        )}
         {workspaceMode === 'ads-studio' ? (
-          <button
+          <button data-zl-action="generate"
             type="button"
             onClick={handleAdsGenerate}
             disabled={isGenerating}
@@ -1327,10 +1430,10 @@ export function MarketingGeneratorSidebar({ studio }) {
             )}
           </button>
         ) : (
-          <button
+          <button data-zl-action="generate"
             type="button"
             onClick={handleGenerate}
-            disabled={isGenerating}
+            disabled={isGenerating || (mobileCampaign && isPlanningCampaign)}
             className={cn(
               "w-full h-12 px-5 rounded-2xl font-bold text-sm tracking-tight flex items-center justify-center gap-2.5 transition-all cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap",
               isGenerating

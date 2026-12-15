@@ -19,9 +19,14 @@ import {
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
+import { useAppStore } from '../../../store';
+import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
 import {
   LIGHTBOX_REEDIT_MODELS,
   DEFAULT_LIGHTBOX_REEDIT_MODEL,
+  NANO_3,
+  NANO3_EDIT_RESOLUTIONS,
+  NANO3_EDIT_ASPECTS,
   LIGHTBOX_UPSCALE_MODEL,
   LIGHTBOX_UPSCALE_OPTIONS,
   isVideoLightboxItem,
@@ -71,9 +76,24 @@ export function ImageResultLightbox({
   isDownloading = false,
   accent = '#c8f135',
   title = 'Preview',
+  preferNano3 = false,
 }) {
+  const userProfile = useAppStore((s) => s.userProfile);
+  const isAdmin = useAppStore((s) => s.isAdmin);
+  const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
   const [reEditText, setReEditText] = useState('');
+  const models = useMemo(
+    () => (isPaidPlan ? LIGHTBOX_REEDIT_MODELS : LIGHTBOX_REEDIT_MODELS.filter((m) => isFreeImageModelAllowed(m.id))),
+    [isPaidPlan]
+  );
   const [reEditModel, setReEditModel] = useState(DEFAULT_LIGHTBOX_REEDIT_MODEL);
+  useEffect(() => {
+    if (!isPaidPlan && !isFreeImageModelAllowed(reEditModel)) {
+      setReEditModel(DEFAULT_LIGHTBOX_REEDIT_MODEL);
+    }
+  }, [isPaidPlan, reEditModel]);
+  const [nb3Resolution, setNb3Resolution] = useState('2K');
+  const [nb3Aspect, setNb3Aspect] = useState('auto');
   const [mobileSheet, setMobileSheet] = useState(null); // 'reedit' | null
   const [promptExpanded, setPromptExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -182,7 +202,10 @@ export function ImageResultLightbox({
     const text = reEditText;
     setReEditText('');
     setMobileSheet(null);
-    const result = await onReEdit?.(current, text, reEditModel);
+    const editOptions = reEditModel === NANO_3.id
+      ? { resolution: nb3Resolution, aspectRatio: nb3Aspect }
+      : undefined;
+    const result = await onReEdit?.(current, text, reEditModel, editOptions);
     if (!result) setReEditText((curr) => curr || text);
   };
 
@@ -212,7 +235,11 @@ export function ImageResultLightbox({
   };
 
   const activeModelMeta =
-    LIGHTBOX_REEDIT_MODELS.find((m) => m.id === reEditModel) || LIGHTBOX_REEDIT_MODELS[0];
+    models.find((m) => m.id === reEditModel) || LIGHTBOX_REEDIT_MODELS[0];
+  const activeNb3ResMeta =
+    NANO3_EDIT_RESOLUTIONS.find((r) => r.value === nb3Resolution) || NANO3_EDIT_RESOLUTIONS[1];
+  const effectiveReEditCost =
+    reEditModel === NANO_3.id ? activeNb3ResMeta.cost : activeModelMeta.reEditCost;
 
   const accentBtnStyle = { backgroundColor: accent, color: '#0a0a0a' };
 
@@ -223,7 +250,7 @@ export function ImageResultLightbox({
 
   const renderModelChips = (compact = false) => (
     <div className={cn('flex gap-1.5', compact ? 'overflow-x-auto no-scrollbar' : 'flex-wrap')}>
-      {LIGHTBOX_REEDIT_MODELS.map((m) => {
+      {models.map((m) => {
         const active = m.id === reEditModel;
         return (
           <button
@@ -246,6 +273,58 @@ export function ImageResultLightbox({
       })}
     </div>
   );
+
+  const renderNano3MinorOptions = (compact = false) => {
+    if (reEditModel !== NANO_3.id) return null;
+    return (
+      <div className={cn('space-y-1.5', compact && 'pt-0.5')}>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 mr-0.5">Res</span>
+          {NANO3_EDIT_RESOLUTIONS.map((opt) => {
+            const active = nb3Resolution === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setNb3Resolution(opt.value)}
+                title={`${opt.hint} · ${opt.cost}⚡`}
+                className={cn(
+                  'px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer touch-manipulation',
+                  active
+                    ? 'text-neutral-950'
+                    : 'border-white/[0.1] bg-white/[0.04] text-neutral-300 hover:bg-white/[0.08]'
+                )}
+                style={active ? { backgroundColor: accent, borderColor: accent } : undefined}
+              >
+                {opt.label} <span className={cn('font-mono text-[9px]', active ? 'text-neutral-900/75' : 'text-neutral-500')}>{opt.cost}⚡</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className={cn('flex items-center gap-1', compact ? 'overflow-x-auto no-scrollbar' : 'flex-wrap')}>
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 mr-0.5 shrink-0">Ratio</span>
+          {NANO3_EDIT_ASPECTS.map((ar) => {
+            const active = nb3Aspect === ar.value;
+            return (
+              <button
+                key={ar.value}
+                type="button"
+                onClick={() => setNb3Aspect(ar.value)}
+                className={cn(
+                  'shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer touch-manipulation',
+                  active
+                    ? 'border-white/40 bg-white/15 text-white'
+                    : 'border-white/[0.08] bg-white/[0.03] text-neutral-400 hover:text-neutral-200 hover:bg-white/[0.07]'
+                )}
+              >
+                {ar.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   const renderUpscaleButtons = (compact = false) =>
     LIGHTBOX_UPSCALE_OPTIONS.map((opt) => (
@@ -478,6 +557,7 @@ export function ImageResultLightbox({
                     >
                       <div className="px-3 pt-3 space-y-2">
                         {renderModelChips(true)}
+                        {renderNano3MinorOptions(true)}
                         <div className="flex items-end gap-2">
                           <textarea
                             autoFocus
@@ -495,7 +575,7 @@ export function ImageResultLightbox({
                             style={accentBtnStyle}
                           >
                             <Sparkles className="size-3.5" />
-                            {activeModelMeta.reEditCost}⚡
+                            {effectiveReEditCost}⚡
                           </button>
                         </div>
                       </div>
@@ -592,6 +672,7 @@ export function ImageResultLightbox({
                           <Pencil className="size-3" /> Re-edit
                         </h3>
                         {renderModelChips(false)}
+                        {renderNano3MinorOptions(false)}
                         <textarea
                           rows={3}
                           value={reEditText}
@@ -613,7 +694,7 @@ export function ImageResultLightbox({
                           style={accentBtnStyle}
                         >
                           <Sparkles className="size-3.5" />
-                          Apply edit with {activeModelMeta.label} · {activeModelMeta.reEditCost}⚡
+                          Apply edit with {activeModelMeta.label} · {effectiveReEditCost}⚡
                         </button>
                         <p className="text-[10px] text-neutral-500">Ctrl/⌘ + Enter to apply. Face, pose and composition are preserved.</p>
                       </section>

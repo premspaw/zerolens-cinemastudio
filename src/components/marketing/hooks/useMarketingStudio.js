@@ -1,13 +1,17 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { GoogleGenAI } from "@google/genai";
+import { NANO3_SHORTS, nano3Resolution } from '../../../config/nano3Pricing';
+import { NANO_3 } from '../../common/imageLightbox/lightboxConfig';
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { supabase } from '../../../lib/supabase';
 import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { buildSeedanceContentArray } from '../../cinemaStudio/SeedanceEngine';
 import { expandSlashPrompt } from '../../../constants/slashCommands';
 import { getBrandIdentity } from '../../../lib/brandIdentity';
+import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
 import {
   isSignedInUser,
   redirectToAuthForGeneration,
@@ -52,6 +56,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const userCredits = userShorts ?? 0;
     const isAdmin = storeIsAdmin || userProfile?.role === 'admin' || userProfile?.email === 'premspaw@gmail.com';
     const isSignedIn = isSignedInUser(userProfile, isAdmin);
+    const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
 
     // Workspace mode: 'marketing' | 'ads-studio'
     const [workspaceMode, setWorkspaceMode] = useState(initialWorkspace);
@@ -67,7 +72,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [adsCustomAudience, setAdsCustomAudience] = useState('');
     const [adsAspectRatio, setAdsAspectRatio] = useState('9:16');
     const [adsBatchSize, setAdsBatchSize] = useState(1);
-    const [adsEngine, setAdsEngine] = useState('gpt-image-2.6-flare');
+    const [adsEngine, setAdsEngine] = useState(() => (isPaidPlanUser(useAppStore.getState().userProfile, useAppStore.getState().isAdmin) ? 'gpt-image-2.6-flare' : NANO_3.id));
     const [adsImages, setAdsImages] = useState([]);
     const [adsIsUploading, setAdsIsUploading] = useState(false);
     const adsFileInputRef = useRef(null);
@@ -150,6 +155,19 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         if (!adsPrompt.trim()) {
             alert('Please enter your ad creative brief or vision first.');
             return;
+        }
+
+        if (!isPaidPlan) {
+            if (!isFreeImageModelAllowed(adsEngine)) {
+                useAppStore.getState().showToast?.('GPT Image 2.6 and Ads Studio 1.0 require a paid plan. On Free plan, please use Nano Banana 3.', 'info');
+                useAppStore.getState().setActiveTab('pricing');
+                return;
+            }
+            if (adsBatchSize > 1) {
+                useAppStore.getState().showToast?.('Free plan supports 1 photo at a time in Marketing. Upgrade to any paid plan for multi-photo variations.', 'info');
+                useAppStore.getState().setActiveTab('pricing');
+                return;
+            }
         }
 
         const activeEng = ADS_STUDIO_ENGINES.find(e => e.id === adsEngine) || ADS_STUDIO_ENGINES[0];
@@ -256,7 +274,18 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [showSidePanel, setShowSidePanel] = useState(false);
     const [panelTab, setPanelTab] = useState('veo');
     const [generateMode, setGenerateMode] = useState('image');
-    const [imageEngine, setImageEngine] = useState('gpt-image-2.6-flare');
+    const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 767px)').matches);
+    useEffect(() => {
+        const viewport = window.matchMedia('(max-width: 767px)');
+        const sync = () => setIsMobile(viewport.matches);
+        viewport.addEventListener('change', sync);
+        return () => viewport.removeEventListener('change', sync);
+    }, []);
+    const mobileCampaign = isMobile && workspaceMode === 'marketing';
+    const [desktopEngine, setDesktopEngine] = useState(NANO_3.id);
+    const [mobileEngine, setMobileEngine] = useState(NANO_3.id);
+    const imageEngine = mobileCampaign ? mobileEngine : desktopEngine;
+    const setImageEngine = mobileCampaign ? setMobileEngine : setDesktopEngine;
     const [videoEngine, setVideoEngine] = useState('omni-flash');
     const [videoDuration, setVideoDuration] = useState(8);
     const [generateAudio, setGenerateAudio] = useState(false);
@@ -275,7 +304,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [isGenerating, setIsGenerating] = useState(false);
     const [generatedImage, setGeneratedImage] = useState(null);
     const fileInputRef = useRef(null);
-    const [promptText, setPromptText] = useState(() => MARKETING_CAMPAIGN_TYPES[0]?.starterPrompt || '');
+    const [brief, setPromptText] = useState(null);
     const [selectedStyle, setSelectedStyle] = useState('premium marketing');
     const [brandColors, setBrandColors] = useState(['#FF0000', '#000000']);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -286,18 +315,24 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [upscalingItems, setUpscalingItems] = useState({});
     const SKILL_CAMPAIGN_TYPES = ['carousel', 'offer', 'product', 'brand_story'];
     const [marketingCampaignType, setMarketingCampaignType] = useState('carousel');
-    const [campaignPlan, setCampaignPlan] = useState(null);
+    const [savedPlan, setCampaignPlan] = useState(null);
     const [isPlanningCampaign, setIsPlanningCampaign] = useState(false);
     const [campaignSlideCount, setCampaignSlideCount] = useState(1);
+    useEffect(() => {
+        if (!isPaidPlan) {
+            if (!isFreeImageModelAllowed(desktopEngine)) setDesktopEngine(NANO_3.id);
+            if (!isFreeImageModelAllowed(mobileEngine)) setMobileEngine(NANO_3.id);
+            if (!isFreeImageModelAllowed(adsEngine)) setAdsEngine(NANO_3.id);
+            if (campaignSlideCount > 1) setCampaignSlideCount(1);
+            if (adsBatchSize > 1) setAdsBatchSize(1);
+        }
+    }, [isPaidPlan, desktopEngine, mobileEngine, adsEngine, campaignSlideCount, adsBatchSize]);
     const [referenceRole, setReferenceRole] = useState('auto'); // 'auto' | 'product' | 'meme_reference'
     const [useBrandVault, setUseBrandVault] = useState(false);
     const handleCampaignTypeChange = useCallback((nextTypeId) => {
         setMarketingCampaignType(nextTypeId);
         setCampaignPlan(null);
-        const nextMeta = MARKETING_CAMPAIGN_TYPES.find(t => t.id === nextTypeId);
-        if (nextMeta) {
-            setPromptText(nextMeta.starterPrompt || '');
-        }
+        setPromptText(null);
     }, []);
     const isSkillBackedCampaign = SKILL_CAMPAIGN_TYPES.includes(marketingCampaignType);
     const savedBrandIdentity = useMemo(() => getBrandIdentity(userProfile), [userProfile]);
@@ -313,8 +348,20 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         steps: [],
         meta: { calories: '', time: '', servings: 4 }
     });
-    const [quality, setQuality] = useState('low');
+    const [selectedQuality, setQuality] = useState('low');
+    const quality = selectedQuality === '3k' && imageEngine !== NANO_3.id ? 'high' : selectedQuality;
     const [imageSize, setImageSize] = useState('1024x1536');
+    const starterPrompt = MARKETING_CAMPAIGN_TYPES.find(t => t.id === marketingCampaignType)?.starterPrompt || '';
+    const campaignBrief = brief ?? (mobileCampaign && isSkillBackedCampaign ? '' : starterPrompt);
+    // Upload completion changes a photo's URL, but not the photo being scanned.
+    const photoIds = referenceImages.map(photo => photo.id).join(',');
+    const scanSource = useMemo(() => ({}), [
+        photoIds, logoImage, colorPaletteImage, referenceRole, useBrandVault, imageSize,
+        marketingCampaignType, campaignSlideCount, selectedTemplate, campaignBrief,
+    ]);
+    const campaignPlan = savedPlan?.scanSource && savedPlan.scanSource !== scanSource ? null : savedPlan;
+    const showingScanPrompt = Boolean(mobileCampaign && campaignPlan?.scanSource);
+    const promptText = showingScanPrompt ? campaignPlan.slides[0].image_prompt : campaignBrief;
     const [specialIngredients, setSpecialIngredients] = useState([]);
     const [ingredientInput, setIngredientInput] = useState('');
     const [realEstateData, setRealEstateData] = useState({
@@ -474,10 +521,12 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
                 else if (q === 'xhigh' || q === 'extra' || q === 'max') baseCost = 2.5;
                 else if (q === 'high') baseCost = 2;
                 else baseCost = 1.5; // medium / auto
+            } else if (engLower === NANO_3.id) {
+                baseCost = NANO3_SHORTS[nano3Resolution({ quality: q })];
             } else if (engLower === 'nano-banana-2' || engLower === 'nano-banana-2.1' || engLower === 'nb2') {
                 if (q === 'high' || q === 'xhigh' || q === 'max') baseCost = 2.5;
                 else if (q === 'medium') baseCost = 1.5;
-                else baseCost = 1; // low / 1K default
+                else baseCost = 1;
             } else {
                 baseCost = IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
             }
@@ -664,7 +713,6 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         ...LOCAL_CAROUSEL_TEMPLATES.filter(t => activeCategory === 'restaurant' ? t.category === 'food' : t.category === activeCategory),
         ...(customTemplates[activeCategory] || [])
     ];
-    console.log('[GALLERY] Custom templates for', activeCategory, ':', customTemplates[activeCategory]?.map(t => ({ name: t.name, url: t.imageUrl?.slice(0, 60) })));
 
     const isCarouselItem = (t) => t?.kind === 'carousel' || (Array.isArray(t?.slides) && t.slides.length > 1);
     const tabTemplates = allTemplates.filter(t => (
@@ -688,6 +736,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     };
 
     const getGeminiAspectRatio = (size) => {
+        if (imageEngine === NANO_3.id && size === '1080x1350') return '4:5';
         if (!size) return '1:1';
         const str = String(size).toLowerCase().trim();
         if (str === '3:4' || str === '3/4' || str.includes('1024x1365') || str.includes('768x1024')) return '3:4';
@@ -745,7 +794,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
             const aspect = getGeminiAspectRatio(item.size);
 
             const payload = {
-                model: targetRes === '4K' ? 'gemini-3-pro-image-preview' : 'gemini-3.1-flash-image-preview', // Call premium Pro model for 4K upscaling/text correction
+                model: 'gemini-nano-banana-3', // Nano Banana 3 native 2K/4K upscaling
                 prompt,
                 aspect_ratio: aspect,
                 quality: targetRes,
@@ -1089,7 +1138,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 // Run analysis only for the first image — preserve any selected template's pre-loaded prompt
                 const isFirstImage = index === 0 && referenceImages.length === 0;
 
-                if (selectedTemplate && isFirstImage && !promptText.trim() && !selectedTemplate.prompt && activeCategory !== 'realestate' && activeCategory !== 'medical') {
+                if (!mobileCampaign && selectedTemplate && isFirstImage && !promptText.trim() && !selectedTemplate.prompt && activeCategory !== 'realestate' && activeCategory !== 'medical') {
                     setPromptText(`Ultra-clean modern recipe infographic. Showcase the attached food image in a visually appealing finished form—sliced, plated, or portioned—floating slightly in perspective or angled view. Arrange ingredients, steps, and tips around the dish in a dynamic editorial layout, not restricted to top-down. Ingredients Section: Include icons or mini illustrations for each ingredient with quantities. Arrange them in clusters, lists, or circular flows connected visually to the dish. Steps Section: Show preparation steps with numbered panels, arrows, or lines, forming a logical flow around the main dish. Include small cooking icons (knife, pan, oven, timer) where helpful. Additional Info: Total calories, prep/cook time, servings, spice level—displayed as clean bubbles or badges near the dish. Visual Style: Editorial infographic meets lifestyle food photography. Vibrant, natural food colors, subtle drop shadows, clean vector icons, modern typography, soft gradients for step panels. Composition: Finished meal as hero visual in perspective or angled view. Ingredients and steps flow dynamically around the dish. Clear visual hierarchy: dish > steps > ingredients > optional stats. Enough negative space to keep design airy and readable. Soft natural studio lighting, minimal textured or gradient background. Output: 1080x1080, ultra-crisp, social-feed optimized, no watermarks.`);
                 }
 
@@ -1123,8 +1172,10 @@ Any written text, characters, letters, numbers, and labels inside the image must
         if (!generatedImage || !logoImage) return;
         setIsPostProcessing(true);
         try {
+            const useNb3 = mobileCampaign || imageEngine === NANO_3.id;
             const payload = {
-                model: 'gpt-image-2.6-sunburst',
+                model: useNb3 ? NANO_3.id : 'gpt-image-2.6-sunburst',
+                ...(useNb3 ? { referenceImages: [generatedImage, logoImage] } : {}),
                 prompt: 'Add the logo from the second image to the top-right corner of the first image. Keep it clean, proportional, and subtle. Preserve all subject content and colors exactly.',
                 quality,
                 size: imageSize,
@@ -1155,8 +1206,13 @@ Any written text, characters, letters, numbers, and labels inside the image must
         if (!generatedImage || !editInstruction.trim()) return;
         setIsPostProcessing(true);
         try {
+            const useNb3 = mobileCampaign || imageEngine === NANO_3.id;
             const payload = {
-                model: 'gpt-image-2.6-sunburst',
+                model: useNb3 ? NANO_3.id : 'gpt-image-2.6-sunburst',
+                ...(useNb3 ? {
+                    referenceImages: [generatedImage],
+                    imageSize: nano3Resolution({ quality }),
+                } : {}),
                 prompt: editInstruction.trim(),
                 quality,
                 size: imageSize,
@@ -1213,12 +1269,17 @@ Any written text, characters, letters, numbers, and labels inside the image must
         const effectiveSlideCount = Math.max(1, Math.min(10, Number(targetSlideCount || campaignSlideCount) || 1));
         setIsPlanningCampaign(true);
         try {
+            const { data: { session } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
+            const planHeaders = {
+                'Content-Type': 'application/json',
+                ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+            };
             const resp = await fetch(getApiUrl('/api/marketing/plan-campaign'), {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: planHeaders,
                 body: JSON.stringify({
                     campaignType: marketingCampaignType,
-                    prompt: promptText.trim(),
+                    prompt: campaignBrief.trim(),
                     aspectRatio: getAspectRatioFromSize(imageSize),
                     slideCount: effectiveSlideCount,
                     referenceImages: referenceImages.slice(0, 4).map(img => img.base64 || img.url),
@@ -1234,7 +1295,10 @@ Any written text, characters, letters, numbers, and labels inside the image must
             if (!resp.ok || !data?.plan) {
                 throw new Error(data?.error || 'Campaign planning failed.');
             }
-            setCampaignPlan(data.plan);
+            if (!data.plan.slides?.[0]?.image_prompt?.trim()) {
+                throw new Error('No slide prompt was returned. Please scan again.');
+            }
+            setCampaignPlan(mobileCampaign && !silent ? { ...data.plan, scanSource } : data.plan);
             return data.plan;
         } catch (err) {
             console.error('[MarketingDirector] plan failed:', err);
@@ -1295,6 +1359,20 @@ Any written text, characters, letters, numbers, and labels inside the image must
         const costKey = generateMode === 'image' ? imageEngine : videoEngine;
         const perItemCredits = getRequiredCredits(costKey);
         const plannedSlideTotal = shouldUseSkillDirector ? Math.max(1, Math.min(10, campaignSlideCount)) : 1;
+
+        if (!isPaidPlan && generateMode === 'image') {
+            if (!isFreeImageModelAllowed(imageEngine)) {
+                useAppStore.getState().showToast?.('GPT Image 2.6 requires a paid plan. On Free plan, please use Nano Banana 3.', 'info');
+                useAppStore.getState().setActiveTab('pricing');
+                return;
+            }
+            if (plannedSlideTotal > 1) {
+                useAppStore.getState().showToast?.('Free plan supports 1 photo at a time in Marketing. Upgrade to any paid plan for multi-slide carousels.', 'info');
+                useAppStore.getState().setActiveTab('pricing');
+                return;
+            }
+        }
+
         const requiredCredits = perItemCredits * plannedSlideTotal;
 
         if (!canAfford(costKey, requiredCredits)) {
@@ -1833,7 +1911,8 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 colorPaletteDirective,
             ].filter(Boolean).join('\n\n').trim();
             const isOpenAIModel = imageEngine.includes('gpt') || imageEngine.includes('sunburst') || imageEngine.includes('flare');
-            const isNanoBanana2 = imageEngine === 'nano-banana-2';
+            const nanoResolution = nano3Resolution({ quality });
+            const isNanoBanana = imageEngine === 'nano-banana-2' || imageEngine === NANO_3.id;
             const resolvedAspectRatio = getGeminiAspectRatio(imageSize);
             const openAISizeMap = {
                 '1024x1024': '1024x1024',
@@ -1859,9 +1938,14 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 setPollMsg(`Analyzing ${carouselTemplateSlides.length}-slide carousel & your product...`);
                 let plannedCarouselSlides = [];
                 try {
+                    const { data: { session } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
+                    const planHeaders = {
+                        'Content-Type': 'application/json',
+                        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+                    };
                     const planResp = await fetch(getApiUrl('/api/marketing/plan-campaign'), {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: planHeaders,
                         body: JSON.stringify({
                             campaignType: 'carousel',
                             prompt: selectedTemplate.localPreview
@@ -1933,12 +2017,6 @@ Any written text, characters, letters, numbers, and labels inside the image must
                         ? [marketingSystemPrompt, carouselSlidePrompt].filter(Boolean).join('\n\n').trim()
                         : carouselSlidePrompt;
 
-                    const slideNb2Res =
-                        quality === 'high' || quality === 'xhigh'
-                            ? '4K'
-                            : quality === 'medium'
-                                ? '2K'
-                                : '1K';
                     const slidePayload = {
                         model: imageEngine,
                         prompt: slideFinalPrompt,
@@ -1955,9 +2033,9 @@ Any written text, characters, letters, numbers, and labels inside the image must
                         referenceImages: slideOrderedRefs,
                         folder: 'marketing',
                         campaignType: 'carousel',
-                        ...(isNanoBanana2 ? {
-                            imageSize: slideNb2Res,
-                            resolution: slideNb2Res,
+                        ...(isNanoBanana ? {
+                            imageSize: nanoResolution,
+                            resolution: nanoResolution,
                         } : {
                             output_format: imageFormat,
                             background: imageBackground,
@@ -2074,12 +2152,6 @@ Any written text, characters, letters, numbers, and labels inside the image must
                             ? [marketingSystemPrompt, slidePromptBody].filter(Boolean).join('\n\n').trim()
                             : slidePromptBody;
 
-                        const slideNb2Res =
-                            quality === 'high' || quality === 'xhigh'
-                                ? '4K'
-                                : quality === 'medium'
-                                    ? '2K'
-                                    : '1K';
                         const slidePayload = {
                             model: imageEngine,
                             prompt: slideFinalPrompt,
@@ -2096,9 +2168,9 @@ Any written text, characters, letters, numbers, and labels inside the image must
                             referenceImages: payloadReferenceImages,
                             folder: 'marketing',
                             campaignType: marketingCampaignType,
-                            ...(isNanoBanana2 ? {
-                                imageSize: slideNb2Res,
-                                resolution: slideNb2Res,
+                            ...(isNanoBanana ? {
+                                imageSize: nanoResolution,
+                                resolution: nanoResolution,
                             } : {
                                 output_format: imageFormat,
                                 background: imageBackground,
@@ -2163,12 +2235,6 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 }
             }
 
-            const nb2Resolution =
-                quality === 'high' || quality === 'xhigh'
-                    ? '4K'
-                    : quality === 'medium'
-                        ? '2K'
-                        : '1K';
             const payload = {
                 model: imageEngine,
                 prompt: finalPrompt,
@@ -2185,9 +2251,9 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 referenceImages: payloadReferenceImages,
                 folder: 'marketing',
                 campaignType: matchedSlashCommand ? matchedSlashCommand.command : marketingCampaignType,
-                ...(isNanoBanana2 ? {
-                    imageSize: nb2Resolution,
-                    resolution: nb2Resolution,
+                ...(isNanoBanana ? {
+                    imageSize: nanoResolution,
+                    resolution: nanoResolution,
                 } : {
                     output_format: imageFormat,
                     background: imageBackground,
@@ -2261,6 +2327,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
     userShorts,
     userCredits,
     isAdmin,
+    mobileCampaign,
     workspaceMode,
     setWorkspaceMode,
     adsPrompt,
@@ -2343,7 +2410,16 @@ Any written text, characters, letters, numbers, and labels inside the image must
     generatedImage,
     setGeneratedImage,
     promptText,
-    setPromptText,
+    showingScanPrompt,
+    setPromptText: next => {
+        const text = typeof next === 'function' ? next(promptText) : next;
+        if (showingScanPrompt && !text.startsWith('/')) {
+            handleUpdateSlidePrompt(0, text);
+        } else {
+            if (mobileCampaign) setCampaignPlan(null);
+            setPromptText(text);
+        }
+    },
     selectedStyle,
     setSelectedStyle,
     brandColors,
@@ -2430,6 +2506,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
     filteredTemplates,
     allTags,
     openZoom,
-    closeZoom
+    closeZoom,
+    isPaidPlan
   };
 }

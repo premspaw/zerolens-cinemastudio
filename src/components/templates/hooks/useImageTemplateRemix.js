@@ -5,6 +5,7 @@ import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
 import { expandSlashPrompt } from '../../../constants/slashCommands';
 import { isSignedInUser, redirectToAuthForGeneration } from '../../../utils/authRedirect';
+import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
 import {
   IMAGE_ASPECT_RATIOS,
   MAX_USER_REFERENCE_IMAGES,
@@ -45,17 +46,26 @@ export function useImageTemplateRemix({ template, onClose }) {
   const setShowingAuthModal = useAppStore((s) => s.setShowingAuthModal);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const showToast = useAppStore((s) => s.showToast);
-  const currentUserId = useAppStore((s) => s.userProfile?.id || null);
+  const userProfile = useAppStore((s) => s.userProfile);
+  const currentUserId = userProfile?.id || null;
   const { shorts, canAfford, refresh: refreshShorts, isAdmin } = useShorts();
+  const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
   const isStandaloneImageChat = !template;
 
   useEffect(() => {
     refreshShorts?.();
   }, [refreshShorts]);
 
-  const [selectedModel, setSelectedModel] = useState(
-    () => getImageModelMeta(template?.default_model).id
-  );
+  const [selectedModel, setSelectedModel] = useState(() => {
+    const preferred = getImageModelMeta(template?.default_model).id;
+    return !isPaidPlan && !isFreeImageModelAllowed(preferred) ? 'gemini-nano-banana-3' : preferred;
+  });
+
+  useEffect(() => {
+    if (!isPaidPlan && !isFreeImageModelAllowed(selectedModel)) {
+      setSelectedModel('gemini-nano-banana-3');
+    }
+  }, [isPaidPlan, selectedModel]);
   const [aspectRatio, setAspectRatio] = useState(() =>
     getValidAspectRatio(template?.aspect_ratio)
   );
@@ -354,15 +364,17 @@ export function useImageTemplateRemix({ template, onClose }) {
     const photoUrls = (snap.userPhotos || []).map((p) => p.dataUrl);
     const modelMeta = getImageModelMeta(snap.modelId);
     const resolvedModelId = modelMeta.id;
-    const isNanoBanana2 = resolvedModelId === 'nano-banana-2';
+    const isNano3 = resolvedModelId === 'gemini-nano-banana-3';
     const ratioObj = snap.ratioObj || IMAGE_ASPECT_RATIOS[0];
     const trimmedInput = snap.trimmedInput || '';
-    const resolvedQuality = isNanoBanana2 ? 'medium' : (snap.quality || DEFAULT_IMAGE_QUALITY);
-    const resolvedFormat = isNanoBanana2 ? 'png' : (snap.outputFormat || DEFAULT_IMAGE_OUTPUT_FORMAT);
-    const resolvedBackground = isNanoBanana2 ? undefined : (snap.background || DEFAULT_IMAGE_BACKGROUND);
+    const qLower = String(snap.quality || '').toLowerCase();
+    const nb3Res = qLower === '3k' ? '3K' : (qLower === 'high' || qLower === 'xhigh' || qLower === '4k') ? '4K' : (qLower === 'medium' || qLower === '2k') ? '2K' : '1K';
+    const resolvedQuality = isNano3 ? (nb3Res === '3K' ? '3k' : nb3Res === '4K' ? 'high' : nb3Res === '2K' ? 'medium' : 'low') : (snap.quality || DEFAULT_IMAGE_QUALITY);
+    const resolvedFormat = isNano3 ? 'png' : (snap.outputFormat || DEFAULT_IMAGE_OUTPUT_FORMAT);
+    const resolvedBackground = isNano3 ? undefined : (snap.background || DEFAULT_IMAGE_BACKGROUND);
 
-    const advancedFields = isNanoBanana2
-      ? { imageSize: '2K', resolution: '2K' }
+    const advancedFields = isNano3
+      ? { imageSize: nb3Res, resolution: nb3Res }
       : {
           output_format: resolvedFormat,
           ...(resolvedBackground ? { background: resolvedBackground } : {}),
@@ -495,7 +507,11 @@ export function useImageTemplateRemix({ template, onClose }) {
       prompt: turnDisplayPrompt,
       modelLabel: modelMeta.label,
       modelCost: resolvedCost,
-      qualityLabel: modelMeta.supportsAdvanced ? qualityMeta.shortLabel : '2K',
+      qualityLabel: modelMeta.supportsAdvanced
+        ? qualityMeta.shortLabel
+        : modelMeta.id === 'gemini-nano-banana-3'
+          ? (String(snapshot.quality || '').toLowerCase() === '3k' ? '3K' : ['high', 'xhigh', '4k'].includes(String(snapshot.quality || '').toLowerCase()) ? '4K' : ['medium', '2k'].includes(String(snapshot.quality || '').toLowerCase()) ? '2K' : '1K')
+          : '2K',
       outputFormat: modelMeta.supportsAdvanced ? (snapshot.outputFormat || DEFAULT_IMAGE_OUTPUT_FORMAT) : 'png',
       background: modelMeta.supportsAdvanced ? (snapshot.background || DEFAULT_IMAGE_BACKGROUND) : 'auto',
       isReEdit: Boolean(snapshot.reEditTarget),

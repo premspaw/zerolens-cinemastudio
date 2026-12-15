@@ -4,6 +4,7 @@ import { createHiggsfieldClient } from '@higgsfield/client/v2';
 import fetch from 'node-fetch';
 import multer from 'multer';
 import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
+import { isFreePlanAllowedImageModel, resolveUserPlanRankFromDb } from '../lib/planTiers.js';
 
 export default function createAdsStudioRouter(deps) {
     const router = express.Router();
@@ -126,6 +127,25 @@ export default function createAdsStudioRouter(deps) {
         const safeBatchSize = Math.max(1, Math.min(8, Number(batch_size) || 1));
         const activeHfKey = getActiveHfKey(req);
         const engineLower = (engine || '').toLowerCase();
+
+        // Free-plan enforcement: only Nano Banana 3 / Lite and 1 photo at a time
+        const planRank = await resolveUserPlanRankFromDb({
+            supabaseClient: supabaseAdmin,
+            userId,
+            userEmail: req.utilityUser?.email,
+        });
+        if (planRank < 1) {
+            if (!isFreePlanAllowedImageModel(engine)) {
+                return res.status(403).json({
+                    error: 'GPT Image 2.6 and Ads Studio 1.0 require a paid plan. On the Free plan, please use Nano Banana 3 (1 photo at a time).',
+                });
+            }
+            if (safeBatchSize > 1) {
+                return res.status(403).json({
+                    error: 'Free plan supports generating 1 photo at a time in Marketing & Ads Studio. Upgrade to any paid plan for multi-photo batches.',
+                });
+            }
+        }
 
         // 1. Calculate and charge credits
         let costPerAd = 3; // Higgsfield standard wholesale margin: 3 Shorts
@@ -364,19 +384,20 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                     googleRatio = '16:9'; // Closest landscape match
                 }
 
-                const isNB2 = engineLower === 'nano-banana-2' || engineLower === 'nb2';
+                const isNBPro = engineLower === 'nano-banana-pro' || engineLower === 'gemini-3-pro-image-preview';
+                const resolvedNbModel = isNBPro ? 'gemini-3-pro-image-preview' : 'gemini-nano-banana-3';
                 const generatedImages = [];
 
                 for (let i = 0; i < safeBatchSize; i++) {
                     const mockReq = {
                         _generationSignal: routeController.signal,
                         body: {
-                            model: isNB2 ? 'nano-banana-2' : 'gemini-3-pro-image-preview',
+                            model: resolvedNbModel,
                             prompt: enhancedAdPrompt + (safeBatchSize > 1 ? ` (Creative Variation ${i + 1})` : ''),
                             aspect_ratio: googleRatio,
-                            quality: isNB2 ? 'medium' : '4K',
-                            imageSize: isNB2 ? '2K' : '4K',
-                            resolution: isNB2 ? '2K' : '4K',
+                            quality: isNBPro ? '4K' : 'medium',
+                            imageSize: isNBPro ? '4K' : '2K',
+                            resolution: isNBPro ? '4K' : '2K',
                             userId,
                             folder: 'marketing-ads',
                             referenceImages: image_urls
@@ -409,7 +430,7 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                             url: candidateUrl,
                             aspect_ratio,
                             batch_index: i + 1,
-                            engine: isNB2 ? 'nano-banana-2' : 'nano-banana-pro',
+                            engine: resolvedNbModel,
                         });
                     } else if (genError) {
                         throw new Error(genError);
@@ -425,7 +446,7 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                     success: true,
                     status: 'completed',
                     images: generatedImages,
-                    engine: isNB2 ? 'nano-banana-2' : 'nano-banana-pro',
+                    engine: resolvedNbModel,
                     creditsDeducted: totalCredits
                 });
             }

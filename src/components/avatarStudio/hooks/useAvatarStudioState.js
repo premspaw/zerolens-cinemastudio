@@ -3,7 +3,7 @@ import { Lightning, Cpu, LockKey, Sparkle, PaintBrushBroad } from '@phosphor-ico
 import { useAppStore } from '../../../store';
 import { useAvatarStudio } from '../../../hooks/useAvatarStudio';
 import { useShorts } from '../../../hooks/useShorts';
-import { getFreeImagesRemaining } from '../../../utils/freeTierTracker';
+import { getFreeImagesRemaining, isPaidPlanUser, isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
 import { getApiUrl } from '../../../config/apiConfig';
 import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 
@@ -148,10 +148,17 @@ export function useAvatarStudioState() {
     setSavedToProjectBoxOk(false);
   }, [studio.generatedImage]);
 
-  // Engine selection — Nano Banana 2.1 (2K) default
-  const [selectedEngine, setSelectedEngine] = useState('banana2');
+  // Engine selection — Nano Banana 3 (2K) default
+  const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
+  const [selectedEngine, setSelectedEngine] = useState('gemini-nano-banana-3');
 
-  const isFreeEligible = !isAdmin && selectedEngine === 'banana2' && freeImagesRemaining > 0;
+  useEffect(() => {
+    if (!isPaidPlan && !isFreeImageModelAllowed(selectedEngine)) {
+      setSelectedEngine('gemini-nano-banana-3');
+    }
+  }, [isPaidPlan, selectedEngine]);
+
+  const isFreeEligible = !isAdmin && (selectedEngine === 'gemini-nano-banana-3' || selectedEngine === 'banana2') && freeImagesRemaining > 0;
   const requiredCredits = isFreeEligible
     ? 0
     : selectedEngine === 'banana'
@@ -182,16 +189,16 @@ export function useAvatarStudioState() {
   const ENGINES = useMemo(
     () => [
       {
-        id: 'banana2',
-        name: 'Nano Banana 2.1',
-        shortName: 'Nano 2.1 · 2K',
+        id: 'gemini-nano-banana-3',
+        name: 'Nano Banana 3',
+        shortName: 'Nano 3 · 2K',
         badge: isFreeEligible ? 'FREE · 2K' : '2K · 2 cr',
         badgeColor: isFreeEligible
           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
           : 'bg-white/[0.08] text-[#D5FF40] border-[#D5FF40]/35',
         desc: isFreeEligible
-          ? `Free Trial (${freeImagesRemaining}/3 left) · True 2K resolution`
-          : 'True 2K photorealistic sheet · 2 cr',
+          ? `Free Trial (${freeImagesRemaining}/3 left) · True 2K NB3 resolution`
+          : 'True 2K NB3 photorealistic sheet · 2 cr',
         icon: Lightning,
         iconColor: 'text-[#D5FF40]',
         comingSoon: false,
@@ -200,53 +207,73 @@ export function useAvatarStudioState() {
         id: 'banana',
         name: 'Nano Banana 2 Pro',
         shortName: 'NB2 Pro · 2K',
-        badge: '2K · 5 cr',
-        badgeColor: 'bg-[#D5FF40]/20 text-[#D5FF40] border-[#D5FF40]/45',
-        desc: '2K master fidelity and fine skin/fabric detail',
-        icon: Cpu,
-        iconColor: 'text-[#D5FF40]',
+        badge: isPaidPlan ? '2K · 5 cr' : 'PRO',
+        badgeColor: isPaidPlan
+          ? 'bg-[#D5FF40]/20 text-[#D5FF40] border-[#D5FF40]/45'
+          : 'bg-amber-500/15 text-amber-300 border-amber-400/40',
+        desc: isPaidPlan ? '2K master fidelity and fine skin/fabric detail' : 'Upgrade to any paid plan to unlock',
+        icon: isPaidPlan ? Cpu : LockKey,
+        iconColor: isPaidPlan ? 'text-[#D5FF40]' : 'text-amber-300',
+        locked: !isPaidPlan,
         comingSoon: false,
       },
       {
         id: 'seedream5',
         name: 'Seedream 5.0 Pro',
         shortName: 'Seedream 5 · 2K',
-        badge: '2K · 4 cr',
-        badgeColor: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/40',
-        desc: '2K multi-reference & stylised sheet engine',
-        icon: PaintBrushBroad,
-        iconColor: 'text-fuchsia-300',
+        badge: isPaidPlan ? '2K · 4 cr' : 'PRO',
+        badgeColor: isPaidPlan
+          ? 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/40'
+          : 'bg-amber-500/15 text-amber-300 border-amber-400/40',
+        desc: isPaidPlan ? '2K multi-reference & stylised sheet engine' : 'Upgrade to any paid plan to unlock',
+        icon: isPaidPlan ? PaintBrushBroad : LockKey,
+        iconColor: isPaidPlan ? 'text-fuchsia-300' : 'text-amber-300',
+        locked: !isPaidPlan,
         comingSoon: false,
       },
       {
         id: 'gpt-image-2.6-sunburst',
         name: 'GPT Image 2.6 Sunburst',
         shortName: '2.6 Sunburst',
-        badge: '3.5 cr',
-        badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-400/45',
-        desc: 'Flagship OpenAI 2.6 fidelity, likeness & fabric detail',
-        icon: Sparkle,
+        badge: isPaidPlan ? '3.5 cr' : 'PRO',
+        badgeColor: isPaidPlan
+          ? 'bg-amber-500/20 text-amber-300 border-amber-400/45'
+          : 'bg-amber-500/15 text-amber-300 border-amber-400/40',
+        desc: isPaidPlan ? 'Flagship OpenAI 2.6 fidelity, likeness & fabric detail' : 'Upgrade to any paid plan to unlock',
+        icon: isPaidPlan ? Sparkle : LockKey,
         iconColor: 'text-amber-300',
+        locked: !isPaidPlan,
         comingSoon: false,
       },
       {
         id: 'gpt-image-2.6-flare',
         name: 'GPT Image 2.6 Flare',
         shortName: '2.6 Flare',
-        badge: '2.5 cr',
-        badgeColor: 'bg-orange-500/20 text-orange-300 border-orange-400/45',
-        desc: 'Fast OpenAI 2.6 multi-reference character sheet model',
-        icon: Lightning,
-        iconColor: 'text-orange-300',
+        badge: isPaidPlan ? '2.5 cr' : 'PRO',
+        badgeColor: isPaidPlan
+          ? 'bg-orange-500/20 text-orange-300 border-orange-400/45'
+          : 'bg-amber-500/15 text-amber-300 border-amber-400/40',
+        desc: isPaidPlan ? 'Fast OpenAI 2.6 multi-reference character sheet model' : 'Upgrade to any paid plan to unlock',
+        icon: isPaidPlan ? Lightning : LockKey,
+        iconColor: isPaidPlan ? 'text-orange-300' : 'text-amber-300',
+        locked: !isPaidPlan,
         comingSoon: false,
       },
     ],
-    [isFreeEligible, freeImagesRemaining]
+    [isFreeEligible, freeImagesRemaining, isPaidPlan]
   );
 
   const activeEngineObj = ENGINES.find((e) => e.id === selectedEngine) || ENGINES[0];
 
   const handleSelectEngine = (engineId) => {
+    if (!isPaidPlan && !isFreeImageModelAllowed(engineId)) {
+      useAppStore.getState().showToast?.(
+        'GPT Image 2.6, Seedream 5.0 Pro, and Nano Banana 2 Pro require a paid plan. Free plan uses Nano Banana 3.',
+        'info'
+      );
+      useAppStore.getState().setActiveTab?.('pricing');
+      return;
+    }
     setSelectedEngine(engineId);
   };
 

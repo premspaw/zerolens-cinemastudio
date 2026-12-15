@@ -1,4 +1,5 @@
 import React from 'react';
+import { NANO_3 } from '../common/imageLightbox/lightboxConfig';
 import { Utensils, Building, Stethoscope, Briefcase, Video, Sparkles } from 'lucide-react';
 
 const ENGINES = [
@@ -8,9 +9,9 @@ const ENGINES = [
 ];
 
 const IMAGE_ENGINES = [
+  { ...NANO_3, label: 'NB3 · Nano Banana 3', shortLabel: 'NB3', badge: '1K–4K', desc: 'Latest Google Nano Banana 3 · 1K, 2K, 3K export and 4K' },
   { id: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', shortLabel: 'Sunburst 2.6', badge: 'Better Quality', desc: 'Better quality · Best sharp typography, lighting & templates (2⚡–3.5⚡ + 0.5⚡/extra ref)', cost: 2 },
   { id: 'gpt-image-2.6-flare',    label: 'Flare 2.6',    shortLabel: 'Flare 2.6',    badge: 'Fast 2.6',       desc: 'Balanced fast 2.6 commercial visuals (1⚡–2.5⚡ + 0.5⚡/extra ref)', cost: 1 },
-  { id: 'nano-banana-2',          label: 'NB2 2.1',      shortLabel: 'NB2 2.1',      badge: 'Free / Normal',  desc: 'Normal quality · 1⚡ (1K) — use free credits for 3–10 starter images', cost: 1 },
 ];
 
 const MARKETING_PROMPT_CHIPS = [
@@ -212,10 +213,10 @@ const MARKETING_CAMPAIGN_TYPES = [
 ];
 
 const ADS_STUDIO_ENGINES = [
-  { id: 'higgsfield/ads-studio/v1.0', label: 'Ads Studio 1.0', shortLabel: 'Ads 1.0',      badge: 'Workflow', cost: 3,   desc: 'Best for brief-to-ad product campaigns' },
-  { id: 'gpt-image-2.6-sunburst',     label: 'Sunburst 2.6',   shortLabel: 'Sunburst 2.6', badge: '2.6',      cost: 2.5, desc: 'Best for billboard typography & studio light · +0.5 per extra reference' },
-  { id: 'gpt-image-2.6-flare',        label: 'Flare 2.6',      shortLabel: 'Flare 2.6',    badge: 'Fast',     cost: 1.5, desc: 'Best for fast high-contrast feed ads · +0.5 per extra reference' },
-  { id: 'nano-banana-2',              label: 'NB2 2.1',        shortLabel: 'NB2 2.1',      badge: '2K',       cost: 1,   desc: 'Best for 2K photorealistic product ads' },
+  { id: NANO_3.id,                    label: 'NB3 · Nano Banana 3', shortLabel: 'NB3',          badge: 'Free / 1K–4K', cost: 1.5, desc: 'Latest Google Nano Banana 3 photorealistic product ads' },
+  { id: 'higgsfield/ads-studio/v1.0', label: 'Ads Studio 1.0',      shortLabel: 'Ads 1.0',      badge: 'Workflow',     cost: 3,   desc: 'Best for brief-to-ad product campaigns' },
+  { id: 'gpt-image-2.6-sunburst',     label: 'Sunburst 2.6',        shortLabel: 'Sunburst 2.6', badge: '2.6',          cost: 2.5, desc: 'Best for billboard typography & studio light · +0.5 per extra reference' },
+  { id: 'gpt-image-2.6-flare',        label: 'Flare 2.6',           shortLabel: 'Flare 2.6',    badge: 'Fast',         cost: 1.5, desc: 'Best for fast high-contrast feed ads · +0.5 per extra reference' },
 ];
 
 const ADS_NICHES = [

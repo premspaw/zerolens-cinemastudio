@@ -11,6 +11,7 @@ import { useAppStore } from '../../store';
 import { getApiUrl } from '../../config/apiConfig';
 import { InpaintEditor } from '../common/InpaintEditor';
 import { isSignedInUser, redirectToAuthForGeneration } from '../../utils/authRedirect';
+import { isPaidPlanUser, isFreeImageModelAllowed } from '../../utils/freeTierTracker';
 
 const WORKFLOW_ENGINES = [
     {
@@ -38,12 +39,12 @@ const WORKFLOW_ENGINES = [
         desc: 'Fast, vibrant social feed commercial ads optimized for engagement.'
     },
     {
-        id: 'nano-banana-pro',
-        name: 'Google Nano Banana Pro',
-        badge: '4K Studio',
+        id: 'gemini-nano-banana-3',
+        name: 'Google Nano Banana 3',
+        badge: 'NB3 · 4K Studio',
         icon: '💎',
-        cost: 1,
-        desc: 'Maximum studio photorealism and dynamic lighting with ultra-low token cost.'
+        cost: 1.5,
+        desc: 'Latest Nano Banana 3 studio photorealism and dynamic lighting with ultra-low token cost.'
     }
 ];
 
@@ -105,8 +106,10 @@ export default function AdsStudio({ onBackToMarketing }) {
         refreshShorts();
     }, [refreshShorts]);
 
+    const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
+
     // Form state
-    const [engine, setEngine] = useState('higgsfield/ads-studio/v1.0');
+    const [engine, setEngine] = useState(() => (isPaidPlan ? 'higgsfield/ads-studio/v1.0' : 'gemini-nano-banana-3'));
     const [prompt, setPrompt] = useState('');
     const [niche, setNiche] = useState('Beauty & Skincare');
     const [customNiche, setCustomNiche] = useState('');
@@ -115,6 +118,13 @@ export default function AdsStudio({ onBackToMarketing }) {
     const [aspectRatio, setAspectRatio] = useState('1:1');
     const [batchSize, setBatchSize] = useState(1);
     const [language, setLanguage] = useState('en');
+
+    useEffect(() => {
+        if (!isPaidPlan) {
+            if (!isFreeImageModelAllowed(engine)) setEngine('gemini-nano-banana-3');
+            if (batchSize > 1) setBatchSize(1);
+        }
+    }, [isPaidPlan, engine, batchSize]);
 
     // Reference images (up to 10 product images)
     const [referenceImages, setReferenceImages] = useState([]);
@@ -400,7 +410,14 @@ export default function AdsStudio({ onBackToMarketing }) {
                                     return (
                                         <button
                                             key={eng.id}
-                                            onClick={() => setEngine(eng.id)}
+                                            onClick={() => {
+                                                if (!isPaidPlan && !isFreeImageModelAllowed(eng.id)) {
+                                                    useAppStore.getState().showToast?.('GPT Image 2.6 and Ads Studio 1.0 require a paid plan. On Free plan, please use Nano Banana 3.', 'info');
+                                                    useAppStore.getState().setActiveTab?.('pricing');
+                                                    return;
+                                                }
+                                                setEngine(eng.id);
+                                            }}
                                             className={cn(
                                                 "p-3 rounded-xl border text-left transition-all relative flex flex-col justify-between cursor-pointer",
                                                 isSel 
@@ -614,7 +631,15 @@ export default function AdsStudio({ onBackToMarketing }) {
                                 min={1}
                                 max={8}
                                 value={batchSize}
-                                onChange={(e) => setBatchSize(Number(e.target.value))}
+                                onChange={(e) => {
+                                    const nextVal = Number(e.target.value);
+                                    if (!isPaidPlan && nextVal > 1) {
+                                        useAppStore.getState().showToast?.('Free plan supports 1 photo at a time in Marketing & Ads Studio. Upgrade to any paid plan for multi-photo batches.', 'info');
+                                        useAppStore.getState().setActiveTab?.('pricing');
+                                        return;
+                                    }
+                                    setBatchSize(nextVal);
+                                }}
                                 className="w-full accent-[#c8f135] cursor-pointer"
                             />
                             <div className="flex justify-between text-[9px] text-white/30 font-mono mt-1">
@@ -628,7 +653,7 @@ export default function AdsStudio({ onBackToMarketing }) {
 
                         {/* Generate Action Button */}
                         <div className="pt-2 sticky bottom-0 bg-[#0a0a0f] pb-3 z-10">
-                            <button
+                            <button data-zl-action="generate"
                                 onClick={handleGenerate}
                                 disabled={isGenerating || !prompt.trim()}
                                 className={cn(

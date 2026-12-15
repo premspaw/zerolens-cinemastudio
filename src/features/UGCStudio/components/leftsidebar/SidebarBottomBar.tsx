@@ -5,6 +5,7 @@ import { useUGC } from '../../context/UGCContext';
 import { Dropdown } from '../Dropdown';
 import { SCENE_STYLES } from '../../constants/videoStyles';
 import { useAppStore } from '../../../../store';
+import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../../utils/freeTierTracker';
 import { Ugc3DCameraGenIcon } from '../UGC3DIcons';
 
 export function SidebarBottomBar() {
@@ -41,9 +42,17 @@ export function SidebarBottomBar() {
     montageGeneratedImg
   } = useUGC();
 
+  const userProfile = useAppStore((s) => s.userProfile);
   const hasAdminAccess = Boolean(isAdmin || isGlobalAdmin);
+  const hasPaidAccess = isPaidPlanUser(userProfile, hasAdminAccess);
   const isImageOptionalOnMobile = isMobile && activeTab !== 'ai-avatar' && activeTab !== 'talking-head';
   const [mobileImageGenOpen, setMobileImageGenOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!hasPaidAccess && !isFreeImageModelAllowed(imgEngine)) {
+      setImgEngine('nb2-lite');
+    }
+  }, [hasPaidAccess, imgEngine, setImgEngine]);
 
   return (
     <div
@@ -86,14 +95,14 @@ export function SidebarBottomBar() {
             direction="auto"
             menuWidth={210}
             options={[
-              { value: 'nb2-lite', label: 'NB2 Lite', badge: '0.5⚡' },
-              { value: 'nb2', label: 'NB2 2.1', badge: '1⚡' },
-              { value: 'gpt-image-2.6-flare', label: 'Flare 2.6', badge: !hasAdminAccess ? 'Pro' : '1.5⚡' },
-              { value: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', badge: !hasAdminAccess ? 'Pro' : '2.5⚡' },
+              { value: 'nb2-lite', label: 'NB Lite', badge: '0.5⚡' },
+              { value: 'nb2', label: 'Nano Banana 3', badge: '1⚡' },
+              { value: 'gpt-image-2.6-flare', label: 'Flare 2.6', badge: !hasPaidAccess ? 'PRO' : '1.5⚡' },
+              { value: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', badge: !hasPaidAccess ? 'PRO' : '2.5⚡' },
             ]}
             onChange={(val: string) => {
-              if (!hasAdminAccess && (val.startsWith('gpt') || val.includes('sunburst') || val.includes('flare'))) {
-                showToast?.('ChatGPT Image is a Pro feature. Upgrade to unlock.', 'info');
+              if (!hasPaidAccess && !isFreeImageModelAllowed(val)) {
+                showToast?.('GPT Image 2.6 is available on paid plans. Free plan supports Nano Banana 3 and Nano Banana Lite.', 'info');
                 useAppStore.getState().setActiveTab('pricing');
                 return;
               }
@@ -171,7 +180,7 @@ export function SidebarBottomBar() {
 
         {/* SINGLE Generate button per tab */}
         {activeTab === 'ai-avatar' ? (
-          <motion.button
+          <motion.button data-zl-action="generate"
             type="button"
             whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }}
             onClick={generateTalkingHeadImage}
@@ -189,7 +198,7 @@ export function SidebarBottomBar() {
             )}
           </motion.button>
         ) : activeTab === 'talking-head' ? (
-          <motion.button
+          <motion.button data-zl-action="generate"
             type="button"
             whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }}
             onClick={generateTalkingHeadImage}
@@ -207,7 +216,7 @@ export function SidebarBottomBar() {
             )}
           </motion.button>
         ) : (
-          <motion.button
+          <motion.button data-zl-action="generate"
             type="button"
             whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }}
             onClick={() => {

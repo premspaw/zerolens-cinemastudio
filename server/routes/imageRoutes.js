@@ -1,9 +1,12 @@
 import express from 'express';
+import { NANO3_SHORTS } from '../../src/config/nano3Pricing.js';
+import { NANO_3, NANO3_SAFETY_SETTINGS, isNanoBanana3Model, nano3Endpoint, nano3Config, nano3MaskParts, nano3Resolution } from '../services/nanoBanana3.js';
 import fs from 'fs';
 import path from 'path';
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
+import { isFreePlanAllowedImageModel, resolveUserPlanRankFromDb } from '../lib/planTiers.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
@@ -66,7 +69,7 @@ export default function createRouter(deps) {
             }
 
             // Test 2: Try generating an image to verify image generation capabilities
-            const testImgUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
+            const testImgUrl = `https://generativelanguage.googleapis.com/v1beta/models/${NANO_3}:generateContent?key=${apiKey}`;
             const imgResp = await fetch(testImgUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -149,13 +152,15 @@ export default function createRouter(deps) {
                 requiredCredits = 3;
             } else if (modelLower === 'nano-banana-2-lite' || modelLower === 'nb2-lite' || modelLower === 'gemini-3.1-flash-lite' || modelLower === 'gemini-3.1-flash-lite-image') {
                 requiredCredits = 0.5;
+            } else if (modelLower === NANO_3 || modelLower === 'nano-banana-3' || modelLower === 'nb3' || modelLower === 'banana3') {
+                requiredCredits = NANO3_SHORTS[nano3Resolution(req.body)];
             } else if (modelLower === 'nano-banana-2' || modelLower === 'nano-banana-2.1' || modelLower === 'nb2') {
                 const nbSize = String(req.body.imageSize || req.body.resolution || '').toUpperCase();
                 if (q === 'high' || q === 'xhigh' || q === 'max' || nbSize.includes('4K')) requiredCredits = 2.5;
                 else if (q === 'medium' || nbSize.includes('2K')) requiredCredits = 1.5;
                 else requiredCredits = 1; // low / 1K default
             } else if (modelLower === 'nano-banana-2-open' || modelLower === 'nb2-open' || modelLower === 'gemini-3.1-flash-image') {
-                requiredCredits = 1; // NB2 Open (GA)
+                requiredCredits = 1; // Legacy alias -> NB3
             } else if (modelLower === 'nano-banana' || modelLower === 'banana') {
                 requiredCredits = 1;
             }
@@ -185,19 +190,23 @@ export default function createRouter(deps) {
                 requiredCredits = 0;
             }
 
-            const isFreeTier = (!profile?.tier || profile?.tier === 'FREE' || profile?.tier === 'free') && profile?.role !== 'admin' && profile?.email !== 'premspaw@gmail.com';
+            const planRank = await resolveUserPlanRankFromDb({
+                supabaseClient: client,
+                userId: targetUserId,
+                userEmail: user?.email,
+                profile,
+            });
+            const isFreeTier = planRank < 1;
             const isGptModel = modelLower.includes('gpt') || modelLower.includes('sunburst') || modelLower.includes('flare') || modelLower.includes('dall') || modelLower.includes('openai');
+
+            if (isFreeTier && !isFreePlanAllowedImageModel(model)) {
+                return res.status(403).json({
+                    error: "GPT Image 2.6, Seedream, and Pro models require a paid plan. On the Free plan, please use Nano Banana 3 or Nano Banana Lite — or upgrade to any paid pack for full access."
+                });
+            }
 
             if (isFreeTier && !hasActiveUnlimitedLite) {
                 const brandVoice = profile?.brand_voice || {};
-                const gptUsed = brandVoice.free_gpt_images_used || 0;
-                
-                if (isGptModel && gptUsed >= 2) {
-                    return res.status(403).json({
-                        error: "Free trial limit reached for GPT Image models (2 of 2 used). Please switch to Nano Banana or upgrade your plan to unlock more GPT image generations."
-                    });
-                }
-
                 const freeImgCredits = typeof brandVoice.free_image_credits === 'number'
                     ? brandVoice.free_image_credits
                     : Math.min(10, Math.max(0, (profile?.shorts_balance || 0) - 50));
@@ -415,6 +424,19 @@ export default function createRouter(deps) {
                 requiredCredits += Math.max(0, Math.min(9, suppliedImageCount) - 1) * 0.5;
             }
 
+            // Free-tier plan guard on masked edit / inpaint: only Nano Banana 3 & Nano Banana Lite allowed
+            const editClient = deps.supabaseAdmin || deps.supabase;
+            const editPlanRank = await resolveUserPlanRankFromDb({
+                supabaseClient: editClient,
+                userId: targetUserId,
+                userEmail: user?.email,
+            });
+            if (editPlanRank < 1 && !isFreePlanAllowedImageModel(model)) {
+                return res.status(403).json({
+                    error: 'GPT Image 2.6 and Pro models require a paid plan. On the Free plan, please use Nano Banana 3 or Nano Banana Lite.',
+                });
+            }
+
             if (targetUserId) {
                 console.log(`[Inpaint] Consuming ${requiredCredits} credits for user: ${targetUserId} using model: ${model}`);
                 await consumeCredits(targetUserId, requiredCredits, 'image_inpaint');
@@ -469,18 +491,18 @@ export default function createRouter(deps) {
 
                     let buffer;
 
-                    if (model === 'gemini' || model === 'nano-banana-2' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1' || model === 'gemini-3.1-flash-image-preview' || model === 'nano-banana-2-lite' || model === 'nb2-lite' || model === 'gemini-3.1-flash-lite' || model === 'gemini-3.1-flash-lite-image' || model === 'nano-banana-pro' || model === 'gemini-3-pro-image-preview' || model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image') {
+                    const isLiteEdit = mLower === 'nano-banana-2-lite' || mLower === 'nb2-lite' || mLower === 'gemini-3.1-flash-lite' || mLower === 'gemini-3.1-flash-lite-image';
+                    const isProEdit = mLower === 'nano-banana-pro' || mLower === 'gemini-3-pro-image-preview' || mLower === 'pro';
+                    const nano3 = !isLiteEdit && !isProEdit && (mLower === NANO_3 || isNanoBanana3Model(mLower) || !mLower);
+                    if (nano3 || isLiteEdit || isProEdit) {
                         const apiKey = await resolveGoogleApiKey(req, targetUserId, true);
-                        let activeModel = 'gemini-nano-banana-2.1';
-                        if (model === 'nano-banana-2-lite' || model === 'nb2-lite' || model === 'gemini-3.1-flash-lite' || model === 'gemini-3.1-flash-lite-image') {
-                            activeModel = 'gemini-3.1-flash-lite-image';
-                        } else if (model === 'nano-banana-pro' || model === 'gemini-3-pro-image-preview') {
-                            activeModel = 'gemini-3-pro-image-preview';
-                        } else if (model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1') {
-                            activeModel = 'gemini-nano-banana-2.1';
-                        }
+                        let activeModel = nano3 ? NANO_3 : isLiteEdit ? 'gemini-3.1-flash-lite-image' : 'gemini-3-pro-image-preview';
 
-                        const parts = [
+                        const editSizeRaw = String(req.body.imageSize || req.body.resolution || '').toUpperCase();
+                        const editSize = ['1K', '2K', '4K'].includes(editSizeRaw) ? editSizeRaw : undefined;
+                        const editRatio = req.body.aspectRatio && req.body.aspectRatio !== 'auto' ? req.body.aspectRatio : undefined;
+
+                        const parts = nano3 ? await nano3MaskParts(imageBuffer, maskBuffer) : [
                             {
                                 inlineData: {
                                     mimeType: imgInfo.mime,
@@ -527,8 +549,8 @@ export default function createRouter(deps) {
 
                         const requestBody = {
                             contents: [{ role: 'user', parts }],
-                            safetySettings,
-                            generationConfig: { responseModalities: ["IMAGE", "TEXT"] }
+                            safetySettings: nano3 ? NANO3_SAFETY_SETTINGS : safetySettings,
+                            generationConfig: nano3 ? nano3Config(editSize, editRatio) : { responseModalities: ["IMAGE", "TEXT"] }
                         };
 
                         let b64 = null;
@@ -536,17 +558,18 @@ export default function createRouter(deps) {
 
                         // 1. Vertex AI ONLY (try activeModel, then fallback within Vertex AI image models if needed)
                         const token = await getVertexToken();
-                        const vertexModelsToTry = [...new Set([activeModel, 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image-preview'])];
-                        if (token || apiKey === 'VERTEX_AI_CLIENT') {
+                        const vertexModelsToTry = nano3 ? [NANO_3] : [...new Set([activeModel, NANO_3])];
+                        const endpoint = nano3 ? nano3Endpoint(VERTEX_PROJECT_ID, token) : null;
+                        if (token || endpoint || apiKey === 'VERTEX_AI_CLIENT') {
                             for (const vModel of vertexModelsToTry) {
                                 if (b64) break;
                                 try {
-                                    const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vModel}:generateContent`;
+                                    const vertexUrl = endpoint?.url ?? `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vModel}:generateContent`;
                                     console.log(`[Inpaint] [Vertex AI PRIMARY] Calling ${vertexUrl} with active model: ${vModel}`);
 
                                     const vResp = await fetch(vertexUrl, {
                                         method: 'POST',
-                                        headers: {
+                                        headers: endpoint?.headers ?? {
                                             'Content-Type': 'application/json',
                                             'Authorization': `Bearer ${token}`
                                         },
@@ -560,7 +583,7 @@ export default function createRouter(deps) {
                                         if (candidate && candidate.finishReason === 'SAFETY') {
                                             throw new Error("SAFETY_REFUSAL: The edit was blocked by safety filters.");
                                         }
-                                        const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
+                                        const inlineData = candidate?.content?.parts?.find(p => p.inlineData && (!nano3 || !p.thought))?.inlineData;
                                         if (inlineData?.data) {
                                             b64 = inlineData.data;
                                             console.log(`[Inpaint] [Vertex AI PRIMARY] Inpaint succeeded with ${vModel} (${b64.length} base64 chars)`);

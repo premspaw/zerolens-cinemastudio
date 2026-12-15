@@ -17,6 +17,7 @@ import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 import { useAppStore } from '../../../store';
 import { isSignedInUser, redirectToAuthForGeneration } from '../../../utils/authRedirect';
+import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
 import { getActiveSlashQuery } from '../../../constants/slashCommands';
 import { SlashCommandMenu } from '../../common/SlashCommandMenu';
 import {
@@ -80,9 +81,19 @@ export function ImageTemplateComposer({
   onClearChat = null,
 }) {
   const supportsAdvanced = Boolean(activeModelMeta?.supportsAdvanced);
+  const supportsNano3Options = Boolean(activeModelMeta?.supportsNano3Options);
   const resolvedCost = activeCost ?? activeModelMeta?.cost ?? 1;
   const isCustomAdvanced =
     supportsAdvanced && (outputFormat !== 'png' || background !== 'auto');
+  const nb3QualityOptions = [
+    { value: 'low', label: '1K', shortLabel: '1K', hint: 'Fast 1K output' },
+    { value: 'medium', label: '2K', shortLabel: '2K', hint: 'Balanced 2K HD detail' },
+    { value: '3k', label: '3K Export', shortLabel: '3K', hint: '3072px long-edge export' },
+    { value: 'high', label: '4K', shortLabel: '4K', hint: 'Ultra-sharp 4K quality' },
+  ];
+  const activeNb3Quality =
+    nb3QualityOptions.find((q) => q.value === String(quality || '').toLowerCase()) ||
+    nb3QualityOptions[0];
 
   const [slashManualOpen, setSlashManualOpen] = useState(false);
   const [slashDismissedValue, setSlashDismissedValue] = useState(null);
@@ -90,6 +101,7 @@ export function ImageTemplateComposer({
   const isAdmin = useAppStore((s) => s.isAdmin);
   const activeTab = useAppStore((s) => s.activeTab);
   const isSignedIn = isSignedInUser(userProfile, isAdmin);
+  const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
   const slashQuery = slashScope ? getActiveSlashQuery(userPrompt) : null;
   const isSlashMenuOpen =
     Boolean(slashScope) &&
@@ -222,11 +234,21 @@ export function ImageTemplateComposer({
               </div>
               {IMAGE_TEMPLATE_MODELS.map((m) => {
                 const active = activeModelMeta.id === m.id;
+                const lockedForFree = !isPaidPlan && !isFreeImageModelAllowed(m.id);
                 return (
                   <button
                     key={m.id}
                     type="button"
                     onClick={() => {
+                      if (lockedForFree) {
+                        useAppStore.getState().showToast?.(
+                          `${m.label} requires a paid plan. On Free plan, please use Nano Banana 3.`,
+                          'info'
+                        );
+                        setOpenDropdown(null);
+                        useAppStore.getState().setActiveTab?.('pricing');
+                        return;
+                      }
                       setSelectedModel(m.id);
                       setOpenDropdown(null);
                     }}
@@ -234,7 +256,9 @@ export function ImageTemplateComposer({
                       'w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer touch-manipulation',
                       active
                         ? 'bg-[#D5FF40]/15 border border-[#D5FF40]/50 text-white'
-                        : 'hover:bg-white/[0.06] text-[#C0C2B8] border border-transparent'
+                        : lockedForFree
+                          ? 'hover:bg-amber-500/10 text-[#C0C2B8]/70 border border-transparent'
+                          : 'hover:bg-white/[0.06] text-[#C0C2B8] border border-transparent'
                     )}
                   >
                     <div className="min-w-0">
@@ -242,7 +266,11 @@ export function ImageTemplateComposer({
                         <span className="text-xs font-black text-white truncate">
                           {m.label}
                         </span>
-                        {m.badge && (
+                        {lockedForFree ? (
+                          <span className="text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/35">
+                            PRO
+                          </span>
+                        ) : m.badge && (
                           <span
                             className={cn(
                               'text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded',
@@ -256,12 +284,12 @@ export function ImageTemplateComposer({
                         )}
                       </div>
                       <div className="text-[10px] text-[#C0C2B8]/75 truncate mt-0.5">
-                        {m.desc}
+                        {lockedForFree ? 'Upgrade to any paid plan to unlock' : m.desc}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="text-[10px] font-mono font-bold text-[#D5FF40]">
-                        {m.cost}⚡
+                        {lockedForFree ? '🔒' : `${m.cost}⚡`}
                       </span>
                       {active && <Check size={13} className="text-[#D5FF40]" />}
                     </div>
@@ -352,8 +380,8 @@ export function ImageTemplateComposer({
           )}
         </div>
 
-        {/* Quality Pill (Auto, Low, Medium, High, Extra — GPT Image 2.6) */}
-        {supportsAdvanced && (
+        {/* Quality / Resolution Pill (GPT Image 2.6 or Nano Banana 3) */}
+        {(supportsAdvanced || supportsNano3Options) && (
           <div className="relative">
             <button
               type="button"
@@ -368,7 +396,7 @@ export function ImageTemplateComposer({
             >
               <Gauge size={11} className="text-[#D5FF40] shrink-0" />
               <span className="whitespace-nowrap">
-                {activeQualityMeta?.shortLabel || 'Auto'}
+                {supportsNano3Options ? activeNb3Quality.shortLabel : (activeQualityMeta?.shortLabel || 'Auto')}
               </span>
               <ChevronDown
                 size={10}
@@ -382,10 +410,12 @@ export function ImageTemplateComposer({
             {openDropdown === 'quality' && (
               <div className="absolute bottom-full left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 mb-2 w-52 sm:w-60 rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-1.5 z-50 space-y-1">
                 <div className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
-                  Quality · {activeModelMeta.shortLabel}
+                  {supportsNano3Options ? 'Resolution' : 'Quality'} · {activeModelMeta.shortLabel}
                 </div>
-                {IMAGE_QUALITIES.map((q) => {
-                  const active = (quality || 'auto') === q.value;
+                {(supportsNano3Options ? nb3QualityOptions : IMAGE_QUALITIES).map((q) => {
+                  const active = supportsNano3Options
+                    ? activeNb3Quality.value === q.value
+                    : (quality || 'auto') === q.value;
                   const tierCost = getImageGenerationCost(activeModelMeta.id, q.value);
                   return (
                     <button
@@ -664,7 +694,7 @@ export function ImageTemplateComposer({
             </span>
           </button>
         ) : (
-          <button
+          <button data-zl-action="generate"
             type="submit"
             disabled={isPreparingPhotos}
             className="h-10 sm:h-11 px-4 sm:px-5 rounded-xl border border-[#F0FF9E]/75 bg-gradient-to-b from-[#EBFF80] via-[#D5FF40] to-[#98C90E] text-[#08090C] font-black text-[12px] sm:text-[13px] tracking-tight flex items-center justify-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_3px_0_#5D7D05,0_10px_24px_rgba(213,255,64,0.34)] hover:brightness-105 active:translate-y-[2px] active:shadow-[0_1px_0_#5D7D05] transition-all cursor-pointer touch-manipulation disabled:opacity-50 shrink-0"
