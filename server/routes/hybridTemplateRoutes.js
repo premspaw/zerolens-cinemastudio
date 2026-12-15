@@ -121,6 +121,66 @@ export default function createHybridTemplateRouter(deps = {}) {
         });
     });
 
+    // ── GET /api/hybrid-templates/download ────────────────────────────────────
+    // Same-origin download proxy with Content-Disposition: attachment so mobile &
+    // desktop browsers can fetch/download rendered videos cleanly without CORS issues.
+    router.get('/download', async (req, res) => {
+        try {
+            const rawUrl = String(req.query?.url || '').trim();
+            const rawName = String(req.query?.filename || 'zerolens-video.mp4').trim();
+            const safeFilename = rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || 'zerolens-video.mp4';
+            if (!rawUrl) {
+                return res.status(400).json({ error: 'Missing url parameter.' });
+            }
+
+            // Local static render fallback
+            if (rawUrl.startsWith('/generated-templates/') || rawUrl.startsWith('/templates/')) {
+                const relPath = rawUrl.replace(/^\/+/, '');
+                const absPath = path.resolve(process.cwd(), 'public', relPath);
+                const publicRoot = path.resolve(process.cwd(), 'public');
+                if (!absPath.startsWith(publicRoot) || !fs.existsSync(absPath)) {
+                    return res.status(404).json({ error: 'File not found.' });
+                }
+                const mime = absPath.endsWith('.png') ? 'image/png' : 'video/mp4';
+                res.setHeader('Content-Type', mime);
+                res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+                return fs.createReadStream(absPath).pipe(res);
+            }
+
+            // Allowlist only ZeroLens CDN / R2 / Supabase storage hosts
+            let parsed;
+            try {
+                parsed = new URL(rawUrl);
+            } catch {
+                return res.status(400).json({ error: 'Invalid download URL.' });
+            }
+            const host = parsed.hostname.toLowerCase();
+            const allowed =
+                host === 'cdn.zerolens.in' ||
+                host.endsWith('.zerolens.in') ||
+                host.endsWith('.r2.dev') ||
+                host.endsWith('.supabase.co');
+            if (!allowed) {
+                return res.status(403).json({ error: 'Download host not allowed.' });
+            }
+
+            const upstream = await fetch(parsed.toString());
+            if (!upstream.ok) {
+                return res.status(upstream.status).json({ error: 'Could not fetch rendered file.' });
+            }
+
+            const contentType = upstream.headers.get('content-type') || (safeFilename.endsWith('.png') ? 'image/png' : 'video/mp4');
+            res.setHeader('Content-Type', contentType);
+            res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+            res.setHeader('Cache-Control', 'private, max-age=3600');
+            const arrayBuf = await upstream.arrayBuffer();
+            return res.send(Buffer.from(arrayBuf));
+        } catch (err) {
+            console.error('[HybridTemplates] Download proxy error:', err);
+            return res.status(500).json({ error: 'Download failed.' });
+        }
+    });
+
     // ── GET /api/hybrid-templates/jobs/:jobId ──────────────────────────────────
     router.get('/jobs/:jobId', async (req, res) => {
         const job = await hybridTemplateQueue.getJob(req.params.jobId);

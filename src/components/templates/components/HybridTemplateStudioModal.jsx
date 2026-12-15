@@ -58,11 +58,19 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const [renderStageLabel, setRenderStageLabel] = useState('');
   const [renderError, setRenderError] = useState('');
   const [result, setResult] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
 
   const batchInputRef = useRef(null);
   const audioInputRef = useRef(null);
   const slotInputRefs = useRef({});
   const pollTimerRef = useRef(null);
+  const prefetchedFileRef = useRef(null); // Pre-fetched File so mobile navigator.share stays inside user gesture!
+
+  const isMobileDevice = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  }, []);
 
   const stopPolling = () => {
     if (pollTimerRef.current) {
@@ -101,7 +109,45 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     setRenderStageLabel('');
     setRenderError('');
     setResult(null);
+    setSaveMessage('');
+    prefetchedFileRef.current = null;
   }, [template?.id, preset?.id]);
+
+  // Pre-fetch rendered media into a local File right when result arrives so mobile
+  // "Save to Gallery" (Web Share API) triggers synchronously within the tap gesture!
+  useEffect(() => {
+    prefetchedFileRef.current = null;
+    setSaveMessage('');
+    if (!result?.outputUrl) return undefined;
+
+    let cancelled = false;
+    const ext = result.mediaType === 'image' ? 'png' : 'mp4';
+    const mime = result.mediaType === 'image' ? 'image/png' : 'video/mp4';
+    const safeName = String(template?.title || 'zerolens-edit')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const filename = `${safeName || 'zerolens-edit'}.${ext}`;
+    const proxyUrl = getApiUrl(
+      `/api/hybrid-templates/download?url=${encodeURIComponent(result.outputUrl)}&filename=${encodeURIComponent(filename)}`
+    );
+
+    (async () => {
+      try {
+        let resp = await fetch(proxyUrl);
+        if (!resp.ok) resp = await fetch(result.outputUrl);
+        if (!resp.ok || cancelled) return;
+        const blob = await resp.blob();
+        if (cancelled) return;
+        const typedBlob = blob.type ? blob : new Blob([blob], { type: mime });
+        prefetchedFileRef.current = new File([typedBlob], filename, { type: mime });
+      } catch (_) {}
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [result?.outputUrl, result?.mediaType, template?.title]);
 
   useEffect(() => {
     return () => {
@@ -283,26 +329,118 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     }
   };
 
-  const handleDownload = async () => {
-    if (!result?.outputUrl) return;
-    try {
-      const resp = await fetch(result.outputUrl);
-      const blob = await resp.blob();
-      const blobUrl = URL.createObjectURL(blob);
+  const buildDownloadMeta = () => {
+    const ext = result?.mediaType === 'image' ? 'png' : 'mp4';
+    const mime = result?.mediaType === 'image' ? 'image/png' : 'video/mp4';
+    const safeName = String(template?.title || 'zerolens-edit')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const filename = `${safeName || 'zerolens-edit'}.${ext}`;
+    const proxyUrl = getApiUrl(
+      `/api/hybrid-templates/download?url=${encodeURIComponent(result?.outputUrl || '')}&filename=${encodeURIComponent(filename)}`
+    );
+    return { ext, mime, filename, proxyUrl };
+  };
+
+  const triggerDirectDownload = (fileObj, filename, proxyUrl) => {
+    if (fileObj) {
+      const blobUrl = URL.createObjectURL(fileObj);
       const a = document.createElement('a');
       a.href = blobUrl;
-      const ext = result.mediaType === 'image' ? 'png' : 'mp4';
-      const safeName = String(template.title || 'zerolens-edit')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-      a.download = `${safeName || 'zerolens-edit'}.${ext}`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(blobUrl);
-    } catch {
-      window.open(result.outputUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+      return;
+    }
+    // Same-origin attachment fallback (never blocked on mobile or desktop)
+    const a = document.createElement('a');
+    a.href = proxyUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  // Primary Save handler:
+  // On mobile (iOS & Android): opens native Share Sheet with the video File so tapping
+  // "Save Video" / "Save to Photos" saves directly to the Phone Gallery (not Files)!
+  // On desktop: triggers instant direct download.
+  const handleDownload = async () => {
+    if (!result?.outputUrl || isSaving) return;
+    const { mime, filename, proxyUrl } = buildDownloadMeta();
+    setIsSaving(true);
+    setSaveMessage('');
+
+    try {
+      let readyFile = prefetchedFileRef.current;
+
+      // 1. If mobile & file is already pre-fetched, invoke native Share Sheet IMMEDIATELY
+      //    (preserves iOS/Android user-gesture activation so "Save Video -> Gallery" works!)
+      if (isMobileDevice && readyFile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        const canShareFiles =
+          typeof navigator.canShare === 'function'
+            ? navigator.canShare({ files: [readyFile] })
+            : true;
+        if (canShareFiles) {
+          try {
+            await navigator.share({
+              files: [readyFile],
+              title: template?.title || 'ZeroLens Video',
+            });
+            setSaveMessage('Opened Share Sheet — tap "Save Video" to save to Gallery!');
+            return;
+          } catch (shareErr) {
+            if (shareErr?.name === 'AbortError') return;
+          }
+        }
+      }
+
+      // 2. If not pre-fetched yet, fetch via same-origin download proxy
+      if (!readyFile) {
+        try {
+          let resp = await fetch(proxyUrl);
+          if (!resp.ok) resp = await fetch(result.outputUrl);
+          if (resp.ok) {
+            const blob = await resp.blob();
+            const typedBlob = blob.type ? blob : new Blob([blob], { type: mime });
+            readyFile = new File([typedBlob], filename, { type: mime });
+            prefetchedFileRef.current = readyFile;
+          }
+        } catch (_) {}
+      }
+
+      // 3. Try native mobile share once fetched (works on Android Chrome & newer Safari)
+      if (isMobileDevice && readyFile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        const canShareFiles =
+          typeof navigator.canShare === 'function'
+            ? navigator.canShare({ files: [readyFile] })
+            : true;
+        if (canShareFiles) {
+          try {
+            await navigator.share({
+              files: [readyFile],
+              title: template?.title || 'ZeroLens Video',
+            });
+            setSaveMessage('Tap "Save Video" in the menu to save to your Gallery!');
+            return;
+          } catch (shareErr) {
+            if (shareErr?.name === 'AbortError') return;
+          }
+        }
+      }
+
+      // 4. Direct download fallback (Desktop or browsers without Web Share Files)
+      triggerDirectDownload(readyFile, filename, proxyUrl);
+      setSaveMessage(
+        isMobileDevice
+          ? 'Download started — if it opens in Files, tap Share → Save Video for Gallery.'
+          : 'Download started!'
+      );
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -414,12 +552,24 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                   <div className="flex flex-col gap-2.5">
                     <button
                       type="button"
+                      disabled={isSaving}
                       onClick={handleDownload}
-                      className="w-full py-3 px-4 rounded-xl bg-[#D5FF40] hover:bg-[#c5ef35] text-[#0C0C0E] text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer shadow-[0_0_20px_rgba(213,255,64,0.25)]"
+                      className="w-full py-3 px-4 rounded-xl bg-[#D5FF40] hover:bg-[#c5ef35] text-[#0C0C0E] text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer shadow-[0_0_20px_rgba(213,255,64,0.25)] disabled:opacity-60"
                     >
-                      <Download size={15} />
-                      <span>Download {result.mediaType === 'image' ? 'HD Photo' : 'HD Video (MP4)'}</span>
+                      {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+                      <span>
+                        {isSaving
+                          ? 'Preparing...'
+                          : isMobileDevice
+                            ? `Save ${result.mediaType === 'image' ? 'Photo' : 'Video'} to Gallery`
+                            : `Download ${result.mediaType === 'image' ? 'HD Photo' : 'HD Video (MP4)'}`}
+                      </span>
                     </button>
+                    {saveMessage && (
+                      <p className="text-[11px] text-[#D5FF40] text-center font-medium">
+                        {saveMessage}
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={() => setResult(null)}
