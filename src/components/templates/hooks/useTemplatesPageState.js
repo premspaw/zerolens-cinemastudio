@@ -178,7 +178,8 @@ export function useTemplatesPageState() {
   const [showAdminUpload, setShowAdminUpload] = useState(false);
   const [uploadMediaType, setUploadMediaTypeState] = useState('video'); // 'video' | 'image'
   const [uploadEngineMode, setUploadEngineMode] = useState('non_ai'); // 'non_ai' | 'hybrid' | 'ai'
-  const [uploadEditPreset, setUploadEditPreset] = useState('beat_photo_dump');
+  const [uploadEditPreset, setUploadEditPreset] = useState('infinite_memory_zoom');
+  const [uploadAudioUrl, setUploadAudioUrl] = useState('');
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCategory, setUploadCategory] = useState('trending');
   const [uploadPrompt, setUploadPrompt] = useState('');
@@ -243,7 +244,8 @@ export function useTemplatesPageState() {
     setUploadViews('');
     setUploadLikes('');
     setUploadEngineMode('non_ai');
-    setUploadEditPreset(activeMediaTab === 'image' ? 'editorial_photo_edit' : 'beat_photo_dump');
+    setUploadEditPreset(activeMediaTab === 'image' ? 'editorial_photo_edit' : 'infinite_memory_zoom');
+    setUploadAudioUrl('');
     setUploadDefaultModel(DEFAULT_IMAGE_TEMPLATE_MODEL);
     setUploadUseTemplateAsRef(true);
     setUploadExtraRefs([]);
@@ -550,6 +552,7 @@ export function useTemplatesPageState() {
         likes_label: parsedLikesCount ? formatCompactCount(parsedLikesCount) : null,
         engine_mode: uploadEngineMode || 'ai',
         edit_preset: (uploadEngineMode === 'non_ai' || uploadEngineMode === 'hybrid') ? uploadEditPreset : null,
+        default_audio_url: uploadAudioUrl?.trim() || null,
         credit_cost: uploadEngineMode === 'non_ai' ? 0 : null,
         created_by: userProfile?.email || authUser?.email || 'admin',
         created_at: new Date().toISOString(),
@@ -698,6 +701,8 @@ export function useTemplatesPageState() {
     setUploadEngineMode,
     uploadEditPreset,
     setUploadEditPreset,
+    uploadAudioUrl,
+    setUploadAudioUrl,
     uploadTitle,
     setUploadTitle,
     uploadCategory,

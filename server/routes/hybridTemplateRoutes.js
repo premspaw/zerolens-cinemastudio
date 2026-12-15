@@ -92,6 +92,25 @@ async function tryAiEnhanceImage({ filePath, mimeType, prompt, apiKey }) {
     }
 }
 
+const MAX_FREE_GUEST_TRIALS = 5;
+const guestTrialCounts = new Map(); // ip -> { count, resetAt }
+
+function getGuestTrialCount(ip) {
+    const key = String(ip || 'unknown');
+    const rec = guestTrialCounts.get(key);
+    if (!rec || Date.now() > rec.resetAt) return 0;
+    return rec.count;
+}
+
+function incrementGuestTrialCount(ip) {
+    const key = String(ip || 'unknown');
+    const now = Date.now();
+    const rec = guestTrialCounts.get(key);
+    const nextCount = !rec || now > rec.resetAt ? 1 : rec.count + 1;
+    guestTrialCounts.set(key, { count: nextCount, resetAt: now + 30 * 24 * 60 * 60 * 1000 });
+    return nextCount;
+}
+
 export default function createHybridTemplateRouter(deps = {}) {
     const router = express.Router();
     const {
@@ -249,6 +268,20 @@ export default function createHybridTemplateRouter(deps = {}) {
                 return res.status(400).json({
                     error: `"${preset.title}" requires at least ${preset.min_slots} ${preset.min_slots === 1 ? 'photo or video' : 'photos/videos'}.`,
                 });
+            }
+
+            // Guest trial enforcement: 5 free renders without sign-in; after 5, prompt free 1-click Google Sign-Up!
+            const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || 'guest';
+            if (!userId) {
+                const used = getGuestTrialCount(clientIp);
+                if (used >= MAX_FREE_GUEST_TRIALS) {
+                    return res.status(401).json({
+                        code: 'GUEST_TRIAL_LIMIT',
+                        guestTrialsUsed: used,
+                        maxGuestTrials: MAX_FREE_GUEST_TRIALS,
+                        error: 'You have used all 5 free guest trials. Sign up free with Google to keep creating unlimited videos!',
+                    });
+                }
             }
 
             // Deduct credits ONLY when AI Enhance is actually requested
@@ -419,6 +452,11 @@ export default function createHybridTemplateRouter(deps = {}) {
                 }
             );
 
+            let guestTrialsUsed = null;
+            if (!userId) {
+                guestTrialsUsed = incrementGuestTrialCount(clientIp);
+            }
+
             return res.status(202).json({
                 success: true,
                 async: true,
@@ -426,6 +464,8 @@ export default function createHybridTemplateRouter(deps = {}) {
                 status: job.status,
                 queuePosition: job.queuePosition,
                 stageLabel: job.stageLabel,
+                guestTrialsUsed,
+                maxGuestTrials: MAX_FREE_GUEST_TRIALS,
             });
         } catch (err) {
             console.error('[HybridTemplates] Enqueue error:', err);

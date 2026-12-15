@@ -42,6 +42,34 @@ const TAGLINE_FONT_STYLES = [
   { id: 'cinema', label: 'Bold Cinema Poster', preview: 'Condensed Display + Italic' },
 ];
 
+const MAX_GUEST_TRIALS = 5;
+const GUEST_TRIALS_KEY = 'zerolens_guest_template_trials_v1';
+
+function readGuestTrials() {
+  try {
+    return Math.max(0, parseInt(localStorage.getItem(GUEST_TRIALS_KEY) || '0', 10) || 0);
+  } catch {
+    return 0;
+  }
+}
+
+function writeGuestTrials(count) {
+  try {
+    localStorage.setItem(GUEST_TRIALS_KEY, String(Math.max(0, count)));
+  } catch (_) {}
+}
+
+function GoogleGIcon({ className = 'w-4 h-4' }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+      <path d="M21.8 12.23c0-.72-.06-1.41-.19-2.07H12v3.92h5.49a4.7 4.7 0 0 1-2.04 3.08v2.56h3.3c1.93-1.78 3.05-4.4 3.05-7.49Z" fill="#4285F4" />
+      <path d="M12 22c2.76 0 5.07-.91 6.76-2.48l-3.3-2.56c-.91.61-2.08.98-3.46.98-2.66 0-4.91-1.8-5.72-4.21H2.87v2.64A10.2 10.2 0 0 0 12 22Z" fill="#34A853" />
+      <path d="M6.28 13.73A6.13 6.13 0 0 1 5.96 12c0-.6.11-1.18.32-1.73V7.63H2.87A10.2 10.2 0 0 0 1.8 12c0 1.65.4 3.21 1.07 4.37l3.41-2.64Z" fill="#FBBC05" />
+      <path d="M12 6.06c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.06 2.99 14.75 2 12 2A10.2 10.2 0 0 0 2.87 7.63l3.41 2.64C7.09 7.86 9.34 6.06 12 6.06Z" fill="#EA4335" />
+    </svg>
+  );
+}
+
 export function HybridTemplateStudioModal({ template, onClose }) {
   const preset = useMemo(() => {
     if (!template) return null;
@@ -83,6 +111,12 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const [saveMessage, setSaveMessage] = useState('');
   const [isResultPlaying, setIsResultPlaying] = useState(true);
 
+  // Guest 5-trial tracker + 1-click Google Sign-Up prompt
+  const [isSignedIn, setIsSignedIn] = useState(true);
+  const [guestTrialsUsed, setGuestTrialsUsed] = useState(() => readGuestTrials());
+  const [showSignupGate, setShowSignupGate] = useState(false);
+  const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
+
   const batchInputRef = useRef(null);
   const audioInputRef = useRef(null);
   const slotInputRefs = useRef({});
@@ -99,6 +133,37 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    supabase?.auth?.getSession().then(({ data }) => {
+      if (active) setIsSignedIn(Boolean(data?.session?.user));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [template?.id]);
+
+  const handleGoogleSignUp = async () => {
+    if (!supabase || googleAuthLoading) return;
+    setGoogleAuthLoading(true);
+    setRenderError('');
+    try {
+      try {
+        sessionStorage.setItem('zerolens_oauth_pending', '1');
+      } catch (_) {}
+      const returnUrl = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+      const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: returnUrl,
+          queryParams: { prompt: 'select_account' },
+        },
+      });
+      if (oauthErr) throw oauthErr;
+    } catch (err) {
+      setRenderError(err?.message || 'Could not open Google Sign-In. Please try again.');
+      setGoogleAuthLoading(false);
     }
   };
 
@@ -290,8 +355,16 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   const handleRender = async () => {
     if (!canRender) return;
+
+    // After 5 free guest trials, prompt 1-click free Google Sign-Up!
+    if (!isSignedIn && guestTrialsUsed >= MAX_GUEST_TRIALS) {
+      setShowSignupGate(true);
+      return;
+    }
+
     stopPolling();
     setOpenDropdown(null);
+    setShowSignupGate(false);
     setIsRendering(true);
     setRenderProgress(4);
     setRenderStageLabel('Uploading photos...');
@@ -337,8 +410,23 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       });
 
       const json = await res.json().catch(() => ({}));
+      if (res.status === 401 && json?.code === 'GUEST_TRIAL_LIMIT') {
+        setIsRendering(false);
+        writeGuestTrials(MAX_GUEST_TRIALS);
+        setGuestTrialsUsed(MAX_GUEST_TRIALS);
+        setShowSignupGate(true);
+        return;
+      }
       if (!res.ok || !json?.success) {
         throw new Error(json?.error || 'Could not start video generation.');
+      }
+
+      if (!isSignedIn) {
+        const nextCount = Number.isFinite(Number(json.guestTrialsUsed))
+          ? Number(json.guestTrialsUsed)
+          : guestTrialsUsed + 1;
+        writeGuestTrials(nextCount);
+        setGuestTrialsUsed(nextCount);
       }
 
       if (json.async && json.jobId) {
@@ -516,6 +604,11 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                 <span className="text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA]">
                   {preset.duration ? `${preset.duration} • HD MP4` : 'HD Export'}
                 </span>
+                {!isSignedIn && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/[0.06] text-white/75 border border-white/10">
+                    {Math.max(0, MAX_GUEST_TRIALS - guestTrialsUsed)}/{MAX_GUEST_TRIALS} Free Guest Tries
+                  </span>
+                )}
               </div>
               <h3 className="text-base sm:text-lg font-black text-white tracking-tight truncate">
                 {template.title || preset.title}
@@ -801,7 +894,11 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                           className="flex-1 h-10 px-3 rounded-xl bg-[#12141C] border border-[#2A2E3D] hover:border-[#D5FF40]/60 text-xs text-white flex items-center justify-between gap-2 transition cursor-pointer min-w-0"
                         >
                           <span className="truncate">
-                            {audioFile ? audioFile.name : 'Choose MP3 / WAV / M4A'}
+                            {audioFile
+                              ? audioFile.name
+                              : preset.id === 'infinite_memory_zoom'
+                                ? 'Trending Song Included (Tap to Replace)'
+                                : 'Choose MP3 / WAV / M4A'}
                           </span>
                           <Upload size={13} className="text-[#D5FF40] shrink-0" />
                         </button>
@@ -1000,6 +1097,34 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                         />
                       </label>
                     )}
+                  </div>
+                )}
+
+                {showSignupGate && (
+                  <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#161925] to-[#0E1018] border border-[#D5FF40]/45 space-y-3 text-center">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D5FF40]/15 text-[#D5FF40] text-[10px] font-black uppercase tracking-wider">
+                      <Sparkles size={11} />
+                      <span>Free Account • Unlimited Templates</span>
+                    </div>
+                    <h4 className="text-base font-black text-white">
+                      You&apos;ve used your 5 free guest tries!
+                    </h4>
+                    <p className="text-xs text-[#A1A1AA] max-w-sm mx-auto leading-relaxed">
+                      Sign up free with Google in 1 tap to unlock unlimited free video templates and save all your exports.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={googleAuthLoading}
+                      onClick={handleGoogleSignUp}
+                      className="w-full max-w-xs mx-auto py-3 px-4 rounded-xl bg-white hover:bg-zinc-100 text-[#0A0B0E] text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2.5 shadow-lg transition cursor-pointer disabled:opacity-60"
+                    >
+                      {googleAuthLoading ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <GoogleGIcon className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{googleAuthLoading ? 'Opening Google...' : 'Sign Up Free with Google'}</span>
+                    </button>
                   </div>
                 )}
 

@@ -54,6 +54,8 @@ export default function TemplatesPage() {
     setUploadEngineMode,
     uploadEditPreset,
     setUploadEditPreset,
+    uploadAudioUrl,
+    setUploadAudioUrl,
     uploadTitle,
     setUploadTitle,
     uploadCategory,
@@ -237,6 +239,8 @@ export default function TemplatesPage() {
         setUploadEngineMode={setUploadEngineMode}
         uploadEditPreset={uploadEditPreset}
         setUploadEditPreset={setUploadEditPreset}
+        uploadAudioUrl={uploadAudioUrl}
+        setUploadAudioUrl={setUploadAudioUrl}
         fileInputRef={fileInputRef}
         handleFileChange={handleFileChange}
         uploadPreview={uploadPreview}

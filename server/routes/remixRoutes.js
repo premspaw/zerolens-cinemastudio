@@ -1047,6 +1047,7 @@ export default function createRouter(deps) {
             edit_preset: merged.edit_preset || null,
             default_grade: merged.default_grade || null,
             default_texts: (typeof merged.default_texts === 'object' && merged.default_texts) ? merged.default_texts : null,
+            default_audio_url: toPublicTemplateUrl(merged.default_audio_url || null),
             credit_cost: Number.isFinite(Number(merged.credit_cost)) ? Number(merged.credit_cost) : null,
             created_by: merged.created_by || 'admin',
             created_at: merged.created_at || new Date().toISOString()
@@ -1218,6 +1219,7 @@ export default function createRouter(deps) {
                 edit_preset,
                 default_grade,
                 default_texts,
+                default_audio_url,
                 credit_cost,
                 created_by
             } = req.body;
@@ -1269,6 +1271,7 @@ export default function createRouter(deps) {
                 edit_preset: edit_preset ? String(edit_preset).trim() : null,
                 default_grade: default_grade ? String(default_grade).trim() : null,
                 default_texts: (typeof default_texts === 'object' && default_texts) ? default_texts : null,
+                default_audio_url: toPublicTemplateUrl(default_audio_url || null),
                 credit_cost: Number.isFinite(Number(credit_cost)) ? Number(credit_cost) : (engine_mode === 'non_ai' ? 0 : null),
                 created_by: created_by || 'admin',
                 created_at: new Date().toISOString()

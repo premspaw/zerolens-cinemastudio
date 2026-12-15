@@ -30,6 +30,8 @@ export function TemplateAdminUploadModal({
   setUploadEngineMode,
   uploadEditPreset,
   setUploadEditPreset,
+  uploadAudioUrl,
+  setUploadAudioUrl,
   uploadDefaultModel,
   setUploadDefaultModel,
   uploadUseTemplateAsRef,
@@ -167,6 +169,18 @@ export function TemplateAdminUploadModal({
                         </option>
                       ))}
                     </select>
+                    <div className="pt-2">
+                      <label className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8] block mb-1">
+                        Default Template Audio URL (Optional MP3 / WAV)
+                      </label>
+                      <input
+                        type="url"
+                        value={uploadAudioUrl || ''}
+                        onChange={(e) => setUploadAudioUrl?.(e.target.value)}
+                        placeholder="https://cdn.zerolens.in/templates/audio.mp3 (optional)"
+                        className="w-full px-3 py-2 rounded-xl bg-black/70 border border-[#2A2E3D] text-xs font-mono text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]"
+                      />
+                    </div>
                   </div>
                 )}
               </div>

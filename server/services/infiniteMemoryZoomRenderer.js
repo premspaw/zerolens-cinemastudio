@@ -300,21 +300,23 @@ export async function renderInfiniteMemoryZoom({
                 : mainEndSec;
             const segDur = Math.max(0.65, Number((nextStart - thisStart).toFixed(3)));
             const segFrames = Math.max(20, Math.round(segDur * fps));
-            const zoomFrames = Math.min(segFrames, Math.max(10, Math.round(transDur * fps)));
+            // Stretch ease-in-out across 92% of the segment so the camera NEVER freezes dead between beats!
+            const zoomFrames = Math.max(12, Math.round(segFrames * 0.92));
 
             const rect = insetRects[i];
-            const s = rect.scale; // e.g. 0.18
-            const zoomStart = Number((1 / s).toFixed(6)); // e.g. 5.555556
-            const invDenom = Number((1 - s).toFixed(6));  // e.g. 0.82
+            const s = rect.scale; // e.g. 0.10
+            const zoomStart = Number((1 / s).toFixed(6));
+            const invDenom = Number((1 - s).toFixed(6));
 
-            // Normalized progress p = min(1, on / zoomFrames)
-            // Smoothstep easing: e = p * p * (3 - 2 * p)
-            // Exponential camera pull-back: z = pow(zoomStart, 1 - e)
-            // At on=0 (e=0): z = 1/s, x = insetX, y = insetY (100% Comp[i]!)
-            // At on>=zoomFrames (e=1): z = 1.0, x = 0, y = 0 (100% Comp[i+1]!)
+            // Quintic Smootherstep ease-in-out + 8% continuous momentum glide (authentic AE Speed Graph feel!):
+            // p = min(1, on / zoomFrames)
+            // e = p^3 * (p * (6*p - 15) + 10)
+            // flow = 0.08 * p + 0.92 * e
+            // z = pow(zoomStart, 1 - flow)
             const pExpr = `min(1\\,on/${zoomFrames})`;
-            const eExpr = `(${pExpr}*${pExpr}*(3-2*${pExpr}))`;
-            const zExpr = `pow(${zoomStart}\\,(1-${eExpr}))`;
+            const eExpr = `(${pExpr}*${pExpr}*${pExpr}*(${pExpr}*(6*${pExpr}-15)+10))`;
+            const flowExpr = `(0.08*${pExpr}+0.92*${eExpr})`;
+            const zExpr = `pow(${zoomStart}\\,(1-${flowExpr}))`;
             const xExpr = `${rect.insetX}*(1-1/zoom)/${invDenom}`;
             const yExpr = `${rect.insetY}*(1-1/zoom)/${invDenom}`;
 
@@ -417,7 +419,16 @@ export async function renderInfiniteMemoryZoom({
 
         const filename = `infinite_memory_zoom_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.mp4`;
         const outputPath = path.join(outDir, filename);
-        const hasAudio = Boolean(audioPath && fs.existsSync(audioPath));
+
+        // Use user-uploaded audio if provided; otherwise attach the built-in template song automatically!
+        const defaultTemplateAudio = path.resolve(process.cwd(), 'public', 'templates', 'infinite-memory-zoom-audio.mp3');
+        const resolvedAudioPath =
+            audioPath && fs.existsSync(audioPath)
+                ? audioPath
+                : fs.existsSync(defaultTemplateAudio)
+                    ? defaultTemplateAudio
+                    : null;
+        const hasAudio = Boolean(resolvedAudioPath);
 
         const finalArgs = [
             '-y',
@@ -427,7 +438,7 @@ export async function renderInfiniteMemoryZoom({
         ];
 
         if (hasAudio) {
-            finalArgs.push('-i', audioPath);
+            finalArgs.push('-i', resolvedAudioPath);
         }
         if (textFilters.length > 0) {
             finalArgs.push('-vf', textFilters.join(','));
