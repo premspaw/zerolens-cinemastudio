@@ -11,7 +11,7 @@ import { useAppStore } from '../../store';
 import { getApiUrl } from '../../config/apiConfig';
 import { InpaintEditor } from '../common/InpaintEditor';
 import { isSignedInUser, redirectToAuthForGeneration } from '../../utils/authRedirect';
-import { isPaidPlanUser, isFreeImageModelAllowed } from '../../utils/freeTierTracker';
+import { isPaidPlanUser, isGpt26ImageModel, canUseImageModelForPlan, MAX_FREE_MARKETING_PHOTOS } from '../../utils/freeTierTracker';
 
 const WORKFLOW_ENGINES = [
     {
@@ -121,10 +121,11 @@ export default function AdsStudio({ onBackToMarketing }) {
 
     useEffect(() => {
         if (!isPaidPlan) {
-            if (!isFreeImageModelAllowed(engine)) setEngine('gemini-nano-banana-3');
-            if (batchSize > 1) setBatchSize(1);
+            if (!canUseImageModelForPlan(engine, userProfile, isAdmin)) setEngine('gemini-nano-banana-3');
+            const freeMax = isGpt26ImageModel(engine) ? 1 : MAX_FREE_MARKETING_PHOTOS;
+            if (batchSize > freeMax) setBatchSize(freeMax);
         }
-    }, [isPaidPlan, engine, batchSize]);
+    }, [isPaidPlan, userProfile, isAdmin, engine, batchSize]);
 
     // Reference images (up to 10 product images)
     const [referenceImages, setReferenceImages] = useState([]);
@@ -411,12 +412,18 @@ export default function AdsStudio({ onBackToMarketing }) {
                                         <button
                                             key={eng.id}
                                             onClick={() => {
-                                                if (!isPaidPlan && !isFreeImageModelAllowed(eng.id)) {
-                                                    useAppStore.getState().showToast?.('GPT Image 2.6 and Ads Studio 1.0 require a paid plan. On Free plan, please use Nano Banana 3.', 'info');
+                                                if (!isPaidPlan && !canUseImageModelForPlan(eng.id, userProfile, isAdmin)) {
+                                                    useAppStore.getState().showToast?.(
+                                                        isGpt26ImageModel(eng.id)
+                                                            ? 'You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 or upgrade to any paid plan.'
+                                                            : 'Ads Studio 1.0 requires a paid plan. On Free plan, please use Nano Banana 3 or your 1 free GPT 2.6 trial.',
+                                                        'info'
+                                                    );
                                                     useAppStore.getState().setActiveTab?.('pricing');
                                                     return;
                                                 }
                                                 setEngine(eng.id);
+                                                if (!isPaidPlan && isGpt26ImageModel(eng.id) && batchSize > 1) setBatchSize(1);
                                             }}
                                             className={cn(
                                                 "p-3 rounded-xl border text-left transition-all relative flex flex-col justify-between cursor-pointer",
@@ -633,8 +640,14 @@ export default function AdsStudio({ onBackToMarketing }) {
                                 value={batchSize}
                                 onChange={(e) => {
                                     const nextVal = Number(e.target.value);
-                                    if (!isPaidPlan && nextVal > 1) {
-                                        useAppStore.getState().showToast?.('Free plan supports 1 photo at a time in Marketing & Ads Studio. Upgrade to any paid plan for multi-photo batches.', 'info');
+                                    const freeMax = isGpt26ImageModel(engine) ? 1 : MAX_FREE_MARKETING_PHOTOS;
+                                    if (!isPaidPlan && nextVal > freeMax) {
+                                        useAppStore.getState().showToast?.(
+                                            freeMax === 1
+                                                ? 'Your 1 free GPT Image 2.6 trial generates 1 photo. Switch to Nano Banana 3 for up to 2 photos free, or upgrade.'
+                                                : 'Free plan supports up to 2 photos at a time in Marketing & Ads Studio. Upgrade to any paid plan for 4–8 variations.',
+                                            'info'
+                                        );
                                         useAppStore.getState().setActiveTab?.('pricing');
                                         return;
                                     }

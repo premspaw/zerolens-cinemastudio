@@ -3,7 +3,14 @@ import { Lightning, Cpu, LockKey, Sparkle, PaintBrushBroad } from '@phosphor-ico
 import { useAppStore } from '../../../store';
 import { useAvatarStudio } from '../../../hooks/useAvatarStudio';
 import { useShorts } from '../../../hooks/useShorts';
-import { getFreeImagesRemaining, isPaidPlanUser, isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
+import {
+  getFreeImagesRemaining,
+  isPaidPlanUser,
+  isFreeImageModelAllowed,
+  isGpt26ImageModel,
+  canUseImageModelForPlan,
+  hasFreeGpt26TrialAvailable,
+} from '../../../utils/freeTierTracker';
 import { getApiUrl } from '../../../config/apiConfig';
 import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 
@@ -150,13 +157,14 @@ export function useAvatarStudioState() {
 
   // Engine selection — Nano Banana 3 (2K) default
   const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
+  const hasFreeGpt26Trial = hasFreeGpt26TrialAvailable(userProfile, isAdmin);
   const [selectedEngine, setSelectedEngine] = useState('gemini-nano-banana-3');
 
   useEffect(() => {
-    if (!isPaidPlan && !isFreeImageModelAllowed(selectedEngine)) {
+    if (!isPaidPlan && !canUseImageModelForPlan(selectedEngine, userProfile, isAdmin)) {
       setSelectedEngine('gemini-nano-banana-3');
     }
-  }, [isPaidPlan, selectedEngine]);
+  }, [isPaidPlan, userProfile, isAdmin, selectedEngine]);
 
   const isFreeEligible = !isAdmin && (selectedEngine === 'gemini-nano-banana-3' || selectedEngine === 'banana2') && freeImagesRemaining > 0;
   const requiredCredits = isFreeEligible
@@ -235,40 +243,54 @@ export function useAvatarStudioState() {
         id: 'gpt-image-2.6-sunburst',
         name: 'GPT Image 2.6 Sunburst',
         shortName: '2.6 Sunburst',
-        badge: isPaidPlan ? '3.5 cr' : 'PRO',
+        badge: isPaidPlan ? '3.5 cr' : hasFreeGpt26Trial ? '1 FREE' : 'PRO',
         badgeColor: isPaidPlan
           ? 'bg-amber-500/20 text-amber-300 border-amber-400/45'
+          : hasFreeGpt26Trial
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
           : 'bg-amber-500/15 text-amber-300 border-amber-400/40',
-        desc: isPaidPlan ? 'Flagship OpenAI 2.6 fidelity, likeness & fabric detail' : 'Upgrade to any paid plan to unlock',
-        icon: isPaidPlan ? Sparkle : LockKey,
+        desc: isPaidPlan
+          ? 'Flagship OpenAI 2.6 fidelity, likeness & fabric detail'
+          : hasFreeGpt26Trial
+          ? '1 free GPT 2.6 trial generation · Upgrade for unlimited'
+          : 'Upgrade to any paid plan to unlock',
+        icon: isPaidPlan || hasFreeGpt26Trial ? Sparkle : LockKey,
         iconColor: 'text-amber-300',
-        locked: !isPaidPlan,
+        locked: !isPaidPlan && !hasFreeGpt26Trial,
         comingSoon: false,
       },
       {
         id: 'gpt-image-2.6-flare',
         name: 'GPT Image 2.6 Flare',
         shortName: '2.6 Flare',
-        badge: isPaidPlan ? '2.5 cr' : 'PRO',
+        badge: isPaidPlan ? '2.5 cr' : hasFreeGpt26Trial ? '1 FREE' : 'PRO',
         badgeColor: isPaidPlan
           ? 'bg-orange-500/20 text-orange-300 border-orange-400/45'
+          : hasFreeGpt26Trial
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
           : 'bg-amber-500/15 text-amber-300 border-amber-400/40',
-        desc: isPaidPlan ? 'Fast OpenAI 2.6 multi-reference character sheet model' : 'Upgrade to any paid plan to unlock',
-        icon: isPaidPlan ? Lightning : LockKey,
-        iconColor: isPaidPlan ? 'text-orange-300' : 'text-amber-300',
-        locked: !isPaidPlan,
+        desc: isPaidPlan
+          ? 'Fast OpenAI 2.6 multi-reference character sheet model'
+          : hasFreeGpt26Trial
+          ? '1 free GPT 2.6 trial generation · Upgrade for unlimited'
+          : 'Upgrade to any paid plan to unlock',
+        icon: isPaidPlan || hasFreeGpt26Trial ? Lightning : LockKey,
+        iconColor: isPaidPlan || hasFreeGpt26Trial ? 'text-orange-300' : 'text-amber-300',
+        locked: !isPaidPlan && !hasFreeGpt26Trial,
         comingSoon: false,
       },
     ],
-    [isFreeEligible, freeImagesRemaining, isPaidPlan]
+    [isFreeEligible, freeImagesRemaining, isPaidPlan, hasFreeGpt26Trial]
   );
 
   const activeEngineObj = ENGINES.find((e) => e.id === selectedEngine) || ENGINES[0];
 
   const handleSelectEngine = (engineId) => {
-    if (!isPaidPlan && !isFreeImageModelAllowed(engineId)) {
+    if (!isPaidPlan && !canUseImageModelForPlan(engineId, userProfile, isAdmin)) {
       useAppStore.getState().showToast?.(
-        'GPT Image 2.6, Seedream 5.0 Pro, and Nano Banana 2 Pro require a paid plan. Free plan uses Nano Banana 3.',
+        isGpt26ImageModel(engineId)
+          ? 'You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 or upgrade to any paid plan.'
+          : 'Seedream 5.0 Pro and Nano Banana 2 Pro require a paid plan. Free plan uses Nano Banana 3 (+ 1 free GPT 2.6 trial).',
         'info'
       );
       useAppStore.getState().setActiveTab?.('pricing');

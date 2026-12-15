@@ -169,11 +169,24 @@ export async function assertFeatureTierAccess({
   return { allowed: true, rank };
 }
 
+export function isGpt26ImageModel(model) {
+  if (!model) return false;
+  const m = String(model).trim().toLowerCase();
+  return (
+    m.includes('2.6-sunburst') ||
+    m.includes('2.6-flare') ||
+    m.includes('2.5-sunburst') ||
+    m.includes('2.5-flare') ||
+    m === 'sunburst' ||
+    m === 'flare'
+  );
+}
+
 /**
  * Free-plan image model allowlist:
- * Free users may ONLY use Nano Banana 3 (NB3) and Nano Banana Lite.
- * GPT Image 2.6 (Sunburst/Flare), Seedream 5 Pro, Nano Banana Pro, Higgsfield Ads Studio, etc.
- * require any paid plan (Starter rank >= 1 or above).
+ * Free users may use Nano Banana 3 (NB3) and Nano Banana Lite freely,
+ * plus 1 free trial generation on GPT Image 2.6 (tracked via brand_voice.free_gpt_images_used).
+ * Seedream 5 Pro, Nano Banana Pro, Higgsfield Ads Studio, etc. require any paid plan (Starter rank >= 1).
  */
 export function isFreePlanAllowedImageModel(model) {
   if (!model) return true; // default route falls back to NB3

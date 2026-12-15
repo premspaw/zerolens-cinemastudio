@@ -10,7 +10,7 @@ import './marketingMobile.css';
 import { MarketingTemplateTabs } from './MarketingTemplateTabs';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
-import { isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
+import { isFreeImageModelAllowed, isGpt26ImageModel, MAX_FREE_MARKETING_PHOTOS } from '../../../utils/freeTierTracker';
 import { resolveUrl } from '../../../config/apiConfig';
 import { redirectToAuthForGeneration, saveMarketingGuestDraft } from '../../../utils/authRedirect';
 import { mapMarketingContextToSlashCategory, expandSlashPrompt, getActiveSlashQuery } from '../../../constants/slashCommands';
@@ -112,6 +112,7 @@ export function MarketingGeneratorSidebar({ studio }) {
     userCredits,
     isSignedIn,
     isPaidPlan,
+    hasFreeGpt26Trial,
   } = studio;
 
   const { mobileCampaign } = studio;
@@ -192,7 +193,7 @@ export function MarketingGeneratorSidebar({ studio }) {
         ? 'Beat'
         : 'Slide';
   const slideCountChoices = [
-    1, ...(mobileCampaign ? [2] : []), 3, 5, ...(marketingCampaignType === 'offer' ? [] : [7]),
+    1, 2, 3, 5, ...(marketingCampaignType === 'offer' ? [] : [7]),
   ];
 
   const showDirector = isSkillBackedCampaign && !activeCampaignSlashCmd;
@@ -244,7 +245,8 @@ export function MarketingGeneratorSidebar({ studio }) {
       <div className={cn("flex items-center gap-1", mobileCampaign && "flex-1 max-w-[240px]")}>
         {slideCountChoices.map((count) => {
           const active = campaignSlideCount === count;
-          const lockedForFree = !isPaidPlan && count > 1;
+          const freeLimit = isGpt26ImageModel(imageEngine) ? 1 : MAX_FREE_MARKETING_PHOTOS;
+          const lockedForFree = !isPaidPlan && count > freeLimit;
           return (
             <button
               key={count}
@@ -253,7 +255,12 @@ export function MarketingGeneratorSidebar({ studio }) {
               type="button"
               onClick={() => {
                 if (lockedForFree) {
-                  useAppStore.getState().showToast?.('Free plan supports 1 photo at a time in Marketing. Upgrade to any paid plan for multi-slide carousels.', 'info');
+                  useAppStore.getState().showToast?.(
+                    freeLimit === 1
+                      ? 'Your 1 free GPT Image 2.6 trial generates 1 photo. Switch to Nano Banana 3 for up to 2 photos free, or upgrade.'
+                      : 'Free plan supports up to 2 photos at a time in Marketing. Upgrade to any paid plan for 3–7 slide carousels.',
+                    'info'
+                  );
                   useAppStore.getState().setActiveTab?.('pricing');
                   return;
                 }
@@ -271,7 +278,7 @@ export function MarketingGeneratorSidebar({ studio }) {
                     ? "bg-neutral-950/50 text-neutral-500 border-amber-500/25 hover:border-amber-400/50"
                     : "bg-neutral-950/80 text-neutral-400 border-white/[0.08] hover:border-white/20 hover:text-neutral-200"
               )}
-              title={lockedForFree ? 'Paid plan required for multi-photo sets' : `${count} ${slideUnitLabel}${count > 1 ? 's' : ''}`}
+              title={lockedForFree ? 'Paid plan required for 3+ slide carousels' : `${count} ${slideUnitLabel}${count > 1 ? 's' : ''}`}
             >
               {lockedForFree ? `${count} 🔒` : count}
             </button>
@@ -344,18 +351,29 @@ export function MarketingGeneratorSidebar({ studio }) {
             compact
             value={adsEngine}
             onChange={val => {
-              if (!isPaidPlan && !isFreeImageModelAllowed(val)) {
-                useAppStore.getState().showToast?.('GPT Image 2.6 and Ads Studio 1.0 require a paid plan. On Free plan, please use Nano Banana 3.', 'info');
+              const allowedOnFree = isFreeImageModelAllowed(val) || (isGpt26ImageModel(val) && hasFreeGpt26Trial);
+              if (!isPaidPlan && !allowedOnFree) {
+                useAppStore.getState().showToast?.(
+                  isGpt26ImageModel(val)
+                    ? 'You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 or upgrade to any paid plan.'
+                    : 'Ads Studio 1.0 requires a paid plan. On Free plan, please use Nano Banana 3 or your 1 free GPT 2.6 trial.',
+                  'info'
+                );
                 useAppStore.getState().setActiveTab?.('pricing');
                 return;
               }
               setAdsEngine(val);
+              if (!isPaidPlan && isGpt26ImageModel(val) && adsBatchSize > 1) {
+                setAdsBatchSize(1);
+              }
             }}
-            options={ADS_STUDIO_ENGINES.map((eng) =>
-              !isPaidPlan && !isFreeImageModelAllowed(eng.id)
-                ? { ...eng, badge: 'PRO', desc: 'Upgrade to any paid plan to unlock' }
-                : eng
-            )}
+            options={ADS_STUDIO_ENGINES.map((eng) => {
+              if (isPaidPlan || isFreeImageModelAllowed(eng.id)) return eng;
+              if (isGpt26ImageModel(eng.id) && hasFreeGpt26Trial) {
+                return { ...eng, badge: '1 Free', desc: '1 free GPT 2.6 trial photo · Upgrade for unlimited' };
+              }
+              return { ...eng, badge: 'PRO', desc: 'Upgrade to any paid plan to unlock' };
+            })}
             accentColor="pink"
             menuTitle="Ads Engine"
             ariaLabel="Select Ads Engine"
@@ -385,18 +403,25 @@ export function MarketingGeneratorSidebar({ studio }) {
             value={adsBatchSize}
             onChange={val => {
               const nextBatch = Number(val);
-              if (!isPaidPlan && nextBatch > 1) {
-                useAppStore.getState().showToast?.('Free plan supports 1 photo at a time in Marketing. Upgrade to any paid plan for multi-photo variations.', 'info');
+              const freeAdsLimit = isGpt26ImageModel(adsEngine) ? 1 : MAX_FREE_MARKETING_PHOTOS;
+              if (!isPaidPlan && nextBatch > freeAdsLimit) {
+                useAppStore.getState().showToast?.(
+                  freeAdsLimit === 1
+                    ? 'Your 1 free GPT Image 2.6 trial generates 1 photo. Switch to Nano Banana 3 for up to 2 photos free, or upgrade.'
+                    : 'Free plan supports up to 2 photos at a time in Marketing. Upgrade to any paid plan for 4–8 variations.',
+                  'info'
+                );
                 useAppStore.getState().setActiveTab?.('pricing');
                 return;
               }
               setAdsBatchSize(nextBatch);
             }}
-            options={ADS_VARIATION_OPTIONS.map((opt) =>
-              !isPaidPlan && opt.id > 1
-                ? { ...opt, badge: 'PRO', desc: 'Upgrade to any paid plan for batch variations' }
-                : opt
-            )}
+            options={ADS_VARIATION_OPTIONS.map((opt) => {
+              const freeAdsLimit = isGpt26ImageModel(adsEngine) ? 1 : MAX_FREE_MARKETING_PHOTOS;
+              return !isPaidPlan && opt.id > freeAdsLimit
+                ? { ...opt, badge: 'PRO', desc: 'Upgrade to any paid plan for 4–8 variations' }
+                : opt;
+            })}
             accentColor="lime"
             menuTitle="Variations"
             ariaLabel="Select Ad Variations"
@@ -410,22 +435,28 @@ export function MarketingGeneratorSidebar({ studio }) {
             compact
             value={imageEngine}
             onChange={val => {
-              if (!isPaidPlan && !isFreeImageModelAllowed(val)) {
-                useAppStore.getState().showToast?.('GPT Image 2.6 requires a paid plan. On Free plan, please use Nano Banana 3.', 'info');
+              const allowedOnFree = isFreeImageModelAllowed(val) || (isGpt26ImageModel(val) && hasFreeGpt26Trial);
+              if (!isPaidPlan && !allowedOnFree) {
+                useAppStore.getState().showToast?.('You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 or upgrade to any paid plan.', 'info');
                 useAppStore.getState().setActiveTab?.('pricing');
                 return;
               }
               setImageEngine(val);
+              if (!isPaidPlan && isGpt26ImageModel(val) && campaignSlideCount > 1) {
+                setCampaignSlideCount(1);
+              }
               if (val !== NANO_3.id && quality === '3k') setQuality('high');
               if ((val === NANO_3.id || val === 'nano-banana-2') && quality === 'xhigh') {
                 setQuality('high');
               }
             }}
-            options={IMAGE_ENGINES.map((eng) =>
-              !isPaidPlan && !isFreeImageModelAllowed(eng.id)
-                ? { ...eng, badge: 'PRO', desc: 'Upgrade to any paid plan to unlock' }
-                : eng
-            )}
+            options={IMAGE_ENGINES.map((eng) => {
+              if (isPaidPlan || isFreeImageModelAllowed(eng.id)) return eng;
+              if (isGpt26ImageModel(eng.id) && hasFreeGpt26Trial) {
+                return { ...eng, badge: '1 Free', desc: '1 free GPT 2.6 trial photo · Upgrade for unlimited' };
+              }
+              return { ...eng, badge: 'PRO', desc: 'Upgrade to any paid plan to unlock' };
+            })}
             accentColor="lime"
             menuTitle="Image Engine"
             ariaLabel="Select Image Engine"

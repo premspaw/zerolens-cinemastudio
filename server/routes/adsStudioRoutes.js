@@ -4,7 +4,7 @@ import { createHiggsfieldClient } from '@higgsfield/client/v2';
 import fetch from 'node-fetch';
 import multer from 'multer';
 import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
-import { isFreePlanAllowedImageModel, resolveUserPlanRankFromDb } from '../lib/planTiers.js';
+import { isFreePlanAllowedImageModel, isGpt26ImageModel, resolveUserPlanRankFromDb } from '../lib/planTiers.js';
 
 export default function createAdsStudioRouter(deps) {
     const router = express.Router();
@@ -128,21 +128,49 @@ export default function createAdsStudioRouter(deps) {
         const activeHfKey = getActiveHfKey(req);
         const engineLower = (engine || '').toLowerCase();
 
-        // Free-plan enforcement: only Nano Banana 3 / Lite and 1 photo at a time
+        // Free-plan enforcement: Nano Banana 3 / Lite (up to 2 photos) + 1 free GPT 2.6 trial (1 photo)
+        let adsProfile = null;
+        if (supabaseAdmin && userId && userId !== 'anonymous') {
+            try {
+                const { data } = await supabaseAdmin.from('profiles').select('tier, role, email, brand_voice').eq('id', userId).maybeSingle();
+                adsProfile = data;
+            } catch (_) {}
+        }
         const planRank = await resolveUserPlanRankFromDb({
             supabaseClient: supabaseAdmin,
             userId,
             userEmail: req.utilityUser?.email,
+            profile: adsProfile,
         });
         if (planRank < 1) {
+            const isGpt26 = isGpt26ImageModel(engine);
             if (!isFreePlanAllowedImageModel(engine)) {
+                const gptUsed = Number(adsProfile?.brand_voice?.free_gpt_images_used || 0);
+                if (isGpt26 && gptUsed < 1) {
+                    if (safeBatchSize > 1) {
+                        return res.status(403).json({
+                            error: 'Your 1 free GPT Image 2.6 trial generates 1 photo. Set variations to 1, or switch to Nano Banana 3 (up to 2 photos free).',
+                        });
+                    }
+                    if (supabaseAdmin && userId && userId !== 'anonymous') {
+                        try {
+                            await supabaseAdmin.from('profiles').update({
+                                brand_voice: { ...(adsProfile?.brand_voice || {}), free_gpt_images_used: gptUsed + 1 },
+                            }).eq('id', userId);
+                        } catch (_) {}
+                    }
+                } else if (isGpt26) {
+                    return res.status(403).json({
+                        error: 'You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 or upgrade to any paid plan for full GPT 2.6 access.',
+                    });
+                } else {
+                    return res.status(403).json({
+                        error: 'Ads Studio 1.0 requires a paid plan. On the Free plan, please use Nano Banana 3 (up to 2 photos) or your 1 free GPT Image 2.6 trial.',
+                    });
+                }
+            } else if (safeBatchSize > 2) {
                 return res.status(403).json({
-                    error: 'GPT Image 2.6 and Ads Studio 1.0 require a paid plan. On the Free plan, please use Nano Banana 3 (1 photo at a time).',
-                });
-            }
-            if (safeBatchSize > 1) {
-                return res.status(403).json({
-                    error: 'Free plan supports generating 1 photo at a time in Marketing & Ads Studio. Upgrade to any paid plan for multi-photo batches.',
+                    error: 'Free plan supports up to 2 photos at a time in Marketing & Ads Studio. Upgrade to any paid plan for 4–8 variation batches.',
                 });
             }
         }

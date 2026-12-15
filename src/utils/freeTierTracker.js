@@ -111,6 +111,41 @@ export const isGptImageModel = (model) => {
   return m.includes('gpt') || m.includes('chatgpt') || m.includes('sunburst') || m.includes('flare') || m.includes('openai');
 };
 
+export const isGpt26ImageModel = (model) => {
+  if (!model) return false;
+  const m = String(model).trim().toLowerCase();
+  return (
+    m.includes('2.6-sunburst') ||
+    m.includes('2.6-flare') ||
+    m.includes('2.5-sunburst') ||
+    m.includes('2.5-flare') ||
+    m === 'sunburst' ||
+    m === 'flare'
+  );
+};
+
+export const MAX_FREE_GPT26_TRIALS = 1;
+export const MAX_FREE_MARKETING_PHOTOS = 2;
+
+export const getFreeGpt26Used = (userProfile) => {
+  const serverUsed = Number(userProfile?.brand_voice?.free_gpt_images_used || 0);
+  return Number.isFinite(serverUsed) ? Math.max(0, serverUsed) : 0;
+};
+
+export const hasFreeGpt26TrialAvailable = (userProfile, isAdmin = false) => {
+  if (isPaidPlanUser(userProfile, isAdmin)) return true;
+  return getFreeGpt26Used(userProfile) < MAX_FREE_GPT26_TRIALS;
+};
+
+export const canUseImageModelForPlan = (model, userProfile, isAdmin = false) => {
+  if (isPaidPlanUser(userProfile, isAdmin)) return true;
+  if (isFreeImageModelAllowed(model)) return true;
+  if (isGpt26ImageModel(model) && getFreeGpt26Used(userProfile) < MAX_FREE_GPT26_TRIALS) {
+    return true;
+  }
+  return false;
+};
+
 export const isFreeImageModelAllowed = (model) => {
   if (!model) return false;
   const m = String(model).trim().toLowerCase();

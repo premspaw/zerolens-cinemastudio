@@ -272,10 +272,10 @@ function frame(design,index) {
 
 const master = 'Create an original four-slide 3:4 carousel from the customer brief. Use the reference slides only for composition, hierarchy, product placement and the continuous graphic. Replace every sample product, name and line with the customer’s corresponding subject and supplied facts. Name and show the actual product or dish on slide one, preserve the exact supplied colors, labels, proportions and ingredients, then vary photo scale and crop. The recurring visual connector must enter and exit at the same seam positions as the corresponding reference, with consistent weight and color. Keep text away from seams and readable on mobile. Use the customer’s CTA, language and brand colors. Never invent price, specifications, results or claims.';
 
-export const LOCAL_CAROUSEL_TEMPLATES = import.meta.env.DEV ? designs.map(design => {
+export const LOCAL_CAROUSEL_TEMPLATES = designs.map(design => {
   const slides = design.headlines.map((_, index) => frame(design,index));
   return { id:'local-carousel-'+design.id, name:design.name, tags:design.tags, category:design.category, kind:'carousel', aspect:'3:4', imageUrl:slides[0], slides, localPreview:true, prompt:master+' Template direction: '+design.mechanic };
-}) : [];
+});
 
 export async function rasterizeLocalCarouselPreview(source) {
   const image = new Image();

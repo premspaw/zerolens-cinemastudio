@@ -8,7 +8,7 @@ import { NANO_3, NANO3_SAFETY_SETTINGS, isNanoBanana3Model, nano3Endpoint, nano3
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
-import { isFreePlanAllowedImageModel, resolveUserPlanRankFromDb } from '../lib/planTiers.js';
+import { isFreePlanAllowedImageModel, isGpt26ImageModel, resolveUserPlanRankFromDb } from '../lib/planTiers.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
@@ -182,15 +182,41 @@ export default function createRouter(deps) {
             const seedreamRefs = [refImageUrl, leftProfileRefUrl, rightProfileRefUrl, wardrobeRefUrl, propRefUrl]
                 .filter((u) => u && !['null', 'undefined', 'none'].includes(String(u).trim().toLowerCase()));
 
+            const avatarDb = supabaseAdmin || supabase;
+            let avatarProfile = null;
+            if (avatarDb && userId && userId !== 'local_user' && userId !== 'local_admin') {
+                try {
+                    const { data } = await avatarDb.from('profiles').select('tier, role, email, brand_voice').eq('id', userId).maybeSingle();
+                    avatarProfile = data;
+                } catch (_) {}
+            }
             const planRank = await resolveUserPlanRankFromDb({
-                supabaseClient: supabaseAdmin || supabase,
+                supabaseClient: avatarDb,
                 userId,
                 userEmail: req.utilityUser?.email,
+                profile: avatarProfile,
             });
+            let avatarGptTrialUsedNow = false;
             if (planRank < 1 && !isFreePlanAllowedImageModel(model)) {
-                return res.status(403).json({
-                    error: 'Seedream 5.0 Pro, GPT Image 2.6, and Nano Banana 2 Pro require a paid plan. On the Free plan, please use Nano Banana 3 or Nano Banana Lite.',
-                });
+                const gptUsed = Number(avatarProfile?.brand_voice?.free_gpt_images_used || 0);
+                if (isGpt26ImageModel(model) && gptUsed < 1) {
+                    avatarGptTrialUsedNow = true;
+                    if (avatarDb && userId) {
+                        try {
+                            await avatarDb.from('profiles').update({
+                                brand_voice: { ...(avatarProfile?.brand_voice || {}), free_gpt_images_used: gptUsed + 1 },
+                            }).eq('id', userId);
+                        } catch (_) {}
+                    }
+                } else if (isGpt26ImageModel(model)) {
+                    return res.status(403).json({
+                        error: 'You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 or upgrade to any paid plan for full access.',
+                    });
+                } else {
+                    return res.status(403).json({
+                        error: 'Seedream 5.0 Pro and Nano Banana 2 Pro require a paid plan. On the Free plan, please use Nano Banana 3 (plus 1 free GPT Image 2.6 trial).',
+                    });
+                }
             }
 
             const isFreeTier = Boolean(req.body.isFreeTier && isBanana2 && !isBananaPro);

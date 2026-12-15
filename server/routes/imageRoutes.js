@@ -6,7 +6,7 @@ import path from 'path';
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 import { imageGenerationQueue as defaultImageGenerationQueue } from '../lib/imageGenerationQueue.js';
-import { isFreePlanAllowedImageModel, resolveUserPlanRankFromDb } from '../lib/planTiers.js';
+import { isFreePlanAllowedImageModel, isGpt26ImageModel, resolveUserPlanRankFromDb } from '../lib/planTiers.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
@@ -198,11 +198,23 @@ export default function createRouter(deps) {
             });
             const isFreeTier = planRank < 1;
             const isGptModel = modelLower.includes('gpt') || modelLower.includes('sunburst') || modelLower.includes('flare') || modelLower.includes('dall') || modelLower.includes('openai');
+            const isGpt26Model = isGpt26ImageModel(model);
 
             if (isFreeTier && !isFreePlanAllowedImageModel(model)) {
-                return res.status(403).json({
-                    error: "GPT Image 2.6, Seedream, and Pro models require a paid plan. On the Free plan, please use Nano Banana 3 or Nano Banana Lite — or upgrade to any paid pack for full access."
-                });
+                const brandVoice = profile?.brand_voice || {};
+                const gptUsed = Number(brandVoice.free_gpt_images_used || 0);
+                if (isGpt26Model && gptUsed < 1) {
+                    // Allow 1 free GPT Image 2.6 trial generation for promotion
+                    console.log(`[Generate Image] 🎁 Granting 1 free GPT 2.6 trial to free user ${targetUserId}`);
+                } else if (isGpt26Model) {
+                    return res.status(403).json({
+                        error: "You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 / Lite or upgrade to any paid plan for full GPT Image 2.6 access."
+                    });
+                } else {
+                    return res.status(403).json({
+                        error: "Seedream and Pro models require a paid plan. On the Free plan, you can use Nano Banana 3, Nano Banana Lite, or 1 free GPT Image 2.6 trial."
+                    });
+                }
             }
 
             if (isFreeTier && !hasActiveUnlimitedLite) {

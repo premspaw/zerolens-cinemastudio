@@ -17,7 +17,7 @@ import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 import { useAppStore } from '../../../store';
 import { isSignedInUser, redirectToAuthForGeneration } from '../../../utils/authRedirect';
-import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
+import { isPaidPlanUser, isFreeImageModelAllowed, isGpt26ImageModel, hasFreeGpt26TrialAvailable } from '../../../utils/freeTierTracker';
 import { getActiveSlashQuery } from '../../../constants/slashCommands';
 import { SlashCommandMenu } from '../../common/SlashCommandMenu';
 import {
@@ -102,6 +102,7 @@ export function ImageTemplateComposer({
   const activeTab = useAppStore((s) => s.activeTab);
   const isSignedIn = isSignedInUser(userProfile, isAdmin);
   const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
+  const hasFreeGpt26Trial = hasFreeGpt26TrialAvailable(userProfile, isAdmin);
   const slashQuery = slashScope ? getActiveSlashQuery(userPrompt) : null;
   const isSlashMenuOpen =
     Boolean(slashScope) &&
@@ -234,7 +235,8 @@ export function ImageTemplateComposer({
               </div>
               {IMAGE_TEMPLATE_MODELS.map((m) => {
                 const active = activeModelMeta.id === m.id;
-                const lockedForFree = !isPaidPlan && !isFreeImageModelAllowed(m.id);
+                const isGpt26FreeTrial = !isPaidPlan && isGpt26ImageModel(m.id) && hasFreeGpt26Trial;
+                const lockedForFree = !isPaidPlan && !isFreeImageModelAllowed(m.id) && !isGpt26FreeTrial;
                 return (
                   <button
                     key={m.id}
@@ -242,7 +244,9 @@ export function ImageTemplateComposer({
                     onClick={() => {
                       if (lockedForFree) {
                         useAppStore.getState().showToast?.(
-                          `${m.label} requires a paid plan. On Free plan, please use Nano Banana 3.`,
+                          isGpt26ImageModel(m.id)
+                            ? 'You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 or upgrade to any paid plan.'
+                            : `${m.label} requires a paid plan. On Free plan, please use Nano Banana 3.`,
                           'info'
                         );
                         setOpenDropdown(null);
@@ -270,6 +274,10 @@ export function ImageTemplateComposer({
                           <span className="text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/35">
                             PRO
                           </span>
+                        ) : isGpt26FreeTrial ? (
+                          <span className="text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/35">
+                            1 FREE
+                          </span>
                         ) : m.badge && (
                           <span
                             className={cn(
@@ -284,7 +292,11 @@ export function ImageTemplateComposer({
                         )}
                       </div>
                       <div className="text-[10px] text-[#C0C2B8]/75 truncate mt-0.5">
-                        {lockedForFree ? 'Upgrade to any paid plan to unlock' : m.desc}
+                        {lockedForFree
+                          ? 'Upgrade to any paid plan to unlock'
+                          : isGpt26FreeTrial
+                            ? '1 free GPT 2.6 trial · Upgrade for unlimited'
+                            : m.desc}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">

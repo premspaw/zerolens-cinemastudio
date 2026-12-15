@@ -5,7 +5,7 @@ import { useUGC } from '../../context/UGCContext';
 import { Dropdown } from '../Dropdown';
 import { SCENE_STYLES } from '../../constants/videoStyles';
 import { useAppStore } from '../../../../store';
-import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../../utils/freeTierTracker';
+import { isPaidPlanUser, isFreeImageModelAllowed, canUseImageModelForPlan, hasFreeGpt26TrialAvailable } from '../../../../utils/freeTierTracker';
 import { Ugc3DCameraGenIcon } from '../UGC3DIcons';
 
 export function SidebarBottomBar() {
@@ -45,14 +45,15 @@ export function SidebarBottomBar() {
   const userProfile = useAppStore((s) => s.userProfile);
   const hasAdminAccess = Boolean(isAdmin || isGlobalAdmin);
   const hasPaidAccess = isPaidPlanUser(userProfile, hasAdminAccess);
+  const hasFreeGpt26Trial = hasFreeGpt26TrialAvailable(userProfile, hasAdminAccess);
   const isImageOptionalOnMobile = isMobile && activeTab !== 'ai-avatar' && activeTab !== 'talking-head';
   const [mobileImageGenOpen, setMobileImageGenOpen] = React.useState(false);
 
   React.useEffect(() => {
-    if (!hasPaidAccess && !isFreeImageModelAllowed(imgEngine)) {
+    if (!hasPaidAccess && !canUseImageModelForPlan(imgEngine, userProfile, hasAdminAccess)) {
       setImgEngine('nb2-lite');
     }
-  }, [hasPaidAccess, imgEngine, setImgEngine]);
+  }, [hasPaidAccess, userProfile, hasAdminAccess, imgEngine, setImgEngine]);
 
   return (
     <div
@@ -97,12 +98,12 @@ export function SidebarBottomBar() {
             options={[
               { value: 'nb2-lite', label: 'NB Lite', badge: '0.5⚡' },
               { value: 'nb2', label: 'Nano Banana 3', badge: '1⚡' },
-              { value: 'gpt-image-2.6-flare', label: 'Flare 2.6', badge: !hasPaidAccess ? 'PRO' : '1.5⚡' },
-              { value: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', badge: !hasPaidAccess ? 'PRO' : '2.5⚡' },
+              { value: 'gpt-image-2.6-flare', label: 'Flare 2.6', badge: hasPaidAccess ? '1.5⚡' : hasFreeGpt26Trial ? '1 Free' : 'PRO' },
+              { value: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', badge: hasPaidAccess ? '2.5⚡' : hasFreeGpt26Trial ? '1 Free' : 'PRO' },
             ]}
             onChange={(val: string) => {
-              if (!hasPaidAccess && !isFreeImageModelAllowed(val)) {
-                showToast?.('GPT Image 2.6 is available on paid plans. Free plan supports Nano Banana 3 and Nano Banana Lite.', 'info');
+              if (!hasPaidAccess && !canUseImageModelForPlan(val, userProfile, hasAdminAccess)) {
+                showToast?.('You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 / NB Lite or upgrade to any paid plan.', 'info');
                 useAppStore.getState().setActiveTab('pricing');
                 return;
               }

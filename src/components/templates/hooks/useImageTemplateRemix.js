@@ -5,7 +5,7 @@ import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
 import { expandSlashPrompt } from '../../../constants/slashCommands';
 import { isSignedInUser, redirectToAuthForGeneration } from '../../../utils/authRedirect';
-import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
+import { isPaidPlanUser, canUseImageModelForPlan } from '../../../utils/freeTierTracker';
 import {
   IMAGE_ASPECT_RATIOS,
   MAX_USER_REFERENCE_IMAGES,
@@ -58,14 +58,14 @@ export function useImageTemplateRemix({ template, onClose }) {
 
   const [selectedModel, setSelectedModel] = useState(() => {
     const preferred = getImageModelMeta(template?.default_model).id;
-    return !isPaidPlan && !isFreeImageModelAllowed(preferred) ? 'gemini-nano-banana-3' : preferred;
+    return !isPaidPlan && !canUseImageModelForPlan(preferred, userProfile, isAdmin) ? 'gemini-nano-banana-3' : preferred;
   });
 
   useEffect(() => {
-    if (!isPaidPlan && !isFreeImageModelAllowed(selectedModel)) {
+    if (!isPaidPlan && !canUseImageModelForPlan(selectedModel, userProfile, isAdmin)) {
       setSelectedModel('gemini-nano-banana-3');
     }
-  }, [isPaidPlan, selectedModel]);
+  }, [isPaidPlan, userProfile, isAdmin, selectedModel]);
   const [aspectRatio, setAspectRatio] = useState(() =>
     getValidAspectRatio(template?.aspect_ratio)
   );
