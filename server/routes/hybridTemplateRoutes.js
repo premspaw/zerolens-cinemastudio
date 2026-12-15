@@ -182,11 +182,45 @@ export default function createHybridTemplateRouter(deps = {}) {
     });
 
     // ── GET /api/hybrid-templates/jobs/:jobId ──────────────────────────────────
+    // Supports optional `?wait=1&lastProgress=N` long-polling (up to 12s) so Cloud Run
+    // `--cpu-throttling` keeps 100% full CPU allocated while a render is actively running,
+    // while still scaling to ₹0 idle cost the moment the render finishes.
     router.get('/jobs/:jobId', async (req, res) => {
-        const job = await hybridTemplateQueue.getJob(req.params.jobId);
+        const jobId = req.params.jobId;
+        const shouldWait = req.query?.wait === '1' || req.query?.wait === 'true';
+        const lastProgress = Number(req.query?.lastProgress ?? -1);
+        let job = await hybridTemplateQueue.getJob(jobId);
         if (!job) {
             return res.status(404).json({ error: 'Render job not found or expired.' });
         }
+
+        if (shouldWait && job.status !== 'completed' && job.status !== 'failed') {
+            const deadline = Date.now() + 12000;
+            let clientClosed = false;
+            const onClose = () => { clientClosed = true; };
+            req.on('close', onClose);
+            try {
+                while (!clientClosed && Date.now() < deadline) {
+                    await new Promise((r) => setTimeout(r, 350));
+                    job = await hybridTemplateQueue.getJob(jobId);
+                    if (!job) break;
+                    if (
+                        job.status === 'completed' ||
+                        job.status === 'failed' ||
+                        (Number.isFinite(lastProgress) && lastProgress >= 0 && Number(job.progress) !== lastProgress)
+                    ) {
+                        break;
+                    }
+                }
+            } finally {
+                req.off('close', onClose);
+            }
+            if (clientClosed) return undefined;
+            if (!job) {
+                return res.status(404).json({ error: 'Render job not found or expired.' });
+            }
+        }
+
         return res.json({
             success: true,
             jobId: job.jobId,

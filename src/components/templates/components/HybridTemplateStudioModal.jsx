@@ -166,7 +166,11 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   const stopPolling = () => {
     if (pollTimerRef.current) {
-      clearInterval(pollTimerRef.current);
+      if (typeof pollTimerRef.current.cancel === 'function') {
+        pollTimerRef.current.cancel();
+      } else {
+        clearInterval(pollTimerRef.current);
+      }
       pollTimerRef.current = null;
     }
   };
@@ -402,40 +406,70 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   const pollJobStatus = (jobId) => {
     stopPolling();
-    pollTimerRef.current = setInterval(async () => {
-      try {
-        const res = await fetch(getApiUrl(`/api/hybrid-templates/jobs/${encodeURIComponent(jobId)}`));
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          stopPolling();
-          setIsRendering(false);
-          setRenderError(json?.error || 'Lost connection to render job.');
-          return;
-        }
+    let cancelled = false;
+    let lastProgress = -1;
+    const pollAbort = new AbortController();
+    pollTimerRef.current = {
+      cancel: () => {
+        cancelled = true;
+        try { pollAbort.abort(); } catch (_) {}
+      },
+    };
 
-        setRenderProgress(Number(json.progress) || 0);
-        setRenderStageLabel(json.stageLabel || 'Rendering...');
-
-        if (json.status === 'completed' && json.result) {
-          stopPolling();
-          setIsRendering(false);
-          setRenderProgress(100);
-          setResult({
-            outputUrl: resolveUrl(json.result.outputUrl),
-            mediaType: json.result.mediaType || preset.media_type,
-            engineUsed: json.result.engineUsed || 'non_ai',
-            renderTimeMs: json.result.renderTimeMs || 0,
-            creditsUsed: json.result.creditsUsed || 0,
-          });
-        } else if (json.status === 'failed') {
-          stopPolling();
-          setIsRendering(false);
-          setRenderError(json.error || 'Render failed. Please try again.');
-        }
-      } catch {
-        // Keep polling on transient hiccup
+    const formatCleanRenderError = (raw) => {
+      const msg = String(raw || '').trim();
+      if (!msg || /ffmpeg|bitrate=|kbits\/s|frame=|speed=/i.test(msg)) {
+        return 'Video rendering timed out under heavy load. Please tap Generate Video to try again.';
       }
-    }, 800);
+      return msg;
+    };
+
+    (async () => {
+      while (!cancelled) {
+        try {
+          const res = await fetch(
+            getApiUrl(`/api/hybrid-templates/jobs/${encodeURIComponent(jobId)}?wait=1&lastProgress=${lastProgress}`),
+            { signal: pollAbort.signal }
+          );
+          if (cancelled) return;
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            stopPolling();
+            setIsRendering(false);
+            setRenderError(formatCleanRenderError(json?.error || 'Lost connection to render job.'));
+            return;
+          }
+
+          const nextProg = Number(json.progress) || 0;
+          lastProgress = nextProg;
+          setRenderProgress(nextProg);
+          setRenderStageLabel(json.stageLabel || 'Rendering...');
+
+          if (json.status === 'completed' && json.result) {
+            stopPolling();
+            setIsRendering(false);
+            setRenderProgress(100);
+            setResult({
+              outputUrl: resolveUrl(json.result.outputUrl),
+              mediaType: json.result.mediaType || preset.media_type,
+              engineUsed: json.result.engineUsed || 'non_ai',
+              renderTimeMs: json.result.renderTimeMs || 0,
+              creditsUsed: json.result.creditsUsed || 0,
+            });
+            return;
+          } else if (json.status === 'failed') {
+            stopPolling();
+            setIsRendering(false);
+            setRenderError(formatCleanRenderError(json.error));
+            return;
+          }
+        } catch (err) {
+          if (cancelled || err?.name === 'AbortError') return;
+          // Brief backoff on transient network hiccup before resuming long-poll
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+      }
+    })();
   };
 
   const handleRender = async () => {

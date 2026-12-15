@@ -452,7 +452,7 @@ export async function renderInfiniteMemoryZoom({
         finalArgs.push(
             '-map', '0:v:0',
             '-c:v', 'libx264',
-            '-preset', 'fast',
+            '-preset', 'veryfast',
             '-profile:v', 'high',
             '-level', '4.2',
             '-crf', '15',
@@ -474,7 +474,7 @@ export async function renderInfiniteMemoryZoom({
         }
 
         finalArgs.push('-t', String(totalDurationSec), outputPath);
-        await runFfmpeg(finalArgs, 90000);
+        await runFfmpeg(finalArgs, 240000);
 
         return {
             outputPath,
