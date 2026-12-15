@@ -411,10 +411,15 @@ export default function createRouter(deps) {
             targetUserId = user.id;
             const { default: fetch } = await import('node-fetch');
 
-            // 1. Deduct credits: Nano Banana 2 inpaint costs 2 credits, GPT inpaint costs 3 credits
-            let requiredCredits = 2; // Default for Nano Banana 2
+            // 1. Deduct credits: aligned 100% with NANO3_SHORTS (1K=1.5, 2K=2, 3K=3, 4K=2.5) and GPT 2.6 rates
+            let requiredCredits = NANO3_SHORTS['2K'];
             const mLower = (model || '').toLowerCase();
-            if (mLower.includes('sunburst') || mLower === 'gpt-image-2.5-sunburst') {
+            if (mLower === NANO_3 || isNanoBanana3Model(mLower) || mLower === 'gemini') {
+                const resKey = req.body.imageSize || req.body.resolution
+                    ? nano3Resolution(req.body)
+                    : '2K';
+                requiredCredits = NANO3_SHORTS[resKey] || NANO3_SHORTS['2K'];
+            } else if (mLower.includes('sunburst') || mLower === 'gpt-image-2.5-sunburst') {
                 requiredCredits = 3.5;
             } else if (mLower.includes('flare') || mLower === 'gpt-image-2.5-flare') {
                 requiredCredits = 2.5;
@@ -436,17 +441,40 @@ export default function createRouter(deps) {
                 requiredCredits += Math.max(0, Math.min(9, suppliedImageCount) - 1) * 0.5;
             }
 
-            // Free-tier plan guard on masked edit / inpaint: only Nano Banana 3 & Nano Banana Lite allowed
+            // Free-tier plan guard on masked edit / inpaint: Nano Banana 3 & Lite + 1 free GPT 2.6 trial
             const editClient = deps.supabaseAdmin || deps.supabase;
+            let editProfile = null;
+            if (editClient && targetUserId) {
+                try {
+                    const { data } = await editClient.from('profiles').select('tier, role, email, brand_voice').eq('id', targetUserId).maybeSingle();
+                    editProfile = data;
+                } catch (_) {}
+            }
             const editPlanRank = await resolveUserPlanRankFromDb({
                 supabaseClient: editClient,
                 userId: targetUserId,
                 userEmail: user?.email,
+                profile: editProfile,
             });
             if (editPlanRank < 1 && !isFreePlanAllowedImageModel(model)) {
-                return res.status(403).json({
-                    error: 'GPT Image 2.6 and Pro models require a paid plan. On the Free plan, please use Nano Banana 3 or Nano Banana Lite.',
-                });
+                const gptUsed = Number(editProfile?.brand_voice?.free_gpt_images_used || 0);
+                if (isGpt26ImageModel(model) && gptUsed < 1) {
+                    if (editClient && targetUserId) {
+                        try {
+                            await editClient.from('profiles').update({
+                                brand_voice: { ...(editProfile?.brand_voice || {}), free_gpt_images_used: gptUsed + 1 },
+                            }).eq('id', targetUserId);
+                        } catch (_) {}
+                    }
+                } else if (isGpt26ImageModel(model)) {
+                    return res.status(403).json({
+                        error: 'You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 or upgrade to any paid plan.',
+                    });
+                } else {
+                    return res.status(403).json({
+                        error: 'Pro models require a paid plan. On the Free plan, please use Nano Banana 3 or Nano Banana Lite.',
+                    });
+                }
             }
 
             if (targetUserId) {
