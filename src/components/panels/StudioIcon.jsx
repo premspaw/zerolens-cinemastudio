@@ -86,7 +86,11 @@ const shapes = {
     <path className="cut" d="M16 4v9l2-2 2 1V3Z"/>
   </>,
   'mcp-connection': <>
-    <path className="lit" strokeWidth="3.5" d="m10 7 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3m1.5 5.5 7-7"/>
+    <circle cx="6.5" cy="12" r="4"/>
+    <circle cx="17.5" cy="12" r="4"/>
+    <rect x="9.5" y="10.4" width="5" height="3.2" rx="1.6"/>
+    <circle className="cut" cx="6.5" cy="12" r="1.5"/>
+    <circle className="cut" cx="17.5" cy="12" r="1.5"/>
   </>,
   admin: <>
     <path d="M2 4 12 1l10 3v6q0 8-10 12Q2 18 2 10Z"/>

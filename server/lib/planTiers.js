@@ -60,9 +60,9 @@ export const SERVER_FEATURE_GATES = {
     featureLabel: 'Studio Vocal Isolator',
   },
   mcp_automation: {
-    minRank: 4,
-    planName: 'Director (₹4,999 / $55)',
-    featureLabel: 'ChatGPT & AI Agent MCP Automation',
+    minRank: 0,
+    planName: 'Free',
+    featureLabel: 'Claude, ChatGPT & Antigravity MCP Connector',
   },
 };
 

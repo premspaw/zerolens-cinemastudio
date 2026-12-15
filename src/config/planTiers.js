@@ -100,11 +100,11 @@ export const FEATURE_MIN_TIER = {
     label: 'Studio Vocal Isolator & Noise Stripper',
   },
   mcp_automation: {
-    minRank: 4,
-    planName: 'Director',
-    priceInr: '₹4,999',
-    priceUsd: '$55',
-    label: 'ChatGPT, Claude & AI Agent MCP Automation',
+    minRank: 0,
+    planName: 'Free',
+    priceInr: '₹0',
+    priceUsd: '$0',
+    label: 'Claude, ChatGPT & Antigravity MCP Connector',
   },
 };
 
