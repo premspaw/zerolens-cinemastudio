@@ -25,15 +25,15 @@ export const INFINITE_MEMORY_ZOOM_MANIFEST = {
     outroDuration: 4.1,
     recursiveComposition: true,
     transitions: [
-        { from: 1, to: 2, start: 0.2, direction: 'top-right', x: 0.80, y: 0.18, scale: 0.10 },
-        { from: 2, to: 3, start: 1.6, direction: 'bottom-left', x: 0.19, y: 0.80, scale: 0.10 },
-        { from: 3, to: 4, start: 3.2, direction: 'bottom-right', x: 0.80, y: 0.80, scale: 0.11 },
-        { from: 4, to: 5, start: 4.4, direction: 'top-left', x: 0.20, y: 0.20, scale: 0.09 },
-        { from: 5, to: 6, start: 5.6, direction: 'top-left', x: 0.21, y: 0.19, scale: 0.10 },
-        { from: 6, to: 7, start: 7.0, direction: 'bottom-right', x: 0.76, y: 0.76, scale: 0.12 },
-        { from: 7, to: 8, start: 8.4, direction: 'bottom-left', x: 0.19, y: 0.79, scale: 0.10 },
-        { from: 8, to: 9, start: 9.8, direction: 'top-left', x: 0.20, y: 0.20, scale: 0.11 },
-        { from: 9, to: 10, start: 11.2, direction: 'top-right', x: 0.80, y: 0.22, scale: 0.12 },
+        { from: 1, to: 2, start: 0.2, direction: 'top-right', x: 0.80, y: 0.19, scale: 0.12 },
+        { from: 2, to: 3, start: 1.6, direction: 'bottom-left', x: 0.20, y: 0.80, scale: 0.12 },
+        { from: 3, to: 4, start: 3.2, direction: 'bottom-right', x: 0.80, y: 0.80, scale: 0.13 },
+        { from: 4, to: 5, start: 4.4, direction: 'top-left', x: 0.20, y: 0.20, scale: 0.12 },
+        { from: 5, to: 6, start: 5.6, direction: 'top-right', x: 0.80, y: 0.19, scale: 0.12 },
+        { from: 6, to: 7, start: 7.0, direction: 'bottom-right', x: 0.78, y: 0.78, scale: 0.14 },
+        { from: 7, to: 8, start: 8.4, direction: 'bottom-left', x: 0.20, y: 0.79, scale: 0.12 },
+        { from: 8, to: 9, start: 9.8, direction: 'top-left', x: 0.20, y: 0.20, scale: 0.13 },
+        { from: 9, to: 10, start: 11.2, direction: 'top-right', x: 0.80, y: 0.21, scale: 0.14 },
     ],
     animation: {
         startScale: 1.0,
@@ -50,10 +50,10 @@ export const INFINITE_MEMORY_ZOOM_MANIFEST = {
 };
 
 const ASPECT_DIMENSIONS = {
-    '4:3': { width: 1080, height: 810 },
-    '16:9': { width: 1280, height: 720 },
-    '9:16': { width: 720, height: 1280 },
-    '1:1': { width: 720, height: 720 },
+    '4:3': { width: 1440, height: 1080 },
+    '16:9': { width: 1920, height: 1080 },
+    '9:16': { width: 1080, height: 1920 },
+    '1:1': { width: 1080, height: 1080 },
 };
 
 function formatFfmpegFontPath(p) {
@@ -214,15 +214,18 @@ export async function renderInfiniteMemoryZoom({
     const insetRects = []; // insetRects[i] = exact rect of Comp[i] inside Comp[i+1]
 
     try {
-        // ── PHASE 1: Build 10 Recursive Lossless PNG Compositions ──
-        onProgress?.(8, 'Building recursive lossless photo compositions...');
+        // ── PHASE 1: Build 10 Recursive 2x Supersampled Lossless PNG Compositions ──
+        // Supersampling compositions at 2x (CW x CH) keeps nested inset photos 4x sharper during deep zoom-outs!
+        const CW = W * 2;
+        const CH = H * 2;
+        onProgress?.(8, 'Building HD recursive photo compositions...');
 
-        // Comp[0] = Photo 1 (cover-fit WxH, lossless PNG)
+        // Comp[0] = Photo 1 (cover-fit CWxCH, lossless PNG)
         const comp0 = path.join(workDir, 'comp_01.png');
         await runFfmpeg([
             '-y',
             '-i', photos[0].path,
-            '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`,
+            '-vf', `scale=${CW}:${CH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${CW}:${CH},setsar=1`,
             '-frames:v', '1',
             comp0,
         ], 30000);
@@ -234,18 +237,18 @@ export async function renderInfiniteMemoryZoom({
             const nextPhoto = photos[i + 1];
             const nextComp = path.join(workDir, `comp_${String(i + 2).padStart(2, '0')}.png`);
 
-            // Compute exact even inset dimensions and clamped top-left position
-            const insetW = Math.max(2, Math.floor((W * tr.scale) / 2) * 2);
-            const insetH = Math.max(2, Math.floor((H * tr.scale) / 2) * 2);
-            const rawX = Math.round(W * tr.x - insetW / 2);
-            const rawY = Math.round(H * tr.y - insetH / 2);
-            const insetX = Math.max(0, Math.min(W - insetW, rawX));
-            const insetY = Math.max(0, Math.min(H - insetH, rawY));
-            insetRects.push({ insetX, insetY, insetW, insetH, scale: insetW / W, direction: tr.direction });
+            // Compute exact even inset dimensions & clamped top-left in 2x supersampled canvas coordinates
+            const insetW = Math.max(2, Math.floor((CW * tr.scale) / 2) * 2);
+            const insetH = Math.max(2, Math.floor((CH * tr.scale) / 2) * 2);
+            const rawX = Math.round(CW * tr.x - insetW / 2);
+            const rawY = Math.round(CH * tr.y - insetH / 2);
+            const insetX = Math.max(0, Math.min(CW - insetW, rawX));
+            const insetY = Math.max(0, Math.min(CH - insetH, rawY));
+            insetRects.push({ insetX, insetY, insetW, insetH, scale: insetW / CW, direction: tr.direction });
 
-            // Overlay scaled Comp[i] onto cover-fitted Photo[i+1] — ZERO borders, ZERO shadows, ZERO rotation!
+            // Overlay scaled Comp[i] onto cover-fitted Photo[i+1] at 2x resolution — ZERO borders, ZERO shadows!
             const filterComplex = [
-                `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1[bg]`,
+                `[0:v]scale=${CW}:${CH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${CW}:${CH},setsar=1[bg]`,
                 `[1:v]scale=${insetW}:${insetH}:flags=lanczos,setsar=1[fg]`,
                 `[bg][fg]overlay=${insetX}:${insetY}:format=auto[out]`,
             ].join(';');
@@ -276,10 +279,10 @@ export async function renderInfiniteMemoryZoom({
                 '-loop', '1',
                 '-t', String(firstStart),
                 '-i', compPaths[0],
-                '-vf', `fps=${fps},setsar=1,format=yuv420p`,
+                '-vf', `scale=${W}:${H}:flags=lanczos,fps=${fps},setsar=1,format=yuv420p`,
                 '-c:v', 'libx264',
-                '-preset', 'veryfast',
-                '-crf', '18',
+                '-preset', 'superfast',
+                '-crf', '14',
                 '-pix_fmt', 'yuv420p',
                 '-an',
                 openPath,
@@ -318,8 +321,8 @@ export async function renderInfiniteMemoryZoom({
                 '-vf', `zoompan=z='${zExpr}':x='${xExpr}':y='${yExpr}':d=${segFrames}:s=${W}x${H}:fps=${fps},setsar=1,setpts=PTS-STARTPTS,format=yuv420p`,
                 '-t', String(segDur),
                 '-c:v', 'libx264',
-                '-preset', 'ultrafast',
-                '-crf', '18',
+                '-preset', 'superfast',
+                '-crf', '14',
                 '-pix_fmt', 'yuv420p',
                 '-an',
                 segPath,
@@ -379,8 +382,8 @@ export async function renderInfiniteMemoryZoom({
                 '-vf', outroFilters.join(','),
                 '-t', String(outroDur),
                 '-c:v', 'libx264',
-                '-preset', 'ultrafast',
-                '-crf', '18',
+                '-preset', 'superfast',
+                '-crf', '14',
                 '-pix_fmt', 'yuv420p',
                 '-an',
                 outroPath,
@@ -449,8 +452,10 @@ export async function renderInfiniteMemoryZoom({
         finalArgs.push(
             '-map', '0:v:0',
             '-c:v', 'libx264',
-            '-preset', 'veryfast',
-            '-crf', '19',
+            '-preset', 'fast',
+            '-profile:v', 'high',
+            '-level', '4.2',
+            '-crf', '15',
             '-pix_fmt', 'yuv420p',
             '-movflags', '+faststart'
         );
