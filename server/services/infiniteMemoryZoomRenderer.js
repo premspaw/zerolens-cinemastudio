@@ -297,7 +297,8 @@ export async function renderInfiniteMemoryZoom({
                 : mainEndSec;
             const segDur = Math.max(0.65, Number((nextStart - thisStart).toFixed(3)));
             const segFrames = Math.max(20, Math.round(segDur * fps));
-            const zoomFrames = Math.max(12, Math.round(segFrames * 0.92));
+            // Exact beat-locked transitionDuration (0.65s) with quintic ease-in-out curve!
+            const zoomFrames = Math.min(segFrames, Math.max(10, Math.round(transDur * fps)));
 
             const rect = insetRects[i];
             const s = rect.scale;
@@ -306,8 +307,7 @@ export async function renderInfiniteMemoryZoom({
 
             const pExpr = `min(1\\,on/${zoomFrames})`;
             const eExpr = `(${pExpr}*${pExpr}*${pExpr}*(${pExpr}*(6*${pExpr}-15)+10))`;
-            const flowExpr = `(0.08*${pExpr}+0.92*${eExpr})`;
-            const zExpr = `pow(${zoomStart}\\,(1-${flowExpr}))`;
+            const zExpr = `pow(${zoomStart}\\,(1-${eExpr}))`;
             const xExpr = `${rect.insetX}*(1-1/zoom)/${invDenom}`;
             const yExpr = `${rect.insetY}*(1-1/zoom)/${invDenom}`;
 
