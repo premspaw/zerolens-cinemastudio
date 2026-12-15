@@ -108,6 +108,15 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const pollTimerRef = useRef(null);
   const uploadAbortRef = useRef(null);
   const prefetchedFileRef = useRef(null);
+  const prefetchPromiseRef = useRef(null);
+  const [isPreparingGallery, setIsPreparingGallery] = useState(false);
+  const [galleryNeedsTap, setGalleryNeedsTap] = useState(false);
+
+  const isIOSDevice = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    return /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }, []);
 
   const handleSafeClose = (e) => {
     e?.preventDefault?.();
@@ -255,10 +264,16 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   // Pre-fetch rendered media into a ready File so mobile "Save to Gallery" triggers synchronously inside the tap gesture
   useEffect(() => {
     prefetchedFileRef.current = null;
+    prefetchPromiseRef.current = null;
+    setGalleryNeedsTap(false);
     setSaveMessage('');
-    if (!result?.outputUrl) return undefined;
+    if (!result?.outputUrl) {
+      setIsPreparingGallery(false);
+      return undefined;
+    }
 
     let cancelled = false;
+    setIsPreparingGallery(true);
     const ext = result.mediaType === 'image' ? 'png' : 'mp4';
     const mime = result.mediaType === 'image' ? 'image/png' : 'video/mp4';
     const safeName = String(template?.title || 'zerolens-edit')
@@ -270,17 +285,24 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       `/api/hybrid-templates/download?url=${encodeURIComponent(result.outputUrl)}&filename=${encodeURIComponent(filename)}`
     );
 
-    (async () => {
+    const p = (async () => {
       try {
-        let resp = await fetch(proxyUrl);
-        if (!resp.ok) resp = await fetch(result.outputUrl);
-        if (!resp.ok || cancelled) return;
+        let resp = await fetch(proxyUrl, { cache: 'no-store' });
+        if (!resp.ok) resp = await fetch(result.outputUrl, { cache: 'no-store' });
+        if (!resp.ok || cancelled) return null;
         const blob = await resp.blob();
-        if (cancelled) return;
-        const typedBlob = blob.type ? blob : new Blob([blob], { type: mime });
-        prefetchedFileRef.current = new File([typedBlob], filename, { type: mime });
-      } catch (_) {}
+        if (cancelled) return null;
+        const typedBlob = new Blob([blob], { type: mime });
+        const file = new File([typedBlob], filename, { type: mime });
+        prefetchedFileRef.current = file;
+        return file;
+      } catch (_) {
+        return null;
+      } finally {
+        if (!cancelled) setIsPreparingGallery(false);
+      }
     })();
+    prefetchPromiseRef.current = p;
 
     return () => {
       cancelled = true;
@@ -527,67 +549,101 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     }
 
     const { mime, filename, proxyUrl } = buildDownloadMeta();
+    const actionLabel = result.mediaType === 'image' ? 'Save Image' : 'Save Video';
+    const supportsNativeShare =
+      isMobileDevice &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function';
+
+    const buildSharePayload = (fileObj) =>
+      // CRITICAL for iOS Safari: passing `title` alongside `files` hides "Save Video" / "Save Image"
+      // and forces "Save to Files". Passing ONLY `{ files: [fileObj] }` guarantees Gallery / Photos!
+      isIOSDevice
+        ? { files: [fileObj] }
+        : { files: [fileObj], title: template?.title || 'ZeroLens Video' };
+
     setIsSaving(true);
     setSaveMessage('');
+    setGalleryNeedsTap(false);
 
     try {
       let readyFile = prefetchedFileRef.current;
 
-      if (isMobileDevice && readyFile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      // FAST PATH (0ms — synchronous inside the user's tap gesture!):
+      // File is already pre-fetched in memory, so navigator.share opens Gallery / "Save Video" reliably every time.
+      if (supportsNativeShare && readyFile) {
         const canShareFiles =
           typeof navigator.canShare === 'function'
             ? navigator.canShare({ files: [readyFile] })
             : true;
         if (canShareFiles) {
           try {
-            await navigator.share({
-              files: [readyFile],
-              title: template?.title || 'ZeroLens Video',
-            });
-            setSaveMessage('Tap "Save Video" in the Share menu to save to your Gallery!');
+            await navigator.share(buildSharePayload(readyFile));
+            setSaveMessage(
+              isIOSDevice
+                ? `Tap "${actionLabel}" in the Share menu to save straight to Photos!`
+                : 'Choose Photos / Gallery in the Share menu to save!'
+            );
             return;
           } catch (shareErr) {
             if (shareErr?.name === 'AbortError') return;
+            if (shareErr?.name === 'NotAllowedError' || shareErr?.name === 'InvalidStateError') {
+              setGalleryNeedsTap(true);
+              setSaveMessage(`Ready! Tap "Save to Gallery" once more to open "${actionLabel}".`);
+              return;
+            }
           }
         }
       }
 
+      // If still pre-fetching, await the existing pre-fetch promise instead of double-downloading
+      if (!readyFile && prefetchPromiseRef.current) {
+        readyFile = await prefetchPromiseRef.current;
+      }
+
       if (!readyFile) {
         try {
-          let resp = await fetch(proxyUrl);
-          if (!resp.ok) resp = await fetch(result.outputUrl);
+          let resp = await fetch(proxyUrl, { cache: 'no-store' });
+          if (!resp.ok) resp = await fetch(result.outputUrl, { cache: 'no-store' });
           if (resp.ok) {
             const blob = await resp.blob();
-            const typedBlob = blob.type ? blob : new Blob([blob], { type: mime });
+            const typedBlob = new Blob([blob], { type: mime });
             readyFile = new File([typedBlob], filename, { type: mime });
             prefetchedFileRef.current = readyFile;
           }
         } catch (_) {}
       }
 
-      if (isMobileDevice && readyFile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      if (supportsNativeShare && readyFile) {
         const canShareFiles =
           typeof navigator.canShare === 'function'
             ? navigator.canShare({ files: [readyFile] })
             : true;
         if (canShareFiles) {
           try {
-            await navigator.share({
-              files: [readyFile],
-              title: template?.title || 'ZeroLens Video',
-            });
-            setSaveMessage('Tap "Save Video" in the Share menu to save to your Gallery!');
+            await navigator.share(buildSharePayload(readyFile));
+            setSaveMessage(
+              isIOSDevice
+                ? `Tap "${actionLabel}" in the Share menu to save straight to Photos!`
+                : 'Choose Photos / Gallery in the Share menu to save!'
+            );
             return;
           } catch (shareErr) {
             if (shareErr?.name === 'AbortError') return;
+            // On mobile, if the async fetch expired the tap gesture (NotAllowedError),
+            // NEVER silently dump to Files! Keep the file cached and prompt 1 instant tap for Gallery!
+            setGalleryNeedsTap(true);
+            setSaveMessage(`Video is ready! Tap once more to open "${actionLabel}" for your Gallery.`);
+            return;
           }
         }
       }
 
+      // Desktop (or mobile browsers without Web Share file support): clean direct download
       triggerDirectDownload(readyFile, filename, proxyUrl);
       setSaveMessage(
         isMobileDevice
-          ? 'Download started — if it opens in Files, tap Share → Save Video for Gallery.'
+          ? `Download started — open it and tap Share → "${actionLabel}" for Gallery.`
           : 'Download started!'
       );
     } finally {
@@ -1175,7 +1231,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                       <span>Free Account • Unlimited Templates</span>
                     </div>
                     <h4 className="text-base font-black text-white">
-                      You&apos;ve used your 5 free guest tries!
+                      Sign in free to save your video!
                     </h4>
                     <p className="text-xs text-[#A1A1AA] max-w-sm mx-auto leading-relaxed">
                       Sign up free with Google in 1 tap to unlock unlimited free video templates and save all your exports.
@@ -1245,13 +1301,21 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                   onClick={handleDownload}
                   className="flex-1 py-3 px-5 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+                  {isSaving || (isMobileDevice && isPreparingGallery && !prefetchedFileRef.current) ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Download size={15} />
+                  )}
                   <span>
                     {isSaving
-                      ? 'Preparing...'
-                      : isMobileDevice
-                        ? `Save ${result.mediaType === 'image' ? 'Photo' : 'Video'} to Gallery`
-                        : `Download ${result.mediaType === 'image' ? 'HD Photo' : 'HD Video (MP4)'}`}
+                      ? 'Opening Gallery...'
+                      : isMobileDevice && isPreparingGallery && !prefetchedFileRef.current
+                        ? 'Preparing for Gallery...'
+                        : isMobileDevice && galleryNeedsTap
+                          ? 'Tap to Save to Gallery'
+                          : isMobileDevice
+                            ? `Save ${result.mediaType === 'image' ? 'Photo' : 'Video'} to Gallery`
+                            : `Download ${result.mediaType === 'image' ? 'HD Photo' : 'HD Video (MP4)'}`}
                   </span>
                 </button>
               </div>
