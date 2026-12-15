@@ -54,7 +54,7 @@ image = modal.Image.from_dockerfile(
     memory=16384,
     min_containers=0,
     max_containers=1,
-    scaledown_window=120,
+    scaledown_window=60,
     # Must exceed the slowest caller: editTableGpuRender.js waits 570s
     # (fetchGpuWorker timeoutMs) on top of container cold-start.
     timeout=900,

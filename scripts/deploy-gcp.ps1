@@ -2,11 +2,10 @@
 .SYNOPSIS
   Build and deploy ZeroLens AI Studio to Google Cloud Run (new-zerolens-api).
 .DESCRIPTION
-  1. Reads local .env to extract VITE_* build args and runtime env vars.
-  2. Overrides production endpoints (VITE_API_URL, VITE_WS_URL, PUBLIC_APP_URL, NODE_ENV).
-  3. Builds the Docker image via Cloud Build and pushes to Artifact Registry.
-  4. Deploys to Cloud Run (gen2, 2 vCPU, 4 GiB RAM, scale-to-zero, session affinity).
-  5. Cleans up temporary env-vars YAML immediately after deploy.
+  1. Reads local .env to extract VITE_* build args and production endpoints.
+  2. Builds the Docker image via Cloud Build and pushes to Artifact Registry.
+  3. Deploys the image while preserving existing Cloud Run settings by default.
+     Pass -ApplyLocalRuntimeConfig to apply local env and scaling settings too.
 #>
 param(
   [string]$ProjectId = "zerolensai",
@@ -15,10 +14,11 @@ param(
   [string]$RepoName = "zerolens-repo",
   [string]$PublicUrl = "https://zerolens.in",
   [string]$WsUrl = "wss://zerolens.in",
-  [int]$MaxInstances = 2,
+  [int]$MaxInstances = 5,
   [int]$MinInstances = 0,
   [string]$Cpu = "2",
   [string]$Memory = "2Gi",
+  [switch]$ApplyLocalRuntimeConfig,
   [switch]$SkipBuild
 )
 
@@ -107,18 +107,48 @@ if (-not $SkipBuild) {
   }
 }
 
-# Write temporary YAML env-vars file (handles commas, spaces, quotes safely)
-$tmpEnvYaml = Join-Path ([System.IO.Path]::GetTempPath()) ("zerolens-cloudrun-env-" + [guid]::NewGuid().ToString("N") + ".yaml")
-try {
-  $yamlLines = New-Object System.Collections.Generic.List[string]
-  foreach ($k in $envMap.Keys) {
-    $v = [string]$envMap[$k]
-    $escaped = $v.Replace('\', '\\').Replace('"', '\"')
-    $yamlLines.Add("${k}: `"${escaped}`"")
-  }
-  [System.IO.File]::WriteAllLines($tmpEnvYaml, $yamlLines, (New-Object System.Text.UTF8Encoding($false)))
+if ($ApplyLocalRuntimeConfig) {
+  # Write temporary YAML env-vars file (handles commas, spaces, quotes safely)
+  $tmpEnvYaml = Join-Path ([System.IO.Path]::GetTempPath()) ("zerolens-cloudrun-env-" + [guid]::NewGuid().ToString("N") + ".yaml")
+  try {
+    $yamlLines = New-Object System.Collections.Generic.List[string]
+    foreach ($k in $envMap.Keys) {
+      $v = [string]$envMap[$k]
+      $escaped = $v.Replace('\', '\\').Replace('"', '\"')
+      $yamlLines.Add("${k}: `"${escaped}`"")
+    }
+    [System.IO.File]::WriteAllLines($tmpEnvYaml, $yamlLines, (New-Object System.Text.UTF8Encoding($false)))
 
-  Write-Host ">>> Deploying $ServiceName to Cloud Run ($Region) ..." -ForegroundColor Cyan
+    Write-Host ">>> Deploying $ServiceName and applying local runtime settings to Cloud Run ($Region) ..." -ForegroundColor Cyan
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $GcloudCmd run deploy $ServiceName `
+      --project=$ProjectId `
+      --region=$Region `
+      --image=$ImageTag `
+      --platform=managed `
+      --execution-environment=gen2 `
+      --cpu=$Cpu `
+      --memory=$Memory `
+      --cpu-boost `
+      --cpu-throttling `
+      --timeout=900 `
+      --concurrency=40 `
+      --min-instances=$MinInstances `
+      --max-instances=$MaxInstances `
+      --session-affinity `
+      --no-invoker-iam-check `
+      --env-vars-file=$tmpEnvYaml `
+      --quiet
+    $deployExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+
+    if ($deployExit -ne 0) { throw "Cloud Run deploy failed with exit code $deployExit" }
+  } finally {
+    if (Test-Path $tmpEnvYaml) { Remove-Item $tmpEnvYaml -Force -ErrorAction SilentlyContinue }
+  }
+} else {
+  Write-Host ">>> Deploying image only; preserving existing Cloud Run settings ..." -ForegroundColor Cyan
   $prevEap = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
   & $GcloudCmd run deploy $ServiceName `
@@ -126,25 +156,11 @@ try {
     --region=$Region `
     --image=$ImageTag `
     --platform=managed `
-    --execution-environment=gen2 `
-    --cpu=$Cpu `
-    --memory=$Memory `
-    --cpu-boost `
-    --no-cpu-throttling `
-    --timeout=900 `
-    --concurrency=40 `
-    --min-instances=$MinInstances `
-    --max-instances=$MaxInstances `
-    --session-affinity `
-    --no-invoker-iam-check `
-    --env-vars-file=$tmpEnvYaml `
     --quiet
   $deployExit = $LASTEXITCODE
   $ErrorActionPreference = $prevEap
 
   if ($deployExit -ne 0) { throw "Cloud Run deploy failed with exit code $deployExit" }
-} finally {
-  if (Test-Path $tmpEnvYaml) { Remove-Item $tmpEnvYaml -Force -ErrorAction SilentlyContinue }
 }
 
 $prevEap = $ErrorActionPreference
