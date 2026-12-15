@@ -106,7 +106,34 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const slotInputRefs = useRef({});
   const resultVideoRef = useRef(null);
   const pollTimerRef = useRef(null);
+  const uploadAbortRef = useRef(null);
   const prefetchedFileRef = useRef(null);
+
+  const handleSafeClose = (e) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+    stopPolling();
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+    }
+    setIsRendering(false);
+    setOpenDropdown(null);
+    onClose?.();
+  };
+
+  const handleCancelRender = (e) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+    stopPolling();
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+    }
+    setIsRendering(false);
+    setRenderProgress(0);
+    setRenderStageLabel('');
+  };
 
   const isMobileDevice = useMemo(() => {
     if (typeof navigator === 'undefined') return false;
@@ -326,7 +353,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   };
 
   const handleClearSlot = (slotKey, e) => {
-    e?.stopPropagation();
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
     setSlotFiles((prev) => {
       const next = { ...prev };
       if (next[slotKey]?.previewUrl) URL.revokeObjectURL(next[slotKey].previewUrl);
@@ -417,11 +445,16 @@ export function HybridTemplateStudioModal({ template, onClose }) {
         if (token) headers.Authorization = `Bearer ${token}`;
       } catch (_) {}
 
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+
       const res = await fetch(getApiUrl('/api/hybrid-templates/render'), {
         method: 'POST',
         headers,
         body: formData,
+        signal: controller.signal,
       });
+      uploadAbortRef.current = null;
 
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.success) {
@@ -442,7 +475,9 @@ export function HybridTemplateStudioModal({ template, onClose }) {
         });
       }
     } catch (err) {
+      uploadAbortRef.current = null;
       setIsRendering(false);
+      if (err?.name === 'AbortError') return;
       setRenderError(err?.message || 'Render failed. Please try again.');
     }
   };
@@ -579,7 +614,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        onClick={onClose}
+        onClick={handleSafeClose}
         className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center sm:p-5 bg-black/85 backdrop-blur-md"
       >
         <motion.div
@@ -619,11 +654,11 @@ export function HybridTemplateStudioModal({ template, onClose }) {
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleSafeClose}
               aria-label="Close template studio"
-              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer touch-manipulation"
             >
-              <X size={15} />
+              <X size={18} />
             </button>
           </div>
 
@@ -771,22 +806,23 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
                   <div
                     className={cn(
-                      'grid gap-2',
+                      'grid',
                       preset.slots.length === 1
-                        ? 'grid-cols-1 max-w-[220px]'
+                        ? 'grid-cols-1 max-w-[220px] gap-2'
                         : isMemoryCollage
-                          ? 'grid-cols-2 sm:grid-cols-5'
-                          : 'grid-cols-2 sm:grid-cols-3'
+                          ? 'grid-cols-5 gap-1.5 sm:gap-2'
+                          : 'grid-cols-3 sm:grid-cols-3 gap-2'
                     )}
                   >
-                    {preset.slots.map((slot) => {
+                    {preset.slots.map((slot, slotIdx) => {
                       const entry = slotFiles[slot.key];
                       return (
                         <div
                           key={slot.key}
                           onClick={() => slotInputRefs.current[slot.key]?.click()}
                           className={cn(
-                            'relative rounded-xl border border-dashed overflow-hidden transition cursor-pointer group aspect-[4/3]',
+                            'relative rounded-lg sm:rounded-xl border border-dashed overflow-hidden transition cursor-pointer group touch-manipulation',
+                            isMemoryCollage ? 'aspect-square sm:aspect-[4/3]' : 'aspect-[4/3]',
                             entry
                               ? 'border-[#D5FF40]/70 bg-black'
                               : 'border-[#2A2E3D] bg-[#12141C] hover:border-[#D5FF40]/50'
@@ -824,31 +860,33 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                                   className="w-full h-full object-cover"
                                 />
                               )}
-                              <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex items-center justify-between">
-                                <span className="text-[10px] font-bold text-white truncate">
+                              <button
+                                type="button"
+                                onClick={(e) => handleClearSlot(slot.key, e)}
+                                className="absolute top-1 right-1 z-10 w-6 h-6 rounded-full bg-black/80 hover:bg-red-500 text-white flex items-center justify-center cursor-pointer touch-manipulation"
+                                title="Remove photo"
+                                aria-label={`Remove ${slot.label}`}
+                              >
+                                <X size={11} />
+                              </button>
+                              <div className="hidden sm:flex absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/90 to-transparent items-center">
+                                <span className="text-[9px] font-bold text-white truncate">
                                   {slot.label}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleClearSlot(slot.key, e)}
-                                  className="w-5 h-5 rounded-full bg-red-500/85 hover:bg-red-500 text-white flex items-center justify-center shrink-0 cursor-pointer"
-                                  title="Remove"
-                                >
-                                  <Trash2 size={10} />
-                                </button>
                               </div>
                             </>
                           ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center gap-1">
-                              <div className="w-7 h-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-[#D5FF40] group-hover:scale-105 transition">
+                            <div className="w-full h-full flex flex-col items-center justify-center p-1 sm:p-2 text-center gap-0.5 sm:gap-1">
+                              <div className="w-5 h-5 sm:w-7 sm:h-7 rounded-md sm:rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-[#D5FF40] group-hover:scale-105 transition">
                                 {preset.media_type === 'image' ? (
-                                  <ImageIcon size={14} />
+                                  <ImageIcon size={11} className="sm:w-3.5 sm:h-3.5" />
                                 ) : (
-                                  <Upload size={14} />
+                                  <Upload size={11} className="sm:w-3.5 sm:h-3.5" />
                                 )}
                               </div>
-                              <span className="text-[10px] font-bold text-white leading-tight">
-                                {slot.label}
+                              <span className="text-[9px] sm:text-[10px] font-bold text-white/85 leading-none">
+                                <span className="sm:hidden">{slotIdx + 1}</span>
+                                <span className="hidden sm:inline">{slot.label}</span>
                               </span>
                             </div>
                           )}
@@ -1217,29 +1255,29 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                   </span>
                 </button>
               </div>
+            ) : isRendering ? (
+              <button
+                type="button"
+                onClick={handleCancelRender}
+                className="w-full py-3.5 px-5 rounded-2xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-200 text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer touch-manipulation"
+              >
+                <X size={15} />
+                <span>Cancel Render ({renderProgress}%)</span>
+              </button>
             ) : (
               <button
                 type="button"
                 data-zl-action="generate"
                 disabled={!canRender}
                 onClick={handleRender}
-                className="w-full py-3.5 px-5 rounded-2xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3.5 px-5 rounded-2xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer touch-manipulation"
               >
-                {isRendering ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" />
-                    <span>Generating... {renderProgress}%</span>
-                  </>
-                ) : (
-                  <>
-                    <Film size={15} />
-                    <span>
-                      {remainingNeeded > 0
-                        ? `Add ${remainingNeeded} More ${remainingNeeded === 1 ? 'Photo' : 'Photos'} to Generate`
-                        : 'Generate Video • Free'}
-                    </span>
-                  </>
-                )}
+                <Film size={15} />
+                <span>
+                  {remainingNeeded > 0
+                    ? `Add ${remainingNeeded} More ${remainingNeeded === 1 ? 'Photo' : 'Photos'} to Generate`
+                    : 'Generate Video • Free'}
+                </span>
               </button>
             )}
           </div>
