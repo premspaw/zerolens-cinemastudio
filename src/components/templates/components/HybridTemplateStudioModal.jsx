@@ -15,6 +15,9 @@ import {
   AlertCircle,
   Loader2,
   Music,
+  ChevronDown,
+  Play,
+  Pause,
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
@@ -26,6 +29,13 @@ import { cn } from '../../../lib/utils';
 
 const BPM_OPTIONS = [90, 105, 120, 128, 140];
 
+const ASPECT_OPTIONS = [
+  { id: '4:3', label: '4:3', sub: 'Classic', w: 16, h: 12 },
+  { id: '16:9', label: '16:9', sub: 'Wide', w: 18, h: 10 },
+  { id: '9:16', label: '9:16', sub: 'Reels', w: 10, h: 18 },
+  { id: '1:1', label: '1:1', sub: 'Square', w: 14, h: 14 },
+];
+
 export function HybridTemplateStudioModal({ template, onClose }) {
   const preset = useMemo(() => {
     if (!template) return null;
@@ -34,7 +44,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     }
     return template.media_type === 'image'
       ? HYBRID_EDIT_PRESETS_CLIENT.editorial_photo_edit
-      : HYBRID_EDIT_PRESETS_CLIENT.infinite_photo_zoom;
+      : HYBRID_EDIT_PRESETS_CLIENT.infinite_memory_zoom;
   }, [template]);
 
   const isMemoryCollage =
@@ -45,13 +55,16 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   const [slotFiles, setSlotFiles] = useState({});
   const [audioFile, setAudioFile] = useState(null);
-  const [aspectRatio, setAspectRatio] = useState('16:9');
+  const [aspectRatio, setAspectRatio] = useState('4:3');
   const [outroEnabled, setOutroEnabled] = useState(true);
   const [bpm, setBpm] = useState(120);
   const [beatsPerZoom, setBeatsPerZoom] = useState(4);
   const [texts, setTexts] = useState({});
   const [grade, setGrade] = useState('original');
   const [useAiEnhance, setUseAiEnhance] = useState(false);
+
+  // Clean popup dropdown states (mobile-friendly popovers)
+  const [openDropdown, setOpenDropdown] = useState(null); // 'grade' | 'bpm' | null
 
   const [isRendering, setIsRendering] = useState(false);
   const [renderProgress, setRenderProgress] = useState(0);
@@ -60,12 +73,14 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const [result, setResult] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
+  const [isResultPlaying, setIsResultPlaying] = useState(true);
 
   const batchInputRef = useRef(null);
   const audioInputRef = useRef(null);
   const slotInputRefs = useRef({});
+  const resultVideoRef = useRef(null);
   const pollTimerRef = useRef(null);
-  const prefetchedFileRef = useRef(null); // Pre-fetched File so mobile navigator.share stays inside user gesture!
+  const prefetchedFileRef = useRef(null);
 
   const isMobileDevice = useMemo(() => {
     if (typeof navigator === 'undefined') return false;
@@ -105,16 +120,17 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     });
     setGrade(template.default_grade || preset.default_grade || 'original');
     setUseAiEnhance(false);
+    setOpenDropdown(null);
     setRenderProgress(0);
     setRenderStageLabel('');
     setRenderError('');
     setResult(null);
     setSaveMessage('');
+    setIsResultPlaying(true);
     prefetchedFileRef.current = null;
   }, [template?.id, preset?.id]);
 
-  // Pre-fetch rendered media into a local File right when result arrives so mobile
-  // "Save to Gallery" (Web Share API) triggers synchronously within the tap gesture!
+  // Pre-fetch rendered media into a ready File so mobile "Save to Gallery" triggers synchronously inside the tap gesture
   useEffect(() => {
     prefetchedFileRef.current = null;
     setSaveMessage('');
@@ -162,6 +178,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   const filledCount = preset.slots.filter((s) => Boolean(slotFiles[s.key]?.file)).length;
   const canRender = filledCount >= preset.min_slots && !isRendering;
+  const activeGradeLabel =
+    COLOR_GRADE_OPTIONS.find((g) => g.id === grade)?.label || 'Original';
 
   const handleAssignSlotFile = (slotKey, file) => {
     if (!file) return;
@@ -255,7 +273,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
           setRenderError(json.error || 'Render failed. Please try again.');
         }
       } catch {
-        // Transient network hiccup — keep polling
+        // Keep polling on transient hiccup
       }
     }, 800);
   };
@@ -263,9 +281,10 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const handleRender = async () => {
     if (!canRender) return;
     stopPolling();
+    setOpenDropdown(null);
     setIsRendering(true);
     setRenderProgress(4);
-    setRenderStageLabel('Uploading photos to render queue...');
+    setRenderStageLabel('Uploading photos...');
     setRenderError('');
 
     try {
@@ -307,7 +326,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Could not queue this template render.');
+        throw new Error(json?.error || 'Could not start video generation.');
       }
 
       if (json.async && json.jobId) {
@@ -355,7 +374,6 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
       return;
     }
-    // Same-origin attachment fallback (never blocked on mobile or desktop)
     const a = document.createElement('a');
     a.href = proxyUrl;
     a.download = filename;
@@ -364,10 +382,6 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     document.body.removeChild(a);
   };
 
-  // Primary Save handler:
-  // On mobile (iOS & Android): opens native Share Sheet with the video File so tapping
-  // "Save Video" / "Save to Photos" saves directly to the Phone Gallery (not Files)!
-  // On desktop: triggers instant direct download.
   const handleDownload = async () => {
     if (!result?.outputUrl || isSaving) return;
     const { mime, filename, proxyUrl } = buildDownloadMeta();
@@ -377,8 +391,6 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     try {
       let readyFile = prefetchedFileRef.current;
 
-      // 1. If mobile & file is already pre-fetched, invoke native Share Sheet IMMEDIATELY
-      //    (preserves iOS/Android user-gesture activation so "Save Video -> Gallery" works!)
       if (isMobileDevice && readyFile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         const canShareFiles =
           typeof navigator.canShare === 'function'
@@ -390,7 +402,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
               files: [readyFile],
               title: template?.title || 'ZeroLens Video',
             });
-            setSaveMessage('Opened Share Sheet — tap "Save Video" to save to Gallery!');
+            setSaveMessage('Tap "Save Video" in the Share menu to save to your Gallery!');
             return;
           } catch (shareErr) {
             if (shareErr?.name === 'AbortError') return;
@@ -398,7 +410,6 @@ export function HybridTemplateStudioModal({ template, onClose }) {
         }
       }
 
-      // 2. If not pre-fetched yet, fetch via same-origin download proxy
       if (!readyFile) {
         try {
           let resp = await fetch(proxyUrl);
@@ -412,7 +423,6 @@ export function HybridTemplateStudioModal({ template, onClose }) {
         } catch (_) {}
       }
 
-      // 3. Try native mobile share once fetched (works on Android Chrome & newer Safari)
       if (isMobileDevice && readyFile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         const canShareFiles =
           typeof navigator.canShare === 'function'
@@ -424,7 +434,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
               files: [readyFile],
               title: template?.title || 'ZeroLens Video',
             });
-            setSaveMessage('Tap "Save Video" in the menu to save to your Gallery!');
+            setSaveMessage('Tap "Save Video" in the Share menu to save to your Gallery!');
             return;
           } catch (shareErr) {
             if (shareErr?.name === 'AbortError') return;
@@ -432,7 +442,6 @@ export function HybridTemplateStudioModal({ template, onClose }) {
         }
       }
 
-      // 4. Direct download fallback (Desktop or browsers without Web Share Files)
       triggerDirectDownload(readyFile, filename, proxyUrl);
       setSaveMessage(
         isMobileDevice
@@ -444,6 +453,19 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     }
   };
 
+  const toggleResultPlayback = () => {
+    const v = resultVideoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      v.play().then(() => setIsResultPlaying(true)).catch(() => {});
+    } else {
+      v.pause();
+      setIsResultPlaying(false);
+    }
+  };
+
+  const remainingNeeded = Math.max(0, preset.min_slots - filledCount);
+
   return (
     <AnimatePresence>
       <motion.div
@@ -451,18 +473,22 @@ export function HybridTemplateStudioModal({ template, onClose }) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-[130] flex items-center justify-center p-2.5 sm:p-5 bg-black/85 backdrop-blur-md overflow-y-auto"
+        className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center sm:p-5 bg-black/85 backdrop-blur-md"
       >
         <motion.div
-          initial={{ scale: 0.96, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0.96, opacity: 0 }}
-          onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-2xl bg-[#0C0C0E] border border-[#2A2E3D] rounded-3xl p-4 sm:p-6 shadow-[0_25px_70px_rgba(0,0,0,0.95)] my-auto max-h-[92dvh] overflow-y-auto custom-scrollbar space-y-5"
+          initial={{ y: 32, opacity: 0, scale: 0.98 }}
+          animate={{ y: 0, opacity: 1, scale: 1 }}
+          exit={{ y: 24, opacity: 0, scale: 0.98 }}
+          transition={{ duration: 0.2 }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (openDropdown) setOpenDropdown(null);
+          }}
+          className="relative w-full max-w-2xl bg-[#0A0B0E] border-t sm:border border-[#2A2E3D] rounded-t-3xl sm:rounded-3xl shadow-[0_25px_80px_rgba(0,0,0,0.95)] flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden"
         >
-          {/* Header */}
-          <div className="flex items-start justify-between gap-3 border-b border-[#2A2E3D] pb-3.5">
-            <div className="space-y-1">
+          {/* ── FIXED STICKY HEADER ── */}
+          <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 pt-4 pb-3.5 border-b border-white/[0.08] bg-[#0A0B0E]">
+            <div className="space-y-1 min-w-0">
               <div className="flex items-center flex-wrap gap-2">
                 <span
                   className={cn(
@@ -473,601 +499,503 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                   )}
                 >
                   {isHybridCapable ? <Sparkles size={10} /> : <Zap size={10} />}
-                  {isHybridCapable ? 'Pro Edit • Optional AI' : 'Instant Template • Free'}
+                  {isHybridCapable ? 'Pro Edit' : 'Free Template'}
                 </span>
-                <span className="text-[10px] font-mono uppercase tracking-wider text-white/40">
-                  {isInfiniteZoom ? 'Borderless • Ease-In-Out • Beat Sync' : preset.media_type === 'image' ? '9:16 Photo Edit' : '9:16 Reel'}
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA]">
+                  {preset.duration ? `${preset.duration} • HD MP4` : 'HD Export'}
                 </span>
               </div>
-              <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
+              <h3 className="text-base sm:text-lg font-black text-white tracking-tight truncate">
                 {template.title || preset.title}
               </h3>
-              <p className="text-xs text-[#C0C2B8]">{preset.subtitle}</p>
+              <p className="text-xs text-[#A1A1AA] line-clamp-2">{preset.subtitle}</p>
             </div>
             <button
               type="button"
               onClick={onClose}
+              aria-label="Close template studio"
               className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
               <X size={15} />
             </button>
           </div>
 
-          {/* RESULT VIEW */}
-          {result ? (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row items-center gap-5">
-                <div
-                  className={cn(
-                    'rounded-2xl overflow-hidden bg-black border border-[#2A2E3D] shadow-2xl shrink-0',
-                    aspectRatio === '16:9' && result.mediaType === 'video'
-                      ? 'w-full sm:w-80 aspect-video'
-                      : 'w-full sm:w-64 aspect-[9/16]'
-                  )}
-                >
-                  {result.mediaType === 'image' ? (
-                    <img
-                      src={result.outputUrl}
-                      alt={template.title}
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <video
-                      src={result.outputUrl}
-                      controls
-                      autoPlay
-                      loop
-                      playsInline
-                      className="w-full h-full object-contain"
-                    />
-                  )}
-                </div>
-
-                <div className="flex-1 w-full space-y-4">
-                  <div className="p-3.5 rounded-2xl bg-[#14161F] border border-[#2A2E3D] space-y-2">
-                    <div className="flex items-center gap-2 text-[#D5FF40] text-xs font-black uppercase tracking-wider">
-                      <Check size={14} />
-                      <span>Ready to Post</span>
-                    </div>
-                    <p className="text-xs text-[#C0C2B8]">
-                      Engine:{' '}
-                      <strong className="text-white">
-                        {result.engineUsed === 'hybrid_ai'
-                          ? 'AI Enhanced + Motion'
-                          : 'ZeroLens Motion Engine'}
-                      </strong>
-                    </p>
-                    <p className="text-xs text-[#C0C2B8]">
-                      Render Time:{' '}
-                      <strong className="text-white">
-                        {(result.renderTimeMs / 1000).toFixed(1)}s
-                      </strong>{' '}
-                      • Cost:{' '}
-                      <strong className="text-[#D5FF40]">
-                        {result.creditsUsed > 0 ? `${result.creditsUsed} Shorts` : 'FREE (0 Shorts)'}
-                      </strong>
-                    </p>
+          {/* ── SCROLLABLE MIDDLE BODY ── */}
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-4 sm:px-6 py-4 space-y-5">
+            {result ? (
+              /* RESULT PREVIEW */
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row items-center gap-5">
+                  <div
+                    className={cn(
+                      'relative rounded-2xl overflow-hidden bg-black border border-[#2A2E3D] shadow-2xl shrink-0',
+                      aspectRatio === '16:9' && result.mediaType === 'video'
+                        ? 'w-full sm:w-80 aspect-video'
+                        : aspectRatio === '4:3' && result.mediaType === 'video'
+                          ? 'w-full sm:w-72 aspect-[4/3]'
+                          : aspectRatio === '1:1' && result.mediaType === 'video'
+                            ? 'w-full sm:w-64 aspect-square'
+                            : 'w-full sm:w-60 aspect-[9/16]'
+                    )}
+                  >
+                    {result.mediaType === 'image' ? (
+                      <img
+                        src={result.outputUrl}
+                        alt={template.title}
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <>
+                        <video
+                          ref={resultVideoRef}
+                          src={result.outputUrl}
+                          autoPlay
+                          loop
+                          playsInline
+                          onPlay={() => setIsResultPlaying(true)}
+                          onPause={() => setIsResultPlaying(false)}
+                          className="w-full h-full object-contain"
+                        />
+                        <button
+                          type="button"
+                          data-zl-action="play"
+                          onClick={toggleResultPlayback}
+                          aria-label={isResultPlaying ? 'Pause preview' : 'Play preview'}
+                          className="absolute bottom-3 right-3 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer"
+                        >
+                          {isResultPlaying ? (
+                            <Pause size={15} className="fill-current" />
+                          ) : (
+                            <Play size={15} className="fill-current translate-x-0.5" />
+                          )}
+                        </button>
+                      </>
+                    )}
                   </div>
 
-                  <div className="flex flex-col gap-2.5">
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={handleDownload}
-                      className="w-full py-3 px-4 rounded-xl bg-[#D5FF40] hover:bg-[#c5ef35] text-[#0C0C0E] text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer shadow-[0_0_20px_rgba(213,255,64,0.25)] disabled:opacity-60"
-                    >
-                      {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-                      <span>
-                        {isSaving
-                          ? 'Preparing...'
-                          : isMobileDevice
-                            ? `Save ${result.mediaType === 'image' ? 'Photo' : 'Video'} to Gallery`
-                            : `Download ${result.mediaType === 'image' ? 'HD Photo' : 'HD Video (MP4)'}`}
-                      </span>
-                    </button>
-                    {saveMessage && (
-                      <p className="text-[11px] text-[#D5FF40] text-center font-medium">
-                        {saveMessage}
+                  <div className="flex-1 w-full space-y-3">
+                    <div className="p-4 rounded-2xl bg-[#12141C] border border-white/10 space-y-2">
+                      <div className="flex items-center gap-2 text-[#D5FF40] text-xs font-black uppercase tracking-wider">
+                        <Check size={14} />
+                        <span>Ready to Post</span>
+                      </div>
+                      <p className="text-xs text-[#A1A1AA]">
+                        Engine: <strong className="text-white">ZeroLens Motion Engine</strong>
                       </p>
+                      <p className="text-xs text-[#A1A1AA]">
+                        Render Time:{' '}
+                        <strong className="text-white">
+                          {(result.renderTimeMs / 1000).toFixed(1)}s
+                        </strong>{' '}
+                        • Cost:{' '}
+                        <strong className="text-[#D5FF40]">
+                          {result.creditsUsed > 0 ? `${result.creditsUsed} Shorts` : 'FREE'}
+                        </strong>
+                      </p>
+                    </div>
+                    {saveMessage && (
+                      <div className="p-3 rounded-xl bg-[#D5FF40]/10 border border-[#D5FF40]/30 text-xs text-[#D5FF40] font-medium">
+                        {saveMessage}
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setResult(null)}
-                      className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer"
-                    >
-                      <RefreshCw size={13} />
-                      <span>Tweak & Re-Render</span>
-                    </button>
                   </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            /* EDITOR VIEW */
-            <div className="space-y-5">
-              {/* 1. Hybrid Engine Mode Toggle */}
-              {isHybridCapable && (
-                <div className="p-3 rounded-2xl bg-[#14161F] border border-[#2A2E3D] space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-black uppercase tracking-wider text-white/80">
-                      Processing Mode
-                    </span>
-                    <span className="text-[10px] font-mono text-[#C0C2B8]">
-                      Use AI only if you want studio relighting
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setUseAiEnhance(false)}
-                      className={cn(
-                        'py-2.5 px-3 rounded-xl border text-left transition cursor-pointer',
-                        !useAiEnhance
-                          ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
-                          : 'bg-black/40 border-[#2A2E3D] text-[#C0C2B8] hover:border-white/25'
-                      )}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-black text-[#D5FF40]">
-                        <Zap size={12} />
-                        <span>Instant • Free</span>
-                      </div>
-                      <p className="text-[10px] text-white/60 mt-0.5">
-                        Free Trial • 0 Shorts credits
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUseAiEnhance(true)}
-                      className={cn(
-                        'py-2.5 px-3 rounded-xl border text-left transition cursor-pointer',
-                        useAiEnhance
-                          ? 'bg-cyan-500/15 border-cyan-400 text-white'
-                          : 'bg-black/40 border-[#2A2E3D] text-[#C0C2B8] hover:border-white/25'
-                      )}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-black text-cyan-300">
-                        <Sparkles size={12} />
-                        <span>AI Enhanced</span>
-                      </div>
-                      <p className="text-[10px] text-white/60 mt-0.5">
-                        AI studio polish ({preset.ai_credit_cost || 1.5} Shorts)
-                      </p>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* 2. Media Slots */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-black uppercase tracking-wider text-white">
-                    1. Add Your {isInfiniteZoom ? '16:9 Photos' : preset.media_type === 'image' ? 'Photo' : 'Photos or Videos'} ({filledCount}/{preset.max_slots})
-                  </label>
-                  {preset.max_slots > 2 && (
-                    <>
-                      <input
-                        ref={batchInputRef}
-                        type="file"
-                        multiple
-                        accept={preset.accept || 'image/*'}
-                        className="hidden"
-                        onChange={(e) => {
-                          handleBatchPick(e.target.files);
-                          e.target.value = '';
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => batchInputRef.current?.click()}
-                        className="text-[11px] font-bold text-[#D5FF40] hover:underline cursor-pointer"
-                      >
-                        + Select Multiple Photos
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                <div
-                  className={cn(
-                    'grid gap-2.5',
-                    preset.slots.length === 1
-                      ? 'grid-cols-1 max-w-[220px]'
-                      : isMemoryCollage
-                        ? 'grid-cols-2 sm:grid-cols-5'
-                        : isInfiniteZoom
-                          ? 'grid-cols-2 sm:grid-cols-3'
-                          : 'grid-cols-2'
-                  )}
-                >
-                  {preset.slots.map((slot) => {
-                    const entry = slotFiles[slot.key];
-                    return (
-                      <div
-                        key={slot.key}
-                        onClick={() => slotInputRefs.current[slot.key]?.click()}
-                        className={cn(
-                          'relative rounded-2xl border border-dashed overflow-hidden transition cursor-pointer group',
-                          isInfiniteZoom ? 'aspect-video' : 'aspect-[4/5]',
-                          entry
-                            ? 'border-[#D5FF40]/60 bg-black'
-                            : 'border-[#2A2E3D] bg-[#14161F]/70 hover:border-[#D5FF40]/50 hover:bg-[#14161F]'
-                        )}
-                      >
+            ) : (
+              /* EDITOR CONTROLS */
+              <>
+                {/* 1. Photo Slots */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-black uppercase tracking-wider text-white">
+                      1. Add Your Photos ({filledCount}/{preset.max_slots})
+                    </label>
+                    {preset.max_slots > 2 && (
+                      <>
                         <input
-                          ref={(el) => {
-                            slotInputRefs.current[slot.key] = el;
-                          }}
+                          ref={batchInputRef}
                           type="file"
-                          accept={slot.accept || preset.accept || 'image/*,video/*'}
+                          multiple
+                          accept={preset.accept || 'image/*'}
                           className="hidden"
                           onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) handleAssignSlotFile(slot.key, f);
+                            handleBatchPick(e.target.files);
                             e.target.value = '';
                           }}
                         />
+                        <button
+                          type="button"
+                          onClick={() => batchInputRef.current?.click()}
+                          className="px-2.5 py-1 rounded-lg bg-[#D5FF40]/12 border border-[#D5FF40]/35 text-[11px] font-bold text-[#D5FF40] hover:bg-[#D5FF40]/20 transition cursor-pointer"
+                        >
+                          + Select Multiple
+                        </button>
+                      </>
+                    )}
+                  </div>
 
-                        {entry ? (
-                          <>
-                            {entry.isVideo ? (
-                              <video
-                                src={entry.previewUrl}
-                                muted
-                                loop
-                                autoPlay
-                                playsInline
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <img
-                                src={entry.previewUrl}
-                                alt={slot.label}
-                                className="w-full h-full object-cover"
-                              />
-                            )}
-                            <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-white truncate">
+                  <div
+                    className={cn(
+                      'grid gap-2',
+                      preset.slots.length === 1
+                        ? 'grid-cols-1 max-w-[220px]'
+                        : isMemoryCollage
+                          ? 'grid-cols-2 sm:grid-cols-5'
+                          : 'grid-cols-2 sm:grid-cols-3'
+                    )}
+                  >
+                    {preset.slots.map((slot) => {
+                      const entry = slotFiles[slot.key];
+                      return (
+                        <div
+                          key={slot.key}
+                          onClick={() => slotInputRefs.current[slot.key]?.click()}
+                          className={cn(
+                            'relative rounded-xl border border-dashed overflow-hidden transition cursor-pointer group aspect-[4/3]',
+                            entry
+                              ? 'border-[#D5FF40]/70 bg-black'
+                              : 'border-[#2A2E3D] bg-[#12141C] hover:border-[#D5FF40]/50'
+                          )}
+                        >
+                          <input
+                            ref={(el) => {
+                              slotInputRefs.current[slot.key] = el;
+                            }}
+                            type="file"
+                            accept={slot.accept || preset.accept || 'image/*'}
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleAssignSlotFile(slot.key, f);
+                              e.target.value = '';
+                            }}
+                          />
+
+                          {entry ? (
+                            <>
+                              {entry.isVideo ? (
+                                <video
+                                  src={entry.previewUrl}
+                                  muted
+                                  loop
+                                  autoPlay
+                                  playsInline
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <img
+                                  src={entry.previewUrl}
+                                  alt={slot.label}
+                                  className="w-full h-full object-cover"
+                                />
+                              )}
+                              <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex items-center justify-between">
+                                <span className="text-[10px] font-bold text-white truncate">
+                                  {slot.label}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleClearSlot(slot.key, e)}
+                                  className="w-5 h-5 rounded-full bg-red-500/85 hover:bg-red-500 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                                  title="Remove"
+                                >
+                                  <Trash2 size={10} />
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center gap-1">
+                              <div className="w-7 h-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-[#D5FF40] group-hover:scale-105 transition">
+                                {preset.media_type === 'image' ? (
+                                  <ImageIcon size={14} />
+                                ) : (
+                                  <Upload size={14} />
+                                )}
+                              </div>
+                              <span className="text-[10px] font-bold text-white leading-tight">
                                 {slot.label}
                               </span>
-                              <button
-                                type="button"
-                                onClick={(e) => handleClearSlot(slot.key, e)}
-                                className="w-6 h-6 rounded-full bg-red-500/80 hover:bg-red-500 text-white flex items-center justify-center shrink-0 cursor-pointer"
-                                title="Remove"
-                              >
-                                <Trash2 size={11} />
-                              </button>
                             </div>
-                          </>
-                        ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center p-2.5 text-center gap-1">
-                            <div className="w-8 h-8 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-[#D5FF40] group-hover:scale-105 transition">
-                              {preset.media_type === 'image' ? (
-                                <ImageIcon size={15} />
-                              ) : (
-                                <Upload size={15} />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Clean Visual Aspect Ratio Selector */}
+                {(isMemoryCollage || isInfiniteZoom) && (
+                  <div className="space-y-2">
+                    <label className="text-xs font-black uppercase tracking-wider text-white block">
+                      2. Aspect Ratio
+                    </label>
+                    <div className="grid grid-cols-4 gap-2">
+                      {ASPECT_OPTIONS.map((ar) => {
+                        const selected = aspectRatio === ar.id;
+                        return (
+                          <button
+                            key={ar.id}
+                            type="button"
+                            onClick={() => setAspectRatio(ar.id)}
+                            className={cn(
+                              'py-2.5 px-2 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition cursor-pointer',
+                              selected
+                                ? 'bg-[#D5FF40]/12 border-[#D5FF40] text-[#D5FF40] shadow-[0_0_14px_rgba(213,255,64,0.12)]'
+                                : 'bg-[#12141C] border-[#2A2E3D] text-[#A1A1AA] hover:border-white/25 hover:text-white'
+                            )}
+                          >
+                            <div
+                              className={cn(
+                                'rounded-[3px] border-[1.5px]',
+                                selected ? 'border-[#D5FF40] bg-[#D5FF40]/20' : 'border-[#94A3B8]/70'
                               )}
+                              style={{ width: ar.w, height: ar.h }}
+                            />
+                            <div className="text-center leading-none">
+                              <span className="text-[11px] font-black block">{ar.label}</span>
+                              <span className="text-[9px] text-white/45 block mt-0.5">{ar.sub}</span>
                             </div>
-                            <span className="text-[10px] font-bold text-white leading-tight">
-                              {slot.label}
-                            </span>
-                            <span className="text-[9px] font-mono uppercase text-white/40">
-                              {slot.required ? 'Required' : 'Optional'}
-                            </span>
-                          </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. Music & Color Grade Dropdowns (Clarity Popups for Mobile & Desktop) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Music Upload */}
+                  {(isMemoryCollage || isInfiniteZoom) && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-black uppercase tracking-wider text-[#A1A1AA] flex items-center gap-1.5">
+                        <Music size={12} className="text-[#D5FF40]" />
+                        <span>Background Music (Optional)</span>
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          ref={audioInputRef}
+                          type="file"
+                          accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) setAudioFile(f);
+                            e.target.value = '';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => audioInputRef.current?.click()}
+                          className="flex-1 h-10 px-3 rounded-xl bg-[#12141C] border border-[#2A2E3D] hover:border-[#D5FF40]/60 text-xs text-white flex items-center justify-between gap-2 transition cursor-pointer min-w-0"
+                        >
+                          <span className="truncate">
+                            {audioFile ? audioFile.name : 'Choose MP3 / WAV / M4A'}
+                          </span>
+                          <Upload size={13} className="text-[#D5FF40] shrink-0" />
+                        </button>
+                        {audioFile && (
+                          <button
+                            type="button"
+                            onClick={() => setAudioFile(null)}
+                            className="h-10 w-10 rounded-xl bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-300 flex items-center justify-center shrink-0 cursor-pointer"
+                            title="Remove music"
+                          >
+                            <Trash2 size={13} />
+                          </button>
                         )}
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3A. Memory Zoom Collage: Aspect Ratio (9:16, 1:1, 4:3), Outro Toggle & Optional Music */}
-              {isMemoryCollage && (
-                <div className="p-3.5 rounded-2xl bg-[#14161F] border border-[#2A2E3D] space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-1.5">
-                      <Music size={13} className="text-[#D5FF40]" />
-                      <span>2. Aspect Ratio, Outro &amp; Music (16.5s)</span>
-                    </span>
-                    <div className="flex items-center gap-1 bg-black/50 p-1 rounded-xl border border-[#2A2E3D]">
-                      {[
-                        { id: '4:3', label: '4:3 Ref' },
-                        { id: '16:9', label: '16:9 Full' },
-                        { id: '9:16', label: '9:16 Reel' },
-                        { id: '1:1', label: '1:1 Square' },
-                      ].map((ar) => (
-                        <button
-                          key={ar.id}
-                          type="button"
-                          onClick={() => setAspectRatio(ar.id)}
-                          className={cn(
-                            'px-2.5 py-1 rounded-lg text-[10px] font-black uppercase transition cursor-pointer',
-                            aspectRatio === ar.id
-                              ? 'bg-[#D5FF40] text-[#0C0C0E]'
-                              : 'text-[#C0C2B8] hover:text-white'
-                          )}
-                        >
-                          {ar.label}
-                        </button>
-                      ))}
                     </div>
-                  </div>
+                  )}
 
-                  <div className="flex items-center gap-2">
-                    <input
-                      ref={audioInputRef}
-                      type="file"
-                      accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) setAudioFile(f);
-                        e.target.value = '';
-                      }}
-                    />
+                  {/* Color Grade Clarity Dropdown Popup */}
+                  <div className="space-y-1.5 relative">
+                    <label className="text-[11px] font-black uppercase tracking-wider text-[#A1A1AA] flex items-center gap-1.5">
+                      <Sliders size={12} className="text-[#D5FF40]" />
+                      <span>Color Grade</span>
+                    </label>
                     <button
                       type="button"
-                      onClick={() => audioInputRef.current?.click()}
-                      className="flex-1 py-2 px-3 rounded-xl bg-black/50 border border-dashed border-[#2A2E3D] hover:border-[#D5FF40]/60 text-xs text-white flex items-center justify-between gap-2 transition cursor-pointer"
-                    >
-                      <span className="truncate text-left">
-                        {audioFile ? `🎵 ${audioFile.name}` : '+ Add Background Music (MP3, WAV, M4A — Optional)'}
-                      </span>
-                      <Upload size={13} className="text-[#D5FF40] shrink-0" />
-                    </button>
-                    {audioFile && (
-                      <button
-                        type="button"
-                        onClick={() => setAudioFile(null)}
-                        className="p-2 rounded-xl bg-red-500/20 hover:bg-red-500/35 text-red-300 cursor-pointer"
-                        title="Remove music"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    )}
-                  </div>
-
-                  <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer">
-                    <span className="text-[11px] font-bold text-white/85">
-                      Include 4s Darkened Branding Outro (12.5s–16.5s)
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={outroEnabled}
-                      onChange={(e) => setOutroEnabled(e.target.checked)}
-                      className="w-4 h-4 accent-[#D5FF40] rounded cursor-pointer"
-                    />
-                  </label>
-                </div>
-              )}
-
-              {/* 3. Beat-Synced Song & Aspect Ratio (for Infinite Keyframe Photo Zoom) */}
-              {isInfiniteZoom && (
-                <div className="p-3.5 rounded-2xl bg-[#14161F] border border-[#2A2E3D] space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-1.5">
-                      <Music size={13} className="text-[#D5FF40]" />
-                      <span>2. Song Beat-Sync &amp; Framing</span>
-                    </span>
-                    <div className="flex items-center gap-1 bg-black/50 p-1 rounded-xl border border-[#2A2E3D]">
-                      {[
-                        { id: '16:9', label: '16:9 Full' },
-                        { id: '9:16', label: '9:16 Reel' },
-                      ].map((ar) => (
-                        <button
-                          key={ar.id}
-                          type="button"
-                          onClick={() => setAspectRatio(ar.id)}
-                          className={cn(
-                            'px-2.5 py-1 rounded-lg text-[10px] font-black uppercase transition cursor-pointer',
-                            aspectRatio === ar.id
-                              ? 'bg-[#D5FF40] text-[#0C0C0E]'
-                              : 'text-[#C0C2B8] hover:text-white'
-                          )}
-                        >
-                          {ar.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Optional Song Upload */}
-                  <div className="flex items-center gap-2">
-                    <input
-                      ref={audioInputRef}
-                      type="file"
-                      accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) setAudioFile(f);
-                        e.target.value = '';
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenDropdown((prev) => (prev === 'grade' ? null : 'grade'));
                       }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => audioInputRef.current?.click()}
-                      className="flex-1 py-2 px-3 rounded-xl bg-black/50 border border-dashed border-[#2A2E3D] hover:border-[#D5FF40]/60 text-xs text-white flex items-center justify-between gap-2 transition cursor-pointer"
+                      className="w-full h-10 px-3 rounded-xl bg-[#12141C] border border-[#2A2E3D] hover:border-[#D5FF40]/60 text-xs font-bold text-white flex items-center justify-between gap-2 transition cursor-pointer"
                     >
-                      <span className="truncate text-left">
-                        {audioFile ? `🎵 ${audioFile.name}` : '+ Attach Song / Beat Audio (MP3, WAV, M4A — Optional)'}
-                      </span>
-                      <Upload size={13} className="text-[#D5FF40] shrink-0" />
+                      <span>{activeGradeLabel}</span>
+                      <ChevronDown
+                        size={14}
+                        className={cn(
+                          'text-[#94A3B8] transition-transform',
+                          openDropdown === 'grade' && 'rotate-180 text-[#D5FF40]'
+                        )}
+                      />
                     </button>
-                    {audioFile && (
-                      <button
-                        type="button"
-                        onClick={() => setAudioFile(null)}
-                        className="p-2 rounded-xl bg-red-500/20 hover:bg-red-500/35 text-red-300 cursor-pointer"
-                        title="Remove song"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    )}
-                  </div>
 
-                  {/* BPM + Beats Per Zoom */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center flex-wrap gap-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#C0C2B8]">
-                        Song BPM:
-                      </span>
-                      {BPM_OPTIONS.map((b) => (
-                        <button
-                          key={b}
-                          type="button"
-                          onClick={() => setBpm(b)}
-                          className={cn(
-                            'px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer',
-                            bpm === b
-                              ? 'bg-[#D5FF40] text-[#0C0C0E] border-[#D5FF40]'
-                              : 'bg-black/40 text-white/75 border-[#2A2E3D] hover:border-white/30'
-                          )}
+                    <AnimatePresence>
+                      {openDropdown === 'grade' && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                          transition={{ duration: 0.14 }}
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute left-0 right-0 bottom-full mb-1.5 z-40 rounded-2xl bg-[#141722] border border-[#2E3446] shadow-[0_18px_45px_rgba(0,0,0,0.85)] p-1.5 space-y-0.5"
                         >
-                          {b}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#C0C2B8]">
-                        Zoom Hit:
-                      </span>
-                      {[
-                        { label: 'Every 2 Beats', val: 2 },
-                        { label: 'Every 4 Beats', val: 4 },
-                      ].map((opt) => (
-                        <button
-                          key={opt.val}
-                          type="button"
-                          onClick={() => setBeatsPerZoom(opt.val)}
-                          className={cn(
-                            'px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer',
-                            beatsPerZoom === opt.val
-                              ? 'bg-white text-black border-white'
-                              : 'bg-black/40 text-white/75 border-[#2A2E3D] hover:border-white/30'
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
+                          {COLOR_GRADE_OPTIONS.map((opt) => {
+                            const active = grade === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setGrade(opt.id);
+                                  setOpenDropdown(null);
+                                }}
+                                className={cn(
+                                  'w-full px-3 py-2 rounded-xl text-left text-xs font-bold flex items-center justify-between transition cursor-pointer',
+                                  active
+                                    ? 'bg-[#D5FF40]/15 text-[#D5FF40]'
+                                    : 'text-white/85 hover:bg-white/[0.06]'
+                                )}
+                              >
+                                <span>{opt.label}</span>
+                                {active && <Check size={13} className="text-[#D5FF40]" />}
+                              </button>
+                            );
+                          })}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </div>
-              )}
 
-              {/* 4. Text Overlays (for non-infinite templates) */}
-              {!isInfiniteZoom && Array.isArray(preset.text_fields) && preset.text_fields.length > 0 && (
-                <div className="space-y-2.5">
-                  <label className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-1.5">
-                    <Sliders size={12} className="text-[#D5FF40]" />
-                    <span>2. Customize On-Screen Text (Optional)</span>
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {preset.text_fields.map((field) => (
-                      <div key={field.key} className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#C0C2B8]">
-                          {field.label}
+                {/* 4. On-Screen Text & Outro Toggle */}
+                {Array.isArray(preset.text_fields) && preset.text_fields.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-[#12141C] border border-white/[0.08] space-y-3">
+                    <span className="text-xs font-black uppercase tracking-wider text-white block">
+                      3. On-Screen Text (Optional)
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {preset.text_fields.map((field) => (
+                        <div key={field.key} className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#A1A1AA]">
+                            {field.label}
+                          </span>
+                          <input
+                            type="text"
+                            value={texts[field.key] ?? ''}
+                            onChange={(e) =>
+                              setTexts((prev) => ({ ...prev, [field.key]: e.target.value }))
+                            }
+                            placeholder={field.placeholder}
+                            maxLength={60}
+                            className="w-full h-10 px-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] focus:border-[#D5FF40] outline-none text-xs text-white placeholder:text-white/30"
+                          />
+                        </div>
+                      ))}
+                    </div>
+
+                    {isMemoryCollage && (
+                      <label className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06] cursor-pointer">
+                        <span className="text-[11px] font-bold text-white/85">
+                          Include Darkened Ending Fade
                         </span>
                         <input
-                          type="text"
-                          value={texts[field.key] ?? ''}
-                          onChange={(e) =>
-                            setTexts((prev) => ({ ...prev, [field.key]: e.target.value }))
-                          }
-                          placeholder={field.placeholder}
-                          maxLength={60}
-                          className="w-full px-3 py-2 rounded-xl bg-[#14161F] border border-[#2A2E3D] focus:border-[#D5FF40] outline-none text-xs text-white placeholder:text-white/30"
+                          type="checkbox"
+                          checked={outroEnabled}
+                          onChange={(e) => setOutroEnabled(e.target.checked)}
+                          className="w-4 h-4 accent-[#D5FF40] rounded cursor-pointer"
                         />
-                      </div>
-                    ))}
+                      </label>
+                    )}
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* 5. Color Grade */}
-              <div className="space-y-2">
-                <label className="text-xs font-black uppercase tracking-wider text-white">
-                  {isInfiniteZoom ? '3. Color Grade' : '3. Pro Color Grade'}
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {COLOR_GRADE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setGrade(opt.id)}
-                      className={cn(
-                        'px-3 py-1.5 rounded-full text-[11px] font-bold border transition cursor-pointer',
-                        grade === opt.id
-                          ? 'bg-[#D5FF40] text-[#0C0C0E] border-[#D5FF40]'
-                          : 'bg-[#14161F] text-[#C0C2B8] border-[#2A2E3D] hover:border-white/30 hover:text-white'
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                {renderError && (
+                  <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs flex items-center gap-2">
+                    <AlertCircle size={14} className="shrink-0" />
+                    <span>{renderError}</span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* ── FIXED STICKY BOTTOM BAR (Always visible on Mobile & Desktop) ── */}
+          <div className="shrink-0 border-t border-white/[0.08] bg-[#0A0B0E]/95 backdrop-blur-md px-4 sm:px-6 py-3.5 space-y-2.5">
+            {isRendering && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-white flex items-center gap-2 truncate">
+                    <Loader2 size={13} className="text-[#D5FF40] animate-spin shrink-0" />
+                    <span className="truncate">{renderStageLabel || 'Rendering video...'}</span>
+                  </span>
+                  <span className="font-mono font-bold text-[#D5FF40] shrink-0">
+                    {renderProgress}%
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-[#D5FF40] transition-all duration-300"
+                    style={{ width: `${Math.max(4, renderProgress)}%` }}
+                  />
                 </div>
               </div>
+            )}
 
-              {/* Live Queue & Render Progress Bar */}
-              {isRendering && (
-                <div className="p-3.5 rounded-2xl bg-[#14161F] border border-[#D5FF40]/35 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-white flex items-center gap-2">
-                      <Loader2 size={14} className="text-[#D5FF40] animate-spin" />
-                      <span>{renderStageLabel || 'Rendering...'}</span>
-                    </span>
-                    <span className="font-mono font-bold text-[#D5FF40]">{renderProgress}%</span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-black/70 overflow-hidden">
-                    <div
-                      className="h-full bg-[#D5FF40] transition-all duration-300"
-                      style={{ width: `${Math.max(4, renderProgress)}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {renderError && (
-                <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs flex items-center gap-2">
-                  <AlertCircle size={14} className="shrink-0" />
-                  <span>{renderError}</span>
-                </div>
-              )}
-
-              {/* Render Button */}
+            {result ? (
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setResult(null)}
+                  className="py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0"
+                >
+                  <RefreshCw size={13} />
+                  <span>Edit</span>
+                </button>
+                <button
+                  type="button"
+                  data-zl-action="generate"
+                  disabled={isSaving}
+                  onClick={handleDownload}
+                  className="flex-1 py-3 px-5 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+                  <span>
+                    {isSaving
+                      ? 'Preparing...'
+                      : isMobileDevice
+                        ? `Save ${result.mediaType === 'image' ? 'Photo' : 'Video'} to Gallery`
+                        : `Download ${result.mediaType === 'image' ? 'HD Photo' : 'HD Video (MP4)'}`}
+                  </span>
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
+                data-zl-action="generate"
                 disabled={!canRender}
                 onClick={handleRender}
-                className={cn(
-                  'w-full py-3.5 px-5 rounded-2xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 transition',
-                  canRender
-                    ? 'bg-[#D5FF40] hover:bg-[#c5ef35] text-[#0C0C0E] shadow-[0_0_25px_rgba(213,255,64,0.3)] cursor-pointer'
-                    : 'bg-white/10 text-white/40 cursor-not-allowed'
-                )}
+                className="w-full py-3.5 px-5 rounded-2xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isRendering ? (
                   <>
                     <Loader2 size={16} className="animate-spin" />
-                    <span>{renderStageLabel || 'Rendering...'}</span>
+                    <span>Generating... {renderProgress}%</span>
                   </>
                 ) : (
                   <>
-                    {useAiEnhance ? <Sparkles size={15} /> : <Film size={15} />}
+                    <Film size={15} />
                     <span>
-                      {filledCount < preset.min_slots
-                        ? `Add at least ${preset.min_slots} ${preset.min_slots === 1 ? 'File' : 'Files'} to Continue`
-                        : useAiEnhance
-                          ? 'Render Hybrid AI Edit'
-                          : 'Create Video (Free)'}
+                      {remainingNeeded > 0
+                        ? `Add ${remainingNeeded} More ${remainingNeeded === 1 ? 'Photo' : 'Photos'} to Generate`
+                        : 'Generate Video • Free'}
                     </span>
                   </>
                 )}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </motion.div>
       </motion.div>
     </AnimatePresence>

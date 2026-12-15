@@ -384,11 +384,12 @@ export function TemplateCard({
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
             <button
               type="button"
+              data-zl-action="play"
               onClick={togglePlay}
-              className="pointer-events-auto w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/70 backdrop-blur-md border border-[#2A2E3D] flex items-center justify-center text-white shadow-xl hover:scale-110 active:scale-95 transition-all cursor-pointer"
+              className="pointer-events-auto w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shadow-xl hover:scale-105 active:scale-95 transition-all cursor-pointer"
               title="Play Video"
             >
-              <Play size={14} className="fill-white translate-x-0.5 text-white" />
+              <Play size={14} className="fill-current translate-x-0.5" />
             </button>
           </div>
         )}
@@ -455,9 +456,10 @@ export function TemplateCard({
           </button>
         </div>
 
-        {/* Action Button: Recreate / Use Template */}
+        {/* Action Button: Recreate / Use Template (3D Raised ZeroLens Studio Button) */}
         <button
           type="button"
+          data-zl-action="generate"
           onClick={(e) => {
             e.stopPropagation();
             triggerCardAction(() => {
@@ -468,7 +470,7 @@ export function TemplateCard({
               }
             });
           }}
-          className="w-full py-1.5 px-2 rounded-lg bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 shadow-[0_0_12px_rgba(213,255,64,0.25)] active:scale-95 transition-all cursor-pointer"
+          className="w-full py-1.5 px-2 rounded-lg font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer"
           title={isImageTemplate ? 'Use this template as the source image' : 'Use this template as the source video'}
         >
           {isHybridOrNonAi ? (
