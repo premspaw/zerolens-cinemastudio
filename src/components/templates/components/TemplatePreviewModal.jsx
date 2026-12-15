@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useCallback, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -100,7 +101,7 @@ export function TemplatePreviewModal({
     ? resolveUrl(activePreview.video_url, useProxyFallback ? { proxy: true } : undefined)
     : '';
 
-  return (
+  const modalEl = (
     <AnimatePresence>
       {activePreview && (
         <motion.div
@@ -108,7 +109,7 @@ export function TemplatePreviewModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={() => setActivePreview(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
+          className="fixed inset-0 z-[99990] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
         >
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
@@ -135,11 +136,18 @@ export function TemplatePreviewModal({
                 )}
                 <button
                   type="button"
-                  onClick={() => setActivePreview(null)}
-                  className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActivePreview(null);
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    setActivePreview(null);
+                  }}
+                  className="relative z-40 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer touch-manipulation"
                   aria-label="Close preview"
                 >
-                  <X size={14} />
+                  <X size={18} />
                 </button>
               </div>
             </div>
@@ -278,7 +286,7 @@ export function TemplatePreviewModal({
                     className="absolute bottom-2.5 inset-x-2.5 flex items-center justify-between z-20 pointer-events-auto"
                   >
                     <div className="flex items-center gap-1.5 bg-black/70 backdrop-blur-md px-2 py-1 rounded-lg border border-white/10 text-[9px] font-mono text-[#C0C2B8]">
-                      <button
+                      <button data-zl-action="play"
                         type="button"
                         onClick={() => {
                           if (!previewVideoRef.current) return;
@@ -292,7 +300,7 @@ export function TemplatePreviewModal({
                             setPreviewIsPlaying(false);
                           }
                         }}
-                        className="text-white hover:text-[#D5FF40] transition-colors"
+                        className="grid size-7 place-items-center rounded-full transition-colors"
                         title={previewIsPlaying ? 'Pause' : 'Play'}
                       >
                         {previewIsPlaying ? (
@@ -438,4 +446,6 @@ export function TemplatePreviewModal({
       )}
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalEl, document.body) : modalEl;
 }

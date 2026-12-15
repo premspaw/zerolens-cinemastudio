@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -118,18 +119,32 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     return /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }, []);
 
+  const closedOnceRef = useRef(false);
   const handleSafeClose = (e) => {
-    e?.preventDefault?.();
     e?.stopPropagation?.();
+    if (closedOnceRef.current) return;
+    closedOnceRef.current = true;
     stopPolling();
     if (uploadAbortRef.current) {
       uploadAbortRef.current.abort();
       uploadAbortRef.current = null;
     }
+    try {
+      sessionStorage.removeItem(PENDING_DOWNLOAD_KEY);
+    } catch (_) {}
     setIsRendering(false);
     setOpenDropdown(null);
     onClose?.();
   };
+
+  useEffect(() => {
+    closedOnceRef.current = false;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') handleSafeClose(e);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [template?.id]);
 
   const handleCancelRender = (e) => {
     e?.preventDefault?.();
@@ -664,14 +679,16 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   const remainingNeeded = Math.max(0, preset.min_slots - filledCount);
 
-  return (
+  const modalContent = (
     <AnimatePresence>
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        onClick={handleSafeClose}
-        className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center sm:p-5 bg-black/85 backdrop-blur-md"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) handleSafeClose(e);
+        }}
+        className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center sm:p-5 bg-black/85 backdrop-blur-md"
       >
         <motion.div
           initial={{ y: 32, opacity: 0, scale: 0.98 }}
@@ -685,7 +702,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
           className="relative w-full max-w-2xl bg-[#0A0B0E] border-t sm:border border-[#2A2E3D] rounded-t-3xl sm:rounded-3xl shadow-[0_25px_80px_rgba(0,0,0,0.95)] flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden"
         >
           {/* ── FIXED STICKY HEADER ── */}
-          <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 pt-4 pb-3.5 border-b border-white/[0.08] bg-[#0A0B0E]">
+          <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 pt-4 pb-3.5 border-b border-white/[0.08] bg-[#0A0B0E] relative z-30">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center flex-wrap gap-2">
                 <span
@@ -708,14 +725,27 @@ export function HybridTemplateStudioModal({ template, onClose }) {
               </h3>
               <p className="text-xs text-[#A1A1AA] line-clamp-2">{preset.subtitle}</p>
             </div>
-            <button
-              type="button"
-              onClick={handleSafeClose}
-              aria-label="Close template studio"
-              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer touch-manipulation"
-            >
-              <X size={18} />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isRendering && (
+                <button
+                  type="button"
+                  onClick={handleCancelRender}
+                  onPointerUp={handleCancelRender}
+                  className="h-10 px-3 rounded-full bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-200 text-[11px] font-black uppercase tracking-wider flex items-center justify-center cursor-pointer touch-manipulation"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSafeClose}
+                onPointerUp={handleSafeClose}
+                aria-label="Close template studio"
+                className="relative z-40 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer touch-manipulation"
+              >
+                <X size={20} />
+              </button>
+            </div>
           </div>
 
           {/* ── SCROLLABLE MIDDLE BODY ── */}
@@ -1349,4 +1379,6 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       </motion.div>
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }
