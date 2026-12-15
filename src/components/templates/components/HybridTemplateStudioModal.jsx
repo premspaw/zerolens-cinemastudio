@@ -42,22 +42,7 @@ const TAGLINE_FONT_STYLES = [
   { id: 'cinema', label: 'Bold Cinema Poster', preview: 'Condensed Display + Italic' },
 ];
 
-const MAX_GUEST_TRIALS = 5;
-const GUEST_TRIALS_KEY = 'zerolens_guest_template_trials_v1';
-
-function readGuestTrials() {
-  try {
-    return Math.max(0, parseInt(localStorage.getItem(GUEST_TRIALS_KEY) || '0', 10) || 0);
-  } catch {
-    return 0;
-  }
-}
-
-function writeGuestTrials(count) {
-  try {
-    localStorage.setItem(GUEST_TRIALS_KEY, String(Math.max(0, count)));
-  } catch (_) {}
-}
+const PENDING_DOWNLOAD_KEY = 'zerolens_pending_template_download_v1';
 
 function GoogleGIcon({ className = 'w-4 h-4' }) {
   return (
@@ -111,9 +96,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const [saveMessage, setSaveMessage] = useState('');
   const [isResultPlaying, setIsResultPlaying] = useState(true);
 
-  // Guest 5-trial tracker + 1-click Google Sign-Up prompt
-  const [isSignedIn, setIsSignedIn] = useState(true);
-  const [guestTrialsUsed, setGuestTrialsUsed] = useState(() => readGuestTrials());
+  // Auth state + Download-time Google Sign-Up popup (preserves rendered video across OAuth redirect!)
+  const [isSignedIn, setIsSignedIn] = useState(false);
   const [showSignupGate, setShowSignupGate] = useState(false);
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
 
@@ -151,6 +135,18 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     try {
       try {
         sessionStorage.setItem('zerolens_oauth_pending', '1');
+        // Preserve the user's rendered video so it reopens ready to download right after Google Sign-In!
+        if (result?.outputUrl && template?.id) {
+          sessionStorage.setItem(
+            PENDING_DOWNLOAD_KEY,
+            JSON.stringify({
+              templateId: template.id,
+              result,
+              aspectRatio,
+              savedAt: Date.now(),
+            })
+          );
+        }
       } catch (_) {}
       const returnUrl = `${window.location.origin}${window.location.pathname}${window.location.search}`;
       const { error: oauthErr } = await supabase.auth.signInWithOAuth({
@@ -196,13 +192,37 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     setGrade(template.default_grade || preset.default_grade || 'original');
     setUseAiEnhance(false);
     setOpenDropdown(null);
+    setShowSignupGate(false);
     setRenderProgress(0);
     setRenderStageLabel('');
     setRenderError('');
-    setResult(null);
     setSaveMessage('');
     setIsResultPlaying(true);
     prefetchedFileRef.current = null;
+
+    // Restore rendered video if user just returned from Google Sign-In!
+    let restored = null;
+    try {
+      const raw = sessionStorage.getItem(PENDING_DOWNLOAD_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (
+          parsed?.templateId === template.id &&
+          parsed?.result?.outputUrl &&
+          Date.now() - (parsed.savedAt || 0) < 30 * 60 * 1000
+        ) {
+          restored = parsed;
+          sessionStorage.removeItem(PENDING_DOWNLOAD_KEY);
+        }
+      }
+    } catch (_) {}
+
+    if (restored) {
+      if (restored.aspectRatio) setAspectRatio(restored.aspectRatio);
+      setResult(restored.result);
+    } else {
+      setResult(null);
+    }
   }, [template?.id, preset?.id]);
 
   // Pre-fetch rendered media into a ready File so mobile "Save to Gallery" triggers synchronously inside the tap gesture
@@ -355,13 +375,6 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   const handleRender = async () => {
     if (!canRender) return;
-
-    // After 5 free guest trials, prompt 1-click free Google Sign-Up!
-    if (!isSignedIn && guestTrialsUsed >= MAX_GUEST_TRIALS) {
-      setShowSignupGate(true);
-      return;
-    }
-
     stopPolling();
     setOpenDropdown(null);
     setShowSignupGate(false);
@@ -380,6 +393,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       formData.append('outroEnabled', String(outroEnabled));
       formData.append('showTagline', String(showTagline));
       formData.append('fontStyle', fontStyle);
+      formData.append('creditCost', String(Number(template?.credit_cost) || 0));
       formData.append('outroBrandText', texts?.brandText || '');
       formData.append('bpm', String(bpm));
       formData.append('beatsPerZoom', String(beatsPerZoom));
@@ -410,23 +424,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       });
 
       const json = await res.json().catch(() => ({}));
-      if (res.status === 401 && json?.code === 'GUEST_TRIAL_LIMIT') {
-        setIsRendering(false);
-        writeGuestTrials(MAX_GUEST_TRIALS);
-        setGuestTrialsUsed(MAX_GUEST_TRIALS);
-        setShowSignupGate(true);
-        return;
-      }
       if (!res.ok || !json?.success) {
         throw new Error(json?.error || 'Could not start video generation.');
-      }
-
-      if (!isSignedIn) {
-        const nextCount = Number.isFinite(Number(json.guestTrialsUsed))
-          ? Number(json.guestTrialsUsed)
-          : guestTrialsUsed + 1;
-        writeGuestTrials(nextCount);
-        setGuestTrialsUsed(nextCount);
       }
 
       if (json.async && json.jobId) {
@@ -484,6 +483,14 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   const handleDownload = async () => {
     if (!result?.outputUrl || isSaving) return;
+
+    // If guest is not signed in yet, pop up 1-click Free Google Sign-Up right on this page
+    // while keeping their exact generated video ready to download right after sign-in!
+    if (!isSignedIn) {
+      setShowSignupGate(true);
+      return;
+    }
+
     const { mime, filename, proxyUrl } = buildDownloadMeta();
     setIsSaving(true);
     setSaveMessage('');
@@ -604,11 +611,6 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                 <span className="text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA]">
                   {preset.duration ? `${preset.duration} • HD MP4` : 'HD Export'}
                 </span>
-                {!isSignedIn && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/[0.06] text-white/75 border border-white/10">
-                    {Math.max(0, MAX_GUEST_TRIALS - guestTrialsUsed)}/{MAX_GUEST_TRIALS} Free Guest Tries
-                  </span>
-                )}
               </div>
               <h3 className="text-base sm:text-lg font-black text-white tracking-tight truncate">
                 {template.title || preset.title}
@@ -654,6 +656,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                         <video
                           ref={resultVideoRef}
                           src={result.outputUrl}
+                          controls
                           autoPlay
                           loop
                           playsInline
@@ -698,6 +701,33 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                         </strong>
                       </p>
                     </div>
+                    {showSignupGate && (
+                      <div className="p-4 rounded-2xl bg-gradient-to-br from-[#161925] to-[#0E1018] border border-[#D5FF40]/45 space-y-2.5 text-center">
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D5FF40]/15 text-[#D5FF40] text-[10px] font-black uppercase tracking-wider">
+                          <Sparkles size={11} />
+                          <span>Free 1-Tap Sign Up</span>
+                        </div>
+                        <h4 className="text-sm font-black text-white">
+                          Sign in with Google to save your video
+                        </h4>
+                        <p className="text-[11px] text-[#A1A1AA] leading-relaxed">
+                          Your rendered video stays right here — sign in free with Google and download immediately.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={googleAuthLoading}
+                          onClick={handleGoogleSignUp}
+                          className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-zinc-100 text-[#0A0B0E] text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition cursor-pointer disabled:opacity-60"
+                        >
+                          {googleAuthLoading ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <GoogleGIcon className="w-4 h-4 shrink-0" />
+                          )}
+                          <span>{googleAuthLoading ? 'Opening Google...' : 'Continue Free with Google'}</span>
+                        </button>
+                      </div>
+                    )}
                     {saveMessage && (
                       <div className="p-3 rounded-xl bg-[#D5FF40]/10 border border-[#D5FF40]/30 text-xs text-[#D5FF40] font-medium">
                         {saveMessage}

@@ -32,6 +32,8 @@ export function TemplateAdminUploadModal({
   setUploadEditPreset,
   uploadAudioUrl,
   setUploadAudioUrl,
+  uploadCreditCost,
+  setUploadCreditCost,
   uploadDefaultModel,
   setUploadDefaultModel,
   uploadUseTemplateAsRef,
@@ -169,17 +171,33 @@ export function TemplateAdminUploadModal({
                         </option>
                       ))}
                     </select>
-                    <div className="pt-2">
-                      <label className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8] block mb-1">
-                        Default Template Audio URL (Optional MP3 / WAV)
-                      </label>
-                      <input
-                        type="url"
-                        value={uploadAudioUrl || ''}
-                        onChange={(e) => setUploadAudioUrl?.(e.target.value)}
-                        placeholder="https://cdn.zerolens.in/templates/audio.mp3 (optional)"
-                        className="w-full px-3 py-2 rounded-xl bg-black/70 border border-[#2A2E3D] text-xs font-mono text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]"
-                      />
+                    <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8] block mb-1">
+                          Default Audio URL (Optional MP3)
+                        </label>
+                        <input
+                          type="url"
+                          value={uploadAudioUrl || ''}
+                          onChange={(e) => setUploadAudioUrl?.(e.target.value)}
+                          placeholder="https://cdn.zerolens.in/..."
+                          className="w-full px-3 py-2 rounded-xl bg-black/70 border border-[#2A2E3D] text-xs font-mono text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8] block mb-1">
+                          Price (Shorts — 0 = Free)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={uploadCreditCost ?? 0}
+                          onChange={(e) => setUploadCreditCost?.(Math.max(0, Number(e.target.value) || 0))}
+                          placeholder="0"
+                          className="w-full px-3 py-2 rounded-xl bg-black/70 border border-[#2A2E3D] text-xs font-mono text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]"
+                        />
+                      </div>
                     </div>
                   </div>
                 )}

@@ -56,6 +56,8 @@ export default function TemplatesPage() {
     setUploadEditPreset,
     uploadAudioUrl,
     setUploadAudioUrl,
+    uploadCreditCost,
+    setUploadCreditCost,
     uploadTitle,
     setUploadTitle,
     uploadCategory,
@@ -241,6 +243,8 @@ export default function TemplatesPage() {
         setUploadEditPreset={setUploadEditPreset}
         uploadAudioUrl={uploadAudioUrl}
         setUploadAudioUrl={setUploadAudioUrl}
+        uploadCreditCost={uploadCreditCost}
+        setUploadCreditCost={setUploadCreditCost}
         fileInputRef={fileInputRef}
         handleFileChange={handleFileChange}
         uploadPreview={uploadPreview}

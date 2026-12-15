@@ -180,6 +180,7 @@ export function useTemplatesPageState() {
   const [uploadEngineMode, setUploadEngineMode] = useState('non_ai'); // 'non_ai' | 'hybrid' | 'ai'
   const [uploadEditPreset, setUploadEditPreset] = useState('infinite_memory_zoom');
   const [uploadAudioUrl, setUploadAudioUrl] = useState('');
+  const [uploadCreditCost, setUploadCreditCost] = useState(0);
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCategory, setUploadCategory] = useState('trending');
   const [uploadPrompt, setUploadPrompt] = useState('');
@@ -246,6 +247,7 @@ export function useTemplatesPageState() {
     setUploadEngineMode('non_ai');
     setUploadEditPreset(activeMediaTab === 'image' ? 'editorial_photo_edit' : 'infinite_memory_zoom');
     setUploadAudioUrl('');
+    setUploadCreditCost(0);
     setUploadDefaultModel(DEFAULT_IMAGE_TEMPLATE_MODEL);
     setUploadUseTemplateAsRef(true);
     setUploadExtraRefs([]);
@@ -302,6 +304,20 @@ export function useTemplatesPageState() {
   useEffect(() => {
     fetchTemplates();
   }, [fetchTemplates]);
+
+  // Auto-reopen the template modal with the user's rendered video after Google Sign-In redirect!
+  useEffect(() => {
+    if (!templates.length || activeHybridTemplate) return;
+    try {
+      const raw = sessionStorage.getItem('zerolens_pending_template_download_v1');
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed?.templateId && Date.now() - (parsed.savedAt || 0) < 30 * 60 * 1000) {
+        const match = templates.find((t) => t?.id === parsed.templateId);
+        if (match) setActiveHybridTemplate(match);
+      }
+    } catch (_) {}
+  }, [templates, activeHybridTemplate]);
 
   const handleRemix = (template, e) => {
     e?.stopPropagation();
@@ -553,7 +569,7 @@ export function useTemplatesPageState() {
         engine_mode: uploadEngineMode || 'ai',
         edit_preset: (uploadEngineMode === 'non_ai' || uploadEngineMode === 'hybrid') ? uploadEditPreset : null,
         default_audio_url: uploadAudioUrl?.trim() || null,
-        credit_cost: uploadEngineMode === 'non_ai' ? 0 : null,
+        credit_cost: Number.isFinite(Number(uploadCreditCost)) ? Number(uploadCreditCost) : 0,
         created_by: userProfile?.email || authUser?.email || 'admin',
         created_at: new Date().toISOString(),
       };
@@ -703,6 +719,8 @@ export function useTemplatesPageState() {
     setUploadEditPreset,
     uploadAudioUrl,
     setUploadAudioUrl,
+    uploadCreditCost,
+    setUploadCreditCost,
     uploadTitle,
     setUploadTitle,
     uploadCategory,
