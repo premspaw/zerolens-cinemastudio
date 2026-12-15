@@ -347,7 +347,7 @@ export function TemplateCard({
             )}
           >
             {engineMode === 'non_ai' ? <Zap size={8} /> : <Sparkles size={8} />}
-            <span>{engineMode === 'non_ai' ? 'No AI • Free' : 'Hybrid'}</span>
+            <span>{engineMode === 'non_ai' ? 'Free' : 'Pro Edit'}</span>
           </div>
         ) : (
           <button

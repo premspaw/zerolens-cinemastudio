@@ -335,7 +335,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                   )}
                 >
                   {isHybridCapable ? <Sparkles size={10} /> : <Zap size={10} />}
-                  {isHybridCapable ? 'Hybrid • AI Optional' : 'AE Motion • Free (No AI)'}
+                  {isHybridCapable ? 'Pro Edit • Optional AI' : 'Instant Template • Free'}
                 </span>
                 <span className="text-[10px] font-mono uppercase tracking-wider text-white/40">
                   {isInfiniteZoom ? 'Borderless • Ease-In-Out • Beat Sync' : preset.media_type === 'image' ? '9:16 Photo Edit' : '9:16 Reel'}
@@ -395,8 +395,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                       Engine:{' '}
                       <strong className="text-white">
                         {result.engineUsed === 'hybrid_ai'
-                          ? 'Hybrid (AI Enhanced + Motion)'
-                          : 'After Effects Motion Engine (No AI)'}
+                          ? 'AI Enhanced + Motion'
+                          : 'ZeroLens Motion Engine'}
                       </strong>
                     </p>
                     <p className="text-xs text-[#C0C2B8]">
@@ -459,7 +459,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                     >
                       <div className="flex items-center gap-1.5 text-xs font-black text-[#D5FF40]">
                         <Zap size={12} />
-                        <span>Fast • No AI</span>
+                        <span>Instant • Free</span>
                       </div>
                       <p className="text-[10px] text-white/60 mt-0.5">
                         Free Trial • 0 Shorts credits
@@ -911,7 +911,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                         ? `Add at least ${preset.min_slots} ${preset.min_slots === 1 ? 'File' : 'Files'} to Continue`
                         : useAiEnhance
                           ? 'Render Hybrid AI Edit'
-                          : 'Create Instant Edit (Free • No AI)'}
+                          : 'Create Video (Free)'}
                     </span>
                   </>
                 )}

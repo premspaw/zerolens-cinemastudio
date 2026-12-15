@@ -13,7 +13,7 @@ export const HYBRID_EDIT_PRESETS_CLIENT = {
   infinite_memory_zoom: {
     id: 'infinite_memory_zoom',
     title: 'Infinite Memory Zoom',
-    subtitle: '10 photos → continuous recursive directional zoom-out (↗ ↙ ↘ ↖ ↖ ↘ ↙ ↖ ↗, FFmpeg only, ₹0 AI)',
+    subtitle: 'Add 10 photos for a smooth continuous directional zoom-out video (16.5s)',
     engine_mode: 'non_ai',
     media_type: 'video',
     default_grade: 'original',
@@ -37,7 +37,7 @@ export const HYBRID_EDIT_PRESETS_CLIENT = {
   memory_zoom_collage: {
     id: 'memory_zoom_collage',
     title: 'Memory Zoom Collage',
-    subtitle: '10 photos → shrinking picture-in-picture collage with smooth cubic easing (16.5s, ₹0 AI)',
+    subtitle: 'Add 10 photos for a smooth picture-in-picture zoom collage (16.5s)',
     engine_mode: 'non_ai',
     media_type: 'video',
     default_grade: 'original',
@@ -141,7 +141,7 @@ export const SEED_TEMPLATES = [
     credit_cost: 0,
     views_count: 4100000,
     likes_count: 245000,
-    prompt: 'Continuous recursive directional zoom-out across 10 photos (↗ ↙ ↘ ↖ ↖ ↘ ↙ ↖ ↗) with coordinated camera pull-back. Pure FFmpeg, ₹0 AI cost.',
+    prompt: 'Add 10 photos for a smooth continuous directional zoom-out video — ready to post in seconds.',
   },
 ];
 

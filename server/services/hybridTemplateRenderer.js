@@ -52,7 +52,7 @@ export const HYBRID_EDIT_PRESETS = {
     infinite_memory_zoom: {
         id: 'infinite_memory_zoom',
         title: 'Infinite Memory Zoom',
-        subtitle: '10 photos → continuous recursive directional zoom-out (4:3 / 16:9 / 9:16, FFmpeg only, ₹0 AI)',
+        subtitle: 'Add 10 photos for a smooth continuous directional zoom-out video (16.5s)',
         category: 'editing_tips',
         media_type: 'video',
         engine_mode: 'non_ai',
@@ -84,7 +84,7 @@ export const HYBRID_EDIT_PRESETS = {
     memory_zoom_collage: {
         id: 'memory_zoom_collage',
         title: 'Memory Zoom Collage',
-        subtitle: '10 photos → shrinking picture-in-picture collage with smooth cubic easing (16.5s, ₹0 AI)',
+        subtitle: 'Add 10 photos for a smooth picture-in-picture zoom collage (16.5s)',
         category: 'editing_tips',
         media_type: 'video',
         engine_mode: 'non_ai',
