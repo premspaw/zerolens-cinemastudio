@@ -13,14 +13,15 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
 import { VOICE_OPTIONS } from '../../ZeroEdits/types';
+import { plannedClipLengths } from '../videoPrompt.js';
+import { useHappyWanQuote } from '../../../components/cinemaStudio/sidepanel/hooks/useHappyWanQuote';
 import {
   TEMPLATES,
-  computeStoryVoiceSeed,
   estimateProjectShortsCost,
   isMagi2Engine,
+  isHappyWanVideoModel,
   isMayaEngine,
   normalizeVideoEngine,
   resolveGooglePrebuiltVoice,
@@ -28,9 +29,9 @@ import {
 } from '../stylesHelpers';
 
 const MODE_OPTIONS = [
-  { id: 'auto', label: 'Auto', desc: 'Keyframe → Keyframe · 1-click AI video', Icon: Sparkles },
-  { id: 'manual', label: 'Manual', desc: 'Approve keyframes before video', Icon: LayoutGrid },
-  { id: 'agent', label: 'Agent', desc: 'Cast & location continuity · No keyframes', Icon: Bot },
+  { id: 'auto', label: 'Auto', desc: 'Plan and generate in one step', Icon: Sparkles },
+  { id: 'manual', label: 'Manual', desc: 'Review the plan and visuals first', Icon: LayoutGrid },
+  { id: 'agent', label: 'Agent', desc: 'Direct the story and keep scenes consistent', Icon: Bot },
 ];
 
 const DURATION_SECS = [5, 10, 15, 20, 30, 45, 60];
@@ -66,6 +67,9 @@ export default function SettingsSheet({
   soundEffectsEnabled,
   onSelectSoundEffects,
   hasUploadedVoice = false,
+  isAdmin = false,
+  keyframeMode = 'auto',
+  onSelectKeyframeMode,
   onBranchSettingsChange,
   onRerenderAllResolution,
 }) {
@@ -122,16 +126,23 @@ export default function SettingsSheet({
     };
   }, [open, anchorRef, onClose, openDropdown]);
 
-  if (!open) return null;
-
   const normEngine = normalizeVideoEngine(videoEngine);
   const isMaya = isMayaEngine(normEngine);
   const isMagi = isMagi2Engine(normEngine);
+  const isHappyWan = isHappyWanVideoModel(normEngine);
   const currentDurSec = parseInt(duration, 10) || 10;
-  const resolutionOptions = isMaya
+  const [firstClip, lastClip] = plannedClipLengths(currentDurSec, normEngine, videoResolution);
+  useHappyWanQuote({ engine: normEngine, resolution: videoResolution, duration: firstClip, enabled: open && isHappyWan });
+  useHappyWanQuote({
+    engine: normEngine, resolution: videoResolution, duration: lastClip,
+    enabled: Boolean(open && isHappyWan && lastClip && firstClip !== lastClip),
+  });
+  const resolutionOptions = isHappyWanVideoModel(normEngine)
+    ? ['480p', '720p', '1080p'].map(id => ({ id, label: id, sub: 'Dynamic rate' }))
+    : isMaya
     ? [
-        { id: '720p', label: '720p', sub: '100⚡/15s' },
-        { id: '1080p', label: '1080p', sub: '200⚡/15s' },
+        { id: '720p', label: '720p', sub: '5 Shorts/s' },
+        { id: '1080p', label: '1080p', sub: '6 Shorts/s' },
         { id: '1440p', label: '2K', sub: '300⚡/15s' },
       ]
     : isMagi
@@ -146,14 +157,16 @@ export default function SettingsSheet({
         ];
 
   const ENGINE_OPTIONS = [
-    { id: 'maya', label: 'MAYA', shortLabel: 'MAYA', sub: '720p–2K · 100⚡/200⚡/300⚡ (15s)' },
-    { id: 'omni-flash-1.2', label: 'Omni Flash 1.2', shortLabel: 'Omni Flash', sub: '360p–1080p · Voice & SFX' },
-    { id: 'magi-2', label: 'Magic', shortLabel: 'Magic', sub: '720p/1080p · SFX or VO' },
+    { id: 'maya', label: 'MAYA', shortLabel: 'MAYA', sub: '720p to 2K / 15s per clip' },
+    { id: 'happywan-standard', label: 'HappyWan Standard', shortLabel: 'HappyWan Std', sub: '480p to 1080p / Up to 45s per clip' },
+    { id: 'happywan-prime', label: 'HappyWan Prime', shortLabel: 'HappyWan Prime', sub: '480p to 1080p / Up to 45s per clip' },
+    { id: 'omni-flash-1.2', label: 'Omni Flash 1.2', shortLabel: 'Omni Flash', sub: '360p to 1080p / 15s per clip' },
+    { id: 'magi-2', label: 'Magic', shortLabel: 'Magic', sub: '15s at 720p / 30s at 1080p' },
   ];
 
   const prebuiltVoice = resolveGooglePrebuiltVoice(z3dVoice);
   const voiceWpm = resolveVoiceTempoWpm(z3dVoice);
-  const voiceSeed = computeStoryVoiceSeed('locked', z3dVoice);
+
 
   const filteredVoices = (Array.isArray(VOICE_OPTIONS) ? VOICE_OPTIONS : []).filter((v) => {
     const q = voiceSearch.trim().toLowerCase();
@@ -172,6 +185,8 @@ export default function SettingsSheet({
     resolution: videoResolution,
     templateId: selectedTemplate,
   });
+
+  if (!open) return null;
 
   const handleTemplatePick = (tplId) => {
     if (tplId === selectedTemplate) return;
@@ -231,7 +246,7 @@ export default function SettingsSheet({
   const content = (
     <>
       <div
-        className="fixed inset-0 z-[105] bg-black/25"
+        className="fixed inset-0 z-[105] bg-black/45"
         onClick={() => {
           if (openDropdown) setOpenDropdown(null);
           else onClose?.();
@@ -243,7 +258,7 @@ export default function SettingsSheet({
         aria-modal="false"
         aria-label="Studio settings"
         style={dropupStyle || undefined}
-        className="z-[110] flex flex-col overflow-visible rounded-2xl border border-[#D5FF40]/30 bg-gradient-to-b from-[#1B2030] via-[#121623] to-[#0C0F18] font-['Inter',system-ui,sans-serif] text-white antialiased shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_24px_64px_rgba(0,0,0,0.92),0_0_28px_rgba(213,255,64,0.08)] backdrop-blur-2xl"
+        className="studio-settings z-[110] flex flex-col rounded-2xl border border-white/15 bg-[#14161D] text-white shadow-2xl"
       >
         {/* Header: Title + Done + Close in one row */}
         <div className="flex h-12 shrink-0 items-center justify-between gap-2 rounded-t-2xl border-b border-white/[0.08] bg-white/[0.02] px-3.5">
@@ -253,7 +268,7 @@ export default function SettingsSheet({
             </h2>
             {hasExistingShots && (
               <p className="truncate text-[11px] font-medium text-slate-400">
-                Template, mode &amp; ratio branch safely
+                Changing the setup creates a new version
               </p>
             )}
           </div>
@@ -261,18 +276,11 @@ export default function SettingsSheet({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-7 items-center rounded-lg border border-[#F0FF9E]/70 bg-gradient-to-b from-[#EBFF80] via-[#D5FF40] to-[#98C90E] px-3 text-[12px] font-extrabold tracking-tight text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#5D7D05] hover:brightness-105 active:translate-y-[1px] transition-all cursor-pointer"
+              className="inline-flex h-9 items-center rounded-lg bg-[#D5FF40] px-4 text-[13px] font-semibold text-[#0A0B0E] cursor-pointer hover:brightness-105"
             >
               Done
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close settings"
-              className="grid h-7 w-7 place-items-center rounded-lg text-slate-400 hover:bg-white/[0.08] hover:text-white transition cursor-pointer"
-            >
-              <X size={15} />
-            </button>
+
           </div>
         </div>
 
@@ -312,7 +320,7 @@ export default function SettingsSheet({
               </button>
 
               {openDropdown === 'mode' && (
-                <div className="absolute bottom-full left-0 mb-1.5 z-40 w-60 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
+                <div className="studio-options absolute bottom-full left-0 mb-1.5 z-40 max-h-[42dvh] w-60 overflow-y-auto overscroll-contain rounded-xl border border-[#2E3448] bg-[#14161D] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
                   {MODE_OPTIONS.map(({ id, label, desc, Icon }) => {
                     const active = studioMode === id;
                     return (
@@ -332,7 +340,7 @@ export default function SettingsSheet({
                           <Icon size={13} className={active ? 'shrink-0 text-[#D5FF40]' : 'shrink-0 text-white/50'} />
                           <div className="min-w-0">
                             <div className="text-[12.5px] font-semibold leading-tight">{label}</div>
-                            <div className="truncate text-[11px] text-slate-400">{desc}</div>
+                            <div className="text-[12px] leading-4 text-slate-300">{desc}</div>
                           </div>
                         </div>
                         {active && <Check size={13} className="shrink-0 text-[#D5FF40]" />}
@@ -351,6 +359,7 @@ export default function SettingsSheet({
               <button
                 type="button"
                 disabled={busy}
+                aria-label={`Model, ${currentEng.label}`}
                 aria-expanded={openDropdown === 'engine'}
                 onClick={() => setOpenDropdown((prev) => (prev === 'engine' ? null : 'engine'))}
                 className={`flex min-h-[38px] w-full items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition cursor-pointer disabled:opacity-45 ${
@@ -370,7 +379,7 @@ export default function SettingsSheet({
               </button>
 
               {openDropdown === 'engine' && (
-                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 w-60 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
+                <div className="studio-options absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 max-h-[38dvh] w-60 overflow-y-auto overscroll-contain rounded-xl border border-[#2E3448] bg-[#14161D] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
                   {ENGINE_OPTIONS.map((eng) => {
                     const active = normalizeVideoEngine(eng.id) === normEngine;
                     return (
@@ -390,7 +399,7 @@ export default function SettingsSheet({
                           <Cpu size={13} className={active ? 'shrink-0 text-[#D5FF40]' : 'shrink-0 text-white/50'} />
                           <div className="min-w-0">
                             <div className="text-[12.5px] font-semibold leading-tight">{eng.label}</div>
-                            <div className="truncate text-[11px] text-slate-400">{eng.sub}</div>
+                            <div className="text-[12px] leading-4 text-slate-300">{eng.sub}</div>
                           </div>
                         </div>
                         {active && <Check size={13} className="shrink-0 text-[#D5FF40]" />}
@@ -432,7 +441,7 @@ export default function SettingsSheet({
               </button>
 
               {openDropdown === 'template' && (
-                <div className="absolute bottom-full right-0 mb-1.5 z-40 w-60 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
+                <div className="studio-options absolute bottom-full right-0 mb-1.5 z-40 max-h-[42dvh] w-60 overflow-y-auto overscroll-contain rounded-xl border border-[#2E3448] bg-[#14161D] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
                   {TEMPLATES.map((tpl) => {
                     const active = selectedTemplate === tpl.id;
                     return (
@@ -456,7 +465,7 @@ export default function SettingsSheet({
                             <span className="block truncate text-[12.5px] font-semibold leading-tight">
                               {tpl.id === null ? 'No Template' : tpl.name}
                             </span>
-                            <span className="block truncate text-[11px] text-slate-400">{tpl.subtitle}</span>
+                            <span className="block text-[12px] leading-4 text-slate-300">{tpl.id === null ? 'Use your story and visual references' : tpl.subtitle}</span>
                           </span>
                         </span>
                         {active && <Check size={13} className="shrink-0 text-[#D5FF40]" />}
@@ -528,7 +537,7 @@ export default function SettingsSheet({
               </button>
 
               {openDropdown === 'resolution' && (
-                <div className="absolute bottom-full left-0 mb-1.5 z-40 w-44 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
+                <div className="studio-options absolute bottom-full left-0 mb-1.5 z-40 w-44 rounded-xl border border-[#2E3448] bg-[#14161D] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
                   {resolutionOptions.map((res) => {
                     const active = videoResolution === res.id;
                     return (
@@ -596,7 +605,7 @@ export default function SettingsSheet({
               </button>
 
               {openDropdown === 'ratio' && (
-                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 w-40 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
+                <div className="studio-options absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-40 w-40 rounded-xl border border-[#2E3448] bg-[#14161D] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl space-y-0.5">
                   {RATIO_OPTIONS.map((r) => {
                     const active = videoAspectRatio === r.id;
                     return (
@@ -650,7 +659,7 @@ export default function SettingsSheet({
               </button>
 
               {openDropdown === 'duration' && (
-                <div className="absolute bottom-full right-0 mb-1.5 z-40 w-44 rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl grid grid-cols-2 gap-1">
+                <div className="studio-options absolute bottom-full right-0 mb-1.5 z-40 w-44 rounded-xl border border-[#2E3448] bg-[#14161D] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl grid grid-cols-2 gap-1">
                   {DURATION_SECS.map((sec) => {
                     const active = currentDurSec === sec;
                     return (
@@ -680,16 +689,20 @@ export default function SettingsSheet({
           <div className="border-t border-white/[0.08] pt-3">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                {isMagi ? 'Audio & SFX' : 'Voice Speaker'}
+                {isHappyWan ? 'Model Audio' : isMagi ? 'Audio & SFX' : 'Voice'}
               </span>
-              {!isMagi && z3dVoiceEnabled && (
+              {!isMagi && !isHappyWan && z3dVoiceEnabled && (
                 <span className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-slate-300">
-                  {prebuiltVoice} · {voiceWpm} WPM · #{String(voiceSeed).slice(-4)}
+                  {prebuiltVoice} / {voiceWpm} WPM
                 </span>
               )}
             </div>
 
-            {isMagi ? (
+            {isHappyWan ? (
+              <p className="rounded-xl border border-white/[0.09] bg-[#0B0E17]/90 px-3 py-2 text-[12px] leading-5 text-white/75">
+                HappyWan handles sound in the generated video. Upload a voiceover to use your own recording.
+              </p>
+            ) : isMagi ? (
               <div className="flex min-h-[40px] items-center justify-between rounded-xl border border-white/[0.09] bg-[#0B0E17]/90 px-3 py-1.5">
                 <span className="text-[12.5px] font-medium text-white">Sound Effects (SFX)</span>
                 <button
@@ -711,7 +724,7 @@ export default function SettingsSheet({
                 {/* Localized upward Voice Speaker picker */}
                 <div className="relative min-w-0 flex-1">
                   {openDropdown === 'voice' && (
-                    <div className="absolute bottom-full left-0 mb-1.5 z-40 w-72 sm:w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-[#2E3448] bg-[#0E121E]/[.98] p-2 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl">
+                    <div className="studio-options absolute bottom-full left-0 mb-1.5 z-40 w-72 sm:w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-[#2E3448] bg-[#14161D] p-2 shadow-[0_18px_48px_rgba(0,0,0,0.92)] backdrop-blur-xl">
                       <input
                         type="text"
                         value={voiceSearch}
@@ -829,6 +842,43 @@ export default function SettingsSheet({
               </div>
             )}
           </div>
+
+          {isAdmin && (
+            <div className="rounded-xl border border-[#D5FF40]/20 bg-[#D5FF40]/[0.04] p-2.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D5FF40]">
+                  Admin · Keyframes
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Compare Ref-only vs Keyframes
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { id: 'auto', label: 'Auto' },
+                  { id: 'off', label: 'No Keyframes' },
+                  { id: 'on', label: 'With Keyframes' },
+                ].map((opt) => {
+                  const active = keyframeMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onSelectKeyframeMode?.(opt.id)}
+                      className={`h-8 rounded-lg border px-2 text-[11.5px] font-semibold transition cursor-pointer disabled:opacity-45 ${
+                        active
+                          ? 'border-[#D5FF40] bg-[#D5FF40] text-[#08090C]'
+                          : 'border-white/[0.09] bg-[#0B0E17]/90 text-slate-300 hover:border-[#D5FF40]/45 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </>

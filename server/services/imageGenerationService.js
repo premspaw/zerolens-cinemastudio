@@ -4,6 +4,8 @@
  * (GPT Image 2.5 Sunburst / Flare / GPT Image 2) with bounded upstream timeouts,
  * parallel reference resolution, and cooperative request abort handling.
  */
+import { NANO_3, NANO3_SAFETY_SETTINGS, isNanoBanana3Model, nano3Endpoint, nano3Config, nano3Resolution, resizeNano3Export } from './nanoBanana3.js';
+
 export function createImageGenerationService(deps) {
     const {
         GoogleGenAI,
@@ -339,7 +341,7 @@ export function createImageGenerationService(deps) {
             const resolvedSystemInstruction = systemInstruction || systemPrompt || '';
             const targetModel = model || modelEngine;
             const modelLower = (targetModel || '').toLowerCase();
-            const isGeminiImage = modelLower.includes('gemini') || modelLower.includes('banana') || modelLower.includes('nb2');
+            const isGeminiImage = modelLower.includes('gemini') || modelLower.includes('banana') || modelLower.includes('nb2') || modelLower.includes('nb3');
             const apiKey = await resolveGoogleApiKey(req, userId, !isGeminiImage);
             if (targetModel?.includes('kling')) {
                 return await handleKling(req, res);
@@ -372,13 +374,11 @@ export function createImageGenerationService(deps) {
                 return;
             }
 
-            let activeModel = 'gemini-nano-banana-2.1';
             const requestedLower = (model || '').toLowerCase();
-            if (requestedLower.includes('lite') || requestedLower === 'gemini-3.1-flash-lite-image' || requestedLower === 'gemini-3.1-flash-lite') {
-                activeModel = 'gemini-3.1-flash-lite-image';
-            } else if (requestedLower.includes('pro') || requestedLower.includes('gemini-3-pro')) {
-                activeModel = 'gemini-3-pro-image-preview';
-            }
+            const isLiteRequested = requestedLower.includes('lite') || requestedLower === 'gemini-3.1-flash-lite-image' || requestedLower === 'gemini-3.1-flash-lite';
+            const isProRequested = requestedLower.includes('pro') || requestedLower.includes('gemini-3-pro');
+            const nano3 = !isLiteRequested && !isProRequested && (modelLower === NANO_3 || isNanoBanana3Model(modelLower) || !modelLower);
+            let activeModel = nano3 ? NANO_3 : isLiteRequested ? 'gemini-3.1-flash-lite-image' : 'gemini-3-pro-image-preview';
 
             let compiledPrompt = prompt || '';
             const neg = negativePrompt || negative_prompt;
@@ -388,6 +388,7 @@ export function createImageGenerationService(deps) {
 
             const activeRatio = aspect_ratio || aspectRatio || 'auto';
             const validRatios = ['auto', '1:1', '16:9', '9:16', '3:4', '4:3'];
+            if (nano3) validRatios.push('4:5', '5:4', '3:2', '2:3', '21:9', '4:1', '1:4', '8:1', '1:8');
             const mappedRatio = validRatios.includes(activeRatio) ? activeRatio : '1:1';
 
             let finalImageSize = '1K';
@@ -411,6 +412,8 @@ export function createImageGenerationService(deps) {
                 }
             }
 
+            const exportSize = nano3 ? nano3Resolution(req.body) : null;
+            if (nano3) finalImageSize = exportSize === '3K' ? '4K' : exportSize;
             const ratioPhraseMap = {
                 '16:9': 'wide landscape 16:9 aspect ratio',
                 '9:16': 'tall portrait 9:16 aspect ratio',
@@ -456,6 +459,9 @@ export function createImageGenerationService(deps) {
                     }
                 }
             }
+            if (nano3 && resolvedRefParts.length !== referenceImages.length) {
+                return res.status(400).json({ error: 'Could not load all Nano Banana 3 reference images.' });
+            }
             const sharedParts = [...resolvedRefParts, { text: promptWithHint }];
 
             if (reqSignal?.aborted) {
@@ -469,7 +475,8 @@ export function createImageGenerationService(deps) {
             let lastStudioError = null;
 
             // --- Option A: Vertex AI SDK PRIMARY ---
-            if ((VERTEX_KEY || apiKey === 'VERTEX_AI_CLIENT' || token) && !reqSignal?.aborted) {
+            // Use global REST for Nano 3 so older SDK defaults cannot inject sampling fields.
+            if (!nano3 && (VERTEX_KEY || apiKey === 'VERTEX_AI_CLIENT' || token) && !reqSignal?.aborted) {
                 try {
                     const authOptions = {};
                     if (VERTEX_KEY) {
@@ -545,20 +552,35 @@ export function createImageGenerationService(deps) {
                         },
                     };
 
-                    if (token) {
-                        const vertexGlobalModels = [
-                            ...new Set(
-                                activeModel === 'gemini-3.1-flash-lite-image'
-                                    ? ['gemini-3.1-flash-lite-image', 'gemini-nano-banana-2.1']
-                                    : [activeModel, 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image']
-                            ),
-                        ];
+                    const endpoint = nano3 ? nano3Endpoint(VERTEX_PROJECT_ID, token) : null;
+                    if (token || endpoint) {
+                        const NANO_2_1_FALLBACK = 'gemini-3.1-flash-image-preview';
+                        const vertexGlobalModels = nano3
+                            ? (token ? [NANO_3, NANO_2_1_FALLBACK] : [NANO_3])
+                            : [
+                                ...new Set(
+                                    activeModel === 'gemini-3.1-flash-lite-image'
+                                        ? ['gemini-3.1-flash-lite-image', NANO_3, NANO_2_1_FALLBACK]
+                                        : [activeModel, NANO_3, NANO_2_1_FALLBACK, 'gemini-3.1-flash-lite-image']
+                                ),
+                            ];
                         for (const vModel of vertexGlobalModels) {
                             if (success || reqSignal?.aborted) break;
                             try {
-                                const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vModel}:generateContent`;
-                                const vPayload =
-                                    vModel === 'gemini-nano-banana-2.1' || vModel === 'gemini-3.1-flash-image' || vModel === 'gemini-3-pro-image-preview'
+                                const isCurrentNano3 = vModel === NANO_3;
+                                const vertexUrl = isCurrentNano3 && endpoint?.url
+                                    ? endpoint.url
+                                    : `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vModel}:generateContent`;
+                                const vHeaders = isCurrentNano3 && endpoint?.headers
+                                    ? endpoint.headers
+                                    : { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+                                const vPayload = isCurrentNano3 ? {
+                                    contents: restPayload.contents,
+                                    ...(restPayload.systemInstruction ? { systemInstruction: restPayload.systemInstruction } : {}),
+                                    safetySettings: NANO3_SAFETY_SETTINGS,
+                                    generationConfig: nano3Config(finalImageSize, mappedRatio),
+                                } :
+                                    vModel === NANO_2_1_FALLBACK || vModel === 'gemini-3-pro-image-preview'
                                         ? {
                                               ...restPayload,
                                               generationConfig: {
@@ -571,10 +593,10 @@ export function createImageGenerationService(deps) {
                                           }
                                         : restPayload;
 
-                                console.log(`[handleGoogle] [REST Vertex${vModel === activeModel ? ' PRIMARY' : ' FALLBACK'}] Calling ${vertexUrl}`);
+                                console.log(`[handleGoogle] [REST Vertex${vModel === activeModel ? ' PRIMARY' : ' FALLBACK'}] Calling ${vertexUrl} (size: ${finalImageSize})`);
                                 const restResp = await fetch(vertexUrl, {
                                     method: 'POST',
-                                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                    headers: vHeaders,
                                     signal: createUpstreamSignal(reqSignal, 60000),
                                     body: JSON.stringify(vPayload),
                                 });
@@ -584,11 +606,11 @@ export function createImageGenerationService(deps) {
                                 } else {
                                     const restData = await restResp.json();
                                     const candidate = restData.candidates?.[0];
-                                    const inlineData = candidate?.content?.parts?.find((p) => p.inlineData)?.inlineData;
+                                    const inlineData = candidate?.content?.parts?.find((p) => p.inlineData && (!isCurrentNano3 || !p.thought))?.inlineData;
                                     if (inlineData && inlineData.data) {
                                         b64 = inlineData.data;
                                         success = true;
-                                        console.log(`[handleGoogle] [REST Vertex (${vModel})] Image generated successfully (${b64.length} base64 chars)`);
+                                        console.log(`[handleGoogle] [REST Vertex (${vModel})] Image generated successfully (${b64.length} base64 chars, size: ${finalImageSize})`);
                                         break;
                                     }
                                 }
@@ -598,7 +620,7 @@ export function createImageGenerationService(deps) {
                             }
                         }
 
-                        if (!success && !reqSignal?.aborted) {
+                        if (!nano3 && !success && !reqSignal?.aborted) {
                             try {
                                 const fallbackVertexUrl = `https://us-central1-aiplatform.googleapis.com/v1/projects/${VERTEX_PROJECT_ID}/locations/us-central1/publishers/google/models/gemini-2.5-flash-image:generateContent`;
                                 console.log(`[handleGoogle] [REST Vertex Regional Fallback] Calling ${fallbackVertexUrl}`);
@@ -623,7 +645,7 @@ export function createImageGenerationService(deps) {
                             }
                         }
 
-                        if (!success && !reqSignal?.aborted) {
+                        if (!nano3 && !success && !reqSignal?.aborted) {
                             try {
                                 const targetLocation = VERTEX_LOCATION || 'us-central1';
                                 const vertexImagenUrl = `https://${targetLocation}-aiplatform.googleapis.com/v1/projects/${VERTEX_PROJECT_ID}/locations/${targetLocation}/publishers/google/models/imagen-3.0-generate-002:predict`;
@@ -693,7 +715,7 @@ export function createImageGenerationService(deps) {
             }
 
             if (!success || !b64) {
-                if (!reqSignal?.aborted && process.env.OPENAI_API_KEY) {
+                if (!nano3 && !reqSignal?.aborted && process.env.OPENAI_API_KEY) {
                     console.warn(`[handleGoogle] Google image generation failed (${lastVertexError || lastStudioError}); auto-falling back to OpenAI flare 2.6...`);
                     req.body.model = 'gpt-image-2.6-flare';
                     req._fallbackTriggered = true;
@@ -706,7 +728,7 @@ export function createImageGenerationService(deps) {
                 }
 
                 console.warn(`[IMAGE-GENERATION-DIAGNOSTICS] ⚠️ Google Image generation failed:
-  - Requested Model: ${model || 'gemini-3.1-flash-image'}
+  - Requested Model: ${model || NANO_3}
   - Vertex AI Error: ${lastVertexError || 'No candidate images returned'}
   - Google AI Studio Error: ${lastStudioError || 'No candidate images returned'}
   - Active GCP Project: ${VERTEX_PROJECT_ID}
@@ -736,7 +758,8 @@ export function createImageGenerationService(deps) {
                 ...(beatId !== undefined && beatId !== null ? { beatId } : {}),
                 ...(locationId ? { locationId } : {}),
             };
-            const imageBuffer = Buffer.from(b64, 'base64');
+            let imageBuffer = Buffer.from(b64, 'base64');
+            if (exportSize === '3K') imageBuffer = await resizeNano3Export(imageBuffer);
 
             const url = await uploadImageToSupabase(
                 imageBuffer,
@@ -746,7 +769,7 @@ export function createImageGenerationService(deps) {
                 folder,
                 mappedRatio,
                 prompt || '',
-                model || 'Nano Banana 2',
+                model || 'Nano Banana 3',
                 extraMetadata
             );
             if (pipeline === 'pipeline-c' && !/^https:\/\//i.test(url)) {

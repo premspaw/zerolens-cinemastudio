@@ -1,10 +1,28 @@
 import { renderWidgetHtml } from '../ui/widgetRenderer.js';
+import { resolveProjectMentionReferences } from './projectTools.js';
+import { createVivixVideoService } from '../../services/vivixVideoService.js';
+import { VIVIX_MODEL_ID, getVivixVideoQuality } from '../../../src/config/vivixVideo.js';
+import { magi2Queue } from '../../queues/magi2Queue.js';
+import {
+  HAPPYWAN_STANDARD_MODEL,
+  HAPPYWAN_PRIME_MODEL,
+  calculateHappyWanQuote,
+  DEFAULT_HAPPYWAN_PRICING
+} from '../../config/happyWanPricing.js';
 
 export function getVideoToolDefinitions() {
   return [
     {
       name: 'generate_video',
-      description: 'Starts an AI video render in the user\'s ZeroLens account and returns a generation ID that can be polled with check_generation. This consumes Shorts credits billed per second of video, so confirm the scene, engine, aspect ratio, resolution, duration and total credit cost with the user before calling, and set user_confirmed to true once they agree. Optionally accepts public first/last frame image URLs. Engine costs: "omni-flash-1.1" 5 credits/sec (6 with audio), "seedance-fast" 5 credits/sec, "seedance-2.5" 8 credits/sec at 480p or 10 credits/sec at 720p. Default duration: 10s.',
+      description:
+        'Starts an AI video render in the user\'s ZeroLens account and returns a generation_id to poll with check_generation. Choose the right engine tier for the user\'s goal and confirm engine, resolution, aspect_ratio, duration, and Shorts credit cost before calling:\n' +
+        '- "maya" (Low-Cost / Everyday Tier): cheapest 1080p! 720p = 2⚡/s, 1080p = 4⚡/s, 1440p/2K = 6⚡/s (5–15s, up to 8 reference images).\n' +
+        '- "happywan-standard" (Default AI Filmmaking / Budget Cinematic Look): 480p / 720p / 1080p, up to 45s in ONE single shot + up to 50 reference_image_urls!\n' +
+        '- "happywan-prime" (Flagship Cinematic Look): 480p / 720p / 1080p, up to 45s in ONE single shot + up to 50 reference_image_urls.\n' +
+        '- "magi-2" (Complete Cinematic Drama): 720p = 6.5⚡/s (up to 15s, 9 refs), 1080p = 18⚡/s (up to 30s in ONE shot, 10 refs) — best for dramatic acting & storytelling.\n' +
+        '- "omni-flash-1.1" (Google Gemini Omni Flash): 5⚡/s (6⚡/s with audio), 720p.\n' +
+        '- "seedance-fast" (ByteDance Fast): 5⚡/s, 720p.\n' +
+        '- "seedance-2.5" (ByteDance Cinematic): 8⚡/s (480p), 10⚡/s (720p).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -14,9 +32,9 @@ export function getVideoToolDefinitions() {
           },
           engine: {
             type: 'string',
-            enum: ['omni-flash-1.1', 'seedance-2.5', 'seedance-fast'],
-            description: 'Video generation engine. "omni-flash-1.1" = Google Gemini Omni Flash 1.1 (primary Google video engine), "seedance-2.5" = ByteDance Seedance 2.5 (cinematic fidelity), "seedance-fast" = ByteDance Seedance Fast (budget 720p). Default: "omni-flash-1.1"',
-            default: 'omni-flash-1.1'
+            enum: ['maya', 'happywan-standard', 'happywan-prime', 'magi-2', 'omni-flash-1.1', 'seedance-2.5', 'seedance-fast'],
+            description: 'Video generation engine tier: "maya" (low-cost everyday & cheap 1080p), "happywan-standard" / "happywan-prime" (complete cinematic look), "magi-2" (complete cinematic drama), "omni-flash-1.1" (Google Gemini with audio), "seedance-2.5", "seedance-fast". Default: "maya"',
+            default: 'maya'
           },
           aspect_ratio: {
             type: 'string',
@@ -26,13 +44,13 @@ export function getVideoToolDefinitions() {
           },
           duration: {
             type: 'number',
-            description: 'Duration in seconds (e.g. 5, 8, 10). Default: 10',
-            default: 10
+            description: 'Duration in seconds (e.g. 5, 8, 10). Default: 5 for maya/magi-2/happywan, 10 for omni/seedance.',
+            default: 5
           },
           resolution: {
             type: 'string',
-            enum: ['720p', '480p'],
-            description: 'Resolution of the rendered video. "720p" (default for Omni Flash & Seedance Fast) or "480p" (default for Seedance 2.5). Default: "720p"',
+            enum: ['480p', '720p', '1080p', '1440p', '2k', '4k'],
+            description: 'Resolution: maya supports 720p/1080p/1440p(2k)/4k (1080p is low cost); happywan supports 480p/720p/1080p; magi-2 supports 720p/1080p; omni/seedance default 720p or 480p.',
             default: '720p'
           },
           user_confirmed: {
@@ -47,6 +65,11 @@ export function getVideoToolDefinitions() {
           last_frame_url: {
             type: 'string',
             description: 'Optional URL of an ending frame for interpolated camera movement.'
+          },
+          reference_image_urls: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional array of public HTTPS reference image URLs OR Project Box @-mention handles (e.g. "@image1", "@character-1", "@location-1", "@product", "@beat-1" when project_id is provided) for multi-reference continuity. HappyWan supports up to 50, Magic 1080p up to 10 (720p up to 9), MAYA up to 8.'
           },
           generate_audio: {
             type: 'boolean',
@@ -94,42 +117,83 @@ export async function executeGenerateVideo(args, user, deps) {
     duration = 10,
     first_frame_url,
     last_frame_url,
+    reference_image_urls = [],
     generate_audio = false,
     project_id = 'default'
   } = args;
+  const promptMentions = [...String(prompt || '').matchAll(/@(?:image\d+|character-[a-z0-9_-]+|location-[a-z0-9_-]+|beat-\d+|product)\b/gi)].map((m) => m[0]);
+  const rawRefs = [
+    ...(Array.isArray(reference_image_urls) ? reference_image_urls : []),
+    ...promptMentions,
+  ];
+  const directUrls = rawRefs.map((u) => String(u || '').trim()).filter((u) => /^https?:\/\//i.test(u));
+  const mentionTokens = rawRefs.map((u) => String(u || '').trim()).filter((u) => u.startsWith('@'));
+  const resolvedMentionUrls = mentionTokens.length && project_id && project_id !== 'default'
+    ? await resolveProjectMentionReferences(project_id, mentionTokens, user, deps)
+    : [];
+  const cleanReferenceImageUrls = [...new Set([...directUrls, ...resolvedMentionUrls])];
 
   if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
     throw new Error('Missing or empty prompt parameter.');
   }
 
+  const isMaya = engine === 'maya' || engine === 'vivix-maya';
+  const isHappyWan = engine === HAPPYWAN_STANDARD_MODEL || engine === HAPPYWAN_PRIME_MODEL;
+  const isMagi2 = engine === 'magi-2';
+
   // Resolve default resolution based on engine if not provided
   let resolution = args.resolution;
   if (!resolution) {
     if (engine === 'seedance-2.5') {
-      resolution = '480p'; // Default 480p for Seedance 2.5
+      resolution = '480p';
+    } else if (isMaya) {
+      resolution = '1080p'; // Maya 1080p is low-cost Full HD default
     } else {
-      resolution = '720p'; // Default 720p for Omni Flash & Seedance Fast
+      resolution = '720p';
     }
   }
+  const resLower = String(resolution).toLowerCase();
+  if (resLower === '2k') resolution = '1440p';
 
-  // Video duration in seconds (default: 10s)
-  const durationSec = Math.max(Number(duration) || 10, 1);
+  // Video duration in seconds
+  const durationSec = Math.max(Number(duration) || (isMaya || isHappyWan || isMagi2 ? 5 : 10), 1);
 
-  // Per-second rate calculation
+  // Per-second rate & total cost calculation
   let costPerSec = 8;
-  if (engine === 'seedance-fast') {
+  let cost = 0;
+  if (isMaya) {
+    const mayaRes = resLower === '4k' ? '1440p' : (getVivixVideoQuality(resolution) ? resolution : '1080p');
+    const q = getVivixVideoQuality(mayaRes) || { creditsPerSecond: 4 };
+    costPerSec = resLower === '4k' ? 8 : q.creditsPerSecond;
+    cost = Math.ceil(costPerSec * durationSec);
+  } else if (isHappyWan) {
+    const hwRes = ['480p', '720p', '1080p'].includes(resLower) ? resLower : '720p';
+    const quote = calculateHappyWanQuote({
+      config: DEFAULT_HAPPYWAN_PRICING,
+      model: engine,
+      resolution: hwRes,
+      durationSeconds: Math.min(45, Math.max(2, durationSec))
+    });
+    cost = Math.max(1, Number(quote?.credits) || Math.ceil(5 * durationSec));
+    costPerSec = Number((cost / durationSec).toFixed(2));
+  } else if (isMagi2) {
+    costPerSec = resLower === '1080p' ? 18 : 6.5;
+    cost = Math.ceil(costPerSec * durationSec);
+  } else if (engine === 'seedance-fast') {
     costPerSec = 5;
+    cost = Math.ceil(costPerSec * durationSec);
   } else if (engine.toLowerCase().includes('omni')) {
-    const resLower = String(resolution || '720p').toLowerCase();
     costPerSec = resLower === '4k' ? 27 : (resLower === '1080p' ? 13 : ((resLower === '360p' || resLower === '320p') ? 2.7 : 8));
+    cost = Math.ceil(costPerSec * durationSec);
   } else if (engine === 'seedance-2.5') {
-    costPerSec = (resolution === '480p' ? 8 : 10);
+    costPerSec = (resLower === '480p' ? 8 : 10);
+    cost = Math.ceil(costPerSec * durationSec);
   } else if (engine === 'seedace') {
     costPerSec = 15;
+    cost = Math.ceil(costPerSec * durationSec);
+  } else {
+    cost = Math.ceil(costPerSec * durationSec);
   }
-
-  // Total cost = Math.ceil(costPerSec * durationSec)
-  const cost = Math.ceil(costPerSec * durationSec);
 
   const {
     consumeCredits,
@@ -175,6 +239,8 @@ export async function executeGenerateVideo(args, user, deps) {
     targetKieModel = 'bytedance/seedance-2-fast';
   }
 
+  const provider = isMaya ? 'maya' : (isHappyWan || isMagi2) ? 'magi2' : isOmni ? 'omni' : 'seedance';
+
   const jobPayload = {
     jobId: generationId,
     prompt,
@@ -182,15 +248,16 @@ export async function executeGenerateVideo(args, user, deps) {
     targetModel: targetKieModel,
     aspectRatio: aspect_ratio,
     aspect_ratio,
-    duration: Number(duration) || 10,
+    duration: durationSec,
     resolution,
     firstFrame: first_frame_url,
     lastFrame: last_frame_url,
+    referenceImages: cleanReferenceImageUrls,
     generateAudio: Boolean(generate_audio),
     userId: user.id,
     projectId: project_id,
     folder: project_id,
-    provider: isOmni ? 'omni' : 'seedance'
+    provider
   };
 
   // 3. Mark job as queued in tracking system
@@ -274,8 +341,95 @@ async function launchBackgroundVideoWorker(jobPayload, generationId, cost, user,
 
       let finalVideoUrl = null;
 
+      // 0A. Maya (Vivix) low-cost 720p/1080p/2K path
+      if (jobPayload.provider === 'maya') {
+        const apiKey = (process.env.VIVIX_API_KEY || '').trim();
+        if (!apiKey) throw new Error('Maya (Vivix) API key is not configured on this server.');
+        const vivix = createVivixVideoService({ apiKey });
+        const mayaRes = ['720p', '1080p', '1440p'].includes(String(jobPayload.resolution)) ? jobPayload.resolution : '1080p';
+        const shotSpec = {
+          sceneId: generationId,
+          prompt: jobPayload.prompt,
+          duration: Math.min(15, Math.max(5, Number(jobPayload.duration) || 5)),
+          aspectRatio: normalizeAspectRatio(jobPayload.aspectRatio || jobPayload.aspect_ratio),
+          resolution: mayaRes,
+          ...(jobPayload.firstFrame ? { firstFrame: jobPayload.firstFrame } : {}),
+          ...(jobPayload.lastFrame ? { lastFrame: jobPayload.lastFrame } : {}),
+          ...(!jobPayload.firstFrame && Array.isArray(jobPayload.referenceImages) && jobPayload.referenceImages.length
+            ? { referenceImages: jobPayload.referenceImages.slice(0, 8) }
+            : {})
+        };
+        const prepared = await vivix.prepareShot(shotSpec);
+        const remoteJobId = await vivix.submitShot(prepared, VIVIX_MODEL_ID);
+        for (let i = 0; i < 60; i++) {
+          await new Promise(r => setTimeout(r, 5000));
+          const info = await vivix.checkShot(remoteJobId);
+          const st = String(info?.status || '').toLowerCase();
+          if (st === 'succeeded' || st === 'completed') {
+            finalVideoUrl = info.video_url || info.url || info.output_url;
+            break;
+          }
+          if (st === 'failed' || st === 'error' || st === 'canceled') {
+            throw new Error(info?.error || 'Maya video generation failed.');
+          }
+        }
+      }
+
+      // 0B. HappyWan Standard / Prime & Magi 2 path via magi2Queue
+      else if (jobPayload.provider === 'magi2') {
+        const teinApiKey = (process.env.TEIN_API_KEY || '').trim();
+        if (!teinApiKey) throw new Error('TEIN_API_KEY is not configured for HappyWan / Magi 2.');
+        const hwRes = ['480p', '720p', '1080p'].includes(String(jobPayload.resolution).toLowerCase())
+          ? String(jobPayload.resolution).toLowerCase()
+          : '720p';
+        const maxRefs = jobPayload.engine === 'magi-2' ? (hwRes === '1080p' ? 10 : 9) : 50;
+        const multiImages = [...new Set([
+          jobPayload.firstFrame,
+          ...(Array.isArray(jobPayload.referenceImages) ? jobPayload.referenceImages : []),
+          jobPayload.lastFrame
+        ].filter(Boolean))].slice(0, maxRefs);
+        const useMultiRef = Array.isArray(jobPayload.referenceImages) && jobPayload.referenceImages.length > 0;
+        const payload = {
+          prompt: jobPayload.prompt,
+          model: jobPayload.engine,
+          mode: useMultiRef ? 'multi_reference' : (jobPayload.firstFrame ? 'image_to_video' : 'text_to_video'),
+          aspect_ratio: normalizeAspectRatio(jobPayload.aspectRatio || jobPayload.aspect_ratio),
+          duration: Math.max(jobPayload.engine === 'magi-2' ? 4 : 1, Math.min(jobPayload.engine === 'magi-2' ? (hwRes === '1080p' ? 30 : 15) : 45, Number(jobPayload.duration) || 5)),
+          resolution: hwRes,
+          generate_audio: Boolean(jobPayload.generateAudio),
+          ...(useMultiRef
+            ? { images: multiImages }
+            : {
+                ...(jobPayload.firstFrame ? { first_frame_image: jobPayload.firstFrame, image_url: jobPayload.firstFrame, first_frame_url: jobPayload.firstFrame } : {}),
+                ...(jobPayload.lastFrame ? { last_frame_image: jobPayload.lastFrame } : {})
+              })
+        };
+        await magi2Queue.enqueue({
+          jobId: generationId,
+          userId: user.id,
+          projectId: jobPayload.projectId || 'default',
+          payload,
+          model: jobPayload.engine,
+          aspectRatio: payload.aspect_ratio,
+          creditCost: cost,
+          teinApiKey
+        });
+        for (let i = 0; i < 72; i++) {
+          await new Promise(r => setTimeout(r, 5000));
+          const job = await magi2Queue.getJob(generationId, teinApiKey);
+          const st = String(job?.status || '').toLowerCase();
+          if (st === 'completed' || st === 'succeeded') {
+            finalVideoUrl = job.videoUrl || job.url;
+            break;
+          }
+          if (st === 'failed' || st === 'error') {
+            throw new Error(job?.error || `${jobPayload.engine} generation failed.`);
+          }
+        }
+      }
+
       // 1. Omni Flash 1.1 path (Google Gemini Omni Flash 1.1)
-      if (jobPayload.provider === 'omni' || jobPayload.engine.toLowerCase().includes('omni')) {
+      else if (jobPayload.provider === 'omni' || jobPayload.engine.toLowerCase().includes('omni')) {
         const port = process.env.PORT || 3002;
         const appBaseUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
         console.log(`[MCP Video Worker] Generating video with Google Gemini Omni Flash 1.1 on port ${port}...`);

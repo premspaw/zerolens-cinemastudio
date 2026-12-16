@@ -11,6 +11,8 @@ import {
   Sparkles,
   Upload,
   User,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -41,6 +43,8 @@ export function StoryboardImportModal({
   onPaste,
   onAttachToComposer,
   onAnalyzeStoryboard,
+  scriptAsVoiceover = true,
+  onToggleScriptVoiceover,
   onClose,
   busy = false,
   error = '',
@@ -75,32 +79,36 @@ export function StoryboardImportModal({
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-white/[0.02] px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="inline-flex rounded-xl border border-white/[0.09] bg-[#090B12] p-1">
-            <button
-              type="button"
-              onClick={() => setMode?.('storyboard')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold transition cursor-pointer ${
-                isStoryboard
-                  ? 'bg-[#D5FF40] text-[#0A0B0E]'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <LayoutGrid className="size-3.5" />
-              <span>Storyboard</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode?.('script')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold transition cursor-pointer ${
-                !isStoryboard
-                  ? 'bg-[#D5FF40] text-[#0A0B0E]'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Icon3DScript className="size-3.5" />
-              <span>Verbatim Script</span>
-            </button>
-          </div>
+          {!setMode ? (
+            <h2 className="text-base font-semibold text-white">Attach Script</h2>
+          ) : (
+            <div className="inline-flex rounded-xl border border-white/[0.09] bg-[#090B12] p-1">
+              <button
+                type="button"
+                onClick={() => setMode?.('storyboard')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold transition cursor-pointer ${
+                  isStoryboard
+                    ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="size-3.5" />
+                <span>Storyboard</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode?.('script')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold transition cursor-pointer ${
+                  !isStoryboard
+                    ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Icon3DScript className="size-3.5" />
+                <span>Verbatim Script</span>
+              </button>
+            </div>
+          )}
           <span className="hidden sm:inline text-[12px] font-medium text-slate-400 truncate">
             {selectedTemplateName} · {textValue.trim() ? `~${estimatedSec}s estimated` : 'Auto-timed'}
           </span>
@@ -121,7 +129,7 @@ export function StoryboardImportModal({
         <p className="text-xs text-[#949EBA] text-pretty">
           {isStoryboard
             ? 'Paste a storyboard from ChatGPT or Claude, or upload a storyboard sheet image. AI extracts every shot, vibe, character, location, and product so you can attach photos before creating the video.'
-            : 'Paste an exact dialogue or voiceover script. Every spoken word stays in exact order without changes.'}
+            : 'Paste your dialogue or voiceover, or upload a TXT, MD, JSON or Fountain file up to 1 MB.'}
         </p>
 
         {/* Action Toolbar */}
@@ -151,6 +159,21 @@ export function StoryboardImportModal({
               className="hidden"
               onChange={onFileUpload}
             />
+
+            {!isStoryboard && onToggleScriptVoiceover && (
+              <button
+                type="button"
+                onClick={onToggleScriptVoiceover}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition cursor-pointer ${
+                  scriptAsVoiceover
+                    ? 'border-[#D5FF40]/45 bg-[#D5FF40]/15 text-[#D5FF40]'
+                    : 'border-[#2C344A] bg-[#151924] text-slate-400 hover:text-white'
+                }`}
+              >
+                {scriptAsVoiceover ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+                <span>{scriptAsVoiceover ? 'Voiceover: ON (Explainer VO)' : 'Voiceover: OFF'}</span>
+              </button>
+            )}
 
             {isStoryboard && (
               <>
@@ -251,26 +274,35 @@ export function StoryboardImportModal({
           {textValue.length.toLocaleString()} / 60,000 chars
         </span>
         <div className="ml-auto flex items-center gap-2">
-          {textValue.trim() && !storyboardImageUrl && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onAttachToComposer}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#2C344A] bg-[#151924] px-3.5 text-xs font-semibold text-white/85 transition hover:border-white/30 cursor-pointer disabled:opacity-40"
-            >
-              <Check className="size-3.5 text-[#D5FF40]" />
-              <span>Attach to Prompt</span>
+          {!isStoryboard ? (
+            <button type="button" disabled={busy || !textValue.trim()} onClick={onAttachToComposer}
+              className="h-10 cursor-pointer rounded-xl bg-[#D5FF40] px-4 text-sm font-semibold text-[#0A0B0E] disabled:opacity-50">
+              Attach Script
             </button>
+          ) : (
+            <>
+              {textValue.trim() && !storyboardImageUrl && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onAttachToComposer}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#2C344A] bg-[#151924] px-3.5 text-xs font-semibold text-white/85 transition hover:border-white/30 cursor-pointer disabled:opacity-40"
+                >
+                  <Check className="size-3.5 text-[#D5FF40]" />
+                  <span>Attach to Prompt</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy || (!textValue.trim() && !storyboardImageUrl)}
+                onClick={() => onAnalyzeStoryboard?.(mode)}
+                className="inline-flex h-9 items-center gap-2 rounded-xl bg-[#D5FF40] px-4 text-xs font-bold text-[#0A0B0E] transition hover:bg-[#c5ef35] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Sparkles className="size-3.5" />
+                <span>Analyze Storyboard</span>
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            disabled={busy || (!textValue.trim() && !storyboardImageUrl)}
-            onClick={() => onAnalyzeStoryboard?.(mode)}
-            className="inline-flex h-9 items-center gap-2 rounded-xl bg-[#D5FF40] px-4 text-xs font-bold text-[#0A0B0E] transition hover:bg-[#c5ef35] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Sparkles className="size-3.5" />
-            <span>{isStoryboard ? 'Analyze Storyboard' : 'Analyze Script'}</span>
-          </button>
         </div>
       </div>
     </section>
@@ -353,7 +385,7 @@ export function StoryboardStudioReview({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 rounded-md bg-[#D5FF40]/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#D5FF40]">
-              Manual · Keyframe-to-Keyframe
+              {manualDraft?.templateId ? 'Manual | Keyframe-to-Keyframe' : 'Manual | Reference-to-Video'}
             </span>
             <span className="text-[11px] text-[#8E97B0] tabular-nums">
               {beats.length} Scenes · {manualDraft.totalDuration}s · {templateName}
@@ -891,13 +923,13 @@ export function StoryboardStudioReview({
           <span>
             {isCollageTemplate
               ? 'Gate 2: Generate & Review Completed Collage Stills Before Video Assembly'
-              : 'Generate & Preview Scene Keyframe Images First (Keyframe-to-Keyframe)'}
+              : manualDraft?.templateId ? 'Preview Scene Keyframes First' : 'Preview References First'}
           </span>
         </label>
 
         <div className="ml-auto flex items-center gap-2">
           {(isCollageTemplate ? (previewFramesFirst || !referencesBuilt) : previewFramesFirst) && (!referencesBuilt || scriptChanged || needsReferenceRefresh) ? (
-            <button
+            <button data-zl-action="generate"
               type="button"
               disabled={busy}
               onClick={onPrepareKeyframes}
@@ -907,11 +939,11 @@ export function StoryboardStudioReview({
               <span>
                 {isCollageTemplate
                   ? (referencesBuilt ? 'Rebuild Gate 2 Collage Stills' : 'Gate 2: Generate Collage Stills')
-                  : (referencesBuilt ? 'Rebuild Scene Keyframes' : 'Step 1: Generate Scene Keyframes')}
+                  : !manualDraft?.templateId ? (referencesBuilt ? 'Rebuild References' : 'Generate References') : (referencesBuilt ? 'Rebuild Scene Keyframes' : 'Step 1: Generate Scene Keyframes')}
               </span>
             </button>
           ) : (
-            <button
+            <button data-zl-action="generate"
               type="button"
               disabled={busy}
               onClick={() => onCreateCompleteVideo?.({ skipReferenceRebuild: referencesBuilt && !scriptChanged && !needsReferenceRefresh })}
@@ -922,8 +954,8 @@ export function StoryboardStudioReview({
                 {isCollageTemplate
                   ? 'Gate 3: Assemble Collage B-Roll Video'
                   : referencesBuilt
-                    ? 'Step 2: Generate Video (Keyframe-to-Keyframe)'
-                    : 'Generate Keyframes & Video'}
+                    ? 'Generate Video'
+                    : manualDraft?.templateId ? 'Generate Keyframes & Video' : 'Generate References & Video'}
               </span>
             </button>
           )}

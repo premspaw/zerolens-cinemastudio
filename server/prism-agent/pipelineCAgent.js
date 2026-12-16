@@ -17,7 +17,7 @@ const normalizeSpeech = (value) => String(value || '').trim().replace(/\s+/g, ' 
  * Non-throwing validator for Pipeline C plans.
  * Returns { valid, errors[] } so the PRISM repair loop can fix issues iteratively.
  */
-export function validatePipelineCPlan(plan, { templateId = 'microDrama', voiceEnabled = true, adBrief = null } = {}) {
+export function validatePipelineCPlan(plan, { templateId = 'microDrama', voiceEnabled = true, adBrief = null, maxClipDurationSec = 45 } = {}) {
   const errors = [];
   if (!plan || typeof plan !== 'object') {
     return { valid: false, errors: ['Plan must be a JSON object'] };
@@ -31,11 +31,12 @@ export function validatePipelineCPlan(plan, { templateId = 'microDrama', voiceEn
   const charIds = new Set((Array.isArray(plan.characters) ? plan.characters : []).map((c) => c?.characterId).filter(Boolean));
   const locIds = new Set((Array.isArray(plan.locations) ? plan.locations : []).map((l) => l?.locationId).filter(Boolean));
   const refIds = new Set((Array.isArray(plan.references) ? plan.references : []).map((r) => r?.referenceId).filter(Boolean));
+  const clipCapSec = Math.max(15, Number(maxClipDurationSec) || 45);
 
   for (const clip of (Array.isArray(plan.clips) ? plan.clips : [])) {
     const missing = (Array.isArray(clip?.referenceIds) ? clip.referenceIds : []).filter((id) => !refIds.has(id));
     if (missing.length) errors.push(`Clip ${clip?.clipIndex} references undeclared referenceIds: ${missing.join(', ')}`);
-    if (Number(clip?.durationSec) > 15.05) errors.push(`Clip ${clip?.clipIndex} durationSec (${clip?.durationSec}s) exceeds Omni Flash 1.2 max 15s`);
+    if (Number(clip?.durationSec) > clipCapSec + 0.05) errors.push(`Clip ${clip?.clipIndex} durationSec (${clip?.durationSec}s) exceeds selected model max ${clipCapSec}s`);
   }
 
   const allLines = [];

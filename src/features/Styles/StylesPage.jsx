@@ -1,8 +1,14 @@
+import { useHappyWanQuote } from '../../components/cinemaStudio/sidepanel/hooks/useHappyWanQuote';
+import { progressQuestion } from './hooks/chatContext.js';
+import { buildAutoBrief } from './hooks/referenceRoles.js';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Film, Menu, MonitorPlay, PanelLeftClose, PanelLeftOpen, PanelRight } from 'lucide-react';
+import { Film, Menu, MonitorPlay, PanelLeftClose, PanelLeftOpen, PanelRight, Plug } from 'lucide-react';
+import { useAppStore } from '../../store';
 import { getApiUrl } from '../../config/apiConfig';
 import { TalkingHeadSubtitleDrawer } from '../ZeroEdits/stages/talkinghead/components/TalkingHeadSubtitleDrawer';
 import { StoryboardImportModal } from './StoryboardStudioPanel';
+import './studioLayout.css';
+import { videoPromptInfo, promptTiming, plannedClipLengths } from './videoPrompt.js';
 import ChatList from './components/ChatList';
 import ChatThread from './components/ChatThread';
 import Composer from './components/Composer';
@@ -28,6 +34,9 @@ import {
 export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const {
     shorts,
+    isAdmin,
+    keyframeMode,
+    setKeyframeMode,
     workspace,
     selectedTemplate,
     selected,
@@ -52,6 +61,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     setManualScriptText,
     manualScriptFileName,
     setManualScriptFileName,
+    scriptAsVoiceover,
+    setScriptAsVoiceover,
     storyboardImageFile,
     storyboardImageName,
     storyboardImageUrl,
@@ -214,11 +225,24 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   });
   const [previewOpen, setPreviewOpen] = React.useState(() => {
     try {
-      return localStorage.getItem('zerolens.pipeline-c.desktop-preview-open.v1') !== 'false';
+      return localStorage.getItem('zerolens.pipeline-c.desktop-preview-open.v1') === 'true';
     } catch {
       return true;
     }
   });
+
+  const studioRef = useRef(null);
+  const [studioWidth, setStudioWidth] = React.useState(0);
+  useEffect(() => {
+    const element = studioRef.current;
+    if (!element) return undefined;
+    const observer = new ResizeObserver(([entry]) => setStudioWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const fitsBothPanels = studioWidth >= 1320;
+  const showPreview = previewOpen && (!panelOpen || fitsBothPanels);
+  const historyAsDrawer = !isDesktopViewport || studioWidth < (panelOpen && showPreview ? 1580 : panelOpen || showPreview ? 1120 : 720);
 
   const toggleDesktopChats = useCallback((nextVal) => {
     setDesktopChatsOpen((prev) => {
@@ -290,43 +314,28 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     [assets, workspace.activeStoryId]
   );
 
-  // Header settings summary chip: "Auto · MAYA · 9:16 · Product Ad"
-  const settingsSummaryLabel = useMemo(() => {
-    const modeName =
-      activeStudioMode === 'agent'
-        ? 'Agent'
-        : activeStudioMode === 'manual'
-          ? 'Manual'
-          : 'Auto';
-    const engName = videoEngineDisplayName(videoEngine);
-    const tplName = selectedTemplate === null ? 'No Template' : (getTemplateById(selectedTemplate)?.name || 'No Template');
-    return `${modeName} · ${engName} · ${videoAspectRatio} · ${tplName}`;
-  }, [activeStudioMode, videoEngine, videoAspectRatio, selectedTemplate]);
-
-  const estimatedComposerShorts = useMemo(
-    () =>
-      estimateProjectShortsCost({
-        durationSec:
-          z3dVoiceoverDuration > 0
-            ? Math.round(z3dVoiceoverDuration)
-            : manualScriptText.trim()
-              ? estimateScriptDurationSec(manualScriptText)
-              : parseInt(duration, 10) || 10,
-        mode: activeStudioMode,
-        engine: videoEngine,
-        resolution: videoResolution,
-        templateId: selectedTemplate,
-      }),
-    [
-      z3dVoiceoverDuration,
-      manualScriptText,
-      duration,
-      activeStudioMode,
-      videoEngine,
-      videoResolution,
-      selectedTemplate,
-    ]
-  );
+  // Full production prompts use their own timing unless a voice track sets the clock.
+  const [promptAttached, setPromptAttached] = React.useState(false);
+  const promptInfo = useMemo(() => videoPromptInfo(composerText), [composerText]);
+  const fullPrompt = Boolean(composerText.trim() && (promptAttached || promptInfo.structured));
+  const quoteDuration = Math.min(60, Math.ceil(z3dVoiceoverDuration) || promptInfo.duration || parseInt(duration, 10) || 10);
+  const settingsSummaryLabel = [
+    activeStudioMode[0].toUpperCase() + activeStudioMode.slice(1), quoteDuration + 's',
+    videoEngineDisplayName(videoEngine), videoResolution, videoAspectRatio,
+    selectedTemplate && getTemplateById(selectedTemplate)?.name,
+  ].filter(Boolean).join(' \u00b7 ');
+  const quoteParams = { engine: videoEngine, resolution: videoResolution };
+  const [firstClip, lastClip] = plannedClipLengths(quoteDuration, videoEngine, videoResolution);
+  useHappyWanQuote({ ...quoteParams, duration: firstClip });
+  useHappyWanQuote({ ...quoteParams, duration: lastClip, enabled: Boolean(lastClip && firstClip !== lastClip) });
+  // Quote hooks refresh the shared price cache and rerender this estimate.
+  const estimatedComposerShorts = estimateProjectShortsCost({
+    durationSec: quoteDuration,
+    mode: activeStudioMode,
+    engine: videoEngine,
+    resolution: videoResolution,
+    templateId: selectedTemplate,
+  });
 
   const isBeatEditTyped = useMemo(
     () => Boolean(parseBeatEditIntent(composerText, (project?.beats || []).length)),
@@ -336,7 +345,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   // Execute a staged launch payload from an "Understood as" card
   const executeUnderstoodLaunch = useCallback(
     (card) => {
-      updateCardById(card.id, { launched: true, paused: false });
+      if (!card.fullPrompt) updateCardById(card.id, { launched: true, paused: false });
       const staged = pendingLaunchesRef.current.get(card.id) || card.launchMeta || {};
       pendingLaunchesRef.current.delete(card.id);
 
@@ -353,11 +362,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setDuration(`${resolvedDuration} sec`);
 
       const currentMode = summary.studioMode || activeStudioMode;
-      const isManualMode = currentMode === 'manual';
+      const isManualMode = !card.fullPrompt && currentMode === 'manual';
       const isAgent = currentMode === 'agent';
 
       const fallbackTopic =
-        rawText ||
+        rawText || staged.autoBrief ||
         (attachedScript
           ? staged.scriptFileName?.replace(/\.(txt|md|fountain)$/i, '').replace(/[_-]+/g, ' ').trim() ||
             'Script video'
@@ -378,7 +387,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         runProduction(fallbackTopic, {
           storyId: workspace.activeStoryId || undefined,
           topic: fallbackTopic,
-          plannerInput: scriptBody,
+          plannerInput: scriptBody || fallbackTopic,
           inputType: isScriptMode ? 'verbatim_script' : 'storyboard_import',
           contentSource: isScriptMode ? 'script' : 'storyboard',
           styleSource: staged.storyboardImageFile ? 'reference_images' : rawText ? 'text' : undefined,
@@ -386,11 +395,12 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           storyboardImageFile: staged.storyboardImageFile || undefined,
           totalDuration: resolvedDuration,
           durations: beatDurationsFor(resolvedDuration),
-          templateId: selectedTemplate,
+          templateId: summary.templateId,
           videoEngine,
           voice: z3dVoice,
-          voiceEnabled: isMagiSelected ? hasUploadedVoice : z3dVoiceEnabled,
-          voiceMode,
+          scriptAsVoiceover: Boolean(isScriptMode && scriptAsVoiceover),
+          voiceEnabled: isScriptMode && scriptAsVoiceover ? true : (isMagiSelected ? hasUploadedVoice : z3dVoiceEnabled),
+          voiceMode: isScriptMode && scriptAsVoiceover ? 'tts' : voiceMode,
           voiceoverFile: audioRole === 'voice' ? staged.voiceoverFile : undefined,
           audio:
             hasUploadedVoice && audioRole !== 'voice'
@@ -401,8 +411,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           resolution: videoResolution,
           aspectRatio: videoAspectRatio,
           soundEffectsEnabled,
-          agentMode: isScriptMode ? isAgent : false,
-          planOnly: !isScriptMode && isManualMode ? true : undefined,
+          agentMode: isAgent,
+          planOnly: card.fullPrompt ? false : !isScriptMode && isManualMode ? true : undefined,
           stopAfterReferences: isScriptMode && isManualMode ? true : undefined,
           userOverrides: {
             sourceTopic: fallbackTopic,
@@ -415,12 +425,13 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         return;
       }
 
-      const isVerbatimTyped = contentKind === 'script' && Boolean(rawText);
+      const isVerbatimTyped = !card.fullPrompt && contentKind === 'script' && Boolean(rawText);
       const isAudioOnly = !rawText && !attachedScript && !staged.productPhotoFile && hasUploadedVoice;
 
       runProduction(fallbackTopic, {
         storyId: workspace.activeStoryId || undefined,
         topic: fallbackTopic,
+        ...(card.fullPrompt ? { planOnly: false, contentSource: 'brief', plannerInput: rawText } : {}),
         ...(isVerbatimTyped
           ? {
               plannerInput: rawText,
@@ -428,7 +439,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               contentSource: 'script',
             }
           : {}),
-        templateId: selectedTemplate,
+        templateId: summary.templateId,
         videoEngine,
         totalDuration: resolvedDuration,
         durations: beatDurationsFor(resolvedDuration),
@@ -438,9 +449,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         ...(hasUploadedVoice && audioRole !== 'voice'
           ? { audio: { role: audioRole, url: staged.persistedVoiceUrl || '' } }
           : {}),
-        ...(selectedTemplate === null ? { styleSource: rawText ? 'text' : 'none', styleText: rawText } : {}),
+        ...(summary.templateId === null ? { styleSource: rawText ? 'text' : 'none', styleText: rawText } : {}),
         userOverrides: {
-          ...(selectedTemplate === null ? { directionPrompt: rawText } : {}),
+          ...(summary.templateId === null ? { directionPrompt: rawText } : {}),
+          ...(card.fullPrompt ? { fullVideoPrompt: true } : {}),
           ...(isAudioOnly ? { audioOnlyUpload: true } : {}),
           ...(summary.imageRole ? { referenceRoleOverride: summary.imageRole } : {}),
         },
@@ -462,7 +474,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       duration,
       isMagiSelected,
       runProduction,
-      selectedTemplate,
+      scriptAsVoiceover,
       setDuration,
       soundEffectsEnabled,
       updateCardById,
@@ -586,6 +598,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
   // Main chat composer Submit handler
   const handleComposerSubmit = useCallback(() => {
+    if (fullPrompt && (busy || busyRef.current)) return;
     const rawText = String(composerText || '').trim();
     const attachedScript = manualScriptText.trim();
     const persistedVoiceUrl = workspace.voiceReferenceUrl || null;
@@ -597,15 +610,30 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       !productPhotoFile &&
       !storyboardImageFile &&
       !hasUploadedVoice &&
+      !selectedTemplate &&
       uploadedRefImages.length === 0
     ) {
+      return;
+    }
+
+    if (!fullPrompt && progressQuestion(rawText) && !attachedScript && !storyboardImageFile && !productPhotoFile && !z3dVoiceoverFile && uploadedRefImages.length === 0) {
+      const title = workspace.plan?.title || workspace.topic || 'Your video';
+      const shots = project?.beats?.length || 0;
+      const detail = busy
+        ? workspace.stageMessage || 'Working on your video.'
+        : workspace.error || (project?.currentVideo ? 'Your video is ready in the player.'
+          : shots ? `The plan has ${shots} shots. You can review them or ask me to change a shot.`
+          : 'No video is rendering. Add a photo, select a template or describe your idea.');
+      setComposerText('');
+      appendChatMessage({ role: 'user', text: rawText });
+      appendChatMessage({ role: 'assistant', text: `${title}\n${detail}` });
       return;
     }
 
     // 1. Check if this is a targeted per-beat edit ("make beat 3 darker") on an existing story
     const existingBeats = project?.beats || [];
     const hasAttachment = Boolean(
-      attachedScript || productPhotoFile || storyboardImageFile || z3dVoiceoverFile
+      fullPrompt || attachedScript || productPhotoFile || storyboardImageFile || z3dVoiceoverFile || (!rawText && uploadedRefImages.length)
     );
     const beatEdit =
       !hasAttachment && existingBeats.length > 0
@@ -702,31 +730,36 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       msgAttachments.push({
         id: refImg.id || `att-ref-${Math.random()}`,
         kind: 'image',
-        name: refImg.title || 'ref.png',
+        name: `${refImg.referenceType || 'auto'} / ${refImg.title || 'ref.png'}`,
         url: refImg.url,
       });
     }
 
+    const boardRef = uploadedRefImages.find(ref => ref.referenceType === 'storyboard');
     const summary = buildInitialUnderstoodSummary({
       rawText,
       attachedScript,
       scriptMode: manualImportMode,
       hasVoiceAudio: hasUploadedVoice,
       voiceName: z3dVoiceoverName || workspace.voiceReferenceFileName || '',
-      voiceDurationSec: z3dVoiceoverDuration,
+      voiceDurationSec: Math.ceil(z3dVoiceoverDuration),
       audioRoleOverride: workspace.audioRoleOverride,
       hasProductPhoto: Boolean(productPhotoFile || productPhotoName),
       productName: productPhotoName || '',
-      hasStoryboardImage: Boolean(storyboardImageFile || storyboardImageName),
-      storyboardImageName,
+      hasStoryboardImage: Boolean(storyboardImageFile || storyboardImageName || boardRef),
+      storyboardImageName: storyboardImageName || boardRef?.title,
       uploadedRefCount: uploadedRefImages.length,
       templateId: selectedTemplate,
       studioMode: activeStudioMode,
       videoEngine,
       resolution: videoResolution,
       aspectRatio: videoAspectRatio,
-      durationLabel: duration,
+      durationLabel: String(quoteDuration),
     });
+
+    if (fullPrompt && !attachedScript && !storyboardImageFile && !storyboardImageName && !boardRef) {
+      summary.contentKind = 'topic';
+    }
 
     // Ensure current workspace has an activeStoryId so messages belong to this chat immediately
     if (!workspace.activeStoryId) {
@@ -740,25 +773,18 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
     appendChatMessage({
       role: 'user',
-      text: rawText,
+      text: rawText || (!msgAttachments.length ? `Create a ${summary.resolvedDurationSec}s ${summary.templateName} video` : ''),
       attachments: msgAttachments,
     });
 
     // 3A. Product photo(s) + Product Ad (or product shoot request) with NO script/voiceover:
-    // Analyze all attached product photos (1 to 4 angles) and present 3 creative Instagram Reel concepts (1, 2, 3).
+    // Analyze all attached product photos (1 to 8 angles) and present 3 creative Instagram Reel concepts (1, 2, 3).
     const hasUploadedProductRef = uploadedRefImages.some((r) => r.referenceType === 'product');
     const hasProductImage = Boolean(
       productPhotoFile ||
       productPhotoName ||
       hasUploadedProductRef ||
-      (selectedTemplate === 'productAd' && uploadedRefImages.length > 0)
-    );
-    const wantsProductAd = Boolean(
-      selectedTemplate === 'productAd' ||
-      productPhotoFile ||
-      productPhotoName ||
-      hasUploadedProductRef ||
-      /\b(product\s*(ad|shoot|commercial|reel|video)|packshot|turntable)\b/i.test(rawText)
+      (selectedTemplate === 'productAd' && uploadedRefImages.some(ref => ref.referenceType === 'auto'))
     );
     const wordCount = rawText ? rawText.split(/\s+/).filter(Boolean).length : 0;
     const hasOwnScriptOrVoice = Boolean(
@@ -769,12 +795,14 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       (wordCount >= 18 && /[.!?]["')\]]?\s+[A-Z]|[\n\r]/.test(rawText))
     );
 
-    if (hasProductImage && wantsProductAd && !hasOwnScriptOrVoice) {
+    if (!fullPrompt && activeStudioMode === 'manual' && !boardRef && hasProductImage && !hasOwnScriptOrVoice && selectedTemplate === 'productAd') {
       const conceptCardId = `prod-concepts-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const parsedDuration = parseInt(duration, 10) || 15;
-      const targetDuration = parsedDuration === 10 || parsedDuration === 15 ? parsedDuration : 15;
+      const targetDuration = Math.max(3, Math.min(60, parsedDuration));
       const photoFileForStage = productPhotoFile;
-      const refImageUrls = uploadedRefImages.map((r) => r.url).filter(Boolean).slice(0, 4);
+      const refImageUrls = uploadedRefImages
+        .filter(ref => ref.referenceType === 'product' || (!hasUploadedProductRef && ref.referenceType === 'auto'))
+        .map((r) => r.url).filter(Boolean).slice(0, 8);
 
       pendingLaunchesRef.current.set(conceptCardId, {
         rawText,
@@ -812,7 +840,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           const allImages = [
             ...(imageDataUrl ? [imageDataUrl] : []),
             ...refImageUrls,
-          ].slice(0, 4);
+          ].slice(0, 8);
           const resp = await fetch(getApiUrl('/api/ugc/pipeline-c/product-ad-concepts'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -877,6 +905,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
     const cardId = `understood-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const stagedPayload = {
+      autoBrief: !rawText && !attachedScript && !hasUploadedVoice
+        ? buildAutoBrief(summary, uploadedRefImages.length || productPhotoFile)
+        : '',
       rawText,
       attachedScript,
       scriptFileName: manualScriptFileName,
@@ -889,13 +920,16 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     };
     pendingLaunchesRef.current.set(cardId, stagedPayload);
 
-    upsertAssistantCard({
+    if (fullPrompt) {
+      executeUnderstoodLaunch({ id: cardId, summary, fullPrompt: true });
+    } else upsertAssistantCard({
       id: cardId,
       type: 'understood',
       summary,
       launched: false,
       paused: false,
       launchMeta: {
+        autoBrief: stagedPayload.autoBrief,
         rawText,
         attachedScript,
         scriptFileName: manualScriptFileName,
@@ -917,6 +951,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       clearZ3DVoiceover();
     }
 
+    setPromptAttached(false);
+    if (fullPrompt || (!rawText && !attachedScript) || boardRef) return;
     // Verify classification asynchronously with backend matrix
     const classifyRefs = [
       ...(productPhotoFile || productPhotoName ? [{ kind: 'product', name: productPhotoName || productPhotoFile?.name || 'product' }] : []),
@@ -952,6 +988,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     clearZ3DVoiceover,
     composerText,
     duration,
+    executeUnderstoodLaunch,
+    fullPrompt,
+    quoteDuration,
     enqueueEdit,
     manualDraft,
     manualImportMode,
@@ -960,6 +999,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     productPhotoFile,
     productPhotoName,
     project?.beats,
+    project?.currentVideo,
+    workspace.plan,
+    workspace.topic,
+    workspace.error,
+    workspace.stageMessage,
     recreateBeat,
     reviseManualDraft,
     selectedTemplate,
@@ -986,27 +1030,41 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     z3dVoiceoverName,
   ]);
 
+  const remainingImages = Math.max(0, 8 - uploadedRefImages.length
+    - (workspace.reusableCharacters?.length || 0) - Number(Boolean(storyboardImageFile)) - Number(Boolean(productPhotoFile)));
+  const attachImages = useCallback((event, referenceType) => {
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+    if (files.length > remainingImages || files.some(file => !file.type.startsWith('image/'))) {
+      event.target.value = '';
+      setError(files.length > remainingImages
+        ? `You selected ${files.length} images. There are ${remainingImages} slots left out of 8, including saved characters. Choose fewer images or remove a reference.`
+        : 'Choose image files only. Use Script for text or Extract Audio for video.');
+      return;
+    }
+    return addReference(event, { referenceType });
+  }, [addReference, remainingImages, setError]);
+
   // Drag-and-drop file router onto chat
   const handleDropFilesOnChat = useCallback(
     (files = []) => {
+      const images = Array.from(files).filter(file => file.type?.startsWith('image/'));
+      if (images.length) void attachImages({ target: { files: images, value: '' } }, 'auto');
       for (const file of files) {
         const type = String(file.type || '').toLowerCase();
         const name = String(file.name || '');
         if (type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(name)) {
           handleZ3DVoiceoverFile({ target: { files: [file], value: '' } });
         } else if (/\.(txt|md|fountain|json)$/i.test(name)) {
+          setManualImportMode('script');
           void handleManualScriptFile({ target: { files: [file], value: '' } });
-        } else if (type.startsWith('image/')) {
-          void addReference(
-            { target: { files: [file], value: '' } },
-            selectedTemplate === 'productAd' ? { referenceType: 'product' } : {}
-          );
+
         } else if (type.startsWith('video/')) {
           handleZ3DVoiceoverFile({ target: { files: [file], value: '' } });
         }
       }
     },
-    [addReference, handleManualScriptFile, handleZ3DVoiceoverFile, selectedTemplate]
+    [attachImages, handleManualScriptFile, handleZ3DVoiceoverFile, setManualImportMode]
   );
 
   // Beat reordering in Stage ① Plan
@@ -1126,6 +1184,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       onStop={stopProduction}
       canResume={Boolean(workspace.pendingProduction || workspace.plan || workspace.topic)}
       onResume={resumeProduction}
+      videoEngine={videoEngine}
+      onSelectVideoEngine={changeVideoEngine}
       onUpdateScript={handleUpdatePlanScript}
       onUpdateBeatText={handleUpdateBeatText}
       onUpdateBeatPatch={handleUpdateBeatPatch}
@@ -1141,6 +1201,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       onRemoveAsset={removeUploadedAsset}
       onSelectPreviewItem={(item) => {
         setSelected(item);
+        if (isDesktopViewport && !fitsBothPanels) setPanelOpen(false);
         toggleDesktopPreview(true);
       }}
       manualDraft={manualDraft}
@@ -1189,7 +1250,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   );
 
   const workspaceView = (
-    <div className="flex h-full min-h-0 w-full overflow-hidden bg-[#0A0B0E] text-white">
+    <div ref={studioRef} className="video-studio flex h-full min-h-0 w-full overflow-hidden bg-[#0A0B0E] text-white">
       <audio
         ref={audioPreviewAudioRef}
         className="hidden"
@@ -1204,7 +1265,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       />
 
       {/* ═══════════════ COLUMN 1 (DESKTOP ≥1024px): HIDEABLE CHATS SIDEBAR ═══════════════ */}
-      {desktopChatsOpen && (
+      {!historyAsDrawer && desktopChatsOpen && (
         <div className="hidden lg:flex h-full w-[232px] shrink-0 border-r border-white/[0.08]">
           <ChatList
             activeStoryId={workspace.activeStoryId}
@@ -1225,14 +1286,13 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             onSelectChat={openSavedStory}
             onDeleteChat={deleteStory}
             onRefreshChats={openSavedStories}
-            onCollapseDesktop={() => toggleDesktopChats(false)}
           />
         </div>
       )}
 
       {/* MOBILE CHATS LEFT DRAWER (<1024px) */}
       {chatsDrawerOpen && (
-        <div className="lg:hidden fixed inset-0 z-[95] flex">
+        <div className="fixed inset-0 z-[103] flex">
           <div
             className="fixed inset-0 bg-black/65 backdrop-blur-xs"
             onClick={() => setChatsDrawerOpen(false)}
@@ -1265,34 +1325,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       )}
 
       {/* ═══════════════ COLUMN 2: CONVERSATION + COMPOSER ═══════════════ */}
-      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#07080B]">
-        {/* Ambient Studio Stage Backdrop (matching Image Studio) */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div
-            className="zl-gradient-drift-a absolute -top-28 inset-x-0 mx-auto h-[420px] w-[140%] sm:w-[920px] rounded-full blur-2xl"
-            style={{
-              background:
-                'radial-gradient(50% 50% at 50% 45%, rgba(213, 255, 64, 0.18) 0%, rgba(0, 255, 135, 0.09) 42%, rgba(7, 8, 11, 0) 75%)',
-            }}
-          />
-          <div
-            className="zl-gradient-drift-b absolute -bottom-36 inset-x-0 mx-auto h-[380px] w-[135%] sm:w-[960px] rounded-full blur-2xl"
-            style={{
-              background:
-                'radial-gradient(55% 55% at 50% 60%, rgba(99, 102, 241, 0.18) 0%, rgba(213, 255, 64, 0.09) 46%, rgba(7, 8, 11, 0) 76%)',
-            }}
-          />
-          <div
-            className="absolute inset-0 opacity-[0.22]"
-            style={{
-              backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.4) 1px, transparent 1px)',
-              backgroundSize: '24px 24px',
-              maskImage: 'radial-gradient(ellipse 85% 65% at 50% 30%, #000 15%, transparent 82%)',
-              WebkitMaskImage: 'radial-gradient(ellipse 85% 65% at 50% 30%, #000 15%, transparent 82%)',
-            }}
-          />
-        </div>
-
+      <main className="studio-chat relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#0A0B0E]">
         {/* Top Header */}
         <header className="relative z-10 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0B0C0E]/85 backdrop-blur-xl px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -1314,16 +1347,16 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             {/* Desktop Chat History show/hide button */}
             <button
               type="button"
-              onClick={() => toggleDesktopChats()}
-              title={desktopChatsOpen ? 'Hide chat history' : 'Show chat history'}
-              aria-label={desktopChatsOpen ? 'Hide chat history' : 'Show chat history'}
+              onClick={() => historyAsDrawer ? setChatsDrawerOpen(true) : toggleDesktopChats()}
+              title={!historyAsDrawer && desktopChatsOpen ? 'Hide chat history' : 'Show chat history'}
+              aria-label={!historyAsDrawer && desktopChatsOpen ? 'Hide chat history' : 'Show chat history'}
               className="hidden lg:grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/[0.09] bg-[#111318] text-white/75 transition hover:border-[#D5FF40]/45 hover:text-white cursor-pointer"
             >
-              {desktopChatsOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+              {!historyAsDrawer && desktopChatsOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
             </button>
 
             <span className="truncate text-[14px] sm:text-[15px] font-semibold tracking-tight text-white">
-              {project?.title || 'AI Video Studio'}
+              {project?.title && project.title !== 'New Chat' ? project.title : 'AI Video Studio'}
             </span>
           </div>
 
@@ -1353,17 +1386,25 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               )}
             </button>
 
+            {/* Desktop compact "Connect to MCP" sticker pill */}
+            <button
+              type="button"
+              onClick={() => {
+                useAppStore.getState().setActiveTab('mcp-connection');
+              }}
+              title="Connect ZeroLens AI Studio to Claude, ChatGPT, or Cursor via MCP"
+              className="hidden lg:inline-flex h-8 items-center gap-1.5 rounded-full border border-[#D5FF40]/35 bg-[#D5FF40]/[0.08] px-3 text-[11.5px] font-semibold tracking-[-0.01em] text-[#D5FF40] transition hover:border-[#D5FF40]/70 hover:bg-[#D5FF40]/15 cursor-pointer"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#D5FF40]" />
+              <Plug size={12} className="shrink-0" />
+              <span className="whitespace-nowrap">Connect to MCP</span>
+            </button>
+
             {/* Desktop Project Panel toggle */}
             <button
               type="button"
               onClick={() => {
-                setPanelOpen((prev) => {
-                  const next = !prev;
-                  if (next && previewOpen && desktopChatsOpen && typeof window !== 'undefined' && window.innerWidth < 1360) {
-                    toggleDesktopChats(false);
-                  }
-                  return next;
-                });
+                setPanelOpen(!panelOpen);
               }}
               aria-pressed={panelOpen}
               className={`hidden lg:inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[12px] font-semibold transition cursor-pointer ${
@@ -1385,20 +1426,17 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             <button
               type="button"
               onClick={() => {
-                const next = !previewOpen;
-                toggleDesktopPreview(next);
-                if (next && panelOpen && desktopChatsOpen && typeof window !== 'undefined' && window.innerWidth < 1360) {
-                  toggleDesktopChats(false);
-                }
+                if (!showPreview && !fitsBothPanels) setPanelOpen(false);
+                toggleDesktopPreview(!showPreview);
               }}
-              aria-pressed={previewOpen}
+              aria-pressed={showPreview}
               className={`hidden lg:inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[12px] font-semibold transition cursor-pointer ${
-                previewOpen
+                showPreview
                   ? 'border-[#D5FF40]/50 bg-[#D5FF40]/12 text-white'
                   : 'border-white/[0.12] bg-[#141722] text-white/85 hover:border-[#D5FF40]/50 hover:text-white'
               }`}
             >
-              <MonitorPlay size={15} className={previewOpen ? 'text-[#D5FF40]' : 'text-white/70'} />
+              <MonitorPlay size={15} className={showPreview ? 'text-[#D5FF40]' : 'text-white/70'} />
               <span>Preview</span>
               {project?.currentVideo && (
                 <span className="h-2 w-2 rounded-full bg-[#D5FF40]" />
@@ -1410,7 +1448,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         {/* Error banner (if non-beat-specific error occurred) */}
         {error && (
           <div className="relative z-10 mx-auto mt-2 flex w-full max-w-[740px] items-center justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-[12px] text-rose-200">
-            <span className="truncate">{error}</span>
+            <span role="alert" className="max-h-[18dvh] min-w-0 overflow-y-auto break-words">{error}</span>
             <button
               type="button"
               onClick={() => setError('')}
@@ -1461,6 +1499,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           }
           onDropFiles={handleDropFilesOnChat}
           onApplyStarter={(starterPrompt) => {
+            setPromptAttached(false);
             setComposerText(starterPrompt);
             window.requestAnimationFrame(() => chatTextareaRef.current?.focus());
           }}
@@ -1469,7 +1508,16 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         {/* Premium Image-Studio-Style Composer Bar */}
         <Composer
           value={composerText}
-          onChange={setComposerText}
+          onChange={text => {
+            setComposerText(text);
+            if (!text.trim()) setPromptAttached(false);
+          }}
+          onPastePrompt={() => { if (!manualDraft) setPromptAttached(true); }}
+          onUsePrompt={text => {
+            setComposerText(text);
+            setPromptAttached(true);
+          }}
+          promptSummary={fullPrompt ? promptTiming(quoteDuration, videoEngine, videoResolution) : ''}
           onSubmit={handleComposerSubmit}
           onStop={stopProduction}
           busy={busy}
@@ -1477,15 +1525,15 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           settingsSummaryLabel={settingsSummaryLabel}
           estimatedCost={estimatedComposerShorts}
           shortsBalance={shorts}
-          isEditMode={isBeatEditTyped}
+          isEditMode={!fullPrompt && isBeatEditTyped}
           hasActiveChat={Boolean((project?.messages || []).length > 0 || workspace.topic)}
           onNewChat={startNewStory}
           placeholder={
             (project?.beats || []).length > 0
-              ? 'Ask for an edit (e.g. "make beat 3 darker"), or start a new prompt…'
+              ? 'Describe an edit or a new video'
               : z3dVoiceoverName || workspace.voiceReferenceUrl
-                ? 'Audio attached — tap Generate to build video from your voiceover, or add notes…'
-                : 'Describe your video idea in detail, or attach script, voiceover, or photos…'
+                ? 'Voiceover attached. Add visual direction or generate.'
+                : 'Describe your video or attach a file'
           }
           textareaRef={chatTextareaRef}
           voiceoverName={z3dVoiceoverName || workspace.voiceReferenceFileName || ''}
@@ -1503,6 +1551,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           attachedScriptFileName={manualScriptFileName}
           attachedScriptMode={manualImportMode}
           estimatedScriptSec={estimateScriptDurationSec(manualScriptText)}
+          scriptAsVoiceover={scriptAsVoiceover}
+          onToggleScriptVoiceover={() => setScriptAsVoiceover((prev) => !prev)}
           onEditAttachedScript={() => setManualScriptOpen(true)}
           onClearAttachedScript={() => {
             setManualScriptText('');
@@ -1510,19 +1560,20 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           }}
           storyboardImageName={storyboardImageName}
           onClearStoryboardImage={clearStoryboardImage}
+          templateName={selectedTemplate && getTemplateById(selectedTemplate)?.name}
+          onReferenceRole={(ref, referenceType) => updateWorkspace({
+            assets: workspace.assets.map(asset => asset.id === ref.id
+              ? { ...asset, referenceType, referenceTarget: 'auto' }
+              : asset),
+          })}
           uploadedReferences={uploadedRefImages}
           onRemoveUploadedRef={removeUploadedAsset}
-          onPickReferenceImage={(e) =>
-            addReference(e, selectedTemplate === 'productAd' ? { referenceType: 'product' } : {})
-          }
-          onPickProductPhoto={(e) => addReference(e, { referenceType: 'product' })}
+          onPickReferenceImage={(event) => attachImages(event, 'auto')}
+          onPickProductPhoto={(event) => attachImages(event, 'product')}
           onPickVoiceoverAudio={handleZ3DVoiceoverFile}
           onPickVideoForVoice={handleZ3DVoiceoverFile}
-          onOpenStoryboardModal={() => {
-            setError('');
-            setManualImportMode('storyboard');
-            setManualScriptOpen(true);
-          }}
+          remainingImages={remainingImages}
+          onPickStoryboardImages={(event) => attachImages(event, 'storyboard')}
           onOpenScriptModal={() => {
             setError('');
             setManualImportMode('script');
@@ -1542,7 +1593,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       )}
 
       {/* ═══════════════ COLUMN 4 (DESKTOP ≥1024px): DEDICATED RIGHT PREVIEW PANEL ═══════════════ */}
-      {previewOpen && (
+      {showPreview && isDesktopViewport && (
         <div className="hidden lg:flex h-full w-[380px] xl:w-[430px] 2xl:w-[460px] shrink-0 border-l border-white/[0.08]">
           <PreviewPanel
             project={project}
@@ -1604,7 +1655,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         duration={duration}
         onSelectDuration={(dur) => {
           setDuration(dur);
-          updateWorkspace({ totalDuration: parseInt(dur, 10) || 10 });
+          updateWorkspace({ duration: dur, totalDuration: parseInt(dur, 10) || 10 });
         }}
         videoAspectRatio={videoAspectRatio}
         onSelectAspectRatio={(ratio) => {
@@ -1631,6 +1682,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           updateWorkspace({ soundEffectsEnabled: sfx });
         }}
         hasUploadedVoice={Boolean(z3dVoiceoverName || workspace.voiceReferenceUrl)}
+        isAdmin={isAdmin}
+        keyframeMode={keyframeMode}
+        onSelectKeyframeMode={setKeyframeMode}
         uploadedVoiceName={z3dVoiceoverName || workspace.voiceReferenceFileName || ''}
         onTriggerUploadVoice={() => voiceFileInputBridgeRef.current?.click()}
         onBranchSettingsChange={branchStoryForSettingsChange}
@@ -1665,7 +1719,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           <div className="h-full sm:h-[84dvh] w-full max-w-[780px] overflow-hidden sm:rounded-2xl">
             <StoryboardImportModal
               mode={manualImportMode}
-              setMode={setManualImportMode}
+              setMode={manualImportMode === 'script' ? undefined : setManualImportMode}
               selectedTemplateName={
                 selectedTemplate === null
                   ? 'No Template'
@@ -1689,6 +1743,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 setManualScriptOpen(false);
                 startManualScriptPlan(chosenMode);
               }}
+              scriptAsVoiceover={scriptAsVoiceover}
+              onToggleScriptVoiceover={() => setScriptAsVoiceover((prev) => !prev)}
               onClose={() => setManualScriptOpen(false)}
               busy={busy}
               error={error}

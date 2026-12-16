@@ -1,3 +1,4 @@
+import { NEW_VIDEO_DEFAULTS } from '../videoPrompt.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getApiUrl } from '../../../config/apiConfig';
 import { supabase } from '../../../lib/supabase';
@@ -7,7 +8,6 @@ import {
   getActiveWorkspaceStorageKey,
   setActiveWorkspaceStorageKey,
   TEMPLATE_SELECTION_KEY,
-  STUDIO_MODE_KEY,
   VIDEO_ENGINE_KEY,
   AUTO_MODE_KEY,
   AGENT_MODE_KEY,
@@ -37,27 +37,47 @@ import {
 import { reportCortexSignal } from '../../../utils/cortexClient';
 
 export function useStylesPageState({ layoutMode = 'styles' } = {}) {
-  const { shorts, refresh: refreshShorts } = useShorts();
+  const { shorts, isAdmin, refresh: refreshShorts } = useShorts();
+  const [keyframeMode, setKeyframeModeState] = useState(() => {
+    try {
+      const saved = localStorage.getItem('zerolens.pipeline-c.admin-keyframe-mode.v1');
+      return ['auto', 'on', 'off'].includes(saved) ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const setKeyframeMode = useCallback((nextMode) => {
+    const normalized = ['auto', 'on', 'off'].includes(nextMode) ? nextMode : 'auto';
+    setKeyframeModeState(normalized);
+    try {
+      localStorage.setItem('zerolens.pipeline-c.admin-keyframe-mode.v1', normalized);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
   useEffect(() => {
     refreshShorts();
   }, [refreshShorts]);
   const [workspace, setWorkspace] = useState({});
   // Always start with No Template selected (null) unless the user picks one for the active chat
   const [selectedTemplate, setSelectedTemplate] = useState(null);
-  // Default to 'auto' (Keyframe-to-Keyframe) unless the user explicitly selected 'manual' or 'agent'
-  const initialStudioMode = (() => {
-    const savedV2 = localStorage.getItem(STUDIO_MODE_KEY);
-    if (savedV2 === 'auto' || savedV2 === 'manual' || savedV2 === 'agent') return savedV2;
-    return 'auto';
-  })();
-  const [agentMode, setAgentMode] = useState(() => initialStudioMode === 'agent');
-  const [autoMode, setAutoMode] = useState(() => initialStudioMode === 'auto');
-  const [videoEngine, setVideoEngineState] = useState(() => normalizeVideoEngine(localStorage.getItem(VIDEO_ENGINE_KEY)));
+  const [agentMode, setAgentMode] = useState(false);
+  const [autoMode, setAutoMode] = useState(false);
+  const [videoEngine, setVideoEngineState] = useState(NEW_VIDEO_DEFAULTS.videoEngine);
+  const restoreVideoSettings = useCallback((project = {}) => {
+    const mode = project.studioMode || (project.agentMode ? 'agent' : 'manual');
+    const engine = normalizeVideoEngine(project.videoEngine || NEW_VIDEO_DEFAULTS.videoEngine);
+    setVideoEngineState(engine);
+    setAutoMode(mode === 'auto');
+    setAgentMode(mode === 'agent');
+    setSelectedTemplate(normalizeTemplateId(project.templateId));
+    setVideoResolution(sanitizeEngineResolution(engine, project.resolution || '720p'));
+  }, []);
   const [filter, setFilter] = useState('All assets');
   const [selected, setSelected] = useState(null);
   const [duration, setDuration] = useState(workspace.duration || '10 sec');
   const [videoResolution, setVideoResolution] = useState(() =>
-    sanitizeEngineResolution(localStorage.getItem(VIDEO_ENGINE_KEY), workspace.resolution || '720p')
+    sanitizeEngineResolution(NEW_VIDEO_DEFAULTS.videoEngine, '720p')
   );
   const [videoAspectRatio, setVideoAspectRatio] = useState(workspace.aspectRatio || '9:16');
   const [prompt, setPrompt] = useState('');
@@ -66,6 +86,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const [manualImportMode, setManualImportMode] = useState('storyboard');
   const [manualScriptText, setManualScriptText] = useState('');
   const [manualScriptFileName, setManualScriptFileName] = useState('');
+  const [scriptAsVoiceover, setScriptAsVoiceover] = useState(true);
   const [storyboardImageFile, setStoryboardImageFile] = useState(null);
   const [storyboardImageName, setStoryboardImageName] = useState('');
   const [storyboardImageUrl, setStoryboardImageUrl] = useState('');
@@ -425,6 +446,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         setStorageUserId(null);
         setPersistedAssets([]);
         setWorkspace({});
+        restoreVideoSettings();
         setR2SyncStatus('idle');
         return;
       }
@@ -458,21 +480,8 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       if (restored?.activeStoryId) localStorage.setItem(storageKey, JSON.stringify(restored));
       else localStorage.removeItem(storageKey);
       setWorkspace(restored || {});
-      if (restored && restored.templateId !== undefined && restored.topic) {
-        setSelectedTemplate(normalizeTemplateId(restored.templateId));
-      } else {
-        setSelectedTemplate(null);
-      }
-      if (restored?.videoEngine) {
-        const nextEng = normalizeVideoEngine(restored.videoEngine);
-        setVideoEngineState(nextEng);
-        localStorage.setItem(VIDEO_ENGINE_KEY, nextEng);
-      }
+      restoreVideoSettings(restored || {});
       if (restored?.totalDuration) setDuration(`${restored.totalDuration} sec`);
-      if (restored?.resolution) {
-        const safeRes = sanitizeEngineResolution(restored?.videoEngine || localStorage.getItem(VIDEO_ENGINE_KEY), restored.resolution);
-        setVideoResolution(safeRes);
-      }
       if (restored?.aspectRatio) setVideoAspectRatio(restored.aspectRatio);
       if (restored?.voice) setZ3dVoice(restored.voice);
       setVoiceMode('native');
@@ -486,7 +495,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     });
     void supabase.auth.getSession().then(({ data: { session } = {} }) => restoreUserWorkspace(session));
     return () => { disposed = true; subscription?.unsubscribe(); };
-  }, [setVoiceMode]);
+  }, [setVoiceMode, restoreVideoSettings]);
 
   const uploadReferenceImage = async (file, options = {}) => {
     const fileType = String(file?.type || '').toLowerCase();
@@ -695,17 +704,14 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     const normalized = normalizeVideoEngine(nextEngine);
     setVideoEngineState(normalized);
     localStorage.setItem(VIDEO_ENGINE_KEY, normalized);
-    const patch = { videoEngine: normalized };
+    const safeRes = sanitizeEngineResolution(normalized, videoResolution);
+    const patch = { videoEngine: normalized, resolution: safeRes };
     if (isMagi2Engine(normalized) && activePopover === 'voice') {
       setActivePopover(null);
     }
-    setVideoResolution((prev) => {
-      const safeRes = sanitizeEngineResolution(normalized, prev);
-      if (safeRes !== prev) patch.resolution = safeRes;
-      return safeRes;
-    });
+    setVideoResolution(safeRes);
     updateWorkspace(patch);
-  }, [activePopover, updateWorkspace]);
+  }, [activePopover, updateWorkspace, videoResolution]);
 
   const chooseTemplate = (templateId) => {
     const normalized = normalizeTemplateId(templateId);
@@ -890,8 +896,8 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         const nextWorkspace = {
           activeStoryId: freshStoryId,
           topic: '',
-          templateId: null,
-          templateName: 'No Template',
+          ...NEW_VIDEO_DEFAULTS,
+          resolution: '720p',
           status: 'idle',
           stageMessage: 'Ready when you are',
           error: '',
@@ -903,7 +909,6 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
           locationBible: '',
           durations: [],
           totalDuration: parseInt(duration, 10) || 10,
-          resolution: videoResolution,
           aspectRatio: videoAspectRatio,
           voice: z3dVoice,
           voiceEnabled: z3dVoiceEnabled,
@@ -928,7 +933,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         lastSavedProjectRef.current = '';
         lastFailedProjectRef.current = '';
         setWorkspace(nextWorkspace);
-        setSelectedTemplate(null);
+        restoreVideoSettings();
         setSelected(null);
         setBoardTab('Workflow');
         setManualScriptOpen(false);
@@ -959,8 +964,8 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       const nextWorkspace = {
         activeStoryId: nextStoryId,
         topic: '',
-        templateId: null,
-        templateName: 'No Template',
+        ...NEW_VIDEO_DEFAULTS,
+        resolution: '720p',
         status: 'idle',
         plan: null,
         storyArc: '',
@@ -991,7 +996,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       };
       localStorage.setItem(getActiveWorkspaceStorageKey(), JSON.stringify(nextWorkspace));
       setWorkspace(nextWorkspace);
-      setSelectedTemplate(null);
+      restoreVideoSettings();
       await persistProjectSnapshot(nextWorkspace);
       await refreshSavedStories();
       setSelected(null);
@@ -1031,17 +1036,8 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       lastFailedProjectRef.current = '';
       setWorkspace(restored);
       const restoredTpl = restored.templateId !== undefined ? normalizeTemplateId(restored.templateId) : null;
-      setSelectedTemplate(restoredTpl);
+      restoreVideoSettings(restored);
       localStorage.setItem(TEMPLATE_SELECTION_KEY, restoredTpl === null ? 'none' : restoredTpl);
-      if (restored.videoEngine) {
-        const nextEng = normalizeVideoEngine(restored.videoEngine);
-        setVideoEngineState(nextEng);
-        localStorage.setItem(VIDEO_ENGINE_KEY, nextEng);
-      }
-      if (restored.resolution) {
-        const safeRes = sanitizeEngineResolution(restored.videoEngine || videoEngine, restored.resolution);
-        setVideoResolution(safeRes);
-      }
       if (restored.aspectRatio) setVideoAspectRatio(restored.aspectRatio);
       if (restored.totalDuration) setDuration(`${restored.totalDuration} sec`);
       if (restored.voice) setZ3dVoice(restored.voice);
@@ -1103,11 +1099,11 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     try {
       for (const file of files) {
         const isAudio = file.type.startsWith('audio/');
-        const current = readWorkspace();
-        const ensuredStoryId = current.activeStoryId || `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const ensuredStoryId = readWorkspace().activeStoryId || `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const referenceType = isAudio ? undefined : referenceOptions.referenceType || 'character';
         const referenceTarget = referenceOptions.referenceTarget || 'auto';
         const url = await uploadReferenceImage(file, { ...referenceOptions, storyId: ensuredStoryId, referenceType, referenceTarget, assetRole: isAudio ? 'voice-reference' : 'reference-upload' });
+        const current = readWorkspace();
         const filteredAssets = !isAudio && referenceTarget !== 'auto'
           ? (current.assets || []).filter((a) => !(a.storyId === ensuredStoryId && a.badge === 'UPLOADED' && a.referenceType === referenceType && String(a.referenceTarget) === String(referenceTarget)))
           : (current.assets || []);
@@ -1116,6 +1112,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
           activeStoryId: ensuredStoryId,
           clientUpdatedAt: Date.now(),
           assets: [
+            ...filteredAssets,
             {
               id: `${Date.now()}-${Math.random()}`,
               storyId: ensuredStoryId,
@@ -1133,7 +1130,6 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
                     ...(referenceOptions.locationId ? { locationId: referenceOptions.locationId } : {}),
                   }),
             },
-            ...filteredAssets,
           ],
         };
         localStorage.setItem(getActiveWorkspaceStorageKey(), JSON.stringify(next));
@@ -1603,7 +1599,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   }, [selectedTemplate, videoAspectRatio, activeStudioMode, changeAgentMode, changeAutoMode, refreshSavedStories, persistProjectSnapshot]);
 
   productionCtxRef.current = {
-    workspace, selectedTemplate, autoMode, agentMode, videoEngine, changeVideoEngine, duration, setDuration, videoResolution, videoAspectRatio, manualImportMode, setManualImportMode, manualScriptText, manualScriptFileName, storyboardImageFile, storyboardImageName, clearStoryboardImage, z3dVoice, z3dVoiceEnabled, voiceMode, setVoiceMode, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, z3dVoiceoverDuration, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab, studioProject,
+    workspace, selectedTemplate, autoMode, agentMode, isAdmin, keyframeMode, scriptAsVoiceover, videoEngine, changeVideoEngine, duration, setDuration, videoResolution, videoAspectRatio, manualImportMode, setManualImportMode, manualScriptText, manualScriptFileName, storyboardImageFile, storyboardImageName, clearStoryboardImage, z3dVoice, z3dVoiceEnabled, voiceMode, setVoiceMode, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, z3dVoiceoverDuration, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab, studioProject,
   };
   runProductionRef.current = runProduction;
 
@@ -1619,14 +1615,15 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const manualVisualChange = Boolean(manualDraft?.visualNotes?.trim());
   const manualNeedsReferenceRefresh = Boolean(manualDraft && (workspace.assets || []).some((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === manualDraft.storyId) && !(manualDraft.referenceUrls || []).includes(asset.url)));
   const manualAction = manualDraft?.stage === 'references_ready' && !manualScriptChanged && !manualVisualChange && !manualNeedsReferenceRefresh ? generateManualVideo : prepareManualReferences;
-  const manualActionLabel = manualDraft?.stage !== 'references_ready' ? 'Generate scene keyframes' : manualScriptChanged || manualVisualChange || manualNeedsReferenceRefresh ? 'Rebuild scene keyframes' : 'Generate video';
+  const lookLabel = manualDraft?.templateId ? 'scene keyframes' : 'references';
+  const manualActionLabel = manualDraft?.stage !== 'references_ready' ? 'Generate ' + lookLabel : manualScriptChanged || manualVisualChange || manualNeedsReferenceRefresh ? 'Rebuild ' + lookLabel : 'Generate video';
   const manualUploadedReferences = manualDraft ? (workspace.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === manualDraft.storyId)) : [];
 
   return {
-    shorts, workspace, setWorkspace, selectedTemplate, autoMode, agentMode, videoEngine, changeVideoEngine, filter, setFilter, selected, setSelected,
+    shorts, isAdmin, keyframeMode, setKeyframeMode, workspace, setWorkspace, selectedTemplate, autoMode, agentMode, videoEngine, changeVideoEngine, filter, setFilter, selected, setSelected,
     duration, setDuration, videoResolution, setVideoResolution, videoAspectRatio, setVideoAspectRatio,
     prompt, setPrompt, z3dInput, setZ3dInput, manualScriptOpen, setManualScriptOpen, manualImportMode, setManualImportMode,
-    manualScriptText, setManualScriptText, manualScriptFileName, setManualScriptFileName,
+    manualScriptText, setManualScriptText, manualScriptFileName, setManualScriptFileName, scriptAsVoiceover, setScriptAsVoiceover,
     storyboardImageFile, storyboardImageName, storyboardImageUrl, handleStoryboardImageFile, clearStoryboardImage, removeUploadedAsset,
     z3dVoiceoverFile, z3dVoiceoverName, z3dVoiceoverUrl, z3dVoiceoverDuration,
     z3dVoiceoverPlaying, setZ3dVoiceoverPlaying, productPhotoFile, productPhotoName, productPhotoUrl,

@@ -1,3 +1,4 @@
+import { usesSceneKeyframes } from '../filmWorkflow.js';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -54,6 +55,8 @@ export default function ProjectPanel({
   onStop,
   canResume = false,
   onResume,
+  videoEngine = 'happywan-standard',
+  onSelectVideoEngine,
   // Stage 1: Plan actions
   onUpdateScript,
   onUpdateBeatText,
@@ -120,7 +123,7 @@ export default function ProjectPanel({
   const videoVersions = project?.videoVersions || [];
   const currentVideo = project?.currentVideo || null;
   const settings = project?.settings || {};
-  const usesKeyframes = settings.template === 'collageBroll' || settings.mode !== 'agent';
+  const usesKeyframes = usesSceneKeyframes(settings.template, settings.mode === 'agent');
 
   const rawPlan = workspace?.plan || manualDraft?.plan || null;
   const planCharacters =
@@ -265,7 +268,9 @@ export default function ProjectPanel({
             : 'Ready to start';
 
   const maxShotSec =
-    settings.engine === 'magi-2' && settings.resolution === '1080p' ? 30 : 15;
+    String(settings.engine || '').startsWith('happywan')
+      ? 45
+      : settings.engine === 'magi-2' && settings.resolution === '1080p' ? 30 : 15;
   const uniqueShotUrls = new Set(timedBeats.map((b) => b.videoUrl).filter(Boolean));
   const plannedShotCount =
     settings.template === 'collageBroll'
@@ -337,14 +342,30 @@ export default function ProjectPanel({
             </button>
           )}
           {!busy && canResume && (workspace?.status === 'interrupted' || workspace?.status === 'error') && (
-            <button
-              type="button"
-              onClick={onResume}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-[12px] font-bold text-[#0A0B0E] hover:brightness-105 cursor-pointer"
-            >
-              <Play size={11} fill="currentColor" />
-              <span>Resume</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              {onSelectVideoEngine && (
+                <select
+                  aria-label="Video model for resume"
+                  value={videoEngine || workspace?.videoEngine || 'happywan-standard'}
+                  onChange={(e) => onSelectVideoEngine(e.target.value)}
+                  className="h-8 max-w-[138px] rounded-xl border border-white/15 bg-[#0B0E17] px-2 text-[11.5px] font-semibold text-white outline-none focus:border-[#D5FF40]/60 cursor-pointer"
+                >
+                  <option value="happywan-standard">HappyWan Std (45s)</option>
+                  <option value="happywan-prime">HappyWan Prime (45s)</option>
+                  <option value="magi-2">Magic (30s)</option>
+                  <option value="maya">MAYA (15s)</option>
+                  <option value="omni-flash-1.2">Omni Flash (15s)</option>
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => onResume?.(videoEngine)}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-[12px] font-bold text-[#0A0B0E] hover:brightness-105 cursor-pointer"
+              >
+                <Play size={11} fill="currentColor" />
+                <span>Resume</span>
+              </button>
+            </div>
           )}
           {onClose && (
             <button
@@ -448,9 +469,9 @@ export default function ProjectPanel({
             {!hasPlan && !busy ? (
               <div className="rounded-2xl border border-white/[0.08] bg-[#0A0B0E] p-6 text-center space-y-3">
                 <div>
-                  <p className="text-[13.5px] font-semibold text-white/85">No storyboard or plan yet</p>
+                  <p className="text-[13.5px] font-semibold text-white/85">Start Your Storyboard</p>
                   <p className="mt-1 text-[12px] leading-relaxed text-white/50">
-                    Send a prompt in chat, or import a ChatGPT / Claude storyboard or storyboard sheet image.
+                    Describe your video in chat or import a script or storyboard.
                   </p>
                 </div>
                 {onOpenStoryboardModal && (
@@ -460,7 +481,7 @@ export default function ProjectPanel({
                     className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#D5FF40]/40 bg-[#D5FF40]/12 px-3.5 text-[12px] font-bold text-[#D5FF40] hover:bg-[#D5FF40]/20 transition cursor-pointer"
                   >
                     <LayoutGrid size={13} />
-                    <span>Import Storyboard / Script</span>
+                    <span>Import Script or Storyboard</span>
                   </button>
                 )}
               </div>
@@ -484,22 +505,22 @@ export default function ProjectPanel({
                         Storyboard ready · {timedBeats.length} shots ({Math.round(totalTimelineSec)}s)
                       </div>
                       <div className="mt-0.5 text-[11.5px] text-white/65">
-                        Attach optional photos for cast, locations, or products below, edit any shot, then generate keyframes or video.
+                        Attach optional photos for cast, locations, or products below, edit any shot, then preview references or generate video.
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {usesKeyframes && (
-                        <button
+                      {(usesKeyframes || !settings.template) && (
+                        <button data-zl-action="generate"
                           type="button"
                           disabled={busy}
                           onClick={() => onPrepareLookFromPlan?.()}
                           className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#D5FF40] px-3.5 text-[12px] font-extrabold text-[#0A0B0E] hover:brightness-105 transition cursor-pointer disabled:opacity-45"
                         >
                           <Sparkles size={13} />
-                          <span>Generate Keyframes</span>
+                          <span>{usesKeyframes ? 'Generate Keyframes' : 'Preview References'}</span>
                         </button>
                       )}
-                      <button
+                      <button data-zl-action="generate"
                         type="button"
                         disabled={busy}
                         onClick={() => onGenerateVideoFromDraft?.({ skipReferenceRebuild: false })}
@@ -956,10 +977,10 @@ export default function ProjectPanel({
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D5FF40]/45 bg-[#D5FF40]/[0.08] p-3.5">
                 <div className="min-w-0">
                   <div className="text-[13px] font-semibold text-white">
-                    Approve keyframes to render shots
+                    {usesKeyframes ? 'Approve keyframes to render shots' : 'Approve references to render shots'}
                   </div>
                   <div className="text-[12px] text-white/65">
-                    Review or redo any image below, then start keyframe-to-keyframe video.
+                    Review or redo any image below, then generate video.
                   </div>
                 </div>
                 <button
@@ -1342,7 +1363,7 @@ export default function ProjectPanel({
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-500/20 px-3 text-[12px] font-semibold text-rose-100 hover:bg-rose-500/30 cursor-pointer disabled:opacity-45"
                           >
                             <RotateCcw size={13} />
-                            <span>Retry</span>
+                            <span>{workspace.pendingProduction && workspace.status === 'error' ? 'Retry project' : 'Retry'}</span>
                           </button>
                         ) : (
                           <>
@@ -1537,7 +1558,7 @@ export default function ProjectPanel({
                         className="h-full w-full cursor-pointer object-contain"
                       />
                       {!isPreviewPlaying && !playbackError && (
-                        <button
+                        <button data-zl-action="play"
                           type="button"
                           onClick={togglePanelVideoPlay}
                           aria-label="Play video"
@@ -1605,7 +1626,7 @@ export default function ProjectPanel({
                       </div>
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5">
-                          <button
+                          <button data-zl-action="play"
                             type="button"
                             onClick={togglePanelVideoPlay}
                             aria-label={isPreviewPlaying ? 'Pause' : 'Play'}
