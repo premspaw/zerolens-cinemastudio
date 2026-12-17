@@ -117,7 +117,7 @@ export function useSettingsStudio() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'history') {
+    if (activeTab === 'history' || activeTab === 'credits') {
       fetchUserTransactions();
     }
   }, [activeTab, fetchUserTransactions]);

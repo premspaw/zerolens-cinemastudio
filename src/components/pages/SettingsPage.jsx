@@ -61,9 +61,12 @@ export default function SettingsPage() {
             <SettingsCreditsTab
               userCredits={studio.userCredits}
               currentTier={studio.currentTier}
+              isAdmin={studio.isAdmin}
+              userId={studio.profile?.id || studio.authUser?.id || studio.displayEmail}
               handlePurchasePack={studio.handlePurchasePack}
               handleTopUpRenew={studio.handleTopUpRenew}
               billingHistory={studio.billingHistory}
+              userTransactions={studio.userTransactions}
             />
           )}
 
@@ -109,6 +112,7 @@ export default function SettingsPage() {
               fullName={studio.fullName}
               setFullName={studio.setFullName}
               displayEmail={studio.displayEmail}
+              userKey={studio.profile?.id || studio.authUser?.id || studio.displayEmail}
               message={studio.message}
               saving={studio.saving}
               handleUpdateProfile={studio.handleUpdateProfile}

@@ -115,7 +115,7 @@ export function useCinematicStudio() {
     const savedEngine = localStorage.getItem('cs_activeEngine');
     if (savedEngine && !savedEngine.startsWith('veo-3.1') && savedEngine !== 'veo3') return savedEngine;
     const tab = localStorage.getItem('cs_activeTab') || 'image';
-    return tab === 'image' ? 'nano-banana-2' : 'omni-flash';
+    return tab === 'image' ? 'gemini-nano-banana-3' : 'omni-flash';
   });
   const [aspectRatio, setAspectRatio] = useState(() => localStorage.getItem('cs_aspectRatio') || '16:9');
   const [resolution, setResolution] = useState(() => localStorage.getItem('cs_resolution') || '720p');
@@ -518,8 +518,146 @@ export function useCinematicStudio() {
       }
     };
     fetchAssets();
+
+    // Auto-sync gallery on window focus / tab visibility and gentle 15s poll while visible
+    // (ensures Cloud MCP assets appear live without manual page refresh even across Cloud Run instances)
+    const syncIfVisible = () => {
+      if (!active || document.hidden) return;
+      fetchAssets();
+    };
+    window.addEventListener('focus', syncIfVisible);
+    document.addEventListener('visibilitychange', syncIfVisible);
+    const pollInterval = window.setInterval(syncIfVisible, 15000);
+
+    // Live SSE stream for Cloud MCP jobs (shows "Generating via Cloud MCP..." card immediately & swaps in finished media)
+    let eventSource = null;
+    let reconnectTimer = null;
+    let reconnectDelay = 2000;
+
+    const handleMcpJobEvent = (job) => {
+      if (!active || !job?.jobId) return;
+      const showToast = useAppStore.getState().showToast;
+
+      if (job.eventType === 'started' || job.status === 'generating' || job.loading) {
+        const placeholder = {
+          id: job.jobId,
+          status: 'generating',
+          loading: true,
+          type: job.type || 'image',
+          prompt: job.prompt || 'Generating via Cloud MCP...',
+          engine: `Cloud MCP · ${job.model || 'AI'}`,
+          aspect: job.aspect || '1:1',
+          ts: job.ts || Date.now(),
+          projectId: job.projectId || activeProjectId || 'default',
+          source: 'mcp',
+        };
+        setGallery((prev) => {
+          const exists = prev.some((item) => String(item.id) === String(job.jobId));
+          if (exists) return prev;
+          return [placeholder, ...prev];
+        });
+        if (job.eventType === 'started' && showToast) {
+          showToast(`Cloud MCP is generating ${job.type || 'media'}...`, 'info');
+        }
+        return;
+      }
+
+      if (job.eventType === 'completed') {
+        const urls = Array.isArray(job.urls) && job.urls.length > 0
+          ? job.urls
+          : job.url
+            ? [job.url]
+            : [];
+
+        if (urls.length > 0) {
+          const completedItems = urls.map((u, idx) => ({
+            id: idx === 0 ? job.jobId : `${job.jobId}_${idx}`,
+            status: 'completed',
+            loading: false,
+            type: job.type || (isVideo(u) ? 'video' : isAudio(u) ? 'audio' : 'image'),
+            url: resolveUrl(u),
+            prompt: job.prompt || 'Generated via Cloud MCP',
+            engine: `Cloud MCP · ${job.model || 'AI'}`,
+            aspect: job.aspect || '1:1',
+            ts: Date.now() - idx,
+            projectId: job.projectId || activeProjectId || 'default',
+            source: 'mcp',
+          }));
+
+          setGallery((prev) => {
+            const withoutPlaceholder = prev.filter((item) => String(item.id) !== String(job.jobId));
+            return deduplicateGallery([...completedItems, ...withoutPlaceholder]);
+          });
+          if (showToast) {
+            showToast(`Cloud MCP ${job.type || 'media'} ready in Cinema Gallery!`, 'success');
+          }
+        } else {
+          setGallery((prev) => prev.filter((item) => String(item.id) !== String(job.jobId)));
+        }
+
+        refreshShorts?.();
+        fetchAssets();
+        return;
+      }
+
+      if (job.eventType === 'failed') {
+        setGallery((prev) => prev.filter((item) => String(item.id) !== String(job.jobId)));
+        if (showToast) {
+          showToast(`Cloud MCP generation failed: ${job.error || 'Unknown error'}`, 'error');
+        }
+      }
+    };
+
+    const connectMcpLiveStream = async () => {
+      if (!active || !userId || userId === 'anon' || typeof EventSource === 'undefined') return;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        if (!token || !active) return;
+
+        const streamUrl = getApiUrl(`/api/mcp/live-events?token=${encodeURIComponent(token)}`);
+        eventSource = new EventSource(streamUrl);
+
+        eventSource.addEventListener('snapshot', (e) => {
+          reconnectDelay = 2000;
+          try {
+            const data = JSON.parse(e.data);
+            if (Array.isArray(data?.jobs)) {
+              data.jobs.filter((j) => j.loading || j.status === 'generating').forEach(handleMcpJobEvent);
+            }
+          } catch (_) {}
+        });
+
+        eventSource.addEventListener('mcp_job', (e) => {
+          reconnectDelay = 2000;
+          try {
+            handleMcpJobEvent(JSON.parse(e.data));
+          } catch (_) {}
+        });
+
+        eventSource.onerror = () => {
+          try { eventSource?.close(); } catch (_) {}
+          eventSource = null;
+          if (!active) return;
+          reconnectTimer = window.setTimeout(() => {
+            reconnectDelay = Math.min(reconnectDelay * 1.5, 30000);
+            connectMcpLiveStream();
+          }, reconnectDelay);
+        };
+      } catch (_) {
+        // Non-fatal: fallback polling still keeps gallery synced
+      }
+    };
+
+    connectMcpLiveStream();
+
     return () => {
       active = false;
+      window.removeEventListener('focus', syncIfVisible);
+      document.removeEventListener('visibilitychange', syncIfVisible);
+      window.clearInterval(pollInterval);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      try { eventSource?.close(); } catch (_) {}
     };
   }, [userId]);
 
@@ -748,7 +886,14 @@ export function useCinematicStudio() {
         duration: opts.duration !== undefined ? opts.duration : duration,
         resolution: opts.resolution || resolution,
       });
-      return getCachedHappyWanCredits(engineId, happy.resolution, happy.duration);
+      const cached = getCachedHappyWanCredits(engineId, happy.resolution, happy.duration);
+      if (cached > 0) return cached;
+      return calculateEngineCredits(engineId, {
+        duration: happy.duration,
+        resolution: happy.resolution,
+        magi2Videos: opts.video_urls || opts.videos || [],
+        inputVideoDuration: opts.inputVideoDuration,
+      });
     }
     return calculateEngineCredits(engineId, {
       duration: opts.duration !== undefined ? opts.duration : duration,

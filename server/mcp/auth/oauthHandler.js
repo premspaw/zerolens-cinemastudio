@@ -1,9 +1,13 @@
 import crypto from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
+import {redisSetJson, redisGetJson, redisDel} from '../../lib/redisConfig.js';
 
-// Single-process grants. Restarts revoke grants; use a shared transactional store before scaling.
-const authCodes=new Map(), refreshTokens=new Map(), clients=new Map();
-const TTL=900, MAX_ENTRIES=1000;
+// Hybrid OAuth grant store: stateless HMAC-signed codes & refresh tokens survive Cloud Run
+// restarts, redeploys, and multi-instance scaling even without Redis; mirrored to Redis + memory for replay protection.
+const authCodes=new Map(), refreshTokens=new Map(), clients=new Map(), spentGrants=new Map();
+const TTL=Math.max(3600, Number(process.env.MCP_ACCESS_TOKEN_TTL_SEC) || 24*3600);
+const AUTH_CODE_TTL_SEC=300, REFRESH_TOKEN_TTL_SEC=90*86400, MAX_ENTRIES=5000;
+const MCP_SCOPES='generate_image generate_video check_generation list_projects get_project get_usage search fetch';
 const publicAppUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
 export const MCP_ISSUER = publicAppUrl === 'https://www.zerolens.in' ? 'https://zerolens.in' : publicAppUrl;
 export const MCP_RESOURCE=MCP_ISSUER+'/api/mcp';
@@ -17,7 +21,66 @@ const constantEqual=(a,b)=>{
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const noStore=res=>{res.setHeader('Cache-Control','no-store');res.setHeader('Pragma','no-cache');};
 function prune(map){for(const [key,value] of map)if(value.expiresAt<=Date.now())map.delete(key);}
-function put(map,key,value){prune(map);if(map.size>=MAX_ENTRIES)throw new Error('OAuth capacity reached');map.set(key,value);}
+function put(map,key,value){
+  prune(map);
+  if(map.size>=MAX_ENTRIES){
+    const oldestKey=map.keys().next().value;
+    if(oldestKey!==undefined)map.delete(oldestKey);
+  }
+  map.set(key,value);
+}
+async function storeGrant(map,prefix,key,value,ttlSec){
+  put(map,key,value);
+  await redisSetJson(`mcp:oauth:${prefix}:${key}`,value,ttlSec).catch(()=>{});
+}
+async function loadGrant(map,prefix,key){
+  const local=map.get(key);
+  if(local){
+    if(local.expiresAt<=Date.now()){map.delete(key);return null;}
+    return local;
+  }
+  const remote=await redisGetJson(`mcp:oauth:${prefix}:${key}`).catch(()=>null);
+  if(remote && Number.isFinite(remote.expiresAt) && remote.expiresAt>Date.now()){
+    put(map,key,remote);
+    return remote;
+  }
+  return null;
+}
+async function deleteGrant(map,prefix,key){
+  map.delete(key);
+  await redisDel(`mcp:oauth:${prefix}:${key}`).catch(()=>{});
+}
+async function markSpent(prefix,key,ttlSec){
+  put(spentGrants,`${prefix}:${key}`,{spent:true,expiresAt:Date.now()+ttlSec*1000});
+  await redisSetJson(`mcp:oauth:spent:${prefix}:${key}`,{spent:true,expiresAt:Date.now()+ttlSec*1000},ttlSec).catch(()=>{});
+}
+async function isSpent(prefix,key){
+  const local=spentGrants.get(`${prefix}:${key}`);
+  if(local){
+    if(local.expiresAt<=Date.now()){spentGrants.delete(`${prefix}:${key}`);return false;}
+    return true;
+  }
+  const remote=await redisGetJson(`mcp:oauth:spent:${prefix}:${key}`).catch(()=>null);
+  return Boolean(remote?.spent && (!remote.expiresAt || remote.expiresAt>Date.now()));
+}
+function signGrantToken(prefixTag,payloadObj){
+  const body=Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
+  const sig=crypto.createHmac('sha256',getOAuthSecret()).update(`${prefixTag}:${body}`).digest('base64url');
+  return `${prefixTag}_${body}.${sig}`;
+}
+function verifyGrantToken(prefixTag,token){
+  if(typeof token!=='string'||!token.startsWith(`${prefixTag}_`)||token.length>8192)return null;
+  const dot=token.indexOf('.',prefixTag.length+1);
+  if(dot<0)return null;
+  const body=token.slice(prefixTag.length+1,dot),sig=token.slice(dot+1);
+  try{
+    const expected=crypto.createHmac('sha256',getOAuthSecret()).update(`${prefixTag}:${body}`).digest('base64url');
+    if(!constantEqual(sig,expected))return null;
+    const data=JSON.parse(Buffer.from(body,'base64url').toString('utf8'));
+    if(!data||!Number.isFinite(data.expiresAt)||data.expiresAt<=Date.now())return null;
+    return data;
+  }catch{return null;}
+}
 export function getOAuthSecret(){
   const secret=process.env.ZEROLENS_MCP_SECRET;
   if(!secret || Buffer.byteLength(secret)<32)throw new Error('Configure ZEROLENS_MCP_SECRET with at least 32 random bytes');
@@ -29,12 +92,14 @@ export function getOAuthClientCredentials(){return {
 };}
 const allowedRedirects=()=>new Set((process.env.MCP_REDIRECT_URIS||'').split(',').map(s=>s.trim()).filter(Boolean));
 const isOpenAiHost=host=>host==='chatgpt.com'||host.endsWith('.chatgpt.com')||host==='openai.com'||host.endsWith('.openai.com');
+const isClaudeHost=host=>host==='claude.ai'||host.endsWith('.claude.ai')||host==='claude.com'||host.endsWith('.claude.com');
+const isTrustedMcpHost=host=>isOpenAiHost(host)||isClaudeHost(host);
 function validRedirect(uri){
   if(typeof uri!=='string')return false;
   try{
     const u=new URL(uri);
     if(u.protocol!=='https:'||u.username||u.password||u.hash)return false;
-    return allowedRedirects().has(uri)||isOpenAiHost(u.hostname);
+    return allowedRedirects().has(uri)||isTrustedMcpHost(u.hostname);
   }catch{return false;}
 }
 function signClientId(redirectUris){
@@ -55,7 +120,7 @@ function verifyClientId(id){
   try{
     const expected=crypto.createHmac('sha256',getOAuthSecret()).update('dcr:'+payload).digest('base64url');
     if(!constantEqual(sig,expected))return null;
-    const data=JSON.parse(Buffer.from(payload,'base64url'));
+    const data=JSON.parse(Buffer.from(payload,'base64url').toString('utf8'));
     if(!Array.isArray(data?.r)||!data.r.length||!Number.isFinite(data.exp)||data.exp<=Date.now())return null;
     return {clientId:id,clientSecret:null,redirects:new Set(data.r)};
   }catch{return null;}
@@ -82,7 +147,7 @@ function hasValidPkce(p){
 function diagnoseAuthorizeParams(p){
   const client=getClient(p.client_id);
   const redirectValid=validRedirect(p.redirect_uri);
-  const redirectOk=Boolean(client && redirectValid && (client.redirects.has(p.redirect_uri)||isOpenAiHost(new URL(p.redirect_uri).hostname)));
+  const redirectOk=Boolean(client && redirectValid && (client.redirects.has(p.redirect_uri)||isTrustedMcpHost(new URL(p.redirect_uri).hostname)));
   const responseTypeOk=p.response_type===undefined||p.response_type==='code';
   const pkceProvided=p.code_challenge!==undefined||p.code_challenge_method!==undefined;
   const pkceOk=pkceProvided?hasValidPkce(p):Boolean(client?.clientSecret);
@@ -117,7 +182,7 @@ export function generateAccessToken(payload,expiresInSeconds=TTL){
 }
 const isAllowedResource = (resource) => {
   const normalized = normalizeResource(resource);
-  return normalized === MCP_RESOURCE || normalized === MCP_ISSUER;
+  return normalized === MCP_RESOURCE || normalized === `${MCP_ISSUER}/mcp` || normalized === MCP_ISSUER;
 };
 
 export function verifyAccessToken(token){
@@ -127,7 +192,7 @@ export function verifyAccessToken(token){
     const [h,p,s]=parts;
     const signature=crypto.createHmac('sha256',getOAuthSecret()).update(h+'.'+p).digest('base64url');
     if(!constantEqual(s,signature))return null;
-    const header=JSON.parse(Buffer.from(h,'base64url')),payload=JSON.parse(Buffer.from(p,'base64url'));
+    const header=JSON.parse(Buffer.from(h,'base64url').toString('utf8')),payload=JSON.parse(Buffer.from(p,'base64url').toString('utf8'));
     const now=Math.floor(Date.now()/1000);
     if(header.alg!=='HS256'||header.typ!=='at+jwt'||payload.iss!==MCP_ISSUER||(!isAllowedResource(payload.aud)&&payload.aud!=='zerolens-mcp')
       ||typeof payload.sub!=='string'||!payload.sub||!Number.isFinite(payload.exp)||payload.exp<=now
@@ -167,27 +232,36 @@ export async function handleAuthorizeGet(req,res){
     const nonce=random(),expires=Date.now()+600000,csrf=nonce+'.'+expires+'.'+formSignature(p,nonce,expires);
     res.setHeader('Set-Cookie','__Host-zerolens-oauth='+csrf+'; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=600');
     res.setHeader('Content-Type','text/html; charset=utf-8');
-    const redirectOrigin=new URL(p.redirect_uri).origin;
-    res.setHeader('Content-Security-Policy',`default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self' ${MCP_ISSUER} ${redirectOrigin} https://chatgpt.com https://platform.openai.com; frame-ancestors 'none'; base-uri 'none'`);
+    const redirectUrl=new URL(p.redirect_uri);
+    const redirectOrigin=redirectUrl.origin;
+    const clientIsClaude=isClaudeHost(redirectUrl.hostname);
+    const clientIsOpenAi=isOpenAiHost(redirectUrl.hostname);
+    const clientName=clientIsClaude?'Claude':clientIsOpenAi?'ChatGPT':'AI Client';
+    const clientBrandHtml=clientIsClaude
+      ?'<div class="logo claude"><img src="/claude-logo.png" alt="Claude"></div><span class="tag claude">Claude</span>'
+      :clientIsOpenAi
+        ?'<div class="logo gpt"><img src="/chatgpt-logo.png" alt="ChatGPT"></div><span class="tag gpt">ChatGPT</span>'
+        :'<div class="logo claude" aria-label="MCP Client"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></div><span class="tag mcp">MCP Client</span>';
+    res.setHeader('Content-Security-Policy',`default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self' ${MCP_ISSUER} ${redirectOrigin} https://chatgpt.com https://platform.openai.com https://claude.ai https://claude.com; frame-ancestors 'none'; base-uri 'none'`);
     const fields={client_id:p.client_id,redirect_uri:p.redirect_uri,state:p.state||'',resource:p.resource||'',csrf};
     if(p.code_challenge){
       fields.code_challenge=normalizeChallenge(p.code_challenge);
       fields.code_challenge_method='S256';
     }
     const cancelUrl=new URL(p.redirect_uri);cancelUrl.searchParams.set('error','access_denied');if(p.state)cancelUrl.searchParams.set('state',p.state);
-    return res.send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize ZeroLens</title>'+
-      '<style>*{box-sizing:border-box;margin:0;padding:0}body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#050505;background-image:radial-gradient(circle at 25% 15%,rgba(200,241,53,.12),transparent 48%),radial-gradient(circle at 75% 15%,rgba(16,163,127,.14),transparent 48%);color:#f4f5f7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}'+
+    return res.send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize ZeroLens for '+escapeHtml(clientName)+'</title>'+
+      '<style>*{box-sizing:border-box;margin:0;padding:0}body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#050505;background-image:radial-gradient(circle at 25% 15%,rgba(200,241,53,.12),transparent 48%),radial-gradient(circle at 75% 15%,rgba(217,119,87,.14),transparent 48%);color:#f4f5f7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}'+
       '.card{width:100%;max-width:440px;background:rgba(15,18,26,.92);border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:36px 30px;box-shadow:0 30px 60px -15px rgba(0,0,0,.85)}'+
       '.bridge{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:24px}.brand{display:flex;flex-direction:column;align-items:center;gap:7px}'+
-      '.logo{width:58px;height:58px;border-radius:16px;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:6px}.logo.zl{background:rgba(200,241,53,.1);border:1.5px solid rgba(200,241,53,.4);box-shadow:0 0 22px rgba(200,241,53,.22)}.logo.gpt{background:rgba(16,163,127,.14);border:1.5px solid rgba(16,163,127,.4);box-shadow:0 0 22px rgba(16,163,127,.22)}'+
-      '.logo img{width:100%;height:100%;object-fit:contain;display:block}.tag{font-size:10px;font-weight:800;letter-spacing:.9px;text-transform:uppercase}.tag.zl{color:#c8f135}.tag.gpt{color:#34d399}.sep{color:#64748b;font-size:18px;margin-bottom:18px}'+
+      '.logo{width:58px;height:58px;border-radius:16px;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:6px}.logo.zl{background:rgba(200,241,53,.1);border:1.5px solid rgba(200,241,53,.4);box-shadow:0 0 22px rgba(200,241,53,.22)}.logo.gpt{background:rgba(16,163,127,.14);border:1.5px solid rgba(16,163,127,.4);box-shadow:0 0 22px rgba(16,163,127,.22)}.logo.claude{background:rgba(217,119,87,.14);border:1.5px solid rgba(217,119,87,.45);box-shadow:0 0 22px rgba(217,119,87,.22)}'+
+      '.logo img{width:100%;height:100%;object-fit:contain;border-radius:10px;display:block}.tag{font-size:10px;font-weight:800;letter-spacing:.9px;text-transform:uppercase}.tag.zl{color:#c8f135}.tag.gpt{color:#34d399}.tag.claude{color:#e89275}.tag.mcp{color:#38bdf8}.sep{color:#64748b;font-size:18px;margin-bottom:18px}'+
       'h1{font-size:22px;font-weight:800;text-align:center;margin-bottom:8px;letter-spacing:-.3px}p.sub{font-size:13px;color:#94a3b8;text-align:center;margin-bottom:22px}'+
       '.perms{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:14px 16px;margin-bottom:22px;font-size:12.5px;color:#cbd5e1}.perm{display:flex;gap:10px;margin-bottom:8px}.perm:last-child{margin-bottom:0}.chk{color:#c8f135;font-weight:900}'+
       'label{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#94a3b8;margin-bottom:6px}input{width:100%;padding:12px 14px;margin-bottom:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:11px;color:#fff;font-size:14px;outline:none}input:focus{border-color:#c8f135;box-shadow:0 0 0 3px rgba(200,241,53,.2)}'+
       'button{width:100%;padding:14px;border:0;border-radius:11px;background:linear-gradient(135deg,#c8f135,#a3d917);color:#090d02;font-size:14px;font-weight:800;cursor:pointer;margin-top:4px}button:hover{opacity:.95}'+
       '.cancel{display:block;text-align:center;color:#94a3b8;font-size:12.5px;text-decoration:none;margin-top:12px}.cancel:hover{color:#fff}.foot{text-align:center;font-size:11px;color:#64748b;margin-top:18px}</style>'+
-      '<div class="card"><div class="bridge"><div class="brand"><div class="logo zl"><img src="/zerolens-logo.png" alt="ZeroLens"></div><span class="tag zl">ZeroLens</span></div><span class="sep">⇄</span><div class="brand"><div class="logo gpt"><img src="/chatgpt-logo.png" alt="ChatGPT"></div><span class="tag gpt">ChatGPT</span></div></div>'+
-      '<h1>Connect ZeroLens</h1><p class="sub">Allow this client to use your credits, create media, and access your projects.</p>'+
+      '<div class="card"><div class="bridge"><div class="brand"><div class="logo zl"><img src="/zerolens-logo.png" alt="ZeroLens"></div><span class="tag zl">ZeroLens</span></div><span class="sep">⇄</span><div class="brand">'+clientBrandHtml+'</div></div>'+
+      '<h1>Connect ZeroLens</h1><p class="sub">Allow '+escapeHtml(clientName)+' to use your credits, create media, and access your projects.</p>'+
       '<div class="perms"><div class="perm"><span class="chk">✓</span><span>Generate AI images &amp; videos with your account</span></div><div class="perm"><span class="chk">✓</span><span>Check render progress &amp; retrieve assets</span></div><div class="perm"><span class="chk">✓</span><span>View your projects and account usage</span></div></div>'+
       '<form method="POST" action="/api/mcp/auth/authorize">'+
       Object.entries(fields).map(([k,v])=>'<input type="hidden" name="'+k+'" value="'+escapeHtml(v)+'">').join('')+
@@ -230,9 +304,11 @@ export async function handleAuthorizePost(req,res,deps={}){
     if(!auth)return res.status(503).send('Authentication is not configured.');
     const {data,error}=await auth.auth.signInWithPassword({email:p.email.trim().toLowerCase(),password:p.password});
     if(error||!data?.user?.id)return res.status(401).send('Invalid credentials.');
-    const code=random();
-    put(authCodes,hash(code),{userId:data.user.id,email:data.user.email,clientId:p.client_id,
-      redirectUri:p.redirect_uri,challenge:normalizeChallenge(p.code_challenge)||null,resource:p.resource?normalizeResource(p.resource):undefined,expiresAt:Date.now()+300000});
+    const codeData={userId:data.user.id,email:data.user.email,clientId:p.client_id,
+      redirectUri:p.redirect_uri,challenge:normalizeChallenge(p.code_challenge)||null,resource:p.resource?normalizeResource(p.resource):undefined,
+      jti:random(),expiresAt:Date.now()+AUTH_CODE_TTL_SEC*1000};
+    const code=signGrantToken('zlc',codeData);
+    await storeGrant(authCodes,'code',hash(code),codeData,AUTH_CODE_TTL_SEC);
     const target=new URL(p.redirect_uri);target.searchParams.set('code',code);if(p.state)target.searchParams.set('state',p.state);
     target.searchParams.set('iss',MCP_ISSUER);
     res.setHeader('Set-Cookie','__Host-zerolens-oauth=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0');
@@ -251,11 +327,13 @@ function requestClient(req){
   if(!client || client.clientSecret && !constantEqual(secret,client.clientSecret))return null;
   return {...client,clientId:id};
 }
-function issueTokens(res,data,clientId){
-  const refresh=random(),access=generateAccessToken({sub:data.userId,email:data.email,aud:data.resource||MCP_RESOURCE});
-  put(refreshTokens,hash(refresh),{...data,clientId,expiresAt:Date.now()+30*86400000});
+async function issueTokens(res,data,clientId){
+  const refreshData={userId:data.userId,email:data.email,clientId,resource:data.resource,jti:random(),expiresAt:Date.now()+REFRESH_TOKEN_TTL_SEC*1000};
+  const refresh=signGrantToken('zlr',refreshData);
+  const access=generateAccessToken({sub:data.userId,email:data.email,aud:data.resource||MCP_RESOURCE});
+  await storeGrant(refreshTokens,'refresh',hash(refresh),refreshData,REFRESH_TOKEN_TTL_SEC);
   return res.json({access_token:access,token_type:'Bearer',expires_in:TTL,refresh_token:refresh,
-    scope:'generate_image generate_video check_generation list_projects get_usage'});
+    scope:MCP_SCOPES});
 }
 export async function handleTokenPost(req,res){
   noStore(res);const p=req.body||{};
@@ -265,7 +343,9 @@ export async function handleTokenPost(req,res){
     if(!client)return res.status(401).json({error:'invalid_client'});
     if(p.resource&&!isAllowedResource(p.resource))return res.status(400).json({error:'invalid_target'});
     if(p.grant_type==='authorization_code'){
-      const key=hash(String(p.code||'')),data=authCodes.get(key);
+      const rawCode=String(p.code||''),key=hash(rawCode);
+      if(await isSpent('code',key))return res.status(400).json({error:'invalid_grant'});
+      const data=(await loadGrant(authCodes,'code',key)) || verifyGrantToken('zlc',rawCode);
       const reqResource=p.resource?normalizeResource(p.resource):undefined;
       const pkceValid=data?.challenge
         ? (typeof p.code_verifier==='string'&&/^[A-Za-z0-9._~-]{43,128}$/.test(p.code_verifier)
@@ -274,20 +354,26 @@ export async function handleTokenPost(req,res){
       if(!data||data.expiresAt<=Date.now()||data.clientId!==client.clientId||data.redirectUri!==p.redirect_uri
         ||(data.resource&&reqResource&&data.resource!==reqResource)||!pkceValid)
         return res.status(400).json({error:'invalid_grant'});
-      authCodes.delete(key);return issueTokens(res,data,client.clientId);
+      await deleteGrant(authCodes,'code',key);
+      await markSpent('code',key,AUTH_CODE_TTL_SEC);
+      return await issueTokens(res,data,client.clientId);
     }
     if(p.grant_type==='refresh_token'){
-      const key=hash(String(p.refresh_token||'')),data=refreshTokens.get(key);
+      const rawRefresh=String(p.refresh_token||''),key=hash(rawRefresh);
+      if(await isSpent('refresh',key))return res.status(400).json({error:'invalid_grant'});
+      const data=(await loadGrant(refreshTokens,'refresh',key)) || verifyGrantToken('zlr',rawRefresh);
       const reqResource=p.resource?normalizeResource(p.resource):undefined;
       if(!data||data.expiresAt<=Date.now()||data.clientId!==client.clientId
         ||(data.resource&&reqResource&&data.resource!==reqResource))return res.status(400).json({error:'invalid_grant'});
-      refreshTokens.delete(key);return issueTokens(res,data,client.clientId);
+      await deleteGrant(refreshTokens,'refresh',key);
+      await markSpent('refresh',key,REFRESH_TOKEN_TTL_SEC);
+      return await issueTokens(res,data,client.clientId);
     }
     return res.status(400).json({error:'unsupported_grant_type'});
   }catch{return res.status(503).json({error:'temporarily_unavailable'});}
 }
 export async function handleClientRegistration(req,res){
-  noStore(res);const {redirect_uris,client_name='ChatGPT'}=req.body||{};
+  noStore(res);const {redirect_uris,client_name='MCP Client'}=req.body||{};
   if(!Array.isArray(redirect_uris)||!redirect_uris.length||redirect_uris.length>5
     ||!redirect_uris.every(validRedirect))return res.status(400).json({error:'invalid_redirect_uri'});
   if(typeof client_name!=='string'||client_name.length>120)return res.status(400).json({error:'invalid_client_metadata'});

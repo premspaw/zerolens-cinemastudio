@@ -192,7 +192,21 @@ function Pack3DMedallion({ packId }) {
   );
 }
 
-function resolveActivePack(billingHistory = [], currentTier = '', userCredits = 0) {
+const FREE_STARTER_PLAN = {
+  id: 'plan_free',
+  name: 'Free Starter',
+  credits: 60,
+  price: null,
+};
+
+const ADMIN_VAULT_PLAN = {
+  id: 'plan_admin',
+  name: 'Admin Vault',
+  credits: 15000,
+  price: null,
+};
+
+function resolveActivePack(billingHistory = [], currentTier = '', userCredits = 0, isAdmin = false) {
   const successful = (Array.isArray(billingHistory) ? billingHistory : []).filter((b) => {
     const st = String(b?.status || '').toUpperCase();
     return st === 'SUCCESS' || st === 'PAID' || st === 'CAPTURED';
@@ -212,39 +226,166 @@ function resolveActivePack(billingHistory = [], currentTier = '', userCredits = 
   }
 
   const tierLower = String(currentTier || '').toLowerCase();
+  const creditsNum = Math.max(0, Number(userCredits) || 0);
+
+  if (isAdmin || tierLower.includes('admin')) {
+    return {
+      ...ADMIN_VAULT_PLAN,
+      credits: Math.max(ADMIN_VAULT_PLAN.credits, creditsNum),
+    };
+  }
+
+  if (!tierLower || tierLower === 'free') {
+    if (creditsNum <= FREE_STARTER_PLAN.credits) {
+      return FREE_STARTER_PLAN;
+    }
+  }
+
   const matchedByTier = CREDIT_PACKS.find(
     (p) => tierLower.includes(p.name.toLowerCase()) || tierLower.includes(p.id.replace('pack_', ''))
   );
   if (matchedByTier) return matchedByTier;
 
   // Smart fallback based on current Shorts balance
-  const creditsNum = Number(userCredits) || 0;
   for (const p of CREDIT_PACKS) {
     if (creditsNum <= p.credits) return p;
   }
   return CREDIT_PACKS[CREDIT_PACKS.length - 1];
 }
 
+function getFuelCapStorageKey(userId) {
+  return `zl_shorts_fuel_cap:${userId || 'default'}`;
+}
+
+function readStoredFuelCap(userId) {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(getFuelCapStorageKey(userId));
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeStoredFuelCap(userId, cap) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (Number.isFinite(cap) && cap > 0) {
+      window.localStorage.setItem(getFuelCapStorageKey(userId), String(Math.round(cap * 100) / 100));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function computeDynamicFuelMetrics({
+  numericCredits,
+  activePack,
+  userTransactions = [],
+  isAdmin = false,
+  storedCap = 0,
+}) {
+  // 1. Inspect real credit transactions (newest -> oldest) back to latest top-up/purchase/grant
+  let spentSinceTopUp = 0;
+  let refundedSinceTopUp = 0;
+  let txTopUpBalanceAfter = 0;
+
+  const txs = Array.isArray(userTransactions) ? userTransactions : [];
+  for (const tx of txs) {
+    const amt = Number(tx?.amount || 0);
+    const label = `${tx?.reason || ''} ${tx?.action_type || ''}`.toLowerCase();
+    if (amt < 0) {
+      spentSinceTopUp += Math.abs(amt);
+    } else if (amt > 0) {
+      if (label.includes('refund')) {
+        refundedSinceTopUp += amt;
+      } else {
+        const balAfter = Number(tx?.balance_after || 0);
+        if (balAfter > 0) {
+          txTopUpBalanceAfter = balAfter;
+        }
+        break;
+      }
+    }
+  }
+
+  const netUsedFromTx = Math.max(0, Math.round((spentSinceTopUp - refundedSinceTopUp) * 100) / 100);
+  const txDerivedCapacity =
+    txTopUpBalanceAfter > 0
+      ? Math.max(txTopUpBalanceAfter, numericCredits)
+      : netUsedFromTx > 0
+        ? numericCredits + netUsedFromTx
+        : 0;
+
+  // 2. Dynamic baseline: active pack (or 15,000 for Admin Vault), transaction cycle start, or high-water mark
+  const basePackCap = Math.max(
+    activePack?.credits || 60,
+    isAdmin ? ADMIN_VAULT_PLAN.credits : 0
+  );
+
+  const packCapacity = Math.max(
+    basePackCap,
+    txDerivedCapacity,
+    storedCap,
+    numericCredits,
+    1
+  );
+
+  const usedShorts = Math.max(0, Math.round((packCapacity - numericCredits) * 100) / 100);
+  const remainingPct = Math.min(100, Math.max(0, Math.round((numericCredits / packCapacity) * 100)));
+
+  return {
+    packCapacity: Math.round(packCapacity * 100) / 100,
+    usedShorts,
+    remainingPct,
+  };
+}
+
 export default function SettingsCreditsTab({
   userCredits = 0,
   currentTier = 'Starter',
+  isAdmin = false,
+  userId = '',
   handlePurchasePack,
   handleTopUpRenew,
   billingHistory = [],
+  userTransactions = [],
 }) {
   const corePacks = CREDIT_PACKS.filter((p) => p.tier === 'core');
   const volumePacks = CREDIT_PACKS.filter((p) => p.tier === 'volume');
   const animatedShorts = useCountUp(userCredits, 800);
 
   const activePack = useMemo(
-    () => resolveActivePack(billingHistory, currentTier, userCredits),
-    [billingHistory, currentTier, userCredits]
+    () => resolveActivePack(billingHistory, currentTier, userCredits, isAdmin),
+    [billingHistory, currentTier, userCredits, isAdmin]
   );
 
   const numericCredits = Math.max(0, Number(userCredits) || 0);
-  const packCapacity = Math.max(activePack?.credits || 300, numericCredits || 1);
-  const remainingPct = Math.min(100, Math.max(0, Math.round((numericCredits / packCapacity) * 100)));
-  const usedShorts = Math.max(0, packCapacity - numericCredits);
+  const [storedCap, setStoredCap] = useState(() => readStoredFuelCap(userId));
+
+  useEffect(() => {
+    const existing = readStoredFuelCap(userId);
+    if (numericCredits > existing) {
+      writeStoredFuelCap(userId, numericCredits);
+      setStoredCap(numericCredits);
+    } else {
+      setStoredCap(existing);
+    }
+  }, [userId, numericCredits]);
+
+  const { packCapacity, usedShorts, remainingPct } = useMemo(
+    () =>
+      computeDynamicFuelMetrics({
+        numericCredits,
+        activePack,
+        userTransactions,
+        isAdmin,
+        storedCap,
+      }),
+    [numericCredits, activePack, userTransactions, isAdmin, storedCap]
+  );
+
   const isLowEnergy = remainingPct <= 25;
   const isCriticalEnergy = remainingPct <= 10;
 
@@ -482,7 +623,7 @@ export default function SettingsCreditsTab({
               <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/[0.08] border border-white/[0.07]">
                 <motion.div
                   initial={{ scaleX: 0 }}
-                  animate={{ scaleX: Math.max(0.02, remainingPct / 100) }}
+                  animate={{ scaleX: numericCredits <= 0 ? 0 : Math.max(0.02, remainingPct / 100) }}
                   transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
                   style={{ transformOrigin: '0% 50%' }}
                   className={cn(

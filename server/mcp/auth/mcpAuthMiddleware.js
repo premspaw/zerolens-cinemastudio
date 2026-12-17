@@ -23,16 +23,26 @@ export function createMcpAuthMiddleware(deps = {}) {
     const user=await resolveMcpUser(req,deps);
     if(!user){
       const metadataUrl=`${new URL(MCP_RESOURCE).origin}/.well-known/oauth-protected-resource/api/mcp`;
-      const challenge=`Bearer resource_metadata="${metadataUrl}", resource="${MCP_RESOURCE}", error="invalid_token", error_description="Connect your ZeroLens account to continue."`;
+      const hasBearer=/^Bearer /i.test(String(req.headers?.authorization || req.headers?.Authorization || ''));
+      const challenge=`Bearer resource_metadata="${metadataUrl}", resource="${MCP_RESOURCE}", error="invalid_token", error_description="${hasBearer ? 'Access token expired or invalid. Refresh your token to continue.' : 'Connect your ZeroLens account to continue.'}"`;
       res.setHeader('WWW-Authenticate', challenge);
-      if(req.body?.method==='tools/call' && req.body?.id!==undefined){
-        return res.status(200).json({
-          jsonrpc:'2.0', id:req.body.id,
-          result:{content:[{type:'text',text:'Authentication required. Connect your ZeroLens account to continue.'}],
-            _meta:{'mcp/www_authenticate':[challenge]},isError:true}
-        });
-      }
-      return res.status(401).json({error:'unauthorized',error_description:'Valid Bearer token required.'});
+      // Always return HTTP 401 (never 200) on missing/expired tokens so Claude & ChatGPT
+      // trigger automatic OAuth refresh_token exchange per RFC 9728 / MCP Auth spec.
+      return res.status(401).json({
+        error:'invalid_token',
+        error_description: hasBearer
+          ? 'Access token expired or invalid. Refresh your token to continue.'
+          : 'Valid Bearer token required.',
+        ...(req.body?.id!==undefined ? {
+          jsonrpc:'2.0',
+          id:req.body.id,
+          result:{
+            content:[{type:'text',text:'Authentication required. Connect your ZeroLens account to continue.'}],
+            _meta:{'mcp/www_authenticate':[challenge]},
+            isError:true
+          }
+        } : {})
+      });
     }
     req.user=user;return next();
   };

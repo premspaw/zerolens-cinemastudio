@@ -16,6 +16,7 @@ import {
 import { getImageResultHtml } from './ui/imageResultHtml.js';
 import { getVideoResultHtml } from './ui/videoResultHtml.js';
 import { renderWidgetHtml } from './ui/widgetRenderer.js';
+import { emitMcpJobEvent } from './mcpLiveBus.js';
 
 import { getImageToolDefinitions, executeGenerateImage } from './tools/imageTools.js';
 import { getVideoToolDefinitions, executeGenerateVideo } from './tools/videoTools.js';
@@ -23,6 +24,36 @@ import { getStatusToolDefinitions, executeCheckGeneration } from './tools/status
 import { getProjectToolDefinitions, executeListProjects, executeGetProject } from './tools/projectTools.js';
 import { getUsageToolDefinitions, executeGetUsage } from './tools/usageTools.js';
 import { getSearchToolDefinitions, executeSearch, executeFetch } from './tools/searchTools.js';
+import {
+  getProductionToolDefinitions,
+  executeRenderMotionVideo,
+  executeStitchMovieClips,
+  executeDecomposeVideo
+} from './tools/productionTools.js';
+import {
+  getSkillToolDefinitions,
+  executeListCreativeSkills,
+  executeLoadCreativeSkill,
+  executeListTemplates
+} from './tools/skillTools.js';
+import {
+  getVoiceToolDefinitions,
+  executeGenerateVoiceover,
+  executeGenerateSfx,
+  executeTranscribeAudio
+} from './tools/voiceTools.js';
+import {
+  getFfmpegToolDefinitions,
+  executeFfmpegProbeVideo,
+  executeFfmpegEditVideo
+} from './tools/ffmpegTools.js';
+import {
+  ZEROLENS_MCP_INSTRUCTIONS,
+  ZEROLENS_GUIDE_RESOURCES,
+  readGuideResource,
+  PRODUCTION_PROMPT_DEFINITIONS,
+  buildProductionPromptMessage
+} from './directorGuides.js';
 
 // Legacy tools for backward compatibility with Claude / Cursor
 import { registerCinemaTools, handleCinemaToolCall } from './tools/cinemaTools.js';
@@ -40,11 +71,26 @@ const TOOL_ANNOTATION_DEFAULTS = {
   check_generation: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   list_projects: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   get_project: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  get_usage: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+  get_usage: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  render_motion_video: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  stitch_movie_clips: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  decompose_video: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  list_creative_skills: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  load_creative_skill: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  list_templates: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  generate_voiceover: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  generate_sfx: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  transcribe_audio: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  ffmpeg_probe_video: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  ffmpeg_edit_video: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
 };
 const TOOL_REQUIRED_SCOPES = {
   search: 'search', fetch: 'fetch', generate_image: 'generate_image', generate_video: 'generate_video',
-  check_generation: 'check_generation', list_projects: 'list_projects', get_project: 'get_project', get_usage: 'get_usage'
+  check_generation: 'check_generation', list_projects: 'list_projects', get_project: 'get_project', get_usage: 'get_usage',
+  render_motion_video: 'generate_video', stitch_movie_clips: 'generate_video', decompose_video: 'search',
+  list_creative_skills: 'search', load_creative_skill: 'search', list_templates: 'search',
+  generate_voiceover: 'generate_video', generate_sfx: 'generate_video', transcribe_audio: 'search',
+  ffmpeg_probe_video: 'search', ffmpeg_edit_video: 'generate_video'
 };
 
 /**
@@ -57,7 +103,11 @@ export function getAllMcpTools() {
     ...getVideoToolDefinitions(),
     ...getStatusToolDefinitions(),
     ...getProjectToolDefinitions(),
-    ...getUsageToolDefinitions()
+    ...getUsageToolDefinitions(),
+    ...getProductionToolDefinitions(),
+    ...getFfmpegToolDefinitions(),
+    ...getSkillToolDefinitions(),
+    ...getVoiceToolDefinitions()
   ];
 
   return tools.map((tool) => {
@@ -88,13 +138,16 @@ export function getAllMcpTools() {
   });
 }
 
-/**
- * Dispatch an MCP tool call by name
- */
-export async function dispatchMcpToolCall(name, args, user, deps = {}) {
-  if(!user?.id)throw new Error('Unauthorized');
-  const requiredScope=TOOL_REQUIRED_SCOPES[name];
-  if(requiredScope && user.authMethod==='oauth2' && !user.scopes?.includes(requiredScope))throw new Error('Insufficient scope');
+const LIVE_MEDIA_TOOLS = new Map([
+  ['generate_image', 'image'],
+  ['generate_video', 'video'],
+  ['generate_voiceover', 'audio'],
+  ['generate_sfx', 'audio'],
+  ['render_motion_video', 'video'],
+  ['stitch_movie_clips', 'video'],
+]);
+
+async function executeMcpToolInternal(name, args, user, deps) {
   switch (name) {
     case 'search':
       return await executeSearch(args, user, deps);
@@ -120,6 +173,39 @@ export async function dispatchMcpToolCall(name, args, user, deps = {}) {
     case 'get_usage':
       return await executeGetUsage(args, user, deps);
 
+    case 'render_motion_video':
+      return await executeRenderMotionVideo(args, user, deps);
+
+    case 'stitch_movie_clips':
+      return await executeStitchMovieClips(args, user, deps);
+
+    case 'decompose_video':
+      return await executeDecomposeVideo(args, user, deps);
+
+    case 'list_creative_skills':
+      return await executeListCreativeSkills(args);
+
+    case 'load_creative_skill':
+      return await executeLoadCreativeSkill(args);
+
+    case 'list_templates':
+      return await executeListTemplates(args);
+
+    case 'generate_voiceover':
+      return await executeGenerateVoiceover(args, user, deps);
+
+    case 'generate_sfx':
+      return await executeGenerateSfx(args, user, deps);
+
+    case 'transcribe_audio':
+      return await executeTranscribeAudio(args, user, deps);
+
+    case 'ffmpeg_probe_video':
+      return await executeFfmpegProbeVideo(args, user, deps);
+
+    case 'ffmpeg_edit_video':
+      return await executeFfmpegEditVideo(args, user, deps);
+
     default:
       // Fallback for legacy names
       if (name.startsWith('cinema_')) {
@@ -130,6 +216,61 @@ export async function dispatchMcpToolCall(name, args, user, deps = {}) {
         return await handleMarketingToolCall(name, args);
       }
       throw new Error(`Unknown MCP tool requested: ${name}`);
+  }
+}
+
+/**
+ * Dispatch an MCP tool call by name
+ */
+export async function dispatchMcpToolCall(name, args, user, deps = {}) {
+  if(!user?.id)throw new Error('Unauthorized');
+  const requiredScope=TOOL_REQUIRED_SCOPES[name];
+  if(requiredScope && user.authMethod==='oauth2' && !user.scopes?.includes(requiredScope))throw new Error('Insufficient scope');
+
+  const mediaType = LIVE_MEDIA_TOOLS.get(name);
+  if (!mediaType) {
+    return await executeMcpToolInternal(name, args, user, deps);
+  }
+
+  const jobId = `mcp_${name}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const jobMeta = {
+    jobId,
+    tool: name,
+    type: mediaType,
+    prompt: args?.prompt || args?.text || args?.script || `Cloud MCP ${name.replace(/_/g, ' ')}`,
+    model: args?.model || args?.engine || 'Cloud MCP',
+    aspect: args?.aspect_ratio || args?.aspectRatio || (mediaType === 'video' ? '16:9' : '1:1'),
+    projectId: args?.project_id || args?.projectId || 'default',
+  };
+
+  emitMcpJobEvent(user.id, 'started', {
+    ...jobMeta,
+    status: 'generating',
+    loading: true,
+  });
+
+  try {
+    const result = await executeMcpToolInternal(name, args, user, deps);
+    const urls = Array.isArray(result?.urls)
+      ? result.urls.filter(Boolean)
+      : [result?.url || result?.image_url || result?.video_url || result?.audio_url].filter(Boolean);
+
+    emitMcpJobEvent(user.id, 'completed', {
+      ...jobMeta,
+      status: result?.status || 'completed',
+      loading: false,
+      url: urls[0] || null,
+      urls,
+    });
+    return result;
+  } catch (err) {
+    emitMcpJobEvent(user.id, 'failed', {
+      ...jobMeta,
+      status: 'failed',
+      loading: false,
+      error: err?.message || 'MCP generation failed',
+    });
+    throw err;
   }
 }
 
@@ -147,7 +288,8 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
         tools: {},
         prompts: {},
         resources: {}
-      }
+      },
+      instructions: ZEROLENS_MCP_INSTRUCTIONS
     }
   );
 
@@ -166,7 +308,8 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
           name: 'ZeroLens Video Player Widget',
           description: 'Interactive high-definition video player widget with ZeroLens Studio controls',
           mimeType: 'text/html'
-        }
+        },
+        ...ZEROLENS_GUIDE_RESOURCES
       ]
     };
   });
@@ -174,6 +317,31 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
   // Read resource content
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const { uri } = request.params;
+    const guideText = readGuideResource(uri);
+    if (guideText) {
+      return {
+        contents: [
+          {
+            uri,
+            mimeType: 'text/markdown',
+            text: guideText
+          }
+        ]
+      };
+    }
+    if (typeof uri === 'string' && uri.startsWith('zerolens://skills/')) {
+      const skillId = uri.slice('zerolens://skills/'.length).trim();
+      const loaded = await executeLoadCreativeSkill({ skill_id: skillId });
+      return {
+        contents: [
+          {
+            uri,
+            mimeType: 'text/markdown',
+            text: loaded.content
+          }
+        ]
+      };
+    }
     if (uri === 'ui://zerolens/image-result.html') {
       return {
         contents: [
@@ -210,6 +378,7 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
   server.setRequestHandler(ListPromptsRequestSchema, async () => {
     return {
       prompts: [
+        ...PRODUCTION_PROMPT_DEFINITIONS,
         {
           name: 'create_video',
           description: 'Interactive AI Video Creator. Asks for model (Seedance 2.5 vs Omni Flash 1.1), aspect ratio (16:9 Landscape vs 9:16 Vertical Reel vs 1:1), and resolution (720p vs 480p) before generating.',
@@ -276,6 +445,11 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
   // Get specific prompt content
   server.setRequestHandler(GetPromptRequestSchema, async (request) => {
     const { name, arguments: promptArgs } = request.params;
+
+    const productionPrompt = buildProductionPromptMessage(name, promptArgs);
+    if (productionPrompt) {
+      return productionPrompt;
+    }
 
     if (name === 'create_video') {
       const promptText = promptArgs?.prompt || 'Cinematic drone shot over misty mountains';
@@ -397,7 +571,7 @@ Then plan the title, slide content, and invoke ZeroLens generate_image for each 
             resourceUri: 'ui://zerolens/image-result.html'
           }
         };
-      } else if (name === 'generate_video') {
+      } else if (name === 'generate_video' || name === 'render_motion_video' || name === 'stitch_movie_clips') {
         response._meta = {
           ui: {
             resourceUri: 'ui://zerolens/video-result.html'
@@ -456,6 +630,25 @@ export function formatToolCallResponseText(name, result) {
       `* **Shorts Credits Deducted:** \`${result.credits_used ?? 1}\``,
       `* **Remaining Shorts Balance:** \`${result.remaining_balance ?? 'N/A'}\``,
       `* **Job ID:** \`${result.generation_id || ''}\``,
+      ``,
+      `---`,
+      `*Created with [ZeroLens Studio](https://zerolens.in)*`
+    ].join('\n');
+  }
+
+  if (name === 'render_motion_video' || name === 'stitch_movie_clips') {
+    const label = name === 'render_motion_video' ? 'HyperFrames Motion Render' : 'Movie Stitch & Assembly';
+    return [
+      `### 🎬 ${label} Started — ZeroLens Studio`,
+      ``,
+      `* **Status:** \`${result.status || 'processing'}\``,
+      `* **Engine:** \`${result.engine || name}\``,
+      `* **Aspect Ratio:** \`${result.aspect_ratio || '9:16'}\``,
+      ...(result.clip_count ? [`* **Clips:** \`${result.clip_count}\``] : []),
+      `* **Shorts Credits Deducted:** \`${result.credits_used ?? 0}\``,
+      `* **Job ID:** \`${result.generation_id || ''}\``,
+      ``,
+      `> ${result.message || 'Poll check_generation with the Job ID above for the final MP4 URL.'}`,
       ``,
       `---`,
       `*Created with [ZeroLens Studio](https://zerolens.in)*`

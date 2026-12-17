@@ -15,12 +15,13 @@ import {
   handleJwksGet
 } from '../mcp/auth/oauthHandler.js';
 import { renderWidgetHtml } from '../mcp/ui/widgetRenderer.js';
+import { getActiveMcpJobs, subscribeMcpUserEvents } from '../mcp/mcpLiveBus.js';
 
 export default function createMcpRouter(deps = {}) {
   const router = express.Router();
   const authenticate=createMcpAuthMiddleware(deps);
 
-  // Allow ChatGPT / OpenAI Apps, ZeroLens origins, and local dev origins to call MCP endpoints
+  // Allow ChatGPT / OpenAI Apps, Claude Connectors, ZeroLens origins, and local dev origins to call MCP endpoints
   router.use((req, res, next) => {
     const origin = req.headers.origin;
     if (origin) {
@@ -33,13 +34,19 @@ export default function createMcpRouter(deps = {}) {
             hostname.endsWith('.chatgpt.com') ||
             hostname === 'openai.com' ||
             hostname.endsWith('.openai.com'));
+        const isClaude =
+          protocol === 'https:' &&
+          (hostname === 'claude.ai' ||
+            hostname.endsWith('.claude.ai') ||
+            hostname === 'claude.com' ||
+            hostname.endsWith('.claude.com'));
         const isZeroLens =
           protocol === 'https:' &&
           (hostname === 'zerolens.in' || hostname.endsWith('.zerolens.in'));
         const isLocalDev =
           process.env.NODE_ENV !== 'production' &&
           (hostname === 'localhost' || hostname === '127.0.0.1');
-        allowed = isOpenAi || isZeroLens || isLocalDev;
+        allowed = isOpenAi || isClaude || isZeroLens || isLocalDev;
       } catch {
         allowed = false;
       }
@@ -61,7 +68,7 @@ export default function createMcpRouter(deps = {}) {
     return next();
   });
 
-  router.use('/auth',rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:'draft-8',legacyHeaders:false}));
+  router.use('/auth',rateLimit({windowMs:15*60*1000,limit:80,standardHeaders:'draft-8',legacyHeaders:false}));
 
   // Active SSE transports map (for session-based SSE connections)
   const activeSseTransports = new Map();
@@ -80,7 +87,8 @@ export default function createMcpRouter(deps = {}) {
   router.get([
     '/.well-known/oauth-authorization-server',
     '/.well-known/openid-configuration',
-    '/.well-known/oauth-authorization-server/api/mcp'
+    '/.well-known/oauth-authorization-server/api/mcp',
+    '/.well-known/oauth-authorization-server/mcp'
   ], sendOAuthDiscovery);
 
   router.post('/auth/register', async (req, res) => {
@@ -112,7 +120,18 @@ export default function createMcpRouter(deps = {}) {
   };
 
   router.get(['/', '/streamable'], (req, res) => {
-    res.json({
+    // Per MCP 2025-03-26 Streamable HTTP spec, stateless servers without standalone GET SSE
+    // must return 405 Method Not Allowed when a client probes GET with Accept: text/event-stream.
+    const accept = String(req.headers.accept || '').toLowerCase();
+    if (accept.includes('text/event-stream') && !accept.includes('application/json') && !accept.includes('*/*')) {
+      res.setHeader('Allow', 'POST, DELETE, OPTIONS');
+      return res.status(405).json({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Method Not Allowed: use POST for stateless Streamable HTTP or GET /api/mcp/sse for SSE.' },
+        id: null
+      });
+    }
+    return res.json({
       status: 'active',
       name: 'zerolens-mcp',
       version: '2.0.0',
@@ -120,29 +139,52 @@ export default function createMcpRouter(deps = {}) {
       endpoints: {
         streamableHttp: '/api/mcp',
         sse: '/api/mcp/sse',
+        liveEvents: '/api/mcp/live-events',
         openapi: '/api/mcp/openapi.json',
         tools: '/api/mcp/tools'
       }
     });
   });
 
+  router.delete(['/', '/streamable'], (req, res) => {
+    return res.status(204).end();
+  });
+
   router.post(['/', '/streamable'], authenticate, async (req, res) => {
+    let server = null;
+    let transport = null;
     try {
+      // Disable socket timeouts so long image/video generations never drop mid-call
+      req.setTimeout?.(0);
+      res.setTimeout?.(0);
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+
       patchAcceptHeader(req);
 
       const user = req.user;
 
       // Create an MCP server instance scoped to this authenticated user
-      const server = createZeroLensMcpServer(user, deps);
-      const transport = new StreamableHTTPServerTransport({
+      server = createZeroLensMcpServer(user, deps);
+      transport = new StreamableHTTPServerTransport({
         endpoint: '/api/mcp',
-        sessionIdGenerator: undefined // Stateless mode for ChatGPT Connectors
+        sessionIdGenerator: undefined, // Stateless mode for Claude & ChatGPT Connectors
+        enableJsonResponse: true // Return clean application/json instead of fragile SSE for stateless POSTs
       });
+
+      const cleanup = () => {
+        try { transport?.close?.().catch?.(() => {}); } catch (_) {}
+        try { server?.close?.().catch?.(() => {}); } catch (_) {}
+      };
+      res.on('close', cleanup);
+      res.on('finish', cleanup);
 
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (err) {
       console.error('[MCP Streamable HTTP Error]:', err);
+      try { transport?.close?.().catch?.(() => {}); } catch (_) {}
+      try { server?.close?.().catch?.(() => {}); } catch (_) {}
       if (!res.headersSent) {
         res.status(500).json({
           jsonrpc: '2.0',
@@ -159,22 +201,23 @@ export default function createMcpRouter(deps = {}) {
   router.get(['/sse', '/sse/'], authenticate, async (req, res) => {
     try {
       const user = req.user;
-      const host = req.get('host') || 'zerolens.in';
-      const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
       const baseUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
       const messagesPath = '/api/mcp/messages';
       const messagesUrl = `${baseUrl}${messagesPath}`;
 
+      // Keep Cloud Run / Cloudflare / proxies from buffering or timing out the SSE stream
+      req.setTimeout?.(0);
+      res.setTimeout?.(0);
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+
       // Patch res.write so the MCP SDK's relative 'endpoint' event data becomes an absolute URL.
-      // The @modelcontextprotocol/sdk SSEServerTransport ignores the host portion of the URL
-      // and sends only the path in the SSE `endpoint` event. ChatGPT requires an absolute URL
-      // to know where to POST tool call messages, so we intercept and rewrite it here.
       const _write = res.write.bind(res);
       res.write = function (chunk, encoding, cb) {
         try {
           const str = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
           if (str.includes('event: endpoint') || str.startsWith('data: ' + messagesPath)) {
-            // Replace relative path with full absolute URL in the SSE endpoint event
             const rewritten = str.replace(
               /(data:\s*)(\/[^\s?]*\/messages[^\n]*)/g,
               (_, prefix, path) => `${prefix}${baseUrl}${path.startsWith('/') ? '' : '/'}${path.replace(baseUrl, '')}`
@@ -185,19 +228,57 @@ export default function createMcpRouter(deps = {}) {
         return _write(chunk, encoding, cb);
       };
 
-      if(activeSseTransports.size>=100 || [...activeSseTransports.values()].filter(s=>s.user.id===user.id).length>=3)
-        return res.status(429).json({error:'Too many open sessions'});
+      // Gracefully evict oldest stale session for this user instead of hard-failing with 429
+      const userSessions = [...activeSseTransports.entries()].filter(([, s]) => s.user.id === user.id);
+      if (userSessions.length >= 5) {
+        const [oldestId, oldest] = userSessions[0];
+        try { oldest.cleanup?.(); } catch (_) {}
+        activeSseTransports.delete(oldestId);
+      }
+      if (activeSseTransports.size >= 150) {
+        const oldestKey = activeSseTransports.keys().next().value;
+        const oldest = activeSseTransports.get(oldestKey);
+        try { oldest?.cleanup?.(); } catch (_) {}
+        activeSseTransports.delete(oldestKey);
+      }
+
       const transport = new SSEServerTransport(messagesUrl, res);
       const server = createZeroLensMcpServer(user, deps);
 
-      activeSseTransports.set(transport.sessionId, { transport, server, user });
+      // 15-second SSE keep-alive heartbeat so Cloud Run / Cloudflare never drop idle connections
+      const heartbeat = setInterval(() => {
+        if (res.writableEnded || res.destroyed) return;
+        try {
+          _write(': keepalive\n\n');
+          res.flush?.();
+        } catch (_) {}
+      }, 15 * 1000);
+      heartbeat.unref?.();
 
-      const expiry=setTimeout(()=>{transport.close().catch(()=>{});res.end();},15*60*1000);
-      expiry.unref();
-      transport.onclose = () => {
+      const expiry = setTimeout(() => {
+        cleanup();
+      }, 30 * 60 * 1000);
+      expiry.unref?.();
+
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearInterval(heartbeat);
         clearTimeout(expiry);
         activeSseTransports.delete(transport.sessionId);
+        try { transport.close().catch(() => {}); } catch (_) {}
+        try { server.close?.().catch?.(() => {}); } catch (_) {}
+        if (!res.writableEnded) {
+          try { res.end(); } catch (_) {}
+        }
       };
+
+      activeSseTransports.set(transport.sessionId, { transport, server, user, cleanup, createdAt: Date.now() });
+      transport.onclose = cleanup;
+      req.on('close', cleanup);
+      res.on('close', cleanup);
+      res.on('error', cleanup);
 
       await server.connect(transport);
       console.log(`[MCP SSE] Connected: ${transport.sessionId} → ${messagesUrl}?sessionId=${transport.sessionId} (User: ${user?.email || 'anon'})`);
@@ -205,6 +286,77 @@ export default function createMcpRouter(deps = {}) {
       console.error('[MCP SSE Error]:', err);
       if (!res.headersSent) {
         res.status(500).end('MCP SSE Connection Failed');
+      }
+    }
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  // 2B. LIVE UI SYNC STREAM (ZeroLens Web UI <-> Cloud MCP Jobs)
+  // ─────────────────────────────────────────────────────────────
+  router.get('/live-jobs', authenticate, (req, res) => {
+    return res.json({
+      success: true,
+      jobs: getActiveMcpJobs(req.user?.id),
+    });
+  });
+
+  router.get('/live-events', async (req, res) => {
+    try {
+      // EventSource cannot send custom Authorization headers, so allow ?token= or Authorization header
+      if (!req.headers.authorization && req.query?.token) {
+        req.headers.authorization = `Bearer ${String(req.query.token)}`;
+      }
+      const user = await resolveMcpUser(req, deps);
+      if (!user?.id) {
+        return res.status(401).json({ error: 'Unauthorized' });
+      }
+
+      req.setTimeout?.(0);
+      res.setTimeout?.(0);
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const sendEvent = (event, data) => {
+        if (res.writableEnded || res.destroyed) return;
+        try {
+          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          res.flush?.();
+        } catch (_) {}
+      };
+
+      // Send initial snapshot of active/recent MCP jobs immediately
+      sendEvent('snapshot', { jobs: getActiveMcpJobs(user.id), ts: Date.now() });
+
+      const unsubscribe = subscribeMcpUserEvents(user.id, (jobEvent) => {
+        sendEvent('mcp_job', jobEvent);
+      });
+
+      const heartbeat = setInterval(() => {
+        if (res.writableEnded || res.destroyed) return;
+        try {
+          res.write(': keepalive\n\n');
+          res.flush?.();
+        } catch (_) {}
+      }, 20 * 1000);
+      heartbeat.unref?.();
+
+      const close = () => {
+        clearInterval(heartbeat);
+        unsubscribe();
+        if (!res.writableEnded) {
+          try { res.end(); } catch (_) {}
+        }
+      };
+
+      req.on('close', close);
+      res.on('close', close);
+      res.on('error', close);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({ error: err.message });
       }
     }
   });
@@ -270,7 +422,7 @@ export default function createMcpRouter(deps = {}) {
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('X-Frame-Options', 'ALLOWALL'); // Allow embedding in ChatGPT canvas
-    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src https:; media-src https:; style-src 'unsafe-inline'; sandbox allow-popups; base-uri 'none'; frame-ancestors https://chatgpt.com https://*.chatgpt.com");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src https:; media-src https:; style-src 'unsafe-inline'; sandbox allow-popups; base-uri 'none'; frame-ancestors https://chatgpt.com https://*.chatgpt.com https://claude.ai https://*.claude.ai https://claude.com https://*.claude.com");
     res.setHeader('Referrer-Policy','no-referrer');
     res.send(html);
   });

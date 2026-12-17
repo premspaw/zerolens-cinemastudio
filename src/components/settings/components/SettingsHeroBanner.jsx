@@ -1,6 +1,7 @@
 import React from 'react';
 import { Shield, Check, Copy } from 'lucide-react';
 import { redirectToAuthForGeneration } from '../../../utils/authRedirect';
+import ProfileAvatar from '../../common/ProfileAvatar';
 
 export default function SettingsHeroBanner({
   profile,
@@ -28,17 +29,13 @@ export default function SettingsHeroBanner({
         {/* Identity */}
         <div className="flex items-center gap-3.5 min-w-0 flex-1">
           <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#D5FF40]/35 bg-[#171A24] sm:size-12">
-            {profile?.avatar_url ? (
-              <img
-                src={profile.avatar_url}
-                alt={displayName || 'Creator'}
-                className="size-full object-cover"
-              />
-            ) : (
-              <span className="text-base font-extrabold uppercase text-[#D5FF40] sm:text-lg">
-                {firstWord.charAt(0)}
-              </span>
-            )}
+            <ProfileAvatar
+              name={displayName}
+              email={displayEmail}
+              userKey={profile?.id || authUser?.id || displayEmail}
+              avatarUrl={profile?.avatar_url}
+              className="size-full"
+            />
           </div>
 
           <div className="min-w-0">
