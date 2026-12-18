@@ -111,18 +111,58 @@ export default function createRouter(deps) {
     };
 
     // Queue Status Polling Endpoints
+    // Supports optional `?wait=1&lastProgress=N` long-polling (up to 12s) so Cloud Run
+    // `--cpu-throttling` keeps 100% full CPU allocated while FFmpeg compile-ad/export runs,
+    // while scaling to zero idle cost as soon as the export completes.
     router.get('/job-status/:jobId', async (req, res) => {
         try {
-            const user=await requireAuth(req);
+            const user = await requireAuth(req);
             const { jobId } = req.params;
-            const statusData = await getJobStatus(jobId);
+            const shouldWait = req.query?.wait === '1' || req.query?.wait === 'true';
+            const lastProgress = Number(req.query?.lastProgress ?? -1);
+            res.set('Cache-Control', 'no-store');
+
+            let statusData = await getJobStatus(jobId);
             if (!statusData || statusData.userId !== user.id) {
                 return res.status(404).json({ error: 'Job not found or expired' });
             }
+
+            const isTerminal = (data) => {
+                const st = String(data?.status || data?.state || '').toLowerCase();
+                return st === 'completed' || st === 'failed' || st === 'error' || st === 'canceled' || st === 'cancelled';
+            };
+
+            if (shouldWait && !isTerminal(statusData)) {
+                const deadline = Date.now() + 12000;
+                let clientClosed = false;
+                const onClose = () => { clientClosed = true; };
+                req.on('close', onClose);
+                try {
+                    while (!clientClosed && Date.now() < deadline) {
+                        await new Promise((r) => setTimeout(r, 350));
+                        statusData = await getJobStatus(jobId);
+                        if (!statusData || statusData.userId !== user.id) break;
+                        const curProgress = Number(statusData.progress ?? statusData.step ?? -1);
+                        if (
+                            isTerminal(statusData) ||
+                            (Number.isFinite(lastProgress) && lastProgress >= 0 && Number.isFinite(curProgress) && curProgress !== lastProgress)
+                        ) {
+                            break;
+                        }
+                    }
+                } finally {
+                    req.off('close', onClose);
+                }
+                if (clientClosed) return undefined;
+                if (!statusData || statusData.userId !== user.id) {
+                    return res.status(404).json({ error: 'Job not found or expired' });
+                }
+            }
+
             res.json(statusData);
         } catch (err) {
             console.error('Job Status Error:', err);
-            res.status(err.status===401?401:500).json({ error: err.status===401?'Authentication required':'Could not read job status' });
+            res.status(err.status === 401 ? 401 : 500).json({ error: err.status === 401 ? 'Authentication required' : 'Could not read job status' });
         }
     });
 
@@ -157,13 +197,13 @@ export default function createRouter(deps) {
             }
             if (!token && !apiKey) throw new Error('Failed to acquire service account token or API key');
 
-            // Deduct credits: prefer client-sent creditCost if provided
+            // Deduct credits: prefer client-sent creditCost if provided (1 Coin = ₹2)
             let requiredCredits = typeof req.body.creditCost === 'number' && req.body.creditCost > 0
                 ? req.body.creditCost
-                : 10;
+                : 5;
             const modelLower = (model || '').toLowerCase();
             if (!req.body.creditCost && (modelLower.includes('full') || modelLower.includes('high') || duration > 6)) {
-                requiredCredits = 40;
+                requiredCredits = 20;
             }
 
             if (targetUserId) {
@@ -612,7 +652,7 @@ export default function createRouter(deps) {
                 : 7;
             if (!req.body.creditCost && model === 'kling/v3-turbo-image-to-video') {
                 const durationSec = Number(duration) || 5;
-                const costPerSec = (req.body.resolution === '1080p') ? (0.1125 * 1.30 * 84) : (0.09 * 1.30 * 84); // 12.285 or 9.828 credits/sec
+                const costPerSec = (req.body.resolution === '1080p') ? (0.1125 * 1.30 * 42) : (0.09 * 1.30 * 42); // 1 Coin = ₹2
                 requiredCredits = Math.round(costPerSec * durationSec);
             }
 
@@ -926,23 +966,23 @@ export default function createRouter(deps) {
 
             targetUserId = user ? user.id : userId;
 
-            // --- Dynamic credit cost by provider ---
-            let requiredCredits = 20;
+            // --- Dynamic credit cost by provider (1 Coin = ₹2) ---
+            let requiredCredits = 10;
             const durationNum = Number(duration) || 5;
             const resLower = (resolution || '720p').toLowerCase();
 
             if (provider === 'veo') {
                 const modelLower = (model || '').toLowerCase();
-                requiredCredits = (modelLower.includes('full') || modelLower.includes('high') || durationNum > 6) ? 40 : 10;
+                requiredCredits = (modelLower.includes('full') || modelLower.includes('high') || durationNum > 6) ? 20 : 5;
             } else if (provider === 'seedance') {
                 const eng = engine || 'seedance-fast';
                 if (eng === 'seedance-fast') {
-                    requiredCredits = (resLower === '480p' ? 3 : 6) * durationNum;
+                    requiredCredits = (resLower === '480p' ? 1.5 : 3) * durationNum;
                 } else {
-                    requiredCredits = ((resLower === '1080p' || resLower === '4k') ? 20 : resLower === '480p' ? 3 : 8) * durationNum;
+                    requiredCredits = ((resLower === '1080p' || resLower === '4k') ? 10 : resLower === '480p' ? 1.5 : 4) * durationNum;
                 }
             } else if (provider === 'openai') {
-                requiredCredits = 2;
+                requiredCredits = 1;
             }
 
             if (targetUserId) {
@@ -1033,7 +1073,7 @@ export default function createRouter(deps) {
             }
 
             const durationSec = Math.max(1, Math.round(Number(duration) || 5));
-            requiredCredits = durationSec * 5; // 5 Shorts per second
+            requiredCredits = durationSec * 2.5; // 2.5 Coins per second (1 Coin = ₹2)
 
             if (targetUserId) {
                 const creditReason = req.body.creditReason || 'video_upscale_1080p';

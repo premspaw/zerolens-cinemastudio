@@ -1,6 +1,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import { Coins, RotateCcw, AlertTriangle, X } from "lucide-react";
+import { RotateCcw, AlertTriangle, X } from "lucide-react";
+import CoinIcon from "../../../components/common/CoinIcon";
 
 export interface CreditNotificationState {
   id: number;
@@ -32,13 +33,13 @@ export default function StudioCreditNotification({
     ? "border-[#00FF87]/55"
     : "border-[#D5FF40]/55";
 
-  const badgeText = isError ? "LOW" : isRefund ? "REFUND" : "SHORTS";
+  const badgeText = isError ? "LOW" : isRefund ? "REFUND" : "COINS";
 
   const badgePillClass = isError
     ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
     : isRefund
     ? "border-[#00FF87]/40 bg-[#00FF87]/15 text-[#00FF87]"
-    : "border-[#D5FF40]/40 bg-[#D5FF40]/15 text-[#D5FF40]";
+    : "border-amber-400/40 bg-amber-400/15 text-amber-300";
 
   const deltaLabel = isError
     ? `${notification.amount} req`
@@ -67,7 +68,7 @@ export default function StudioCreditNotification({
           ) : isRefund ? (
             <RotateCcw size={11} />
           ) : (
-            <Coins size={11} />
+            <CoinIcon size={14} />
           )}
         </div>
 
@@ -84,8 +85,8 @@ export default function StudioCreditNotification({
         </span>
 
         {typeof notification.balance === "number" && (
-          <span className="mono text-[9.5px] text-[#949EBA] shrink-0">
-            · {notification.balance.toFixed(0)}⚡
+          <span className="mono text-[9.5px] text-amber-300/90 shrink-0 inline-flex items-center gap-1">
+            · {Number(notification.balance.toFixed(2))} <CoinIcon size={11} />
           </span>
         )}
 

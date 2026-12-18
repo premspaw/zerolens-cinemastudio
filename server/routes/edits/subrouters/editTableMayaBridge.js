@@ -50,26 +50,33 @@ export function createEditTableMayaReference(customRunsRoot) {
     }
 
     const meta = await probeMediaExact(rawVideoPath).catch(() => null);
-    const totalDur = Math.max(1, Number(meta?.duration) || 15);
-
-    let start = Math.max(0, Number(body?.rawStart ?? 0) || 0);
-    const requestedEnd = Number(body?.rawEnd);
-    let end = Number.isFinite(requestedEnd) && requestedEnd > start
-      ? Math.min(totalDur, requestedEnd)
-      : Math.min(totalDur, start + Math.min(VIVIX_MAX_MOTION_SECONDS, Number(body?.duration) || 5));
-
-    // Clamp cleanly to Vivix W1.2's 15s reference cap and >= 1.5s minimum
-    if (end - start > VIVIX_MAX_MOTION_SECONDS) {
-      end = +(start + VIVIX_MAX_MOTION_SECONDS).toFixed(3);
+    const totalDur = Number(meta?.duration) || Infinity;
+    const source = body.segments ?? [{
+      startSec: body.rawStart ?? 0,
+      endSec: body.rawEnd ?? Math.min(totalDur, Number(body.rawStart || 0) + Number(body.duration || 5)),
+      playbackRate: 1,
+    }];
+    if (!Array.isArray(source) || !source.length || source.length > 50) {
+      throw bridgeError(400, 'Choose a range containing 1 to 50 clips.');
     }
-    if (end - start < 1.5) {
-      end = Math.min(totalDur, +(start + Math.min(5, totalDur)).toFixed(3));
-      if (end - start < 1.5 && start > 0) {
-        start = Math.max(0, +(end - Math.min(5, totalDur)).toFixed(3));
+    let duration = 0;
+    const filters = source.map((part, i) => {
+      const start = Number(part?.startSec);
+      const end = Math.min(totalDur, Number(part?.endSec));
+      const rate = Number(part?.playbackRate ?? 1);
+      if (![start, end, rate].every(Number.isFinite) || start < 0 || end <= start || rate < 0.5 || rate > 8) {
+        throw bridgeError(400, 'Invalid AI video reference range.');
       }
-    }
-
-    const sliceDur = Math.max(1.0, +(end - start).toFixed(3));
+      duration += (end - start) / rate;
+      return '[0:v]trim=start=' + start + ':end=' + end + ',setpts=(PTS-STARTPTS)/' + rate + ',fps=30[v' + i + ']';
+    });
+    if (duration > VIVIX_MAX_MOTION_SECONDS + 0.02) throw bridgeError(400, 'Select up to 15 seconds.');
+    const start = Number(source[0].startSec);
+    const end = Math.min(totalDur, Number(source[source.length - 1].endSec));
+    // Freeze the last selected frame for short references instead of including the next shot.
+    filters.push(source.map((_, i) => '[v' + i + ']').join('') +
+      'concat=n=' + source.length + ":v=1:a=0,scale='min(1280,iw)':-2:force_original_aspect_ratio=decrease," +
+      'tpad=stop_mode=clone:stop_duration=1.5,trim=duration=' + Math.max(1.5, duration).toFixed(3) + '[ref]');
     const tmpOut = path.join(
       os.tmpdir(),
       `maya-ref-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.mp4`
@@ -77,16 +84,13 @@ export function createEditTableMayaReference(customRunsRoot) {
 
     try {
       await execFileAsync(
-        'ffmpeg',
+        process.env.REELS_FFMPEG_PATH || 'ffmpeg',
         [
           '-hide_banner',
           '-loglevel', 'error',
           '-y',
-          '-ss', start.toFixed(3),
-          '-t', sliceDur.toFixed(3),
-          '-i', rawVideoPath,
-          '-an',
-          '-vf', "scale='min(1280,iw)':-2:force_original_aspect_ratio=decrease",
+          '-i', rawVideoPath, '-an',
+          '-filter_complex', filters.join(';'), '-map', '[ref]',
           '-c:v', 'libx264',
           '-preset', 'veryfast',
           '-crf', '22',
@@ -101,7 +105,7 @@ export function createEditTableMayaReference(customRunsRoot) {
       if (buf.length > VIVIX_MAX_MOTION_BYTES) {
         // Re-encode slightly more compactly if 15s 720p exceeded 20 MB
         await execFileAsync(
-          'ffmpeg',
+          process.env.REELS_FFMPEG_PATH || 'ffmpeg',
           [
             '-hide_banner',
             '-loglevel', 'error',
@@ -174,6 +178,39 @@ export async function cacheCompletedMayaVideo({ customRunsRoot, runId, videoUrl 
   };
 }
 
+// Restore generated footage before sending a job to either renderer. Provider URLs
+// stay on the API server and never travel to the GPU worker.
+export async function prepareGeneratedClips(clips, runsRoot, runId) {
+  const restored = new Map();
+  const result = [];
+  for (const clip of clips) {
+    const { aiVideoSourceUrl, ...clean } = clip;
+    if (clean.enabled !== false && clean.aiVideoUrl) {
+      const url = String(clean.aiVideoUrl);
+      if (!restored.has(url)) {
+        const name = path.basename(url.split(/[?#]/)[0]);
+        const local = /^maya_[a-f0-9]+\.mp4$/i.test(name);
+        const file = path.join(runsRoot, runId, name);
+        if (local && fs.existsSync(file) && fs.statSync(file).size) {
+          restored.set(url, url);
+        } else {
+          try {
+            const cached = await cacheCompletedMayaVideo({
+              customRunsRoot: runsRoot, runId, videoUrl: aiVideoSourceUrl || url,
+            });
+            restored.set(url, cached.localAssetUrl);
+          } catch {
+            throw bridgeError(422, 'Could not restore an AI video. Reconnect the clip or retry export. Original footage was not substituted.');
+          }
+        }
+      }
+      clean.aiVideoUrl = restored.get(url);
+    }
+    result.push(clean);
+  }
+  return result;
+}
+
 /**
  * Resolves any Maya AI generated video clips attached to active Track 3 slices
  * into extra FFmpeg `-i` inputs mapped by input index so visual cuts blend seamlessly
@@ -187,10 +224,10 @@ export function resolveClipMayaInputs(activeClips = [], runDir = '') {
   for (let i = 0; i < activeClips.length; i++) {
     const aiUrl = String(activeClips[i]?.aiVideoUrl || '').trim();
     if (!aiUrl) continue;
-    const base = path.basename(aiUrl.split('?')[0]);
-    if (!/^maya_[a-f0-9]+\.mp4$/i.test(base)) continue;
+    const base = path.basename(aiUrl.split(/[?#]/)[0]);
+    if (!/^maya_[a-f0-9]+\.mp4$/i.test(base)) throw bridgeError(422, 'AI video was not cached for export.');
     const full = path.join(runDir, base);
-    if (!fs.existsSync(full)) continue;
+    if (!fs.existsSync(full)) throw bridgeError(422, 'AI video is missing from the render folder. Retry export.');
     let idx = extraInputs.indexOf(full);
     if (idx < 0) {
       extraInputs.push(full);

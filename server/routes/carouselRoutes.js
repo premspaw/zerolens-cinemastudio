@@ -1,4 +1,5 @@
 import express from 'express';
+import { NANO_3, NANO3_SAFETY_SETTINGS, isNanoBanana3Model, nano3Endpoint, nano3Config } from '../services/nanoBanana3.js';
 import { readFileSync, rmSync } from 'fs';
 import { generateCarousel as generateCarouselHTML } from '../../services/carouselGenerator.js';
 import { editsRenderQueue } from '../lib/editsQueue.js';
@@ -87,8 +88,8 @@ export default function createRouter(deps) {
             } catch (_) {}
             const targetUserId = user ? user.id : userId;
             const safeId  = (targetUserId || 'anon').replace(/[^a-z0-9_-]/gi, '');
-            const targetModel = modelEngine || 'gpt-image-2';
-            const isNanoBanana = targetModel === 'nano-banana-2';
+            const targetModel = modelEngine || NANO_3;
+            const isNanoBanana = isNanoBanana3Model(targetModel);
 
             const slides = [];
             for (let i = 0; i < prompts.length; i++) {
@@ -104,78 +105,27 @@ export default function createRouter(deps) {
                     imageBuffer = await activeImageQueue.run(async () => {
                     let slideBuf;
                     if (isNanoBanana) {
-                        const apiKey = await resolveGoogleApiKey(req, targetUserId, false);
                         const token = await getVertexToken().catch(() => null);
-                        
-                        const safetySettings = [
-                            { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-                            { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-                            { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-                            { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-                        ];
-
+                        const ep = nano3Endpoint(VERTEX_PROJECT_ID, token);
                         const reqPayload = {
                             contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                            safetySettings,
-                            generationConfig: {
-                                responseModalities: ['TEXT', 'IMAGE']
-                            }
+                            safetySettings: NANO3_SAFETY_SETTINGS,
+                            generationConfig: nano3Config('2K', '4:5'),
                         };
 
-                        let data = null;
-                        let lastErr = null;
-
-                        // 1. Primary: Vertex AI with gemini-2.5-flash-image
-                        if (token) {
-                            try {
-                                const targetLocation = VERTEX_LOCATION || 'us-central1';
-                                const vertexModel = 'gemini-2.5-flash-image';
-                                const endpoint = `https://${targetLocation}-aiplatform.googleapis.com/v1/projects/${VERTEX_PROJECT_ID}/locations/${targetLocation}/publishers/google/models/${vertexModel}:generateContent`;
-                                console.log(`[Carousel-NB2] [Vertex AI PRIMARY] Calling model ${vertexModel} via Service Account token (location: ${targetLocation})`);
-                                const controller = new AbortController();
-                                const timeoutId = setTimeout(() => controller.abort(), IMAGE_GEN_TIMEOUT);
-                                const resp = await fetch(endpoint, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                                    body: JSON.stringify(reqPayload),
-                                    signal: controller.signal
-                                });
-                                clearTimeout(timeoutId);
-                                if (resp.ok) {
-                                    const json = await resp.json();
-                                    if (json.candidates?.[0]?.content?.parts?.some(p => p.inlineData)) {
-                                        data = json;
-                                    }
-                                } else {
-                                    const errTxt = await resp.text().catch(() => '');
-                                    lastErr = new Error(`Vertex AI error: ${resp.status} ${errTxt}`);
-                                    console.warn('[Carousel-NB2] Vertex AI error:', lastErr.message);
-                                }
-                            } catch (vErr) {
-                                lastErr = vErr;
-                                console.warn('[Carousel-NB2] Vertex AI exception:', vErr.message);
-                            }
-                        }
-
-                        // 2. Fallback: Google AI Studio
-                        if (!data) {
-                            const studioKey = (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
-                            if (!studioKey) throw lastErr || new Error('No Google credentials or API key available');
-                            console.log(`[Carousel-NB2] [AI Studio FALLBACK] Calling model gemini-3.1-flash-image via API Key`);
-                            const controller = new AbortController();
-                            const timeoutId = setTimeout(() => controller.abort(), IMAGE_GEN_TIMEOUT);
-                            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${studioKey}`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify(reqPayload),
-                                signal: controller.signal
-                            });
-                            clearTimeout(timeoutId);
-                            const json = await resp.json();
-                            if (!resp.ok) {
-                                throw new Error(json.error?.message || `Gemini API error: ${resp.status}`);
-                            }
-                            data = json;
+                        console.log(`[Carousel-NB3] [Vertex AI PRIMARY] Calling ${ep.url}`);
+                        const controller = new AbortController();
+                        const timeoutId = setTimeout(() => controller.abort(), IMAGE_GEN_TIMEOUT);
+                        const resp = await fetch(ep.url, {
+                            method: 'POST',
+                            headers: ep.headers,
+                            body: JSON.stringify(reqPayload),
+                            signal: controller.signal
+                        });
+                        clearTimeout(timeoutId);
+                        const data = await resp.json().catch(() => ({}));
+                        if (!resp.ok) {
+                            throw new Error(data.error?.message || `Nano Banana 3 API error: ${resp.status}`);
                         }
 
                         if (data.promptFeedback?.blockReason) {
@@ -193,7 +143,7 @@ export default function createRouter(deps) {
                             throw new Error("SAFETY_REFUSAL: The creative prompt was blocked by safety filters.");
                         }
 
-                        const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
+                        const inlineData = candidate?.content?.parts?.find(p => p.inlineData && !p.thought)?.inlineData;
                         if (!inlineData || !inlineData.data) {
                             throw new Error(`No image generated for slide ${i}`);
                         }

@@ -1,3 +1,5 @@
+import { isNanoBanana3Model } from './nanoBanana3.js';
+
 /**
  * Avatar Character Prompt Builder Service
  * Compiles clean, text-free reference sheet prompts while passing external/raw prompts untouched.
@@ -37,6 +39,39 @@ ${NO_TEXT_GUARD}`,
 ${NO_TEXT_GUARD}`
 };
 
+function buildNanoBanana3CharacterSheetPrompt({
+    additionalContext = '',
+    hasWardrobeRef = false,
+    hasSideProfileRef = false,
+    faceToken = '[IMAGE_1]',
+    sideToken = '[IMAGE_2]',
+    outfitToken = '[IMAGE_2]',
+}) {
+    const trimmed = (additionalContext || '').trim();
+    const extra = trimmed ? `\nAdditional styling notes: ${trimmed}` : '';
+
+    const outfitDirective = hasWardrobeRef
+        ? `Dress the subject in the EXACT outfit, fabric pattern, colors, drape, footwear, and accessories shown in ${outfitToken}. Treat ${outfitToken} STRICTLY as the outfit/costume reference ONLY — completely ignore any person, face, body, mannequin, or background inside ${outfitToken}.`
+        : trimmed
+            ? `Dress the subject in ${trimmed}.`
+            : `Dress the subject in the exact outfit, fabric, colors, and accessories shown in ${faceToken}.`;
+
+    const outfitSourceLabel = hasWardrobeRef ? `from ${outfitToken}` : '';
+
+    // When a side profile reference is uploaded, use the center panel for the side-face portrait.
+    // Otherwise, use the center panel for a strictly HEADLESS (neck-to-toe, no head/face) full-body front view.
+    const centerPanelLine = hasSideProfileRef
+        ? `2. Center panel: Close-up clean side-profile face portrait from chest up matching the EXACT side facial profile, nose bridge, jawline, ear, hairline, skin tone, and natural lighting brightness from ${sideToken} (same person as ${faceToken}, wearing the collar/top of the outfit ${outfitSourceLabel}).`
+        : `2. Center panel: STRICTLY HEADLESS full-body front-facing standing pose from the base of the neck down to the feet with natural human proportions (5'6"–5'7" height), showing the full outfit and footwear ${outfitSourceLabel}. CRITICAL VISUAL RULE FOR CENTER PANEL: Completely erase/omit the entire head, face, and hair above the base of the neck — leave ONLY pure solid neutral grey background (#7F7F7F) above the neck so NO face or head appears anywhere in the center panel.`;
+
+    return `Photorealistic 16:9 studio character sheet on a solid neutral grey seamless background (#7F7F7F), zero text, no labels, no borders. Lock 100% exact facial identity, bone structure, skin tone, natural brightness, expression, makeup, eyes, nose, lips, and hairstyle from ${faceToken}. ${outfitDirective} Arrange into three evenly spaced panels side-by-side:
+1. Left panel: Close-up 3/4 portrait from chest up matching the exact face, expression, and natural lighting brightness of ${faceToken}.
+${centerPanelLine}
+3. Right panel: Full-body 180-degree rear back view showing the back of the hair from ${faceToken} and the back of the outfit drape, silhouette, and footwear ${outfitSourceLabel}.
+Consistent soft diffused studio lighting, realistic skin pores, authentic fabric texture, 8k raw studio photograph.${hasWardrobeRef ? extra : ''}
+${NO_TEXT_GUARD}`;
+}
+
 /**
  * Retrieves the compiled prompt for the selected Reference Board.
  * When boardType === 'CUSTOM' or boardMeta.rawPrompt is true, returns the user's prompt untouched.
@@ -47,6 +82,17 @@ export function buildBoardPrompt(boardType, additionalContext = '', model = 'ban
     // External / direct prompt mode: carry ONLY the user's prompt into the payload
     if (boardType === 'CUSTOM' || boardMeta?.rawPrompt) {
         return trimmedContext || BOARDS.CHARACTER;
+    }
+
+    if (boardType === 'CHARACTER' && boardMeta?.subjectType !== 'animal' && isNanoBanana3Model(model) && boardMeta?.hasRefImage) {
+        return buildNanoBanana3CharacterSheetPrompt({
+            additionalContext: trimmedContext,
+            hasWardrobeRef: Boolean(boardMeta?.hasWardrobeRef),
+            hasSideProfileRef: Boolean(boardMeta?.hasSideProfileRef),
+            faceToken: boardMeta?.faceToken || '[IMAGE_1]',
+            sideToken: boardMeta?.sideToken || '[IMAGE_2]',
+            outfitToken: boardMeta?.outfitToken || '[IMAGE_2]',
+        });
     }
 
     if (boardType === 'OBJECT') {

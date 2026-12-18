@@ -2,6 +2,7 @@ import React from 'react';
 import { Shield, Check, Copy } from 'lucide-react';
 import { redirectToAuthForGeneration } from '../../../utils/authRedirect';
 import ProfileAvatar from '../../common/ProfileAvatar';
+import CoinIcon from '../../common/CoinIcon';
 
 export default function SettingsHeroBanner({
   profile,
@@ -92,7 +93,8 @@ export default function SettingsHeroBanner({
             onClick={() => redirectToAuthForGeneration({ returnTab: 'settings', silentToast: true })}
             className="inline-flex shrink-0 min-h-[34px] sm:min-h-[38px] items-center gap-1.5 rounded-xl bg-[#D5FF40] hover:bg-[#e2ff66] px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold text-black transition-colors cursor-pointer"
           >
-            <span>Sign In · 60⚡ Free</span>
+            <CoinIcon size={14} />
+            <span>Sign In · 30 Free Coins</span>
           </button>
         ) : isAdmin ? (
           <button

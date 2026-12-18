@@ -389,7 +389,7 @@ export default function StudioMobilePreviewGalleryTab({
           {/* 2. DOWNLOAD BAR */}
           {hasActivePreview && (
             <div className="mt-2 flex items-center justify-between gap-2 shrink-0">
-              <button
+              <button data-zl-action="play"
                 type="button"
                 onClick={() => setIsPlaying((p) => !p)}
                 className="h-9 px-3.5 rounded-xl bg-[#141722] border border-[#262B3D] text-white text-xs font-bold inline-flex items-center gap-2 active:scale-95 transition cursor-pointer shrink-0"
@@ -481,7 +481,7 @@ export default function StudioMobilePreviewGalleryTab({
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span
+                      <span data-zl-action={isSelected ? "play" : undefined}
                         className={`w-7 h-7 rounded-lg grid place-items-center shrink-0 ${
                           isSelected
                             ? "bg-[#D5FF40] text-[#0A0B0E]"

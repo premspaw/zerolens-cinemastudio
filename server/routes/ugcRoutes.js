@@ -920,9 +920,9 @@ Return ONLY valid JSON.`
         try {
             const user=await requireAuth(req);
             const { script, sceneVideos, bgMusicPath, bgMusicUrl, voiceTrackUrl, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p', hardCuts, closingLogoUrl, propertyVisualization, kineticEndCard } = req.body;
-            const validAspectRatio = ['16:9', '1:1'].includes(aspectRatio) ? aspectRatio : '9:16';
+            const validAspectRatio = ['16:9', '1:1', '4:3', '3:4'].includes(aspectRatio) ? aspectRatio : '9:16';
             const rawExportRes = String(resolution || '720p').toLowerCase().trim();
-            const validResolution = ['720p', '1080p', '1440p'].includes(rawExportRes)
+            const validResolution = ['480p', '720p', '1080p', '1440p'].includes(rawExportRes)
                 ? rawExportRes
                 : ['320p', '360p'].includes(rawExportRes) ? '360p' : '720p';
             validateExportInput({ script, sceneVideos, bgMusicPath, nodeId });
@@ -1307,8 +1307,8 @@ Return ONLY valid JSON.`
 
             let keyframeUrl = null;
             try {
-                // Strictly Vertex AI ONLY (global) with gemini-nano-banana-2.1 -> gemini-3.1-flash-lite-image
-                for (const vImgModel of ['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image']) {
+                // Strictly Vertex AI ONLY (global) with gemini-nano-banana-3 -> gemini-3.1-flash-lite-image
+                for (const vImgModel of ['gemini-nano-banana-3', 'gemini-3.1-flash-lite-image']) {
                     try {
                         const keyframeResult = await withRetry(() => client.models.generateContent({
                             model: vImgModel,
@@ -1682,7 +1682,7 @@ Return ONLY valid JSON.`
             const project = Object.fromEntries(allowedFields.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
             const assets = (Array.isArray(source.assets) ? source.assets : []).slice(0, 500).flatMap((asset) => {
                 if (!asset || typeof asset !== 'object' || typeof asset.url !== 'string' || !/^https:\/\//i.test(asset.url)) return [];
-                const fields = ['id', 'storyId', 'kind', 'title', 'url', 'prompt', 'badge', 'duration', 'nativeAudio', 'finalCut', 'beatId', 'beatIds', 'locationId', 'characterId', 'assetRole', 'clipIndex', 'createdAt', 'referenceType', 'referenceTarget', 'sourceAssetId', 'versionNumber', 'beatVersionId', 'creditsCharged'];
+                const fields = ['id', 'storyId', 'kind', 'title', 'url', 'prompt', 'badge', 'duration', 'nativeAudio', 'finalCut', 'beatId', 'beatIds', 'locationId', 'characterId', 'assetRole', 'clipIndex', 'createdAt', 'referenceType', 'referenceTarget', 'sourceAssetId', 'versionNumber', 'beatVersionId', 'creditsCharged', 'videoEngine', 'resolution', 'renderId'];
                 return [Object.fromEntries(fields.filter((key) => asset[key] !== undefined).map((key) => [key, asset[key]]))];
             });
             const checkpoint = {
@@ -1756,8 +1756,8 @@ Return ONLY valid JSON.`
                 return {
                     storyId: project.storyId || project.activeStoryId,
                     topic: project.topic || project.plan?.title || 'Untitled story',
-                    templateId: project.templateId || 'zack3d',
-                    templateName: project.templateName || 'Zack D 3D',
+                    templateId: project.templateId === undefined ? 'zack3d' : project.templateId,
+                    templateName: project.templateName || (project.templateId === null ? 'No Template' : 'Zack D 3D'),
                     status: project.status || 'draft',
                     totalDuration: Number(project.totalDuration) || 0,
                     updatedAt: project.updatedAt || new Date(Number(project.clientUpdatedAt) || 0).toISOString(),
@@ -1926,7 +1926,7 @@ Return ONLY valid JSON.`
         );
         const looksLikeStoryboard = Boolean(
             body.inputType === 'storyboard_import' ||
-            /(?:^|\n)\s*(?:scene|shot|panel|beat)\s*\d+\s*[:\-]/i.test(rawInput)
+            /(?:^|\n)\s*(?:scene|shot|panel|beat)\s*\d+\s*[:-]/i.test(rawInput)
         );
         const inferredInputType = body.inputType
             || (looksLikeStoryboard ? 'storyboard_import' : looksLikeScript ? 'verbatim_script' : 'topic_brief');
@@ -2005,7 +2005,7 @@ Return ONLY valid JSON.`
             .map((v) => String(v || '').trim())
             .filter(Boolean)
             .filter((v, idx, arr) => arr.indexOf(v) === idx)
-            .slice(0, 4);
+            .slice(0, 8);
 
         const imageParts = [];
         for (const rawImage of rawImages) {

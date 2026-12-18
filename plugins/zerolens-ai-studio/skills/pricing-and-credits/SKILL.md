@@ -1,6 +1,6 @@
 ---
 name: pricing-and-credits
-description: Comprehensive reference for ZeroLens Shorts credit pricing across all video engines (Omni 1.1 Flash, Seedance 2.0, Seedance 2.5, Seedance 2 Fast), image models, and studio tools.
+description: Comprehensive reference for ZeroLens Shorts credit pricing across all video engines (Omni Flash 1.2, Seedance 2.0, Seedance 2.5, Seedance 2 Fast), image models, and studio tools.
 ---
 
 # ZeroLens Shorts Credit Pricing Guide
@@ -13,8 +13,8 @@ All generations in ZeroLens deduct **Shorts credits** ($1\text{ Short} = ₹1.00
 
 | Engine Key | Model Name | Resolution | Shorts Rate | Cost for 5s | Cost for 10s |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `omni-flash-1.1` | **Omni 1.1 Flash** | 720p (video only) | **5 Shorts/s** | 25 Shorts | 50 Shorts |
-| `omni-flash-1.1` (audio) | **Omni 1.1 Flash + Audio** | 720p (with sound) | **6 Shorts/s** | 30 Shorts | 60 Shorts |
+| `omni-flash-1.2` | **Omni Flash 1.2** | 720p (video only) | **4 coins/s** | 20 coins | 40 coins |
+| `omni-flash-1.2` (audio) | **Omni Flash 1.2 + Audio** | 720p (with sound) | **4 coins/s** | 20 coins | 40 coins |
 | `seedance-fast` | **Seedance 2 Fast** | 720p | **5 Shorts/s** | 25 Shorts | 50 Shorts |
 | `seedance-2.0` | **Seedance 2.0** | 720p | **7 Shorts/s** | 35 Shorts | 70 Shorts |
 | `seedance-2.5` (480p) | **Seedance 2.5 (480p)** | 480p | **8 Shorts/s** | 40 Shorts | 80 Shorts |

@@ -22,6 +22,14 @@ const shapes = {
     <path d="m4 16 4-3.5 3 2.4 4.6-5.3 4.5 5.2v4H4Z"/>
     <path className="facet" d="m15.6 9.6-1 9H8Z"/>
   </>,
+  gallery: <>
+    <rect x="2" y="2.5" width="9" height="9" rx="2.5"/>
+    <rect x="13" y="2.5" width="9" height="9" rx="2.5"/>
+    <rect x="2" y="13.5" width="9" height="9" rx="2.5"/>
+    <rect x="13" y="13.5" width="9" height="9" rx="2.5"/>
+    <circle className="cut" cx="6.5" cy="7" r="1.8"/>
+    <path className="cut" d="m15.8 5.2 4 2.3-4 2.3Z"/>
+  </>,
   ugc: <>
     <rect x="3" y="1.5" width="13.5" height="20" rx="3.5"/>
     <rect className="cut" x="5" y="4" width="9.5" height="13.5" rx="1.5"/>

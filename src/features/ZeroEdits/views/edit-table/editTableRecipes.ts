@@ -3,6 +3,7 @@ import {
   applyCameraMotionPreset, applyHydrogenOperations, computeTimelineLayout, mapWordsToEditedTimeline, nextTableId,
   type EditTableSnapshot, type HydrogenOperation, type TimelineClip,
 } from "./editTableTypes";
+import type { VideoFramingAnalysis } from "./editTableFraming";
 
 export const STYLE_RECIPES = {
   storyExplainer: "Yapping / Talking Head",
@@ -78,13 +79,13 @@ type Cut = { start: number; end: number; reason?: string };
 export function trimDetectedCut(clips: TimelineClip[], cut: Cut): TimelineClip[] {
   const rebuilt: TimelineClip[] = [];
   for (const c of clips) {
-    if (!c.enabled || cut.end <= c.rawStart + 0.05 || cut.start >= c.rawEnd - 0.05) {
+    if (!c.enabled || cut.end <= c.rawStart || cut.start >= c.rawEnd) {
       rebuilt.push(c);
       continue;
     }
     const cs = Math.max(c.rawStart, cut.start);
     const ce = Math.min(c.rawEnd, cut.end);
-    if (cs - c.rawStart >= 0.08) {
+    if (Math.round((cs - c.rawStart) * 1000) >= 40) {
       rebuilt.push({ ...c, id: nextTableId("clip"), rawEnd: +cs.toFixed(3) });
     }
     rebuilt.push({
@@ -96,15 +97,30 @@ export function trimDetectedCut(clips: TimelineClip[], cut: Cut): TimelineClip[]
       enabled: false,
       cutReason: cut.reason || "Trimmed",
     });
-    if (c.rawEnd - ce >= 0.08) {
-      rebuilt.push({ ...c, id: nextTableId("clip"), rawStart: +ce.toFixed(3) });
+    if (Math.round((c.rawEnd - ce) * 1000) >= 40) {
+      rebuilt.push({ ...c, id: nextTableId("clip"), rawStart: +ce.toFixed(3), ...(c.aiVideoUrl ? { aiOffsetSec: (c.aiOffsetSec || 0) + (ce - c.rawStart) / (c.playbackRate || 1) } : {}) });
     }
   }
   return rebuilt;
 }
 
-type OverlayTemplate = "minimal_edu" | "chalkboard_edu" | "illustrated_card";
+type OverlayTemplate =
+  | "auto"
+  | "minimal_edu"
+  | "chalkboard_edu"
+  | "blackNeon"
+  | "minimal"
+  | "cutout"
+  | "anime"
+  | "glass"
+  | "clay3d"
+  | "paperCut"
+  | "stickman"
+  | "illustrated_card";
 interface OverlayRequest {
+  titleStyle?: "outline" | "solid";
+  titleText?: string;
+  aspectRatio?: "9:16" | "16:9";
   runId: string | null;
   words: { word: string; start: number; end: number }[];
   durationSec: number;
@@ -112,9 +128,15 @@ interface OverlayRequest {
   targetStartSec?: number | null;
   targetEndSec?: number | null;
   userInstruction?: string;
+  engine?: string;
+  reasoningEffort?: "low" | "medium" | "high";
+  userId?: string;
+  behindSpeaker?: boolean;
+  captionsEnabled?: boolean;
+  framingAnalysis?: VideoFramingAnalysis | null;
 }
 export async function requestOverlayOperations({
-  runId, words, durationSec, templateId, targetStartSec, targetEndSec, userInstruction,
+  runId, aspectRatio, titleStyle, titleText, words, durationSec, templateId, targetStartSec, targetEndSec, userInstruction, engine, reasoningEffort, userId, behindSpeaker, captionsEnabled = true, framingAnalysis = null,
 }: OverlayRequest) {
   const res = await fetch(getApiUrl("/api/edit-table/generate-overlays"), {
     method: "POST",
@@ -123,7 +145,16 @@ export async function requestOverlayOperations({
       runId,
       words,
       durationSec,
+      aspectRatio,
+      titleStyle,
+      titleText,
       templateId,
+      engine,
+      reasoningEffort,
+      userId,
+      behindSpeaker: Boolean(behindSpeaker),
+      captionsEnabled: Boolean(captionsEnabled),
+      framingAnalysis,
       targetStartSec,
       targetEndSec,
       userInstruction: userInstruction,
@@ -143,14 +174,15 @@ export async function requestOverlayOperations({
     metric: ov.metric || undefined,
     subtext: ov.subtext || undefined,
     placement: ov.placement || "above_head",
+    behindSpeaker: typeof ov.behindSpeaker === "boolean" ? ov.behindSpeaker : undefined,
     htmlOverlay: ov.htmlOverlay,
     imageUrl: ov.imageUrl ? getApiUrl(ov.imageUrl) : undefined,
   }));
 
-  return { ops, summary: data.summary };
+  return { ops, summary: data.summary, billing: data.billing || null };
 }
 
-export async function buildRecipeSnapshot(original: EditTableSnapshot, cuts: Cut[], recipe: RecipeId, runId: string) {
+export async function buildRecipeSnapshot(original: EditTableSnapshot, cuts: Cut[], recipe: RecipeId, runId: string, aspectRatio: "9:16" | "16:9" = "9:16") {
   if (recipe === "none") return { ...original, captionsEnabled: false };
   let styled = { ...original, clips: cuts.reduce(trimDetectedCut, original.clips), captionsEnabled: true };
   if (!styled.clips.some(c => c.enabled)) styled.clips = original.clips;
@@ -162,6 +194,9 @@ export async function buildRecipeSnapshot(original: EditTableSnapshot, cuts: Cut
     .map(w => ({ word: w.word, start: w.editStart, end: w.editEnd }));
   if (!words.length) return styled;
   const templateId = recipe === "motion3d" ? "chalkboard_edu" : recipe === "imageStory" ? "illustrated_card" : "minimal_edu";
-  const { ops } = await requestOverlayOperations({ runId, durationSec: layout.totalEditDuration, words, templateId });
+  const { ops } = await requestOverlayOperations({
+    runId, aspectRatio, durationSec: layout.totalEditDuration, words, templateId,
+    titleStyle: recipe === "storyExplainer" ? "solid" : undefined,
+  });
   return applyHydrogenOperations(styled, ops, []);
 }

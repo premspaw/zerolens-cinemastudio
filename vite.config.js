@@ -120,7 +120,8 @@ export default defineConfig({
             if (id.includes('@supabase')) {
               return 'vendor-supabase';
             }
-            return 'vendor-others';
+            // Keep feature-only dependencies out of the initial module preloads.
+            return undefined;
           }
         }
       }

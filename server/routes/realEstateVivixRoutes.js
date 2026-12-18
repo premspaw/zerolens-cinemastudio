@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import express from 'express';
+import { editorMayaCredits } from '../../src/config/pipelineCVideoPricing.js';
 import { createVivixVideoService, vivixCdnUrl } from '../services/vivixVideoService.js';
 import { editTableMayaCredits, filmCredits, getVivixVideoQuality, isVivixVideoModel, vivixReferenceCredits, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_REFERENCE_SECONDS, VIVIX_MAX_SEED, VIVIX_MODEL_ID, VIVIX_REFERENCE_LIMITS, VIVIX_RESOLUTION, VIVIX_VIDEO_QUALITIES } from '../../src/config/vivixVideo.js';
 
@@ -80,8 +81,9 @@ export default function createVivixRouter(deps, options = {}) {
   const { requireAuth, consumeCredits, refundCredits, updateJobStatus, getJobStatus } = deps;
   const cinema = options.cinema === true;
   const editReference = options.prepareEditReference;
-  const creditReason = editReference ? 'edit_table_maya_generation' : cinema ? 'cinematic_vivix_generation' : 'real_estate_vivix_generation';
-  const jobPrefix = editReference ? 'vivix-edit-' : cinema ? 'vivix-cinema-' : 'vivix-';
+  const pipelineC = options.pipelineC === true;
+  const creditReason = pipelineC ? 'pipeline_c_maya_generation' : editReference ? 'edit_table_maya_generation' : cinema ? 'cinematic_vivix_generation' : 'real_estate_vivix_generation';
+  const jobPrefix = pipelineC ? 'vivix-pipeline-c-' : editReference ? 'vivix-edit-' : cinema ? 'vivix-cinema-' : 'vivix-';
   const jobPattern = new RegExp(`^${jobPrefix}[0-9a-f]{40}$`);
   const apiKey = (options.apiKey ?? process.env.VIVIX_API_KEY ?? '').trim();
   const vivix = createVivixVideoService({ ...options, apiKey });
@@ -120,6 +122,9 @@ export default function createVivixRouter(deps, options = {}) {
       const model = req.body?.model === undefined ? VIVIX_MODEL_ID : req.body.model;
       if (!isVivixVideoModel(model)) throw routeError(400, 'Select Vivix W1.2 or Vivix W1.2 Auto.');
       const shot = readShot(req.body, cinema);
+      if (pipelineC && (shot.referenceVideos.length || shot.referenceAudios.length)) {
+        throw routeError(400, 'Editor Maya accepts image references only.');
+      }
       if (editReference && !['720p', '1080p'].includes(shot.resolution)) {
         throw routeError(400, 'Edit Table Maya supports 720p and 1080p output.');
       }
@@ -144,7 +149,9 @@ export default function createVivixRouter(deps, options = {}) {
         }
         const providerShot = await vivix.prepareShot({ ...shot, videos, audios });
         const imageCount = shot.referenceImages?.length || 0;
-        const creditCost = editReference
+        const creditCost = pipelineC
+          ? editorMayaCredits(shot.resolution, shot.duration, imageCount)
+          : editReference
           ? editTableMayaCredits(shot.resolution, shot.duration)
           : cinema
             ? filmCredits(shot.resolution, shot.duration, imageCount, videoSeconds, audioSeconds)

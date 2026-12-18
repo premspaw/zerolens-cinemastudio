@@ -977,13 +977,24 @@ export default function LandingPage({
         hasFreeTrial={freeTrialAvailable}
         initialDraft={effectiveIsSignedIn ? pendingLandingUgcDraft : null}
         onSubmit={(draft) => {
-          if (effectiveIsSignedIn) {
-            if (pendingLandingUgcDraft) clearPendingLandingUgcDraft();
-            setInlineUgcDraft({ ...draft, durationSec: 10, inlineDashboard: true });
-            return;
-          }
+          const normalizedDraft = {
+            ...draft,
+            durationSec: 15,
+            resolution: '720p',
+            aspectRatio: '9:16',
+            autoGenerateSample: true,
+            inlineDashboard: false,
+            savedAt: draft.savedAt || Date.now(),
+          };
           if (typeof onQuickUgc === 'function') {
-            onQuickUgc(draft);
+            onQuickUgc(normalizedDraft);
+          } else if (effectiveIsSignedIn) {
+            void useAppStore.getState().setPendingLandingUgcDraft(normalizedDraft);
+            if (typeof onOpenUgcGallery === 'function') {
+              onOpenUgcGallery();
+            } else {
+              setActiveTab('ugc');
+            }
           } else {
             onEnter?.();
           }

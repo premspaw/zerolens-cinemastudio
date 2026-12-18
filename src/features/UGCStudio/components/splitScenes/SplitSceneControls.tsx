@@ -109,7 +109,7 @@ export default function SplitSceneControls({
         ) : null}
 
         {!multiShotPrompt && (
-          <button
+          <button data-zl-action="generate"
             type="button"
             onClick={() => onGeneratePrompt(false)}
             disabled={isGeneratingSplitPrompt}

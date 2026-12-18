@@ -37,7 +37,7 @@ export default function StoryBankLockFooter({
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
-        <button
+        <button data-zl-action="generate"
           type="button"
           onClick={handleRegenerateAngle}
           className="h-9 px-3.5 rounded-full border border-[#2A2E3D] bg-[#0C0C0E] hover:border-[#D5FF40] text-[#C0C2B8] hover:text-white text-[11px] mono font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"

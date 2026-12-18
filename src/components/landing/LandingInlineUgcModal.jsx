@@ -742,7 +742,7 @@ Return strict JSON:
                     {statusMessage}
                   </p>
                   <p className="text-[12.5px] text-white/70">
-                    Now you can jump into the full UGC Studio to create custom videos, or upgrade for Shorts credits.
+                    Now you can jump into the full UGC Studio to create custom videos, or upgrade for Coins.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                     <button

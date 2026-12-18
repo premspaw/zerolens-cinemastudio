@@ -56,7 +56,7 @@ export default function TalkingHeadPlaybackControls({
     <div className="w-full bg-[#12141A] border border-[#2A2E3D] rounded-2xl px-2.5 py-2 flex items-center justify-between gap-1.5 text-white shadow-[0_10px_28px_rgba(0,0,0,0.45)] pointer-events-auto font-['Poppins',sans-serif]">
       <div className="flex items-center gap-1.5 shrink-0">
         {/* 1. Play / Pause Button */}
-        <button
+        <button data-zl-action="play"
           type="button"
           onClick={togglePlay}
           className="w-7 h-7 rounded-full text-[#0A0B0E] bg-[#D5FF40] hover:bg-[#C0EC2B] grid place-items-center transition active:scale-95 cursor-pointer shadow-md"

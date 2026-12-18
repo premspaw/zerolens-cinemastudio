@@ -2,12 +2,12 @@
  * ZeroLens Unified Plan Tiers, Global Pricing (INR + USD), and Studio Feature Gates
  *
  * Tier Rank Hierarchy (monotonic — higher packs include every lower-tier capability):
- *   0: FREE       (60 trial Shorts)
- *   1: STARTER    (₹299 / $4  · 300 Shorts · 3 Months)
- *   2: CREATOR    (₹999 / $11 · 1,300 Shorts [1,000 + 300 Bonus] · 6 Months) -> Unlocks Motion Control, Seedance 2.5 Pro, UGC & Commercial Ads
- *   3: STUDIO     (₹2,499 / $27 · 2,600 Shorts [+100 Bonus] · 1 Year) -> Unlocks Motion Transfer Studio, Object Swap, AI Influencer, 3D Animator, Pro TTS & SFX
- *   4: DIRECTOR   (₹4,999 / $55 · 5,500 Shorts [+500 Bonus] · 1 Year) -> Unlocks Voice Cloning, AI Voice Dubbing (STS), Vocal Isolator, 4K Cinema, Magi-2 & ChatGPT MCP
- *   5: AGENCY     (₹9,999 / $109 · 11,500 Shorts [+1,500 Bonus] · 1 Year) -> Dedicated VIP Agency Queue & 8 Concurrent Jobs
+ *   5: AGENCY     (₹9,999 / $109 · 11,500 Coins [+1,500 Bonus] · 1 Year) -> Dedicated VIP Agency Queue & 8 Concurrent Jobs
+ *   1: STARTER    (₹299 / $4  · 150 Coins · 3 Months)
+ *   2: CREATOR    (₹999 / $11 · 650 Coins [500 + 150 Bonus] · 6 Months) -> Unlocks Motion Control, Seedance 2.5 Pro, UGC & Commercial Ads
+ *   3: STUDIO     (₹2,499 / $27 · 1,300 Coins [+50 Bonus] · 1 Year) -> Unlocks Motion Transfer Studio, Object Swap, AI Influencer, 3D Animator, Pro TTS & SFX
+ *   4: DIRECTOR   (₹4,999 / $55 · 2,750 Coins [+250 Bonus] · 1 Year) -> Unlocks Voice Cloning, AI Voice Dubbing (STS), Vocal Isolator, 4K Cinema, Magi-2 & ChatGPT MCP
+ *   5: AGENCY     (₹9,999 / $109 · 5,750 Coins [+750 Bonus] · 1 Year) -> Dedicated VIP Agency Queue & 8 Concurrent Jobs
  */
 
 export const TIER_RANKS = {

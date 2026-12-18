@@ -9,6 +9,7 @@ import crypto from 'crypto';
 import { magi2Queue } from '../queues/magi2Queue.js';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 import { resolveEditTablePublicVideoUrl } from './edits/subrouters/editTableR2Store.js';
+import { createEditTableAiReferenceVideo } from './edits/subrouters/editTableAiReference.js';
 import { isTopviewMagi2Configured } from '../services/topviewMagi2Fallback.js';
 import {
   HAPPYWAN_PRIME_MODEL,
@@ -18,8 +19,12 @@ import {
   resolveHappyWanPricingPurpose,
   toCustomerQuote,
 } from '../config/happyWanPricing.js';
+import { editorHappyWanCredits } from '../../src/config/pipelineCVideoPricing.js';
+import { applyCinemaAudioPreferences, resolveEffectiveGenerateAudio } from '../../src/config/cinemaAudioPrompt.js';
+import { calculateMagi2EditQuote, toCustomerMagi2EditQuote } from '../config/magi2EditPricing.js';
 import { loadHappyWanPricing } from '../services/happyWanPricingStore.js';
 import { probeReferenceVideoDurations } from '../services/happyWanReferenceProbe.js';
+import { NANO3_SAFETY_SETTINGS, nano3Config, nano3Endpoint } from '../services/nanoBanana3.js';
 
 const MAGI2_MODEL = 'magi-2';
 const HAPPYWAN_MODEL = HAPPYWAN_PRIME_MODEL;
@@ -165,7 +170,7 @@ function extractEditTableVideoRef(val, { projectId, purpose } = {}) {
   return null;
 }
 
-async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, uploadImageToSupabase, storageService, userId, projectId, purpose }) {
+async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, uploadImageToSupabase, storageService, prepareEditTableReferenceVideo = createEditTableAiReferenceVideo, onEditTableReferenceStaged, userId, projectId, purpose }) {
   if (!Array.isArray(rawList) || rawList.length === 0) return [];
   const trimmed = rawList.filter(Boolean).slice(0, maxItems);
   const out = [];
@@ -178,6 +183,20 @@ async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, 
     // to direct public HTTPS R2 URLs so external providers never hit local paths or Cloud Run's 32 MiB cap.
     if (kind === 'video') {
       const etRef = extractEditTableVideoRef(val, { projectId, purpose });
+      const selectedSegments = item && typeof item === 'object' ? item.editTableSegments : null;
+      if (etRef && purpose === 'edit_table' && Array.isArray(selectedSegments) && selectedSegments.length > 0) {
+        const selectedVideo = await prepareEditTableReferenceVideo({
+          runId: etRef.runId,
+          userId,
+          segments: selectedSegments,
+        });
+        if (!isPublicHttpsUrl(selectedVideo?.url)) {
+          throw new Error('Could not stage the selected Edit Table clip for Tein.');
+        }
+        onEditTableReferenceStaged?.(selectedVideo);
+        out.push(selectedVideo.url);
+        continue;
+      }
       if (etRef) {
         const publicEditUrl = await resolveEditTablePublicVideoUrl({
           runId: etRef.runId,
@@ -234,6 +253,71 @@ async function stageMediaUrlList(rawList, maxItems, kind, { resolveToPublicUrl, 
   return out;
 }
 
+const MOTION_CONTROL_FACE_PROFILE_PROMPT =
+  'Generate a photorealistic 3/4 face profile studio portrait (head-and-shoulders, 45-degree three-quarter angle) of the EXACT same person shown in the reference photo on a clean neutral mid-gray studio background with even softbox lighting. Match this exact face 100%: identical facial bone structure, eyes, eyebrows, nose bridge, lips, jawline, ears, skin tone, hairstyle, facial hair, and upper wardrobe. Do not alter, beautify, or age the face. Zero text, zero watermarks.';
+
+/**
+ * Synthesizes a 3/4 portrait face profile from a single Motion Control subject photo so
+ * HappyWan has multi-angle facial geometry and locks the exact face during head turns.
+ * Best-effort: returns null on any error so generation never blocks.
+ */
+async function generateMotionControlFaceProfile({ subjectUrl, userId, storageService, uploadImageToSupabase }) {
+  try {
+    if (!isPublicHttpsUrl(subjectUrl)) return null;
+    if (!process.env.GOOGLE_CLOUD_API_KEY?.trim()) return null;
+
+    const imgResp = await fetch(subjectUrl, { signal: AbortSignal.timeout(8000) });
+    if (!imgResp.ok) return null;
+    const srcMime = (imgResp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+    const srcBuf = Buffer.from(await imgResp.arrayBuffer());
+    if (!srcBuf.length || srcBuf.length > 12 * 1024 * 1024) return null;
+
+    const { url, headers } = nano3Endpoint(null, null);
+    const apiResp = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { inlineData: { mimeType: srcMime, data: srcBuf.toString('base64') } },
+              { text: MOTION_CONTROL_FACE_PROFILE_PROMPT },
+            ],
+          },
+        ],
+        generationConfig: nano3Config('1K', '3:4'),
+        safetySettings: NANO3_SAFETY_SETTINGS,
+      }),
+    });
+    if (!apiResp.ok) return null;
+    const json = await apiResp.json().catch(() => null);
+    const parts = json?.candidates?.[0]?.content?.parts || [];
+    const imgPart = parts.find((p) => p?.inlineData?.data);
+    if (!imgPart) return null;
+
+    const outMime = imgPart.inlineData.mimeType || 'image/jpeg';
+    const outBuf = Buffer.from(imgPart.inlineData.data, 'base64');
+    if (!outBuf.length) return null;
+
+    if (storageService && typeof storageService.uploadBuffer === 'function') {
+      const ext = outMime.includes('png') ? 'png' : 'jpg';
+      const key = `reference/magi2/${userId || 'anon'}/face_profile_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+      const uploaded = await storageService.uploadBuffer(outBuf, key, outMime);
+      if (isPublicHttpsUrl(uploaded)) return uploaded;
+    }
+    if (typeof uploadImageToSupabase === 'function') {
+      const uploaded = await uploadImageToSupabase(outBuf, userId || 'anon', outMime, undefined, 'reference', '3:4', 'Motion Control 3/4 Face Profile');
+      if (isPublicHttpsUrl(uploaded)) return uploaded;
+    }
+    return null;
+  } catch (err) {
+    console.warn('[MAGI2] 3/4 face profile generation skipped:', err?.message || err);
+    return null;
+  }
+}
+
 export default function createMagi2Router(deps = {}) {
   const router = express.Router();
   const {
@@ -247,7 +331,14 @@ export default function createMagi2Router(deps = {}) {
     storageService,
     supabase,
     supabaseAdmin,
+    createEditTableAiReferenceVideo: injectedEditTableAiReferenceVideo,
   } = deps;
+  const stageEditTableAiReferenceVideo = typeof injectedEditTableAiReferenceVideo === 'function'
+    ? injectedEditTableAiReferenceVideo
+    : createEditTableAiReferenceVideo;
+  const resolveReferenceVideos = typeof deps.resolveReferenceVideoDurations === 'function'
+    ? deps.resolveReferenceVideoDurations
+    : resolveReferenceVideoDurations;
   // Admin-first client so pricing rows are read/written with the service role when available.
   const pricingDb = supabaseAdmin || supabase || null;
   const authGuard = typeof requireAuth === 'function' ? createUtilityAuth(requireAuth) : (_req, _res, next) => next();
@@ -279,8 +370,26 @@ export default function createMagi2Router(deps = {}) {
   router.post('/quote', async (req, res) => {
     try {
       const model = String(req.body?.model || '').trim().toLowerCase();
+      const isEditTableRequest = String(req.body?.purpose || '').trim().toLowerCase() === 'edit_table';
+      if (model === MAGI2_MODEL && isEditTableRequest) {
+        const pricingConfig = await loadHappyWanPricing({ supabase: pricingDb });
+        const quotedVideos = req.body?.videos || req.body?.video_urls || req.body?.reference_video_urls || [];
+        const quotedClips = Array.isArray(quotedVideos) ? quotedVideos : [];
+        const referenceVideoDurations = collectReferenceVideoDurations({
+          rawVideos: quotedClips,
+          stagedVideos: quotedClips.map((item) => (typeof item === 'string' ? item : item?.url)),
+          inputVideoDuration: req.body?.inputVideoDuration,
+          refVideoDuration: req.body?.refVideoDuration,
+        });
+        const quote = calculateMagi2EditQuote({
+          resolution: req.body?.resolution,
+          outputDuration: req.body?.duration ?? req.body?.outputDuration,
+          referenceVideoDurations,
+        }, pricingConfig);
+        return res.json({ success: true, quote: toCustomerMagi2EditQuote(quote) });
+      }
       if (!isHappyWanModelId(model)) {
-        return res.status(400).json({ error: 'Quotes are only available for HappyWan Standard and HappyWan Prime.' });
+        return res.status(400).json({ error: 'Quotes are available for HappyWan and EditTable Magic 2.' });
       }
       const pricingConfig = await loadHappyWanPricing({ supabase: pricingDb });
       const quotedVideos = req.body?.videos || req.body?.video_urls || req.body?.reference_video_urls || [];
@@ -294,10 +403,13 @@ export default function createMagi2Router(deps = {}) {
           isAuthenticated = false;
         }
       }
-      // Measure the SAME clip seconds the charge will measure for authenticated callers.
-      // Unauthenticated previews use declared clip durations without remote FFprobe downloads.
-      const referenceVideoDurations = isAuthenticated
-        ? await resolveReferenceVideoDurations(
+      // EditTable follows Cinema's output-second price and adds its small uplift; the selected
+      // timeline slice conditions the edit but does not add another billable video duration.
+      // Other quotes still measure reference seconds for authenticated callers.
+      const referenceVideoDurations = isEditTableRequest
+        ? []
+        : isAuthenticated
+        ? await resolveReferenceVideos(
             {
               rawVideos: quotedClips,
               stagedVideos: quotedClips.map((item) => (typeof item === 'string' ? item : item?.url)),
@@ -327,7 +439,9 @@ export default function createMagi2Router(deps = {}) {
         },
         pricingConfig,
       );
-      return res.json({ success: true, quote: toCustomerQuote(quote) });
+      const customerQuote = toCustomerQuote(quote);
+      if (isEditTableRequest) customerQuote.credits = editorHappyWanCredits(customerQuote.credits);
+      return res.json({ success: true, quote: customerQuote });
     } catch (err) {
       const bad = err?.code === 'UNKNOWN_MODEL' || err?.code === 'UNSUPPORTED_RESOLUTION';
       return res.status(bad ? 400 : 503).json({ error: err?.message || 'Unable to price this generation.' });
@@ -335,7 +449,7 @@ export default function createMagi2Router(deps = {}) {
   });
 
   // Submit Magic 2 job into BullMQ/Redis FIFO queue (backed by Tein AI POST /v1/generate)
-  router.post('/generate', authGuard, async (req, res) => {
+  router.post(['/generate', '/pipeline-c/generate'], authGuard, async (req, res) => {
     let deductedCost = 0;
     const userId = req.utilityUser?.id || req.user?.id || null;
     if (!userId && typeof requireAuth === 'function') {
@@ -366,9 +480,13 @@ export default function createMagi2Router(deps = {}) {
         aspectRatio = '16:9',
         generate_audio,
         generateAudio = true,
+        generate_music,
+        generateMusic,
         callback_url,
         projectId = 'default',
+        purpose = null,
       } = req.body || {};
+      const requestedEditTablePricing = String(purpose || '').trim().toLowerCase() === 'edit_table';
 
       const teinApiKey =
         req.headers['x-tein-key'] ||
@@ -417,8 +535,26 @@ export default function createMagi2Router(deps = {}) {
         ? requestedAspect
         : '16:9';
       const resolvedAudio = typeof generate_audio === 'boolean' ? generate_audio : Boolean(generateAudio);
+      const hasExplicitMusicPref = typeof generate_music === 'boolean' || typeof generateMusic === 'boolean';
+      const resolvedMusic = typeof generate_music === 'boolean'
+        ? generate_music
+        : typeof generateMusic === 'boolean'
+          ? generateMusic
+          : undefined;
 
-      const stageDeps = { resolveToPublicUrl, uploadImageToSupabase, storageService, userId, projectId, purpose };
+      let selectedEditTableSourceDuration = 0;
+      const stageDeps = {
+        resolveToPublicUrl,
+        uploadImageToSupabase,
+        storageService,
+        prepareEditTableReferenceVideo: stageEditTableAiReferenceVideo,
+        onEditTableReferenceStaged: (selectedVideo) => {
+          selectedEditTableSourceDuration += Number(selectedVideo?.duration) || 0;
+        },
+        userId,
+        projectId,
+        purpose,
+      };
 
       // Stage every input to public HTTPS URLs. Both Tein models accept text, image
       // (first/last frame) and reference media, so nothing is dropped here — the mode
@@ -426,6 +562,13 @@ export default function createMagi2Router(deps = {}) {
       const rawImages = images || image_urls || reference_image_urls || [];
       const rawVideos = videos || video_urls || reference_video_urls || [];
       const rawAudios = audios || audio_urls || reference_audio_urls || [];
+      const isEditTableRequest = requestedEditTablePricing && Array.isArray(rawVideos) && rawVideos.some((item) => {
+        if (!item || typeof item !== 'object' || !Array.isArray(item.editTableSegments) || item.editTableSegments.length === 0) {
+          return false;
+        }
+        const videoUrl = String(item.url || item.data || '').trim();
+        return Boolean(extractEditTableVideoRef(videoUrl, { projectId, purpose }));
+      });
 
       const stagedImages = await stageMediaUrlList(rawImages, maxImages, 'image', stageDeps);
       const stagedVideos = await stageMediaUrlList(rawVideos, maxVideos, 'video', stageDeps);
@@ -480,9 +623,15 @@ export default function createMagi2Router(deps = {}) {
           error: `${modelLabel} requires a prompt describing the scene.`,
         });
       }
-      const effectivePrompt =
+      const rawEffectivePrompt =
         trimmedPrompt ||
         'Cinematic video faithfully guided by the attached reference media with natural motion and synchronized sound.';
+      const effectivePrompt = hasExplicitMusicPref
+        ? applyCinemaAudioPreferences(rawEffectivePrompt, {
+            generateAudio: resolvedAudio,
+            generateMusic: resolvedMusic,
+          })
+        : rawEffectivePrompt;
 
       // Build strict Tein AI POST /v1/generate payload for the resolved model
       const payload = {
@@ -494,7 +643,11 @@ export default function createMagi2Router(deps = {}) {
       };
 
       // HappyWan Prime's documented surface has no generate_audio flag — only send it for Magic 2.
-      if (!isHappyWan) payload.generate_audio = resolvedAudio;
+      if (!isHappyWan) {
+        payload.generate_audio = hasExplicitMusicPref
+          ? resolveEffectiveGenerateAudio({ generateAudio: resolvedAudio, generateMusic: resolvedMusic })
+          : resolvedAudio;
+      }
 
       // Every mode except image_to_video carries an aspect ratio.
       if (resolvedMode !== 'image_to_video') {
@@ -530,16 +683,18 @@ export default function createMagi2Router(deps = {}) {
       // conversion all live there and are admin-editable without a redeploy.
       // Reference-video seconds bill at the selected output resolution's rate and the
       // margin tier keys off the OUTPUT duration only — never output + reference.
-      // Charged on MEASURED reference seconds: each staged clip is FFprobed before the price
-      // is fixed, so a ref-heavy shot cannot be under-billed by a missing/forged duration hint.
-      const referenceVideoDurations = isHappyWan
-        ? await resolveReferenceVideoDurations({
+      // Cinema reference jobs charge measured source seconds. EditTable intentionally follows
+      // Cinema's output-only duration and applies the separate 5% EditTable uplift below.
+      const referenceVideoDurations = isHappyWan && !isEditTableRequest
+        ? await resolveReferenceVideos({
             rawVideos,
             stagedVideos,
             inputVideoDuration,
             refVideoDuration,
           })
-        : [];
+        : resolvedModel === MAGI2_MODEL && isEditTableRequest && selectedEditTableSourceDuration > 0
+          ? [selectedEditTableSourceDuration]
+          : [];
 
       // Motion Control prices at a flat thin margin instead of the duration tiers. The profile
       // is only honoured for a genuine motion-transfer request — reference mode with exactly one
@@ -550,6 +705,22 @@ export default function createMagi2Router(deps = {}) {
         stagedVideoCount: stagedVideos.length,
         referenceMode,
       });
+
+      // For single-photo Motion Control, synthesize a 3/4 portrait face profile so HappyWan
+      // keeps the exact face across head turns (image references add zero video-duration cost).
+      if (isHappyWan && pricingPurpose === 'motion_control' && stagedImages.length === 1) {
+        const faceProfileUrl = await generateMotionControlFaceProfile({
+          subjectUrl: stagedImages[0],
+          userId,
+          storageService,
+          uploadImageToSupabase,
+        });
+        if (faceProfileUrl) {
+          stagedImages.push(faceProfileUrl);
+          payload.images = stagedImages;
+          payload.prompt = `${payload.prompt} Match the exact face and 3/4 portrait profile shown in @Image2 (the same person as @Image1) across all head turns and angles.`.slice(0, 15000);
+        }
+      }
 
       let happyWanQuote = null;
       if (isHappyWan) {
@@ -570,8 +741,27 @@ export default function createMagi2Router(deps = {}) {
         }
       }
 
+      let magi2EditQuote = null;
+      if (resolvedModel === MAGI2_MODEL && isEditTableRequest) {
+        try {
+          magi2EditQuote = calculateMagi2EditQuote({
+            resolution: resolvedResolution,
+            outputDuration: parsedDuration,
+            referenceVideoDurations,
+          }, await loadHappyWanPricing({ supabase: pricingDb }));
+        } catch (priceErr) {
+          return res.status(400).json({ error: priceErr?.message || 'Magic 2 EditTable pricing is unavailable.' });
+        }
+      }
+
+      if (happyWanQuote && (req.path === '/pipeline-c/generate' || isEditTableRequest)) {
+        const cinemaCredits = happyWanQuote.credits;
+        happyWanQuote = { ...happyWanQuote, cinemaCredits, credits: editorHappyWanCredits(cinemaCredits) };
+      }
       const creditCost = happyWanQuote
         ? happyWanQuote.credits
+        : magi2EditQuote
+          ? magi2EditQuote.credits
         : calculateMagi2ShortsCost({
             duration: parsedDuration,
             resolution: resolvedResolution,
@@ -591,7 +781,7 @@ export default function createMagi2Router(deps = {}) {
           images: stagedImages.length,
           videos: stagedVideos.length,
           audios: stagedAudios.length,
-          ...(happyWanQuote ? { pricingSnapshot: happyWanQuote } : {}),
+          ...(happyWanQuote || magi2EditQuote ? { pricingSnapshot: happyWanQuote || magi2EditQuote } : {}),
         });
         if (spendRes && spendRes.success === false) {
           return res.status(402).json({
@@ -623,6 +813,8 @@ export default function createMagi2Router(deps = {}) {
         requestId: queued.jobId,
         taskId: queued.jobId,
         status: queued.status,
+        videoUrl: queued.videoUrl || null,
+        url: queued.videoUrl || null,
         queuePosition: queued.queuePosition,
         queueMode: queued.queueMode,
         engine: resolvedModel,
@@ -639,13 +831,14 @@ export default function createMagi2Router(deps = {}) {
         } catch (_) {}
       }
       console.error('[MAGIC2] Generate error:', err?.message || err);
-      return res.status(500).json({ error: err?.message || 'Failed to queue Magic 2 generation.' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Failed to queue Magic 2 generation.' });
     }
   });
 
   // Poll Magic 2 job status (owner-scoped)
   router.get('/status/:jobId', authGuard, async (req, res) => {
     try {
+      res.set('Cache-Control', 'no-store');
       const { jobId } = req.params;
       const teinApiKey = req.headers['x-tein-key'] || process.env.TEIN_API_KEY || '';
       const job = await magi2Queue.getJob(jobId, teinApiKey);

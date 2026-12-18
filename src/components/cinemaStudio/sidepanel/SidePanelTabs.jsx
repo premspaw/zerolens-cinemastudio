@@ -5,7 +5,9 @@ import { VIVIX_AUTO_MODEL_ID } from '../../../config/vivixVideo';
 import {
   HAPPYWAN_DURATIONS,
   HAPPYWAN_RESOLUTIONS,
+  MUSE_DURATIONS,
   isHappyWanVideoModel,
+  isMuseVideoModel,
 } from '../../../config/cinemaVideoEngines';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
@@ -28,6 +30,7 @@ const DISPLAY_FONT_STYLE = { fontFamily: "'Outfit', Inter, system-ui, sans-serif
 
 export function SidePanelTabs({
   onClose,
+  hideOverlayGalleryButton = false,
   panelTab,
   setPanelTab,
   setActiveTab,
@@ -71,8 +74,8 @@ export function SidePanelTabs({
     {
       id: 'magi-2',
       label: 'Cinema',
-      eyebrow: 'Magic · MAYA · HappyWan',
-      subtext: 'Magic up to 30s · MAYA up to 15s · HappyWan up to 45s',
+      eyebrow: 'Muse 2 · HappyWan · Magic · MAYA',
+      subtext: 'Flagship cinema engines — up to 45s & 20 references.',
       Icon3D: CinemaLens3DIcon,
       accentText: 'text-[#d9ff52]',
       // One Cinema tab owns every cinema engine; the engine toggle below the prompt
@@ -82,7 +85,10 @@ export function SidePanelTabs({
         setPanelTab('magi-2');
         setActiveTab('video');
         setActiveEngine(cinemaEngine || 'magi-2');
-        if (isHappyWanVideoModel(cinemaEngine)) {
+        if (isMuseVideoModel(cinemaEngine)) {
+          if (resolution !== '720p') setResolution('720p');
+          if (!MUSE_DURATIONS.includes(Number(duration))) setDuration(10);
+        } else if (isHappyWanVideoModel(cinemaEngine)) {
           if (!HAPPYWAN_RESOLUTIONS.includes(resolution)) setResolution('720p');
           if (!HAPPYWAN_DURATIONS.includes(Number(duration))) setDuration(5);
         } else if (cinemaEngine === VIVIX_AUTO_MODEL_ID) {
@@ -98,15 +104,17 @@ export function SidePanelTabs({
     },
     {
       id: 'omni-multi',
-      label: 'Multi-Ref',
-      eyebrow: 'MAYA · Seedance · Omni',
-      subtext: 'Blend multiple reference frames & clips into one shot',
+      label: 'Drama',
+      eyebrow: 'Local Regional Languages',
+      subtext: 'Best for local regional language drama — scenes & dialogue in your own language.',
       Icon3D: MultiRefStack3DIcon,
       accentText: 'text-cyan-300',
       onSelect: () => {
         setPanelTab('omni-multi');
         setActiveTab('video');
-        setActiveEngine(multiRefEngine || VIVIX_AUTO_MODEL_ID);
+        setActiveEngine('gemini-omni-1.2-flash');
+        if (Number(duration) > 15) setDuration(15);
+        if (resolution === '1440p' || resolution === '4k') setResolution('720p');
       },
     },
     {
@@ -142,24 +150,16 @@ export function SidePanelTabs({
     {
       id: 'remix',
       label: 'Edit',
-      eyebrow: 'Remix · Restyle',
+      eyebrow: 'Omni Flash · Video Edit',
       subtext: 'Transform scenes, swap subjects & restyle any clip',
       Icon3D: VideoEdit3DIcon,
       accentText: 'text-emerald-300',
       onSelect: () => {
         setPanelTab('remix');
         setActiveTab('video');
-        if (remixEngine === 'seedance-2.5') {
-          setActiveEngine('seedance-2.5');
-          if (resolution === '4k' || resolution === '1440p') setResolution('1080p');
-        } else if (remixEngine === 'omni') {
-          setActiveEngine('gemini-omni-1.2-flash');
-          if (resolution === '4k' || resolution === '1440p') setResolution('720p');
-        } else {
-          setRemixEngine(VIVIX_AUTO_MODEL_ID);
-          setActiveEngine(VIVIX_AUTO_MODEL_ID);
-          if (!['720p', '1080p', '1440p'].includes(resolution)) setResolution('720p');
-        }
+        setRemixEngine?.('omni');
+        setActiveEngine('gemini-omni-1.2-flash');
+        if (resolution === '4k' || resolution === '1440p') setResolution('720p');
       },
     },
   ];
@@ -311,7 +311,7 @@ export function SidePanelTabs({
         </button>
 
         {/* Mobile Gallery shortcut cleanly pinned at top-right of banner */}
-        {typeof onClose === 'function' && (
+        {!hideOverlayGalleryButton && typeof onClose === 'function' && (
           <div className="absolute top-2.5 right-2.5 z-40 md:hidden">
             {mobileGalleryButton}
           </div>

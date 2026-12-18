@@ -120,7 +120,7 @@ export function lintPromptForSafety(rawPrompt = '') {
 }
 
 /**
- * Splits a total duration into balanced <=15s clips (e.g. 31s -> 11/10/10 instead of 15/15/1)
+ * Splits a total duration into balanced provider-sized clips (e.g. 31s -> 16/15 at a 30s cap)
  * and shifts clip boundaries onto userTimestampCues boundaries whenever a cue would otherwise
  * span across a clip boundary.
  */
@@ -493,13 +493,13 @@ export function classifyPipelineCInput(params = {}) {
 }
 
 /**
- * Splits Deepgram Nova-3 word timestamps into <= 15s clips in code, cutting at natural
+ * Splits Deepgram Nova-3 word timestamps into provider-sized clips in code, cutting at natural
  * inter-word pauses while leaving 0.5-1.0s of tail before each clip boundary.
  */
 export function splitAudioTranscriptIntoClips(
   words = [],
   totalDurationSec = 15,
-  { maxClipSec = MAX_CLIP_DURATION_SEC, minClipSec = 3, boundaryTailSec = 0.75 } = {}
+  { maxClipSec = MAX_CLIP_DURATION_SEC, minClipSec = 3, boundaryTailSec = 0.75, providerTiming = false } = {}
 ) {
   const cleanWords = (Array.isArray(words) ? words : [])
     .map((w) => ({
@@ -613,8 +613,16 @@ export function splitAudioTranscriptIntoClips(
       clipEnd = Math.min(effectiveTotal, clipStart + maxClipSec);
     }
 
+    if (providerTiming) {
+      // Constrain pauses to whole-second boundaries that leave enough capacity
+      // for the remaining narration without creating an extra provider call.
+      const callsLeft = Math.ceil(remaining / maxClipSec) - 1;
+      const earliest = Math.max(clipStart + minClipSec, effectiveTotal - callsLeft * maxClipSec);
+      const latest = Math.min(clipStart + maxClipSec, effectiveTotal - callsLeft * minClipSec);
+      clipEnd = Math.min(latest, Math.max(earliest, Math.round(clipEnd)));
+    }
     const segWords = [];
-    while (wordIdx < cleanWords.length && wordIdx <= cutIdx) {
+    while (wordIdx < cleanWords.length && (providerTiming ? cleanWords[wordIdx].start < clipEnd : wordIdx <= cutIdx)) {
       segWords.push(cleanWords[wordIdx]);
       wordIdx += 1;
     }
@@ -748,6 +756,7 @@ export function enforceClipReferenceBudget(clip, plan, maxRefs = MAX_REFS_PER_CL
  */
 export function deterministicRepairPipelineCPlan(plan, {
   schedule = null,
+  maxClipSec = MAX_CLIP_DURATION_SEC,
   templateId = null,
   agentMode = false,
   skipKeyframes = false,
@@ -768,14 +777,14 @@ export function deterministicRepairPipelineCPlan(plan, {
     };
   }
 
-  // 1. Trim referenceIds & cap clip durationSec <= 15s
+  // 1. Trim referenceIds & cap clip durationSec to the selected provider's limit
   const usesRefToVideo = Boolean(skipKeyframes) || Boolean(agentMode) || (templateId !== 'zack3d' && templateId !== 'productAd');
   repaired.clips.forEach((clip, idx) => {
     if (schedule?.clips?.[idx]?.durationSec) {
-      clip.durationSec = Math.min(MAX_CLIP_DURATION_SEC, Number(schedule.clips[idx].durationSec));
+      clip.durationSec = Math.min(maxClipSec, Number(schedule.clips[idx].durationSec));
       clip.startSec = Number(schedule.clips[idx].startSec) || 0;
-    } else if (Number(clip.durationSec) > MAX_CLIP_DURATION_SEC) {
-      clip.durationSec = MAX_CLIP_DURATION_SEC;
+    } else if (Number(clip.durationSec) > maxClipSec) {
+      clip.durationSec = maxClipSec;
     }
     clip.referenceIds = enforceClipReferenceBudget(clip, repaired, MAX_REFS_PER_CLIP, { templateId, agentMode, skipKeyframes: usesRefToVideo });
     if (idx > 0 && repaired.clips[idx - 1]?.endingAudio) {
@@ -851,6 +860,7 @@ export function validatePipelineCPlan(plan, {
   audio = { role: 'none', segments: [] },
   input = '',
   schedule = null,
+  maxClipSec = MAX_CLIP_DURATION_SEC,
   voiceEnabled = true,
 } = {}) {
   const errors = [];
@@ -890,7 +900,7 @@ export function validatePipelineCPlan(plan, {
     }
   }
 
-  // 3. Schedule, duration sums, <= 15s clips, <= 4 refs per clip
+  // 3. Schedule, duration sums, provider-sized clips, <= 4 refs per clip
   const clips = Array.isArray(plan.clips) ? plan.clips : [];
   const beats = Array.isArray(plan.beats) ? plan.beats : [];
   const declaredRefIds = new Set([
@@ -905,8 +915,8 @@ export function validatePipelineCPlan(plan, {
   if (!clips.length) errors.push('Plan must contain at least one clip.');
   clips.forEach((clip, idx) => {
     const dur = Number(clip?.durationSec);
-    if (!Number.isFinite(dur) || dur <= 0 || dur > MAX_CLIP_DURATION_SEC + 0.05) {
-      errors.push(`Clip ${clip?.clipIndex ?? idx + 1} durationSec (${dur}) must be between 1 and ${MAX_CLIP_DURATION_SEC}s.`);
+    if (!Number.isFinite(dur) || dur <= 0 || dur > maxClipSec + 0.05) {
+      errors.push(`Clip ${clip?.clipIndex ?? idx + 1} durationSec (${dur}) must be between 1 and ${maxClipSec}s for the selected video model.`);
     }
     const refs = Array.isArray(clip?.referenceIds) ? clip.referenceIds : [];
     if (refs.length > MAX_REFS_PER_CLIP) {
@@ -1001,7 +1011,6 @@ export function formatStyleBibleVerbatim(styleBible = null) {
     `Palette Hex: ${palette}`,
     `Texture & Grain: ${String(styleBible.textureGrain || '').trim()}`,
     `Production Design Rules: ${String(styleBible.productionDesignRules || '').trim()}`,
-    `Forbidden Looks: ${String(styleBible.forbiddenLooks || '').trim()}`,
   ];
   return lines.join('\n');
 }
@@ -1012,9 +1021,12 @@ export function formatAudioBibleVerbatim(audioBible = null, clip = null) {
   const prebuiltTag = v.prebuiltVoice ? `prebuiltVoice="${v.prebuiltVoice}", ` : '';
   const seedTag = v.seed ? `, seed=${v.seed}` : '';
   const notesTag = v.directorNotes ? ` | Delivery Lock: ${String(v.directorNotes).trim()}` : '';
+  const isSilentVoice = /^(n\/a|none|silent)/i.test(String(v.age || '').trim());
   const lines = [
     '[AUDIO BIBLE — IDENTICAL ACROSS ALL CLIPS]',
-    `Voice: ${prebuiltTag}age=${v.age || 'consistent'}, accent=${v.accent || 'consistent'}, pitch=${v.pitch || 'consistent'}, wpm=${v.wpm || 144}, warmth=${v.warmth || 'natural'}${seedTag}${notesTag}`,
+    ...(!isSilentVoice
+      ? [`Voice: ${prebuiltTag}age=${v.age || 'consistent'}, accent=${v.accent || 'consistent'}, pitch=${v.pitch || 'consistent'}, wpm=${v.wpm || 144}, warmth=${v.warmth || 'natural'}${seedTag}${notesTag}`]
+      : []),
     `Room Tone: ${String(audioBible.roomTone || '').trim()}`,
     `Ambience Bed: ${String(audioBible.ambienceBed || '').trim()}`,
     `Music Policy: ${String(audioBible.musicPolicy || '').trim()}`,
@@ -1039,9 +1051,15 @@ export function compileClipPromptFromPlan({
   const isCollageBroll = plan?.templateId === 'collageBroll';
   const styleBlock = formatStyleBibleVerbatim(plan.styleBible);
   const audioBlock = formatAudioBibleVerbatim(plan.audioBible, clip);
+  const clipCharacterIds = new Set(
+    clipBeats.flatMap((beat) => (Array.isArray(beat?.characterIds) ? beat.characterIds : [])).filter(Boolean).map(String),
+  );
+  const activeCharacters = clipCharacterIds.size > 0
+    ? (plan.characters || []).filter((c) => clipCharacterIds.has(String(c.characterId)))
+    : (plan.characters || []);
   const castBlock = isCollageBroll
     ? ''
-    : (plan.characters || [])
+    : (activeCharacters.length ? activeCharacters : (plan.characters || []))
         .map((c) => `${c.name} (${c.characterId}): ${c.appearance}${c.wardrobe ? `; Wardrobe: ${c.wardrobe}` : ''}`)
         .join(' | ');
   const beatLines = clipBeats.map((beat, idx) => {

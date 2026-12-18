@@ -337,7 +337,7 @@ export const ClayCanvasStage: React.FC<ClayCanvasStageProps> = ({
 
         <div className="flex items-center justify-between pt-1">
           <div className="flex items-center gap-1.5">
-            <button
+            <button data-zl-action="play"
               onClick={() => setIsPlaying(!isPlaying)}
               className="p-1.5 rounded-lg border border-white/10 bg-[#18181B] text-white hover:bg-white/10 transition"
             >

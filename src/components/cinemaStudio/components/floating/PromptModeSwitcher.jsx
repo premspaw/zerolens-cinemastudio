@@ -13,7 +13,7 @@ export default function PromptModeSwitcher({
         type="button"
         onClick={() => {
           setActiveTab('image');
-          const lastImg = localStorage.getItem('cs_lastImageEngine') || 'nano-banana-2';
+          const lastImg = localStorage.getItem('cs_lastImageEngine') || 'gemini-nano-banana-3';
           setActiveEngine(lastImg);
         }}
         className={cn(

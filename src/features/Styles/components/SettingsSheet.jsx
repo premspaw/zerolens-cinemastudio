@@ -141,8 +141,8 @@ export default function SettingsSheet({
     ? ['480p', '720p', '1080p'].map(id => ({ id, label: id, sub: 'Dynamic rate' }))
     : isMaya
     ? [
-        { id: '720p', label: '720p', sub: '5 Shorts/s' },
-        { id: '1080p', label: '1080p', sub: '6 Shorts/s' },
+        { id: '1080p', label: '1080p', sub: '6 Coins/s' },
+        { id: '1080p', label: '1080p', sub: ' Coins/s' },
         { id: '1440p', label: '2K', sub: '300⚡/15s' },
       ]
     : isMagi

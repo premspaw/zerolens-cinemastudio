@@ -16,7 +16,6 @@ import MontageImgLightbox from './components/modals/MontageImgLightbox';
 import SceneTemplatesAside from './components/SceneTemplatesAside';
 import Toast from './components/Toast';
 import { UGCChatDock } from './components/UGCChatDock';
-import { UGCOnboardingGuide } from './components/UGCOnboardingGuide';
 
 export default function UGC({
   isPageVisible = true,
@@ -178,9 +177,6 @@ export default function UGC({
                 )}
               </div>
             )}
-
-            {/* Subtle Step-by-Step Guided Onboarding Coachmark (Desktop) */}
-            {!isMobile && <UGCOnboardingGuide />}
 
             {/* Floating Chatbox Overlay (Desktop only; mobile renders inline inside LeftSidebar) */}
             {!isMobile && <UGCChatDock />}

@@ -228,7 +228,7 @@ export function LightboxControlsPanel({
                     </div>
                   </div>
                   <span className="px-2.5 py-1 rounded-xl bg-black/50 border border-[#c8f135]/40 text-[10.5px] font-mono font-bold text-[#e6ff70] shrink-0">
-                    {videoUpscaleCost} Shorts
+                    {videoUpscaleCost} Coins
                   </span>
                 </motion.button>
               )}
@@ -328,7 +328,7 @@ export function LightboxControlsPanel({
                       <div className="text-[11.5px] font-bold text-white leading-tight truncate">
                         {upscalingItems[lightboxItem.id] ? 'Refining...' : 'Upscale 2K'}
                       </div>
-                      <div className="text-[9.5px] font-mono text-[#d9ff52] mt-0.5">2 Shorts</div>
+                      <div className="text-[9.5px] font-mono text-[#d9ff52] mt-0.5">2 Coins</div>
                     </div>
                   </motion.button>
                 )}

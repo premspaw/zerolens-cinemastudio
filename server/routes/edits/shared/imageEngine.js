@@ -93,11 +93,10 @@ export async function generateSceneImageNanoBanana({
     ? `Maintain exact visual character consistency, facial features, hairstyle, outfit, color palette, and illustration style with the attached reference image. Generate a ${composition}: ${prompt}. Masterpiece illustration, cinematic lighting, rich environment depth, strictly NO text, NO captions, NO watermarks, NO speech bubbles.`
     : `Generate a ${composition}: ${prompt}. Masterpiece illustration, consistent character proportions, cinematic lighting, rich atmospheric depth, strictly NO text, NO captions, NO watermarks, NO speech bubbles.`;
 
-  // Vertex AI ONLY: Nano Banana 2.1 primary -> Nano Banana 2 Lite fallback (never spend AI Studio Prepay key on images)
+  // Vertex AI ONLY: Nano Banana 3 primary -> Nano Banana 2 Lite fallback (never spend AI Studio Prepay key on images)
   const defaultNbModels = [
-    'gemini-nano-banana-2.1',
+    'gemini-nano-banana-3',
     'gemini-3.1-flash-lite-image',
-    'gemini-3.1-flash-image',
   ];
   const nbModels = imageModel
     ? [imageModel, ...defaultNbModels.filter((m) => m !== imageModel)]

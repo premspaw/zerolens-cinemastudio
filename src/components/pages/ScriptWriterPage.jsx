@@ -731,7 +731,7 @@ export default function ScriptWriterPage({ activeTool, setActiveTool, onSendToSt
                     <FileText className="size-8 mx-auto text-amber-400" />
                     <h3 className="text-sm font-semibold text-white">Sign In Required</h3>
                     <p className="text-xs text-neutral-400 leading-relaxed">
-                        Sign in or create a free account to access Script Writer and get 60 Free Shorts ⚡ (including 3+ free NB2 2.1 images).
+                        Sign in or create a free account to access Script Writer and get 30 Free Coins (including 3+ free NB2 2.1 images).
                     </p>
                     <button
                         type="button"

@@ -72,11 +72,11 @@ export function createCreditService(deps = {}) {
 
     const email = userMeta.email || null;
     const isAdminUser = email === ADMIN_EMAIL;
-    const initialBal = isAdminUser ? 15000 : 60;
+    const initialBal = isAdminUser ? 7500 : 30;
     const defaultBv = {
       free_tier: !isAdminUser,
-      free_video_credits: 50,
-      free_image_credits: 10,
+      free_video_credits: 25,
+      free_image_credits: 5,
       free_gpt_images_used: 0,
       max_free_gpt_images: 2
     };
@@ -238,9 +238,9 @@ export function createCreditService(deps = {}) {
       const reasonLower = String(reason || '').toLowerCase();
       if (isFreeTier) {
         if (reasonLower.includes('image') && typeof brandVoice.free_image_credits === 'number') {
-          updatedBrandVoice.free_image_credits = Math.min(10, Number((brandVoice.free_image_credits + numericAmount).toFixed(2)));
+          updatedBrandVoice.free_image_credits = Math.min(5, Number((brandVoice.free_image_credits + numericAmount).toFixed(2)));
         } else if ((reasonLower.includes('video') || reasonLower.includes('veo') || reasonLower.includes('omni') || reasonLower.includes('seedance') || reasonLower.includes('kling') || reasonLower.includes('remix') || reasonLower.includes('swap')) && typeof brandVoice.free_video_credits === 'number') {
-          updatedBrandVoice.free_video_credits = Math.min(50, Number((brandVoice.free_video_credits + numericAmount).toFixed(2)));
+          updatedBrandVoice.free_video_credits = Math.min(25, Number((brandVoice.free_video_credits + numericAmount).toFixed(2)));
         }
       }
 
@@ -314,7 +314,7 @@ export function createCreditService(deps = {}) {
       const isAdminUser = isProfileAdmin(profile, userMeta.email);
 
       if (!isAdminUser && profile?.credits_expires_at && new Date(profile.credits_expires_at) < new Date()) {
-        const err = new Error('Your Shorts credits have expired. Please purchase a pack to continue.');
+        const err = new Error('Your Coins have expired. Please purchase a Coin pack to continue.');
         err.status = 402;
         throw err;
       }
@@ -354,9 +354,9 @@ export function createCreditService(deps = {}) {
         if (isImageSpend) {
           const currentImgCredits = typeof brandVoice.free_image_credits === 'number'
             ? brandVoice.free_image_credits
-            : Math.min(10, Math.max(0, currentBalance - 50));
+            : Math.min(5, Math.max(0, currentBalance - 25));
           if (currentImgCredits < numericCost) {
-            const err = new Error('Free image credits exhausted (10⚡ limit reached). Your remaining 50⚡ credits are reserved for 1 full Video generation! Please top up Shorts to unlock unlimited images.');
+            const err = new Error('Free image Coins exhausted (5 Coins limit reached). Your remaining 25 Coins are reserved for 1 full Video generation! Please top up Coins to unlock unlimited images.');
             err.status = 402;
             err.balance = currentBalance;
             err.freeImageCredits = currentImgCredits;
@@ -366,9 +366,9 @@ export function createCreditService(deps = {}) {
         } else if (isVideoSpend) {
           const currentVidCredits = typeof brandVoice.free_video_credits === 'number'
             ? brandVoice.free_video_credits
-            : Math.min(50, currentBalance);
+            : Math.min(25, currentBalance);
           if (currentVidCredits < numericCost) {
-            const err = new Error('Free video credits exhausted (50⚡ limit reached). Please top up Shorts to continue generating videos.');
+            const err = new Error('Free video Coins exhausted (25 Coins limit reached). Please top up Coins to continue generating videos.');
             err.status = 402;
             err.balance = currentBalance;
             err.freeVideoCredits = currentVidCredits;

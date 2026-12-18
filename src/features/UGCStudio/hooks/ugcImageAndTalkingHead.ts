@@ -69,6 +69,8 @@ import { useUGCGallery } from './useUGCGallery';
 
 
 export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObject<UGCInternalCtx>) {
+  let lastUgcMediaGenerateAt = 0;
+  const UGC_GENERATE_COOLDOWN_MS = 7000;
   const generateVideoWithMotionRef = async (sceneIdx: number) => {
     const {
       currentUserId, getApiKey, characterImg, productImg, locationImg, refVideoFile, refVideoDuration, setIsGeneratingMotionRef, productAnalysis, productDetails, showToast, handleApiError, aspectRatio, durationSeconds, videoResolution, addToGallery, updateGalleryItem, splitScenes, setSplitScenes, fetchImageAsBlob,
@@ -415,6 +417,13 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       spend, refund, currentUserId, isGlobalAdmin, isAdmin, setActiveTab, getApiKey, getAI, characterImg, productImg, locationImg, styleRefImg, productDetails, showToast, handleApiError, imageStyle, aspectRatio, setGeneratedImg, setGeneratedVideo, activeProjectId, gallery, setGallery, setGalleryTab, addToGallery, updateGalleryItem, imgEngine, gpt2Quality, setIsGeneratingImage, setImageProgressMsg, generateImageSuggestions, getImageCost,
     } = ctxRef.current;
     if (!ensureSignedInOrRedirect({ isAdmin: isAdmin || isGlobalAdmin, returnTab: 'ugc' })) return '';
+    const nowImg = Date.now();
+    if (nowImg - lastUgcMediaGenerateAt < UGC_GENERATE_COOLDOWN_MS) {
+      const remainingSec = Math.ceil((UGC_GENERATE_COOLDOWN_MS - (nowImg - lastUgcMediaGenerateAt)) / 1000);
+      showToast(`Please wait ${remainingSec}s before starting another generation.`, 'info');
+      return '';
+    }
+    lastUgcMediaGenerateAt = nowImg;
     const imgCost = getImageCost();
     const isFreeEligible = !isAdmin && !isGlobalAdmin && (imgEngine === 'nb2' || imgEngine === 'nb2-lite') && getFreeImagesRemaining(currentUserId) > 0;
     if (!isAdmin && !isGlobalAdmin) {
@@ -429,7 +438,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       } else {
         const spendRes = await spend('veo_fast', imgCost as any);
         if (!spendRes || !spendRes.success) {
-          showToast(`Insufficient Credits: You need ${imgCost} Shorts to generate an image.`, 'error');
+          showToast(`Insufficient Credits: You need ${imgCost} Coins to generate an image.`, 'error');
           useAppStore.getState().setActiveTab('pricing');
           return '';
         }
@@ -441,6 +450,20 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
     // Add a loading placeholder immediately so gallery shows a spinner tile
     const placeholderImgId = `img-pending-${Date.now()}`;
     addToGallery({ id: placeholderImgId, type: 'image', url: '', loading: true });
+    try {
+      useAppStore.getState().addActiveGenerationJob({
+        id: placeholderImgId,
+        kind: 'ugc',
+        sourceStudio: 'ugc',
+        type: 'image',
+        prompt: 'Creator Studio Image',
+        engine: imgEngine || 'Nano Banana',
+        aspectRatio: aspectRatio || '9:16',
+        status: 'generating',
+        startedAt: Date.now(),
+      });
+    } catch (_) { /* ignore */ }
+    if (ctxRef.current.isMobile) ctxRef.current.setMobileTab?.('gallery');
     let generatedUrl = '';
     try {
       const clientApiKey = getApiKey();
@@ -664,7 +687,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
             ? 'nano-banana-2-lite'
             : imgEngine === 'nb2-open'
             ? 'nano-banana-2-open'
-            : 'nano-banana-2.1';
+            : 'gemini-nano-banana-3';
         setImageProgressMsg('Processing Reference Assets...');
         const refImages: string[] = [];
         const readFileAsBase64 = (f: File): Promise<string> =>
@@ -749,6 +772,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       // Remove the loading placeholder on error
       setGallery(prev => prev.filter(item => item.id !== placeholderImgId));
     }
+    try { useAppStore.getState().removeActiveGenerationJob(placeholderImgId); } catch (_) { /* ignore */ }
     setIsGeneratingImage(false);
     return generatedUrl;
   };
@@ -773,7 +797,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       } else {
         const spendRes = await spend('veo_fast', imgCost as any);
         if (!spendRes || !spendRes.success) {
-          showToast(`Insufficient Credits: You need ${imgCost} Shorts to generate reference image.`, 'error');
+          showToast(`Insufficient Credits: You need ${imgCost} Coins to generate reference image.`, 'error');
           useAppStore.getState().setActiveTab('pricing');
           return;
         }
@@ -786,6 +810,20 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
 
     const placeholderImgId = `img-pending-${Date.now()}`;
     addToGallery({ id: placeholderImgId, type: 'image', url: '', loading: true });
+    try {
+      useAppStore.getState().addActiveGenerationJob({
+        id: placeholderImgId,
+        kind: 'ugc',
+        sourceStudio: 'ugc',
+        type: 'image',
+        prompt: 'Creator Studio Image',
+        engine: imgEngine || 'Nano Banana',
+        aspectRatio: aspectRatio || '9:16',
+        status: 'generating',
+        startedAt: Date.now(),
+      });
+    } catch (_) { /* ignore */ }
+    if (ctxRef.current.isMobile) ctxRef.current.setMobileTab?.('gallery');
 
     try {
       const readFileAsDataUrl = (f: File): Promise<string> =>
@@ -854,7 +892,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       }
       promptInstructions += ` Style: Ultra-realistic 8k resolution, natural human proportions and head-to-shoulder ratio, natural skin texture with micro pores, photorealistic skin tone falloff, sharp facial details, crisp tack-sharp focus on eyes, raw unedited iPhone camera aesthetic, zero plastic airbrushing.`;
 
-      const targetModel = imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : 'nano-banana-2.1';
+      const targetModel = imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : 'gemini-nano-banana-3';
       const resp = await fetch(getApiUrl('/api/generate-image'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -915,6 +953,13 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
     if (!ensureSignedInOrRedirect({ isAdmin: isAdmin || isGlobalAdmin, returnTab: 'ugc' })) return;
     if (!thGeneratedImg) { showToast('Generate the reference image first.', 'error'); return; }
     if (!thScript.trim()) { showToast('Add a script / hook for the talking head.', 'error'); return; }
+    const nowTh = Date.now();
+    if (nowTh - lastUgcMediaGenerateAt < UGC_GENERATE_COOLDOWN_MS) {
+      const remainingSec = Math.ceil((UGC_GENERATE_COOLDOWN_MS - (nowTh - lastUgcMediaGenerateAt)) / 1000);
+      showToast(`Please wait ${remainingSec}s before starting another generation.`, 'info');
+      return;
+    }
+    lastUgcMediaGenerateAt = nowTh;
 
     const unitCost = getCurrentCost(false);
     const thSpendReason = getUgcVideoSpendReason(thEngine);
@@ -931,7 +976,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       } else {
         const spendRes = await spend(thSpendReason as any, unitCost as any);
         if (!spendRes || !spendRes.success) {
-          showToast(`Insufficient Credits: You need ${unitCost} Shorts to generate video.`, 'error');
+          showToast(`Insufficient Credits: You need ${unitCost} Coins to generate video.`, 'error');
           useAppStore.getState().setActiveTab('pricing');
           return;
         }
@@ -943,6 +988,20 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
     setThGeneratedVideo('');
     const placeholderThVideoId = `vid-pending-${Date.now()}`;
     addToGallery({ id: placeholderThVideoId, type: 'video', url: '', loading: true });
+    try {
+      useAppStore.getState().addActiveGenerationJob({
+        id: placeholderThVideoId,
+        kind: 'ugc',
+        sourceStudio: 'ugc',
+        type: 'video',
+        prompt: thScript.trim().slice(0, 200) || 'Talking Head Video',
+        engine: thEngine || 'Creator Studio',
+        aspectRatio: thAspectRatio || '9:16',
+        status: 'generating',
+        startedAt: Date.now(),
+      });
+    } catch (_) { /* ignore */ }
+    if (ctxRef.current.isMobile) ctxRef.current.setMobileTab?.('gallery');
 
     try {
       let imagePayload: { imageBytes: string; mimeType: string } | undefined;
@@ -1068,6 +1127,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       if (!isAdmin && !isGlobalAdmin) refund(thSpendReason as any, unitCost as any);
       handleApiError(e, 'Talking Head video');
     }
+    try { useAppStore.getState().removeActiveGenerationJob(placeholderThVideoId); } catch (_) { /* ignore */ }
     setThIsGeneratingVideo(false);
     setThVideoProgress('');
   };
@@ -1083,7 +1143,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: 'nano-banana-2.1',
+          model: 'gemini-nano-banana-3',
           prompt: `Edit this image based on this request: ${imageEditPrompt}. Maintain the same person and product if they are present.`,
           aspect_ratio: aspectRatio,
           aspectRatio,
@@ -1143,6 +1203,10 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       : parseInt(durationSeconds);
     const activeEngine = (!isMontage && activeTab === 'talking-head') ? thEngine : videoGenMode;
 
+    if (activeEngine === 'muse-video-2') {
+      return getOmniFlashRatePerSec('720p') * duration;
+    }
+
     if (activeEngine === 'magi-2') {
       return calculateEngineCredits('magi-2', {
         duration,
@@ -1150,48 +1214,6 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         generateAudio: audioOn,
         activeTab: 'video',
         panelTab: 'magi-2'
-      });
-    }
-
-    if (activeEngine === 'seedance-fast') {
-      return calculateEngineCredits('seedance-fast', {
-        duration,
-        resolution: videoResolution,
-        generateAudio: audioOn,
-        activeTab: 'video',
-        panelTab: 'seedance'
-      });
-    }
-
-    if (activeEngine === 'seedance-2.5') {
-      const activeScene = splitScenes[activeSplitTab];
-      const sceneOrExtraRefs = splitScenes.length > 0
-        ? [
-            ...(activeScene?.refImages || (activeScene?.refImage ? [activeScene.refImage] : [])),
-            ...(attachedRefImages || []),
-          ]
-        : [
-            ...(attachedRefImage ? [attachedRefImage] : []),
-            ...(attachedRefImages || []),
-          ];
-      const uniqueActiveRefs = (!isMontage && activeTab === 'talking-head')
-        ? Array.from(new Set([thGeneratedImg || thPersonImg?.url].filter(Boolean))).slice(0, 10)
-        : Array.from(
-            new Set([
-              characterImg?.url,
-              productImg?.url,
-              locationImg?.url,
-              ...sceneOrExtraRefs,
-            ].filter(Boolean))
-          ).slice(0, 10);
-
-      return calculateEngineCredits('seedance-2.5', {
-        duration,
-        resolution: videoResolution,
-        generateAudio: audioOn,
-        reference_image_urls: uniqueActiveRefs,
-        activeTab: 'video',
-        panelTab: 'seedance-2.5'
       });
     }
 

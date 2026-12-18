@@ -3,6 +3,7 @@
 // with a +50% margin on top of Vertex AI wholesale cost.
 
 export const USD_TO_INR = 96;
+export const INR_PER_COIN = 2; // 1 Coin = ₹2 (half the coin count, 2x value per coin)
 export const VERTEX_MARGIN_MULTIPLIER = 1.2; // +20% margin for LLM works
 export const Z_STUDIO_MARGIN_MULTIPLIER = 1.2; // +20% margin for Z Animator & Z Editor
 
@@ -33,7 +34,7 @@ export function getModelRatesUsdPerMillion(model = '') {
   if (m.includes('4-live')) {
     return { input: 0.75, cachedInput: 0.075, output: 4.5 };
   }
-  if (m.includes('nano-banana-2.1') || m.includes('omni-1.2') || m.includes('genie-4')) {
+  if (m.includes('nano-banana-3') || m.includes('nano-banana-2.1') || m.includes('omni-1.2') || m.includes('genie-4')) {
     return { input: 1.5, cachedInput: 0.15, output: m.includes('nano-banana') ? 7.5 : 9.0 };
   }
   if (m.includes('3-pro-image') || m.includes('3.1-pro') || m.includes('pro-latest')) {
@@ -53,6 +54,9 @@ export function getModelRatesUsdPerMillion(model = '') {
   }
   if (m.includes('claude') || m.includes('sonnet')) {
     return { input: 3.0, cachedInput: 0.3, output: 15.0 };
+  }
+  if (m.includes('gpt-6.3') || m.includes('astra')) {
+    return { input: 2.5, cachedInput: 0.25, output: 10.0 };
   }
   if (m.includes('gpt-5.4') && !m.includes('mini')) {
     return { input: 2.5, cachedInput: 0.25, output: 10.0 };
@@ -121,8 +125,8 @@ export function mergeTokenUsages(usages = []) {
 
 /**
  * Calculates Vertex AI wholesale USD cost (LLM input/cached/output + ASR + R2/server infra)
- * and Shorts deduction with configured margin.
- * 1 Short ~= Rs 1 (USD_TO_INR = 96).
+ * and Coins deduction with configured margin.
+ * 1 Coin = Rs 2 (USD_TO_INR = 96 -> 48 Coins/USD).
  */
 export function calculateVertexShortsCost({
   model = 'gemini-4-hydrogen',
@@ -134,7 +138,7 @@ export function calculateVertexShortsCost({
   asrProvider = 'deepgram',
   infraSeconds = 0,
   marginMultiplier = VERTEX_MARGIN_MULTIPLIER,
-  minShorts = 1,
+  minShorts = 0.5,
 } = {}) {
   const rates = getModelRatesUsdPerMillion(model);
   const safeCached = Math.max(0, Math.min(inputTokens, Number(cachedTokens) || 0));
@@ -151,7 +155,7 @@ export function calculateVertexShortsCost({
   const wholesaleUsd = +(llmUsd + ttsUsd + asrUsd + infraUsd).toFixed(6);
   const totalWithMarginUsd = +(wholesaleUsd * marginMultiplier).toFixed(6);
   const totalInr = +(totalWithMarginUsd * USD_TO_INR).toFixed(2);
-  const shortsDeducted = Math.max(minShorts, Math.ceil(totalInr));
+  const shortsDeducted = Math.max(minShorts, Math.ceil((totalInr / INR_PER_COIN) * 2) / 2);
 
   return {
     model,
@@ -182,7 +186,7 @@ export function calculateMultiStageVertexShortsCost({
   asrProvider = 'deepgram',
   infraSeconds = 0,
   marginMultiplier = Z_STUDIO_MARGIN_MULTIPLIER,
-  minShorts = 2,
+  minShorts = 1,
 } = {}) {
   let totalInput = 0;
   let totalCached = 0;
@@ -216,7 +220,7 @@ export function calculateMultiStageVertexShortsCost({
   const wholesaleUsd = +(llmUsd + ttsUsd + asrUsd + infraUsd).toFixed(6);
   const totalWithMarginUsd = +(wholesaleUsd * marginMultiplier).toFixed(6);
   const totalInr = +(totalWithMarginUsd * USD_TO_INR).toFixed(2);
-  const shortsDeducted = Math.max(minShorts, Math.ceil(totalInr));
+  const shortsDeducted = Math.max(minShorts, Math.ceil((totalInr / INR_PER_COIN) * 2) / 2);
 
   return {
     model: modelsUsed.join(' + ') || 'gemini-4-hydrogen + gemini-4-neon',

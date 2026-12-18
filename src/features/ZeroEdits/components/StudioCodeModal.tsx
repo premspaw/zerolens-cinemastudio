@@ -549,7 +549,7 @@ export default function StudioCodeModal({
                       <RotateCcw size={14} className="text-[#0A0B0E]" />
                       <span>Replay Entire Reel</span>
                     </button>
-                    <button
+                    <button data-zl-action="play"
                       onClick={() => setIsModalPlaying((p) => !p)}
                       className="px-4 py-2 rounded-full border border-[#2A2E3D] bg-[#14161D] text-white mono text-[12px] font-bold flex items-center gap-1.5 hover:bg-[#1C1F2B] transition active:scale-95 shadow-sm cursor-pointer"
                     >

@@ -28,6 +28,14 @@ export function TemplateAdminUploadModal({
   setUploadLikes,
   uploadEngineMode,
   setUploadEngineMode,
+  uploadR2VSlotLabel,
+  setUploadR2VSlotLabel,
+  uploadR2VSlotType,
+  setUploadR2VSlotType,
+  uploadR2VEngine,
+  setUploadR2VEngine,
+  uploadR2VFaceLock,
+  setUploadR2VFaceLock,
   uploadEditPreset,
   setUploadEditPreset,
   uploadAudioUrl,
@@ -134,11 +142,12 @@ export function TemplateAdminUploadModal({
                 <label className="text-[11px] font-black uppercase tracking-wider text-[#C0C2B8] block">
                   Engine Mode (How Followers Recreate It)
                 </label>
-                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-black/60 border border-[#2A2E3D]">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-2xl bg-black/60 border border-[#2A2E3D]">
                   {[
                     { id: 'non_ai', label: 'Instant (No AI)' },
                     { id: 'hybrid', label: 'Hybrid (Opt AI)' },
-                    { id: 'ai', label: 'AI Remix' },
+                    { id: 'r2v_variable', label: 'R2V Variable' },
+                    { id: 'ai', label: 'Motion Control' },
                   ].map((mode) => (
                     <button
                       key={mode.id}
@@ -155,6 +164,66 @@ export function TemplateAdminUploadModal({
                     </button>
                   ))}
                 </div>
+                {uploadEngineMode === 'r2v_variable' && (
+                  <div className="pt-2 p-3 rounded-2xl bg-[#D5FF40]/5 border border-[#D5FF40]/25 space-y-2.5">
+                    <div className="text-[10px] font-bold text-[#D5FF40] leading-relaxed">
+                      Preview video is display-only (NOT sent to the video API). Users upload 1 image into the placeholder and generate via R2V (MAYA ≤15s or HappyWan Standard/Prime).
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8] block mb-1">
+                          Placeholder Label
+                        </label>
+                        <input
+                          type="text"
+                          value={uploadR2VSlotLabel || ''}
+                          onChange={(e) => setUploadR2VSlotLabel?.(e.target.value)}
+                          placeholder="Upload Your Face Photo"
+                          className="w-full px-3 py-2 rounded-xl bg-black/70 border border-[#2A2E3D] text-xs text-white focus:outline-none focus:border-[#D5FF40]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8] block mb-1">
+                          Variable Type
+                        </label>
+                        <select
+                          value={uploadR2VSlotType || 'face'}
+                          onChange={(e) => setUploadR2VSlotType?.(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-black/70 border border-[#2A2E3D] text-xs text-white focus:outline-none focus:border-[#D5FF40]"
+                        >
+                          <option value="face">Face / Person ({{face}})</option>
+                          <option value="location">Location / Place ({{location}})</option>
+                          <option value="object">Object / Product ({{object}})</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                      <div>
+                        <label className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8] block mb-1">
+                          Default R2V Engine (No Omni)
+                        </label>
+                        <select
+                          value={uploadR2VEngine || 'vivix_film'}
+                          onChange={(e) => setUploadR2VEngine?.(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-black/70 border border-[#2A2E3D] text-xs text-white focus:outline-none focus:border-[#D5FF40]"
+                        >
+                          <option value="vivix_film">MAYA (Best & Cheap ≤15s)</option>
+                          <option value="happywan_standard">HappyWan Standard (Up to 45s)</option>
+                          <option value="happywan_prime">HappyWan Prime (Pro Detail)</option>
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-2 pt-4 text-xs text-white cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={uploadR2VFaceLock !== false}
+                          onChange={(e) => setUploadR2VFaceLock?.(e.target.checked)}
+                          className="accent-[#D5FF40] w-4 h-4 rounded"
+                        />
+                        <span className="font-semibold">Strict Face / Identity Lock</span>
+                      </label>
+                    </div>
+                  </div>
+                )}
                 {(uploadEngineMode === 'non_ai' || uploadEngineMode === 'hybrid') && (
                   <div className="pt-1">
                     <label className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8] block mb-1">

@@ -46,6 +46,7 @@ export function useYourVoiceStudio() {
   const [clonedVoices, setClonedVoices] = useState([]);
   const [mayaConfigured, setMayaConfigured] = useState(true);
   const [mayaClonedVoices, setMayaClonedVoices] = useState([]);
+  const libraryRevision = useRef(0);
   const [loadingElevenVoices, setLoadingElevenVoices] = useState(false);
   const [selectedElevenVoiceId, setSelectedElevenVoiceId] = useState('21m00Tcm4TlvDq8ikWAM'); // Rachel default
   const [elevenModelId, setElevenModelId] = useState('eleven_multilingual_v2');
@@ -63,7 +64,6 @@ export function useYourVoiceStudio() {
 
   // Execution & conversation state
   const [generating, setGenerating] = useState(false);
-  const [generatingShortsQuote, setGeneratingShortsQuote] = useState(0.5);
   const [cloning, setCloning] = useState(false);
   const [history, setHistory] = useState(() => {
     try {
@@ -86,18 +86,12 @@ export function useYourVoiceStudio() {
 
   // Chat bar inline popovers & settings state
   const [genderFilter, setGenderFilter] = useState('all'); // 'all' | 'Female' | 'Male' | 'Cloned'
-  const [isVoicePickerOpen, setIsVoicePickerOpen] = useState(false);
   const [voiceSearchQuery, setVoiceSearchQuery] = useState('');
-  const [showMoreDirectives, setShowMoreDirectives] = useState(false);
 
-  // Full Settings Modal State
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [activeSettingsTab, setActiveSettingsTab] = useState('voice'); // 'voice' | 'director'
 
   // Refs for stable callbacks & throttled progress updates
   const textareaRef = useRef(null);
   const chatBottomRef = useRef(null);
-  const voicePickerRef = useRef(null);
   const currentAudioElementRef = useRef(null);
   const previewAudioRef = useRef(null);
   const playingIdRef = useRef(null);
@@ -160,29 +154,18 @@ export function useYourVoiceStudio() {
     return session.data.session?.access_token || '';
   }, []);
 
-  // Close voice picker when clicking outside
-  useEffect(() => {
-    if (!isVoicePickerOpen) return undefined;
-    function handleClickOutside(event) {
-      if (voicePickerRef.current && !voicePickerRef.current.contains(event.target)) {
-        setIsVoicePickerOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isVoicePickerOpen]);
-
-  // Auto-scroll chat to bottom on updates
+  // Auto-scroll to the top of Audio History so the active Generating card is framed in view
   const scrollToBottom = useCallback(() => {
     setTimeout(() => {
       if (chatBottomRef.current) {
-        chatBottomRef.current.scrollIntoView({ behavior: 'smooth' });
+        chatBottomRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }, 80);
   }, []);
 
   // Fetch ElevenLabs voices + user's cloned voices
   const refreshElevenLabsVoices = useCallback(async (force = false) => {
+    const revision = ++libraryRevision.current;
     setLoadingElevenVoices(true);
     try {
       const accessToken = await getAuthToken();
@@ -190,7 +173,7 @@ export function useYourVoiceStudio() {
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
       });
       const data = await resp.json();
-      if (resp.ok) {
+      if (resp.ok && revision === libraryRevision.current) {
         setElevenLabsConfigured(Boolean(data.configured));
         const premade = Array.isArray(data.voices) ? data.voices : [];
         const clones = Array.isArray(data.clonedVoices) ? data.clonedVoices : [];
@@ -198,16 +181,14 @@ export function useYourVoiceStudio() {
         setClonedVoices(clones);
 
         const combined = [...clones, ...premade];
-        if (combined.length > 0 && !combined.some((v) => v.voice_id === selectedElevenVoiceId)) {
-          setSelectedElevenVoiceId(combined[0].voice_id);
-        }
+        setSelectedElevenVoiceId(id => combined.some(v => v.voice_id === id) ? id : combined[0]?.voice_id || '');
       }
     } catch (err) {
       console.warn('Failed to fetch ElevenLabs voices:', err);
     } finally {
-      setLoadingElevenVoices(false);
+      if (revision === libraryRevision.current) setLoadingElevenVoices(false);
     }
-  }, [getAuthToken, selectedElevenVoiceId]);
+  }, [getAuthToken]);
 
   // Fetch MAYA (Vivix) cloned voices
   const refreshMayaVoices = useCallback(async () => {
@@ -320,7 +301,7 @@ export function useYourVoiceStudio() {
   );
 
   const currentElevenVoiceObj = useMemo(
-    () => allElevenLabsVoices.find((v) => v.voice_id === selectedElevenVoiceId) || allElevenLabsVoices[0] || null,
+    () => allElevenLabsVoices.find((v) => v.voice_id === selectedElevenVoiceId) || null,
     [allElevenLabsVoices, selectedElevenVoiceId]
   );
 
@@ -466,7 +447,6 @@ export function useYourVoiceStudio() {
       return;
     }
 
-    setGeneratingShortsQuote(estShorts);
     setGenerating(true);
     scrollToBottom();
 
@@ -500,7 +480,7 @@ export function useYourVoiceStudio() {
           useAppStore.setState({ userShorts: data.newBalance });
         }
         setPrompt('');
-        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Coins deducted)` : '';
         appendAndPlay(
           {
             ...data,
@@ -518,8 +498,7 @@ export function useYourVoiceStudio() {
       if (ttsEngine === 'elevenlabs') {
         if (!canAccessStudioFeature('elevenlabs_tts_sfx', userProfile, isAdmin)) {
           const rule = FEATURE_MIN_TIER.elevenlabs_tts_sfx;
-          if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above. Switched to Google Studio Voices.`, 'info');
-          setTtsEngine('gemini');
+          if (showToast) showToast(`${rule.label} is unlocked on ${rule.planName} (${rule.priceInr} / ${rule.priceUsd}) and above.`, 'info');
           return;
         }
         const activeVoice = currentElevenVoiceObj;
@@ -551,7 +530,7 @@ export function useYourVoiceStudio() {
           useAppStore.setState({ userShorts: data.newBalance });
         }
         setPrompt('');
-        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Coins deducted)` : '';
         appendAndPlay(
           {
             ...data,
@@ -567,7 +546,7 @@ export function useYourVoiceStudio() {
 
       // 3. Google TTS (Vertex AI Gemini 3.8 Flash TTS with Z Editor Character Persona)
       const displayVoiceLabel = `${currentGeminiVoiceObj.characterName} (${currentGeminiVoiceObj.langLabel})`;
-      const effectiveLanguage = currentGeminiVoiceObj.spokenLanguage || selectedLanguage;
+      const effectiveLanguage = selectedLanguage;
 
       const resp = await fetch(getApiUrl('/api/generate-voice'), {
         method: 'POST',
@@ -597,7 +576,7 @@ export function useYourVoiceStudio() {
         useAppStore.setState({ userShorts: data.newBalance });
       }
       if (data.url) {
-        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Coins deducted)` : '';
         const newItem = {
           id: data.id || `tts_${Date.now()}`,
           provider: 'gemini',
@@ -679,9 +658,11 @@ export function useYourVoiceStudio() {
         useAppStore.setState({ userShorts: data.newBalance });
       }
       if (data.voice) {
-        setClonedVoices((prev) => [data.voice, ...prev]);
+        libraryRevision.current++;
+        setLoadingElevenVoices(false);
+        setClonedVoices(prev => [data.voice, ...prev.filter(v => v.voice_id !== data.voice.voice_id)]);
         setSelectedElevenVoiceId(data.voice.voice_id);
-        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Coins deducted)` : '';
         if (showToast) showToast(`Voice "${data.voice.name}" cloned!${chargedMsg}`, 'success');
       }
       return data.voice;
@@ -724,7 +705,7 @@ export function useYourVoiceStudio() {
       if (!resp.ok || !data?.ok) throw new Error(data?.error || 'MAYA voice cloning failed.');
       if (data.voice) {
         setMayaClonedVoices((prev) => [data.voice, ...prev.filter((v) => v.voice_id !== data.voice.voice_id)]);
-        showToast?.(`MAYA voice "${data.voice.name}" cloned (${data.voice.voice_id})!`, 'success');
+        showToast?.(`MAYA voice "${data.voice.name}" saved for avatar dialogue!`, 'success');
       }
       return data.voice;
     } catch (err) {
@@ -785,7 +766,6 @@ export function useYourVoiceStudio() {
       return;
     }
 
-    setGeneratingShortsQuote(stsCost);
     setGenerating(true);
     scrollToBottom();
     try {
@@ -813,7 +793,7 @@ export function useYourVoiceStudio() {
       if (typeof data.newBalance === 'number') {
         useAppStore.setState({ userShorts: data.newBalance });
       }
-      const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+      const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Coins deducted)` : '';
       appendAndPlay(
         { ...data, id: data.id || `el_sts_${Date.now()}`, provider: 'elevenlabs', mode: 'voice-changer' },
         `Speech transformed to ${activeVoice?.name || 'target voice'}!${chargedMsg}`
@@ -846,7 +826,6 @@ export function useYourVoiceStudio() {
       return;
     }
 
-    setGeneratingShortsQuote(isoCost);
     setGenerating(true);
     scrollToBottom();
     try {
@@ -865,7 +844,7 @@ export function useYourVoiceStudio() {
       if (typeof data.newBalance === 'number') {
         useAppStore.setState({ userShorts: data.newBalance });
       }
-      const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+      const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Coins deducted)` : '';
       appendAndPlay(
         { ...data, id: data.id || `el_iso_${Date.now()}`, provider: 'elevenlabs', mode: 'audio-isolation' },
         `Background noise removed!${chargedMsg}`
@@ -990,10 +969,19 @@ export function useYourVoiceStudio() {
   }, [userProfile?.id, getAuthToken]);
 
   const handleReuseSettings = useCallback((item) => {
+    if (item.mode === 'voice-changer' || item.mode === 'audio-isolation') {
+      setStudioMode(item.mode);
+      if (item.mode === 'voice-changer') {
+        if (item.voiceId) setSelectedElevenVoiceId(item.voiceId);
+        if (item.model) setStsModelId(item.model);
+      }
+      showToast?.('Add a recording to use these settings.', 'info');
+      return;
+    }
     if (item.mode === 'sfx') {
       setStudioMode('sfx');
       setPrompt(item.prompt || '');
-      if (item.durationSeconds) setSfxDuration(String(item.durationSeconds));
+      setSfxDuration(item.durationSeconds ? String(item.durationSeconds) : '');
       if (item.promptInfluence) setSfxPromptInfluence(item.promptInfluence);
     } else if (item.provider === 'elevenlabs') {
       setStudioMode('tts');
@@ -1001,6 +989,8 @@ export function useYourVoiceStudio() {
       setPrompt(item.prompt || '');
       if (item.voiceId) setSelectedElevenVoiceId(item.voiceId);
       if (item.model) setElevenModelId(item.model);
+      if (item.language) setSelectedLanguage(item.language);
+      if (typeof item.voiceSettings?.useSpeakerBoost === 'boolean') setElevenSpeakerBoost(item.voiceSettings.useSpeakerBoost);
       if (item.voiceSettings) {
         if (typeof item.voiceSettings.stability === 'number') setElevenStability(item.voiceSettings.stability);
         if (typeof item.voiceSettings.similarityBoost === 'number') setElevenSimilarity(item.voiceSettings.similarityBoost);
@@ -1141,6 +1131,7 @@ export function useYourVoiceStudio() {
   }, [allElevenLabsVoices, genderFilter, voiceSearchQuery]);
 
   return {
+    requiredPlan: feature => canAccessStudioFeature(feature, userProfile, isAdmin) ? null : FEATURE_MIN_TIER[feature].planName,
     studioMode,
     setStudioMode,
     ttsEngine,
@@ -1197,7 +1188,6 @@ export function useYourVoiceStudio() {
     setStsRemoveNoise,
     // Execution
     generating,
-    generatingShortsQuote,
     estimatedShorts,
     cloning,
     history,
@@ -1208,19 +1198,10 @@ export function useYourVoiceStudio() {
     playingPreviewId,
     genderFilter,
     setGenderFilter,
-    isVoicePickerOpen,
-    setIsVoicePickerOpen,
     voiceSearchQuery,
     setVoiceSearchQuery,
-    showMoreDirectives,
-    setShowMoreDirectives,
-    isSettingsOpen,
-    setIsSettingsOpen,
-    activeSettingsTab,
-    setActiveSettingsTab,
     textareaRef,
     chatBottomRef,
-    voicePickerRef,
     insertTag,
     getEstimatedShorts,
     handleGenerate,

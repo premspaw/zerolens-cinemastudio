@@ -474,27 +474,33 @@ export function CinemaSetGeneratingCard({
   engineLabel = '',
   aspectLabel = '16:9',
   durationSec = 5,
+  startedAt,
   promptText = '',
   progressMsg = '',
   isWide = false,
   onCancel,
 }) {
   const stages = type === 'image' ? CINEMA_IMAGE_STAGES : CINEMA_VIDEO_STAGES;
+  const fallbackStartRef = React.useRef(Date.now());
+  const originMs = Number.isFinite(Number(startedAt)) && Number(startedAt) > 0
+    ? Number(startedAt)
+    : fallbackStartRef.current;
   const [stageIdx, setStageIdx] = useState(0);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(() => Math.max(0, Math.floor((Date.now() - originMs) / 1000)));
 
   useEffect(() => {
+    setElapsedSec(Math.max(0, Math.floor((Date.now() - originMs) / 1000)));
     const stageTimer = window.setInterval(() => {
       setStageIdx((prev) => (prev + 1) % stages.length);
     }, 3400);
     const secTimer = window.setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - originMs) / 1000)));
     }, 1000);
     return () => {
       window.clearInterval(stageTimer);
       window.clearInterval(secTimer);
     };
-  }, [stages.length]);
+  }, [stages.length, originMs]);
 
   const currentStage = stages[stageIdx] || stages[0];
   const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');

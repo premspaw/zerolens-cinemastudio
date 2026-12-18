@@ -143,7 +143,7 @@ export const LazyVideo = memo(function LazyVideo({ src, aspect, onOpenLightbox }
 
       {/* Persistent / Hover Play Indicator Button */}
       <div className="absolute bottom-2 left-2 z-20 flex items-center gap-1 pointer-events-auto">
-        <button
+        <button data-zl-action="play"
           type="button"
           onClick={togglePlay}
           className="w-6 h-6 rounded-full bg-black/70 hover:bg-black/95 border border-white/20 hover:border-[#c8f135] text-white hover:text-[#c8f135] flex items-center justify-center backdrop-blur-md transition-all shadow-md active:scale-95 cursor-pointer"

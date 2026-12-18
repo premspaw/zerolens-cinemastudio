@@ -6,7 +6,7 @@ const DEFAULT_BANNER_MEDIA = '/media/cinema/orbital-observatory';
 // Per-mode banner videos; swap individual paths here when custom loops are added per tab.
 const MODE_BANNER_MEDIA = {
   'magi-2': '/media/cinema/storm-duel',
-  'omni-multi': DEFAULT_BANNER_MEDIA,
+  'omni-multi': '/media/cinema/regional-drama',
   'seedance-2.5': '/media/cinema/market-chase',
   'transition': '/media/cinema/cliff-transition',
   'remix': '/media/cinema/serum-commercial-edit',
@@ -32,14 +32,13 @@ export function CinemaBanner({ modeKey = 'magi-2', children }) {
       }
     };
 
-    // Cinema is pinned above the scroll area. The drawer's entrance transform
-    // can report the banner as offscreen until the drawer settles.
-    const observer = isCinema ? null : new IntersectionObserver(([entry]) => {
+    // Pause banner video when scrolled offscreen or hidden to save GPU/battery.
+    const observer = new IntersectionObserver(([entry]) => {
       visible = entry.intersectionRatio >= 0.15;
       syncPlayback();
     }, { threshold: 0.15 });
 
-    observer?.observe(video);
+    observer.observe(video);
     document.addEventListener('visibilitychange', syncPlayback);
     reducedMotion.addEventListener('change', syncPlayback);
     syncPlayback();
@@ -54,8 +53,8 @@ export function CinemaBanner({ modeKey = 'magi-2', children }) {
 
   return (
     <div className={cn(
-      'shrink-0 relative z-40 pb-1.5 border-b border-white/[0.08] bg-neutral-950/95',
-      isCinema ? 'px-2.5 pt-2.5' : 'px-2 pt-2'
+      'shrink-0 relative z-40 pb-1.5 bg-neutral-950/95',
+      isCinema ? 'px-2.5 pt-2.5' : 'px-2 pt-2 border-b border-white/[0.08]'
     )}>
       <div className="relative isolate h-[124px] rounded-xl border border-white/[0.14] bg-[#0B0F17] shadow-[0_10px_28px_rgba(0,0,0,0.55)]">
         <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">

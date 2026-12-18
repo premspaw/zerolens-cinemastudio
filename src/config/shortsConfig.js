@@ -1,43 +1,48 @@
+import { getOmniFlashRatePerSec } from './omniFlash.js';
+export { getOmniFlashRatePerSec };
+
+export const INR_PER_COIN = 2; // 1 Coin = ₹2 (half the coin count, 2x value per coin)
+
 export const SHORTS_COST = {
-    // Image Gen
-    image_nano_banana: 1,
-    image_nano_banana_2: 2,
-    image_nano_banana_pro: 3,
-    image_upscale_4k: 2,
-    image_grid_multishot: 2,
+    // Image Gen (1 Coin = ₹2)
+    image_nano_banana: 0.5,
+    image_nano_banana_2: 1,
+    image_nano_banana_pro: 1.5,
+    image_upscale_4k: 1,
+    image_grid_multishot: 1,
 
     // UGC
-    ugc_product_scan: 0.5,
-    ugc_script_gen: 1,
-    ugc_video_scene: 5,
-    ugc_full_video: 10,
+    ugc_product_scan: 0.25,
+    ugc_script_gen: 0.5,
+    ugc_video_scene: 2.5,
+    ugc_full_video: 5,
 
     // Product Shoot
-    product_single: 3,
-    product_pack_5: 6,
-    product_360: 4,
+    product_single: 1.5,
+    product_pack_5: 3,
+    product_360: 2,
 
     // Video (Veo & Kling)
-    veo_fast: 10,
-    veo_full: 40,
-    kling: 7,
-    kling_motion_std: 7,
-    kling_motion_pro: 9,
-    video_upscale_per_second: 5,
+    magi2_1080p_video: 36,   // Wholesale ₹25.21/sec ($0.26256/s) × 1.40 -> 36 Coins/output sec (output frames only)
+    veo_full: 20,
+    kling: 3.5,
+    kling_motion_std: 3.5,
+    kling_motion_pro: 4.5,
+    video_upscale_per_second: 2.5,
 
-    // Seedance 2.5 (Topview Wholesale + 15% margin @ ₹96/USD)
-    seedance_25_480p: 9,
-    seedance_25_720p: 20,
-    seedance_25_1080p: 48,
-    seedance_25_video_480p: 6,
-    seedance_25_video_720p: 12,
-    seedance_25_video_1080p: 29,
+    // Seedance 2.5 (Topview Wholesale + 15% margin @ ₹96/USD, 1 Coin = ₹2)
+    seedance_25_480p: 4.5,
+    seedance_25_720p: 10,
+    seedance_25_1080p: 24,
+    seedance_25_video_480p: 3,
+    seedance_25_video_720p: 6,
+    seedance_25_video_1080p: 14.5,
 
-    // Magic 2 (Tein AI Starter Tier + 40% margin @ ₹96/USD, 24 fps)
-    magi2_720p: 6.5,         // Wholesale ₹4.61/sec ($0.048/s) × 1.40 -> 6.5 Shorts/output sec
-    magi2_720p_video: 4,     // Wholesale ₹2.79/billed sec ($0.02904/s) × 1.40 -> 4 Shorts/billed sec (max(out+refVid, 1.67×out))
-    magi2_1080p: 18,         // Wholesale ₹12.60/sec ($0.13128/s) × 1.40 -> 18 Shorts/output sec
-    magi2_1080p_video: 36,   // Wholesale ₹25.21/sec ($0.26256/s) × 1.40 -> 36 Shorts/output sec (output frames only)
+    // Magic 2 (Tein AI Starter Tier + 40% margin @ ₹96/USD, 24 fps, 1 Coin = ₹2)
+    magi2_720p: 3.25,        // Wholesale ₹4.61/sec ($0.048/s) × 1.40 -> 3.25 Coins/output sec
+    magi2_720p_video: 2,     // Wholesale ₹2.79/billed sec ($0.02904/s) × 1.40 -> 2 Coins/billed sec (max(out+refVid, 1.67×out))
+    magi2_1080p: 9,          // Wholesale ₹12.60/sec ($0.13128/s) × 1.40 -> 9 Coins/output sec
+    magi2_1080p_video: 18,   // Wholesale ₹25.21/sec ($0.26256/s) × 1.40 -> 18 Coins/output sec (output frames only)
 
     // HappyWan Standard / Prime intentionally have NO entry here. Their price is dynamic
     // (provider rate × duration margin tier × fixed USD→INR × credit value) and is computed
@@ -45,83 +50,85 @@ export const SHORTS_COST = {
     // be a second source of price truth and would under-gate the Generate button.
 
 
-    // Flash Pro (Wan 3.0 Prime via Higgsfield Wholesale + 20% margin @ ₹96/USD)
-    vortex_30_480p: 5.8,
-    vortex_30_720p: 11.5,
-    vortex_30_1080p: 23.0,
+    // Flash Pro (Wan 3.0 Prime via Higgsfield Wholesale + 20% margin @ ₹96/USD, 1 Coin = ₹2)
+    vortex_30_480p: 2.9,
+    vortex_30_720p: 5.75,
+    vortex_30_1080p: 11.5,
 
-    // Seedance 2.0 Fast (Topview Wholesale + 15% margin @ ₹96/USD)
-    seedance_fast: 12,
-    seedance_fast_video: 7,
-    seedance_fast_480p: 6,
-    seedance_fast_480p_video: 3.5,
+    // Seedance 2.0 Fast (Topview Wholesale + 15% margin @ ₹96/USD, 1 Coin = ₹2)
+    seedance_fast: 6,
+    seedance_fast_video: 3.5,
+    seedance_fast_480p: 3,
+    seedance_fast_480p_video: 1.75,
 
-    // Seedance 2.0 Mini (Kie - 20% margin)
-    seedance_mini: 4.8,
-    seedance_mini_video: 2.9,
-    seedance_mini_480p: 2.2,
-    seedance_mini_480p_video: 1.4,
+    // Seedance 2.0 Mini (Kie - 20% margin, 1 Coin = ₹2)
+    seedance_mini: 2.4,
+    seedance_mini_video: 1.45,
+    seedance_mini_480p: 1.1,
+    seedance_mini_480p_video: 0.7,
 
-    // Seedance 2.0 Pro / Seedace (Kie - 20% margin)
-    seedace_480p: 11,
-    seedace_720p: 24,
-    seedace_1080p: 59,
-    seedace_4k: 120,
-    seedace: 24,
+    // Seedance 2.0 Pro / Seedace (Kie - 20% margin, 1 Coin = ₹2)
+    seedace_480p: 5.5,
+    seedace_720p: 12,
+    seedace_1080p: 29.5,
+    seedace_4k: 60,
+    seedace: 12,
 
     // Storyboard
-    storyboard_gen: 5,
+    storyboard_gen: 2.5,
 
     // Identity & Forge
-    identity_kit: 7,
-    movie_matrix: 5,
+    identity_kit: 3.5,
+    movie_matrix: 2.5,
 
     // AI Refinement
-    refine_prompt: 1,
+    refine_prompt: 0.5,
 
-    // Remix Studio (Higgsfield Genjutsu Motion Transfer - 5% margin over wholesale @ ₹96/USD, 720p exact middle)
-    remix_motion_transfer_480p: 32,
-    remix_motion_transfer_720p: 57,
-    remix_motion_transfer_1080p: 82,
+    // Remix Studio (Higgsfield Genjutsu Motion Transfer - 5% margin over wholesale @ ₹96/USD, 1 Coin = ₹2)
+    remix_motion_transfer_480p: 16,
+    remix_motion_transfer_720p: 28.5,
+    remix_motion_transfer_1080p: 41,
 
-    // Object Swap Studio (Higgsfield Genjutsu Object Swap - 5% margin over wholesale @ ₹96/USD, 720p exact middle)
-    object_swap_480p: 32,
-    object_swap_720p: 57,
-    object_swap_1080p: 82,
+    // Object Swap Studio (Higgsfield Genjutsu Object Swap - 5% margin over wholesale @ ₹96/USD, 1 Coin = ₹2)
+    object_swap_480p: 16,
+    object_swap_720p: 28.5,
+    object_swap_1080p: 41,
 
-    // AI Influencer (Higgsfield AI Influencer - $0.05 wholesale + 30% margin = ₹6 / 6 Shorts)
-    ai_influencer: 6,
+    // AI Influencer (Higgsfield AI Influencer - $0.05 wholesale + 30% margin = ₹6 / 3 Coins)
+    ai_influencer: 3,
 
     // Ads Studio (Higgsfield Ads Studio v1.0 & Multi-Engine Commercial Workflows)
-    ads_studio_higgsfield: 3,
-    ads_studio_sunburst: 2.5,
-    ads_studio_flare: 1.5,
-    ads_studio_nano_banana: 1,
+    ads_studio_higgsfield: 1.5,
+    ads_studio_sunburst: 1.25,
+    ads_studio_flare: 0.75,
+    ads_studio_nano_banana: 0.5,
 
-    // ZeroEdits Studio (Z Animator & Z Editor — includes +70% Z Studio margin over wholesale tokens)
-    zeroedits_script_gen: 2.4,
-    zeroedits_story_render: 6,
-    zeroedits_scene_regen: 1.2,
-    zeroedits_spark_code: 3.6,
-    zeroedits_token_settle: 1, // Dynamic per-token reconciliation key (overrideAmount passed at settlement)
+    // ZeroEdits Studio (Z Animator & Z Editor — includes Z Studio margin over wholesale tokens, 1 Coin = ₹2)
+    zeroedits_script_gen: 1.2,
+    zeroedits_story_render: 3,
+    zeroedits_scene_regen: 0.6,
+    zeroedits_spark_code: 1.8,
+    zeroedits_token_settle: 0.5, // Dynamic per-token reconciliation key (overrideAmount passed at settlement)
 
     // Director & Script Room
-    director_reference_clone: 2,
-    director_beat_eval: 0.5,
-    script_brain_gen: 1,
-    script_transcribe: 1,
+    director_reference_clone: 1,
+    director_beat_eval: 0.25,
+    script_brain_gen: 0.5,
+    script_transcribe: 0.5,
 
-    // Your Voice Studio (Gemini TTS + ElevenLabs — strict 5% margin @ ₹96/USD)
-    voice_gemini_tts_min: 0.5,
-    voice_elevenlabs_tts_min: 0.5,
-    voice_elevenlabs_clone: 5,
-    voice_elevenlabs_sfx_auto: 4,
-    voice_elevenlabs_changer_min: 1.5,
-    voice_elevenlabs_isolator_min: 1.5,
+    // Your Voice Studio (Gemini TTS + ElevenLabs — strict 5% margin @ ₹96/USD, 1 Coin = ₹2)
+    voice_gemini_tts_min: 0.25,
+    voice_elevenlabs_tts_min: 0.25,
+    voice_elevenlabs_clone: 2.5,
+    voice_elevenlabs_sfx_auto: 2,
+    voice_elevenlabs_changer_min: 0.75,
+    voice_elevenlabs_isolator_min: 0.75,
 };
 
+export const COINS_COST = SHORTS_COST;
+
 export const VOICE_MARGIN_MULTIPLIER = 1.05; // 5% margin
-export const VOICE_USD_TO_SHORTS = 96; // ₹96/USD, 1 Short = ₹1
+export const VOICE_USD_TO_SHORTS = 48; // ₹96/USD, 1 Coin = ₹2 => 48 Coins/USD
 
 const roundTenth = (n) => Math.ceil(Math.max(0, Number(n) || 0) * 10) / 10;
 
@@ -150,7 +157,7 @@ export function calculateVoiceShorts({
             : null;
         // Wholesale: ~$0.04 for auto, or ~$0.008/sec for explicit duration
         const wholesaleUsd = dur ? dur * 0.008 : 0.04;
-        return Math.max(0.5, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
+        return Math.max(0.25, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
     }
 
     if (mode === 'voice-changer' || mode === 'audio-isolation') {
@@ -159,7 +166,7 @@ export function calculateVoiceShorts({
             ? Math.max(5, Math.min(300, Math.round(fileBytes / 16000)))
             : 15;
         const wholesaleUsd = (estSec / 60) * 0.20;
-        return Math.max(1.5, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
+        return Math.max(0.75, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
     }
 
     // TTS modes
@@ -171,7 +178,7 @@ export function calculateVoiceShorts({
         // ElevenLabs wholesale: ~$0.10 / 1K chars (Flash/Turbo), ~$0.20 / 1K chars (Multilingual v2 / v3)
         const ratePer1k = isFast ? 0.10 : 0.20;
         const wholesaleUsd = (clean.length / 1000) * ratePer1k;
-        return Math.max(0.5, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
+        return Math.max(0.25, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
     }
 
     // Gemini TTS (Vertex AI)
@@ -187,22 +194,7 @@ export function calculateVoiceShorts({
         baseOutputRate = 80.00;
     }
     const wholesaleUsd = (estInputTokens / 1000000) * baseInputRate + (estOutputTokens / 1000000) * baseOutputRate;
-    return Math.max(0.5, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
-}
-
-/**
- * Gemini Omni 1.2 Flash per-second credit rate (@ ₹96/USD, $12.00/1M video output tokens):
- * - 360p/320p (+20% margin): ₹2.22/s × 1.20 = 2.7⚡/s
- * - 720p (+20% margin):      ₹6.67/s × 1.20 = 8⚡/s
- * - 1080p (+30% margin):     ₹10.01/s × 1.30 = 13⚡/s
- * - 4K (+30% margin):        ₹20.02/s × 1.30 = 27⚡/s
- */
-export function getOmniFlashRatePerSec(resolution = '720p') {
-    const resLower = String(resolution || '720p').toLowerCase();
-    if (resLower === '4k') return 27;
-    if (resLower === '1080p') return 13;
-    if (resLower === '360p' || resLower === '320p') return 2.7;
-    return 8; // 720p default
+    return Math.max(0.25, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
 }
 
 /**
@@ -234,17 +226,17 @@ export function calculateEngineCredits(engineId, options = {}) {
 
     if (activeTab === 'image') {
         const imgMap = {
-            'nano-banana': 1,
-            'nano-banana-2': 2,
-            'nano-banana-2.1': 2,
-            'nano-banana-pro': 3,
-            'gpt-image-standard': 2,
-            'gpt-image-hd': 4,
-            'gpt-image': 2,
-            'sunburst': 2,
-            'flare': 2
+            'nano-banana': 0.5,
+            'nano-banana-2': 1,
+            'nano-banana-2.1': 1,
+            'nano-banana-pro': 1.5,
+            'gpt-image-standard': 1,
+            'gpt-image-hd': 2,
+            'gpt-image': 1,
+            'sunburst': 1,
+            'flare': 1
         };
-        return imgMap[engineId] || 1;
+        return imgMap[engineId] || 0.5;
     }
 
     const dur = Number(duration) || 5;
@@ -256,7 +248,7 @@ export function calculateEngineCredits(engineId, options = {}) {
         const isKling = motionEngine === 'kling' || engLower.includes('kling');
         if (isKling) {
             const klingDur = Math.max(3, Math.min(30, Math.round(Number(motionRefVideoDuration) || dur || 5)));
-            const rate = (resLower === '1080p' || motionMode === 'pro' || motionMode === '1080p') ? 18 : 14;
+            const rate = (resLower === '1080p' || motionMode === 'pro' || motionMode === '1080p') ? 9 : 7;
             return rate * klingDur;
         }
         // Motion Control Easy (Omni 1.2 Flash - 10s fixed)
@@ -278,32 +270,81 @@ export function calculateEngineCredits(engineId, options = {}) {
         }
         const isMini = engLower.includes('mini') || seedanceSubModel === 'seedance-mini';
         const costPerSec = isMini
-            ? (resLower === '480p' ? 2.1 : 4.6)
-            : (resLower === '1080p' ? 70 : (resLower === '480p' ? 7 : 14));
+            ? (resLower === '480p' ? 1.05 : 2.3)
+            : (resLower === '1080p' ? 35 : (resLower === '480p' ? 3.5 : 7));
         return Math.ceil(costPerSec * dur);
     }
 
     // 4. Video Edit Studio (Omni 1.2 Video Edit)
     if (engLower.includes('ai-influencer') || engLower.includes('influencer')) {
-        return SHORTS_COST.ai_influencer || 6;
+        return SHORTS_COST.ai_influencer || 3;
     }
     if ((panelTab === 'remix' || engLower.includes('remix')) && remixEngine !== 'seedance-2.5' && !engLower.includes('seedance')) {
         if (remixEngine === 'ai-influencer' || options.mode === 'ai-influencer') {
-            return SHORTS_COST.ai_influencer || 6;
+            return SHORTS_COST.ai_influencer || 3;
         }
         const remixDur = Math.max(4, Math.min(10, Math.round(Number(motionRefVideoDuration) || dur || 5)));
         return Math.ceil(getOmniFlashRatePerSec(resLower) * remixDur);
     }
 
-    // 4.35. HappyWan Standard / Prime — priced dynamically by the server only.
+    // 4.35. HappyWan Standard / Prime — instant client-side Shorts calculation matching
+    // `server/config/happyWanPricing.js` defaults (with live `/api/magi2/quote` override when available).
     // Must run BEFORE the Magic 2 and Flash Pro ("…wan…") branches so it is not mispriced.
-    // The browser cannot reproduce the price: it needs the admin-editable provider rates, the
-    // fixed USD→INR rate and the duration margin tiers, all of which live server-side and must
-    // never be duplicated here (§10). Returning 0 means "no client estimate — the server is the
-    // single source of truth": the Cinema side panel shows the real number from
-    // POST /api/magi2/quote and the submit route re-prices and re-validates the balance.
     if (engLower === 'happywan-prime' || engLower === 'happywan-standard' || engLower.includes('happywan')) {
-        return 0;
+        const isStandard = engLower === 'happywan-standard' || engLower.includes('standard');
+        const rates = isStandard
+            ? { '480p': 0.020, '720p': 0.040, '1080p': 0.080 }
+            : { '480p': 0.0272, '720p': 0.056, '1080p': 0.112 };
+        const hwRes = Object.prototype.hasOwnProperty.call(rates, resLower) ? resLower : '720p';
+        const rateMicroUsd = Math.round(rates[hwRes] * 1_000_000);
+        const outSec = Math.min(45, Math.max(1, Math.round(Number(dur) || 5)));
+
+        const rawVids = Array.isArray(options.magi2Videos)
+            ? options.magi2Videos
+            : (Array.isArray(options.videos) ? options.videos : []);
+        let refSec = 0;
+        if (rawVids.length > 0) {
+            for (const item of rawVids.slice(0, 10)) {
+                if (!item) continue;
+                const s = Number(typeof item === 'object' ? (item.duration ?? item.seconds ?? 5) : 5);
+                if (Number.isFinite(s) && s > 0) {
+                    refSec += Math.ceil(Math.min(45, s));
+                }
+            }
+        } else if (Number(options.inputVideoDuration) > 0) {
+            refSec = Math.ceil(Math.min(45, Number(options.inputVideoDuration)));
+        }
+
+        const tiers = [
+            { min: 2, max: 10, marginPct: 40 },
+            { min: 11, max: 20, marginPct: 35 },
+            { min: 21, max: 29, marginPct: 30 },
+            { min: 30, max: 45, marginPct: 25 },
+        ];
+        const usdToInrMicro = 950_000; // ₹95 × 10_000
+        const creditValueMicro = Math.round(1.7392 * 1_000_000); // 1 Coin = ₹2 (₹9,999 / 5,750 Coins ≈ ₹1.739)
+        const ceilDiv = (a, b) => (b === 0 ? 0 : Math.floor((a + b - 1) / b));
+        const sellingFor = (seconds, marginPct) => {
+            const apiCostInrMicro = Math.round((seconds * rateMicroUsd * usdToInrMicro) / 10_000);
+            const denom = 10_000 - Math.round(marginPct * 100);
+            return ceilDiv(apiCostInrMicro * 10_000, denom);
+        };
+
+        const activeTier = tiers.find((t) => outSec >= t.min && outSec <= t.max)
+            || (outSec < tiers[0].min ? tiers[0] : tiers[tiers.length - 1]);
+        let sellingMicro = sellingFor(outSec + refSec, activeTier.marginPct);
+        for (const t of tiers) {
+            if (t.min > outSec) continue;
+            const floorSelling = sellingFor(Math.min(outSec, t.max) + refSec, t.marginPct);
+            if (floorSelling > sellingMicro) sellingMicro = floorSelling;
+        }
+        return Math.max(1, ceilDiv(sellingMicro, creditValueMicro));
+    }
+
+    // 4.38. Meta Muse Video 2 (muse-video-2 / muse-video-2.0 — 720p, 4–30s; aligned with UGC Muse Pro rate)
+    if (engLower === 'muse-video-2' || engLower === 'muse-video-2.0' || engLower.includes('muse-video')) {
+        const museDur = Math.max(4, Math.min(30, Math.round(dur || 10)));
+        return Math.ceil(getOmniFlashRatePerSec('720p') * museDur);
     }
 
     // 4.4. Magic 2 (Tein AI Starter Tier + 40% margin @ ₹96/USD, 24 fps; images/audio/SFX add 0)
@@ -328,13 +369,13 @@ export function calculateEngineCredits(engineId, options = {}) {
         return Math.ceil(magiDur * SHORTS_COST.magi2_720p);
     }
 
-    // 4.5. Flash Pro (Wan 3.0 via Higgsfield with +20% margin @ ₹96)
+    // 4.5. Flash Pro (Wan 3.0 via Higgsfield with +20% margin @ ₹96, 1 Coin = ₹2)
     const isVortex = engLower.includes('vortex') || engLower.includes('wan') || engLower.includes('flash-pro') || options.multiRefEngine === 'vortex-3.0';
     if (isVortex) {
-        let costPerSec = 11.5;
-        if (resLower === '480p') costPerSec = 5.8;
-        else if (resLower === '1080p' || resLower === '4k') costPerSec = 23.0;
-        else costPerSec = 11.5; // 720p HD
+        let costPerSec = 5.75;
+        if (resLower === '480p') costPerSec = 2.9;
+        else if (resLower === '1080p' || resLower === '4k') costPerSec = 11.5;
+        else costPerSec = 5.75; // 720p HD
         return Math.ceil(costPerSec * dur);
     }
 
@@ -343,20 +384,20 @@ export function calculateEngineCredits(engineId, options = {}) {
         return Math.ceil(getOmniFlashRatePerSec(resLower) * dur);
     }
 
-    // 6. Veo 3.1 (veo-3.1-generate-preview, veo-3.1-fast-generate-preview, veo-3.1-lite-generate-preview, veo3)
+    // 6. Veo 3.1 (1 Coin = ₹2)
     if (panelTab === 'veo' || engLower.startsWith('veo')) {
-        let costPerSec = 5;
+        let costPerSec = 2.5;
         if (engLower.includes('fast')) {
-            if (resLower === '4k') costPerSec = generateAudio ? 19 : 15;
-            else if (resLower === '1080p') costPerSec = generateAudio ? 8 : 6;
-            else costPerSec = generateAudio ? 6 : 5; // 720p
+            if (resLower === '4k') costPerSec = generateAudio ? 9.5 : 7.5;
+            else if (resLower === '1080p') costPerSec = generateAudio ? 4 : 3;
+            else costPerSec = generateAudio ? 3 : 2.5; // 720p
         } else if (engLower.includes('lite')) {
-            if (resLower === '4k' || resLower === '1080p') costPerSec = generateAudio ? 5 : 3;
-            else costPerSec = generateAudio ? 3 : 2; // 720p
+            if (resLower === '4k' || resLower === '1080p') costPerSec = generateAudio ? 2.5 : 1.5;
+            else costPerSec = generateAudio ? 1.5 : 1; // 720p
         } else {
             // standard / full
-            if (resLower === '4k') costPerSec = generateAudio ? 40 : 27;
-            else costPerSec = generateAudio ? 27 : 15; // 1080p, 720p
+            if (resLower === '4k') costPerSec = generateAudio ? 20 : 13.5;
+            else costPerSec = generateAudio ? 13.5 : 7.5; // 1080p, 720p
         }
         return Math.ceil(costPerSec * dur);
     }
@@ -417,46 +458,40 @@ export function calculateEngineCredits(engineId, options = {}) {
         const effectiveDuration = (hasVideo ? (dur + inputVideoDuration) : dur) + extraImageSeconds;
 
         if (isMini) {
-            // Seedance Mini (20% margin):
-            // with video: 720p=2.9 ⚡/total s, 480p=1.4 ⚡/total s | no video: 720p=4.8 ⚡/s, 480p=2.2 ⚡/s
+            // Seedance Mini (20% margin, 1 Coin = ₹2):
             const costPerSec = hasVideo
-                ? (resLower === '480p' ? 1.4 : 2.9)
-                : (resLower === '480p' ? 2.2 : 4.8);
+                ? (resLower === '480p' ? 0.7 : 1.45)
+                : (resLower === '480p' ? 1.1 : 2.4);
             return Math.ceil(costPerSec * effectiveDuration);
         }
 
         if (isSeedace) {
-            // Seedance 2.0 Pro / Seedace (20% margin):
-            // with video: 4K=72/s, 1080p=36/s, 720p=14.5/s, 480p=6.7/s
-            // no video:   4K=120/s, 1080p=59/s, 720p=24/s, 480p=11/s
-            let costPerSec = 24.0;
+            // Seedance 2.0 Pro / Seedace (20% margin, 1 Coin = ₹2):
+            let costPerSec = 12.0;
             if (hasVideo) {
-                costPerSec = resLower === '4k' ? 72.0 : (resLower === '1080p' ? 36.0 : (resLower === '480p' ? 6.7 : 14.5));
+                costPerSec = resLower === '4k' ? 36.0 : (resLower === '1080p' ? 18.0 : (resLower === '480p' ? 3.35 : 7.25));
             } else {
-                costPerSec = resLower === '4k' ? 120.0 : (resLower === '1080p' ? 59.0 : (resLower === '480p' ? 11.0 : 24.0));
+                costPerSec = resLower === '4k' ? 60.0 : (resLower === '1080p' ? 29.5 : (resLower === '480p' ? 5.5 : 12.0));
             }
             return Math.ceil(costPerSec * effectiveDuration);
         }
 
         if (is25) {
-            // Topview Seedance 2.5 Wholesale + 15% margin @ ₹96/USD:
-            // With ref video:    480p=6 ⚡/s, 720p=12 ⚡/s, 1080p=29 ⚡/s
-            // Without ref video: 480p=9 ⚡/s, 720p=20 ⚡/s, 1080p=48 ⚡/s
+            // Topview Seedance 2.5 Wholesale + 15% margin @ ₹96/USD (1 Coin = ₹2):
             const costPerSec = hasVideo
-                ? (resLower === '1080p' ? 29 : (resLower === '480p' ? 6 : 12))
-                : (resLower === '1080p' ? 48 : (resLower === '480p' ? 9 : 20));
+                ? (resLower === '1080p' ? 14.5 : (resLower === '480p' ? 3 : 6))
+                : (resLower === '1080p' ? 24 : (resLower === '480p' ? 4.5 : 10));
             return Math.ceil(costPerSec * effectiveDuration);
         }
 
-        // Seedance 2.0 Fast (Topview Wholesale + 15% margin @ ₹96/USD):
-        // With ref video: 720p=7 ⚡/total s, 480p=3.5 ⚡/total s | No video: 720p=12 ⚡/s, 480p=6 ⚡/s
+        // Seedance 2.0 Fast (Topview Wholesale + 15% margin @ ₹96/USD, 1 Coin = ₹2):
         const costPerSec = hasVideo
-            ? (resLower === '480p' ? 3.5 : 7)
-            : (resLower === '480p' ? 6 : 12);
+            ? (resLower === '480p' ? 1.75 : 3.5)
+            : (resLower === '480p' ? 3 : 6);
         return Math.ceil(costPerSec * effectiveDuration);
     }
 
-    return Math.round(dur * 2.5 * (generateAudio ? 1.5 : 1));
+    return Math.round(dur * 1.25 * (generateAudio ? 1.5 : 1));
 }
 
 

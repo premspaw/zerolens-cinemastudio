@@ -49,12 +49,16 @@ export async function executeCheckGeneration(args, user, deps) {
   let resultUrl = null;
   let error = null;
   let details = {};
+  let refunded;
+  let tracked = false;
 
   // 1. Check job status tracker (Redis BullMQ or in-memory)
   if (typeof getJobStatus === 'function') {
     try {
       const jobData = await getJobStatus(generation_id);
       if (jobData && jobData.userId === user.id) {
+        tracked = true;
+        refunded = jobData.refunded;
         status = jobData.state || jobData.status || status;
         resultUrl = jobData.url || jobData.videoUrl || null;
         error = jobData.error || null;
@@ -72,12 +76,12 @@ export async function executeCheckGeneration(args, user, deps) {
   }
 
   // 2. Check Supabase assets database if completed or not in transient memory
-  if (!resultUrl && dbClient) {
+  if (!tracked && dbClient) {
     try {
       const { data: asset } = await dbClient
         .from('assets')
         .select('*')
-        .eq('id', generation_id)
+        .eq(generation_id.startsWith('gen_vid_') ? 'metadata->>generationId' : 'id', generation_id)
         .eq('user_id', user.id)
         .maybeSingle();
 
@@ -105,6 +109,9 @@ export async function executeCheckGeneration(args, user, deps) {
     status,
     progress,
     result_url: resultUrl,
+    type: isVideo ? 'video' : 'image',
+    ...(isVideo ? { video_url: resultUrl } : { image_url: resultUrl }),
+    ...(refunded !== undefined ? { refunded } : {}),
     thumbnail_url: isVideo ? null : resultUrl,
     error,
     details,

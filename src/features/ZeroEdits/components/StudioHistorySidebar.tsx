@@ -568,7 +568,7 @@ export default function StudioHistorySidebar({
                             : "opacity-0 group-hover:opacity-100"
                         }`}
                       >
-                        <span className="w-6 h-6 rounded-full bg-[#D5FF40] text-[#0A0B0E] grid place-items-center shadow-[0_0_12px_rgba(213,255,64,0.6)] transform group-hover:scale-105 transition-transform">
+                        <span data-zl-action="play" className="size-6 rounded-full grid place-items-center transform group-hover:scale-105 transition-transform">
                           <Play
                             size={10}
                             className="fill-[#0A0B0E] text-[#0A0B0E] ml-[1px]"

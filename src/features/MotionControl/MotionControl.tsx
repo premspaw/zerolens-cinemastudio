@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { 
-  Sparkles, Upload, Play, Loader2, HelpCircle, AlertCircle, 
-  Trash2, Settings, Coins, Aperture, Film, ChevronDown, Video, 
+import {
+  Sparkles, Upload, Play, Loader2, HelpCircle, AlertCircle,
+  Trash2, Settings, Coins, Film, ChevronDown, Video,
   Zap, Info, Check, Image as ImageIcon, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { useAppStore } from '../../store';
@@ -16,13 +16,13 @@ import GalleryExpandModal from '../UGCStudio/components/modals/GalleryExpandModa
 import { getApiUrl } from '../../config/apiConfig';
 import {
   buildCinemaVideoRequest,
-  HAPPYWAN_DURATIONS,
   HAPPYWAN_RESOLUTIONS,
   HAPPYWAN_STANDARD_VIDEO_MODEL,
   HAPPYWAN_VIDEO_MODEL,
 } from '../../config/cinemaVideoEngines';
 import { useHappyWanQuote } from '../../components/cinemaStudio/sidepanel/hooks/useHappyWanQuote';
 import { HappyWanPriceCard } from '../../components/cinemaStudio/sidepanel/HappyWanPriceCard';
+import { MotionTransferLiveStage } from '../MotionTransfer/MotionTransferLiveStage';
 
 /** Customer-safe HappyWan quote shape returned by `POST /api/magi2/quote`. */
 type MotionControlHappyWanQuote = {
@@ -47,24 +47,16 @@ const HappyWanPriceCardView = HappyWanPriceCard as unknown as React.ComponentTyp
   brandLabel?: string;
 }>;
 
-/**
- * Motion Control markets this engine as just "Happy" — the shared Cinema card shows the longer
- * "HappyWan" name, so the label is passed in rather than duplicating the card here.
- */
-const MOTION_CONTROL_ENGINE_BRAND = 'Happy';
+const MotionTransferLiveStageView = MotionTransferLiveStage as unknown as React.ComponentType<{
+  activeFiveIdx?: number;
+  mode?: 'motion' | 'object';
+  subjectThumb?: string;
+  sourceVideoThumb?: string;
+  engineLabel?: string;
+  statusText?: string;
+}>;
 
-/**
- * Snap a driver clip's length to the nearest selectable HappyWan output duration.
- * A motion transfer's output follows the motion clip, so the price tracks the uploaded video
- * instead of an arbitrary fixed default.
- */
-const snapToHappyWanDuration = (seconds: number): number => {
-  const target = Number(seconds) || HAPPYWAN_DURATIONS[0];
-  return HAPPYWAN_DURATIONS.reduce(
-    (best, option) => (Math.abs(option - target) < Math.abs(best - target) ? option : best),
-    HAPPYWAN_DURATIONS[0],
-  );
-};
+const MOTION_CONTROL_ENGINE_BRAND = 'Happy';
 
 // Helper to convert File to Base64
 const fileToBase64 = (file: File): Promise<string> => {
@@ -86,24 +78,24 @@ export default function MotionControl() {
   }, [refreshShorts]);
 
   // Gallery grid hooks
-  const { 
-    gallery, 
-    setGallery, 
-    galleryTab, 
-    setGalleryTab, 
-    galleryExpandItem, 
+  const {
+    gallery,
+    setGallery,
+    galleryTab,
+    setGalleryTab,
+    galleryExpandItem,
     setGalleryExpandItem,
     addToGallery
   } = useUGCGallery(userId);
 
   // Engine & Parameters States
-  const [engine, setEngine] = useState<'kling' | 'happywan'>('kling');
+  const [engine, setEngine] = useState<'kling' | 'happywan'>('happywan');
   const [prompt, setPrompt] = useState('');
-  
+
   // Files States
   const [refImage, setRefImage] = useState<{ file: File; url: string } | null>(null);
   const [motionVideo, setMotionVideo] = useState<{ file: File; url: string; duration?: number } | null>(null);
-  
+
   // Upload progress/states
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isUploadingVideo, setIsUploadingVideo] = useState(false);
@@ -154,12 +146,27 @@ export default function MotionControl() {
   // Generation & Polling States
   const [isGenerating, setIsGenerating] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
-  const [showParams, setShowParams] = useState(false);
+  const [showParams, setShowParams] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
-  // Refs for file inputs
+  // Refs for file inputs & gallery focus
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const galleryPanelRef = useRef<HTMLDivElement>(null);
+
+  // Default fallback Shorts calculation when /api/magi2/quote is unavailable
+  const getDefaultHappyWanCredits = () => {
+    const rates: Record<string, Record<string, number>> = {
+      [HAPPYWAN_STANDARD_VIDEO_MODEL]: { '480p': 0.020, '720p': 0.040, '1080p': 0.080 },
+      [HAPPYWAN_VIDEO_MODEL]: { '480p': 0.0272, '720p': 0.056, '1080p': 0.112 },
+    };
+    const resKey = String(happyWanResolution || '720p').toLowerCase();
+    const rateUsd = rates[happyWanModel]?.[resKey] ?? 0.040;
+    const refSec = motionVideo?.duration ? Math.ceil(motionVideo.duration) : 0;
+    const billableSec = Math.max(1, Math.round(Number(duration) || 5)) + refSec;
+    const sellingInr = (billableSec * rateUsd * 95) / (1 - 0.5335);
+    return Math.max(1, Math.ceil(sellingInr / 0.8696));
+  };
 
   // Calculate Credit Cost
   const getCreditCost = () => {
@@ -168,8 +175,8 @@ export default function MotionControl() {
       const seconds = motionVideo?.duration || 5;
       return Math.ceil(rate * seconds);
     }
-    // HappyWan is priced by the backend — 0 means "no quote yet", never "free".
-    return Number(happyWanQuote?.credits) || 0;
+    const backendCredits = Number(happyWanQuote?.credits) || 0;
+    return backendCredits > 0 ? backendCredits : getDefaultHappyWanCredits();
   };
 
   // Upload Reference Image handler
@@ -220,8 +227,8 @@ export default function MotionControl() {
       video.preload = 'metadata';
       video.onloadedmetadata = () => {
         window.URL.revokeObjectURL(video.src);
-        if (video.duration < 3 || video.duration > 30) {
-          showToast('Motion video must be between 3 and 30 seconds', 'error');
+        if (!Number.isFinite(video.duration) || video.duration < 3 || video.duration > 45) {
+          showToast('Motion video must be between 3 and 45 seconds', 'error');
           setIsUploadingVideo(false);
           return;
         }
@@ -229,7 +236,7 @@ export default function MotionControl() {
         setMotionVideo({ file, url, duration: video.duration });
         // The output length follows the motion clip, so the quote (and the charge, which bills
         // output + driver seconds) scales with the video the user actually uploaded.
-        setDuration(snapToHappyWanDuration(video.duration));
+        setDuration(Math.round(video.duration));
         showToast('Motion reference video loaded locally', 'success');
         setIsUploadingVideo(false);
       };
@@ -282,26 +289,25 @@ export default function MotionControl() {
     }
 
     const cost = getCreditCost();
-    // HappyWan is priced by the backend, so 0 means "no quote yet" — never "free". Refuse the
-    // submit rather than sending a request the pricing engine would reject or reprice.
-    if (engine === 'happywan') {
-      if (happyWanQuoteError) {
-        showToast(happyWanQuoteError, 'error');
-        return;
-      }
-      if (cost <= 0) {
-        showToast('Still pricing this shot — try again in a moment.', 'error');
-        return;
-      }
-    }
     if (!isAdmin && shorts < cost) {
-      showToast(`Insufficient Credits: You need ${cost} Shorts, but only have ${shorts}.`, 'error');
+      showToast(`Insufficient Credits: You need ${cost} Coins, but only have ${shorts}.`, 'error');
       useAppStore.getState().setActiveTab('pricing');
       return;
     }
 
     setIsGenerating(true);
     setStatusMsg('Uploading subject image to cloud storage...');
+    // Shift directly to the gallery so the user immediately sees the live 2D motion-transfer stage.
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setIsSidebarOpen(false);
+    }
+    setTimeout(() => {
+      try {
+        galleryPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch {
+        // Ignore scrollIntoView errors
+      }
+    }, 50);
 
     let tempId = 'mc_' + Date.now();
     let imgPublicUrl = '';
@@ -352,8 +358,9 @@ export default function MotionControl() {
         setStatusMsg(`Creating task on ${MOTION_CONTROL_ENGINE_BRAND}...`);
         // HappyWan bills the charge from its own pricing engine, so the request is built by the
         // shared Cinema builder (same body the Cinema Studio sends) instead of a hand-rolled one.
-        const defaultPrompt = 'Animate the subject photo using the exact motion, camera movement and timing of the driving reference video, keeping the subject identity and background continuity.';
-        const { path, body } = buildCinemaVideoRequest(happyWanModel, prompt.trim() || defaultPrompt, {
+        const defaultPrompt =
+          'Completely replace the person in @Video1 with the EXACT person from @Image1 — use the complete person from @Image1 including their exact face, facial features, eyes, nose, lips, jawline, skin tone, hairstyle, body build, and full costume/outfit. Do NOT keep or blend the original actor\'s face or head from @Video1. Use @Video1 strictly for body motion, gestures, head movement, camera motion, framing, and timing, keeping lighting, shadows, and background continuity natural throughout.';
+        const { path, body } = buildCinemaVideoRequest(happyWanModel, [defaultPrompt, prompt.trim()].filter(Boolean).join(' '), {
           sceneId: tempId,
           duration,
           resolution: happyWanResolution,
@@ -380,7 +387,25 @@ export default function MotionControl() {
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error || `Failed to start ${MOTION_CONTROL_ENGINE_BRAND} task`);
 
-        pollTask(data.requestId, 'happywan', tempId);
+        const immediateUrl = data.url || data.videoUrl;
+        if (immediateUrl) {
+          const finishedItem = {
+            id: Date.now().toString(),
+            type: 'video' as const,
+            url: immediateUrl,
+            prompt: prompt || 'Motion Control Output',
+            createdAt: Date.now()
+          };
+          setGallery(prev => prev.some(item => item.id === tempId)
+            ? prev.map(item => item.id === tempId ? finishedItem : item)
+            : [finishedItem, ...prev]);
+          showToast(`${MOTION_CONTROL_ENGINE_BRAND} Motion Transfer Completed!`, 'success');
+          setIsGenerating(false);
+          setStatusMsg('');
+          refreshShorts();
+        } else {
+          pollTask(data.jobId || data.requestId || data.taskId, 'happywan', tempId);
+        }
       }
     } catch (err: any) {
       console.error(err);
@@ -398,6 +423,7 @@ export default function MotionControl() {
     const maxAttempts = 250;
     const intervalMs = 6000;
     let attempt = 0;
+    let notFoundCount = 0;
     const engineLabel = type === 'kling'
       ? 'Kling 3.0'
       : `${MOTION_CONTROL_ENGINE_BRAND} ${happyWanTier === 'standard' ? 'Standard' : 'Prime'}`;
@@ -410,21 +436,43 @@ export default function MotionControl() {
       try {
         // HappyWan runs through the shared MAGI-2 job tracker; the status route is owner-scoped
         // and resolves the provider job internally, so only the job id travels here.
-        const url = type === 'kling' 
+        const url = type === 'kling'
           ? `/api/kling/status/${taskId}?userId=${userId}&aspectRatio=16:9`
           : `/api/magi2/status/${encodeURIComponent(taskId)}`;
 
         const res = await fetch(getApiUrl(url));
-        if (!res.ok) return; // network retry
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            clearInterval(interval);
+            showToast('Session expired while checking render status — please sign in again.', 'error');
+            setIsGenerating(false);
+            setStatusMsg('');
+            return;
+          }
+          if (res.status === 404) {
+            notFoundCount++;
+            if (notFoundCount >= 3) {
+              clearInterval(interval);
+              showToast(`${engineLabel} job status expired — check your gallery.`, 'info');
+              setIsGenerating(false);
+              setStatusMsg('');
+              refreshShorts();
+            }
+          }
+          return; // network retry
+        }
+        notFoundCount = 0;
         const data = await res.json();
+        const status = String(data.status || '').toLowerCase();
+        const mediaUrl = data.url || data.videoUrl;
 
-        if (data.status === 'completed' && data.url) {
+        if (mediaUrl && (!status || status === 'completed' || status === 'succeeded' || status === 'done' || status === 'finished' || status === 'success')) {
           clearInterval(interval);
-          
+
           const finishedItem = {
             id: Date.now().toString(),
             type: 'video' as const,
-            url: data.url,
+            url: mediaUrl,
             prompt: prompt || 'Motion Control Output',
             createdAt: Date.now()
           };
@@ -440,7 +488,7 @@ export default function MotionControl() {
           setIsGenerating(false);
           setStatusMsg('');
           refreshShorts();
-        } else if (data.status === 'failed' || data.status === 'error') {
+        } else if (status === 'failed' || status === 'error' || status === 'cancelled' || status === 'canceled') {
           clearInterval(interval);
           showToast(`${engineLabel} generation error: ${data.error || 'Generation failed'}`, 'error');
           setIsGenerating(false);
@@ -461,12 +509,16 @@ export default function MotionControl() {
     }, intervalMs);
   };
 
-  // Price shown on the Generate button. HappyWan is backend-quoted, so 0 means "not priced yet"
-  // rather than "free" — the button stays disabled until the quote lands instead of inviting a
-  // click that the server would reject.
+  // Price shown on the Generate button (uses backend quote when available, or default fallback).
   const quotedCost = getCreditCost();
-  const happyWanQuotePending =
-    engine === 'happywan' && (happyWanQuoteLoading || (!happyWanQuoteError && quotedCost <= 0));
+  const happyWanQuotePending = false;
+  const displayHappyWanQuote: MotionControlHappyWanQuote = happyWanQuote || {
+    credits: quotedCost,
+    modelLabel: `${MOTION_CONTROL_ENGINE_BRAND} ${happyWanTier === 'standard' ? 'Standard' : 'Prime'}`,
+    outputDuration: Math.max(1, Math.round(Number(duration) || 5)),
+    resolution: String(happyWanResolution || '720p').toLowerCase(),
+    referenceSeconds: motionVideo?.duration ? Math.ceil(motionVideo.duration) : 0,
+  };
 
   return (
     <UGCContext.Provider value={{
@@ -492,51 +544,22 @@ export default function MotionControl() {
       showToast
     } as any}>
       <div className="h-full flex flex-col bg-[#050507] text-white overflow-hidden relative font-sans">
-        {/* Background glow */}
-        <div className="absolute top-1/2 left-1/4 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-orange-500/5 rounded-full blur-[140px] pointer-events-none -z-10 animate-pulse" />
-        <div className="absolute bottom-10 right-1/4 w-[400px] h-[400px] bg-amber-500/5 rounded-full blur-[100px] pointer-events-none -z-10" />
-
-        {/* Header */}
-        <header className="px-6 py-4 border-b border-white/10 bg-black/40 backdrop-blur-md flex items-center justify-between shrink-0">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-neutral-950 px-5 py-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-xl bg-orange-500/10 border border-orange-500/30 text-orange-400">
-                <Aperture className="w-5 h-5 animate-spin-slow" />
-              </span>
-              <div>
-                <h1 className="text-xl font-black italic uppercase tracking-tighter bg-gradient-to-r from-orange-400 via-amber-400 to-[#c8f135] bg-clip-text text-transparent">
-                  Motion Control Studio
-                </h1>
-                <p className="text-[9px] text-white/40 uppercase tracking-widest font-bold mt-0.5">
-                  Advanced Video-to-Video Motion Mapping
-                </p>
-              </div>
-            </div>
+            <h1 className="text-xl font-semibold text-neutral-100">Motion Control</h1>
+            <p className="mt-1 text-sm text-neutral-400">Animate a photo with the movement from a video.</p>
           </div>
-
-          <div className="flex items-center gap-4">
-            {/* Engine switcher */}
-            <div className="bg-[#111115] border border-white/5 p-1 rounded-xl flex items-center">
-              <button
-                onClick={() => setEngine('kling')}
-                className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${
-                  engine === 'kling' 
-                    ? 'bg-orange-500 text-black shadow-md shadow-orange-500/20' 
-                    : 'text-white/40 hover:text-white'
-                }`}
-              >
-                Kling 3.0
-              </button>
-              <button
-                onClick={() => setEngine('happywan')}
-                className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${
-                  engine === 'happywan' 
-                    ? 'bg-[#c8f135] text-black shadow-md shadow-[#c8f135]/20' 
-                    : 'text-white/40 hover:text-white'
-                }`}
-              >
-                {MOTION_CONTROL_ENGINE_BRAND}
-              </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex rounded-xl border border-white/10 bg-neutral-900 p-1" role="group" aria-label="Generation model">
+              {(['standard', 'prime'] as const).map(tier => (
+                <button key={tier} type="button" disabled={isGenerating}
+                  aria-pressed={happyWanTier === tier}
+                  onClick={() => { setEngine('happywan'); setHappyWanTier(tier); }}
+                  className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${happyWanTier === tier
+                    ? 'bg-[#c8f135] text-black' : 'text-neutral-300 hover:bg-neutral-800'}`}>
+                  {tier === 'standard' ? 'Happy Standard' : 'Happy Prime'}
+                </button>
+              ))}
             </div>
 
             {/* Shorts tracker */}
@@ -544,7 +567,7 @@ export default function MotionControl() {
               <Coins className="w-4 h-4 text-amber-400" />
               <div className="flex items-center gap-1">
                 <span className="text-[12px] font-black text-white">{shorts}</span>
-                <span className="text-[8px] text-white/30 font-bold uppercase tracking-wider">SHORTS</span>
+                <span className="text-[8px] text-white/30 font-medium">SHORTS</span>
               </div>
             </div>
           </div>
@@ -552,26 +575,26 @@ export default function MotionControl() {
 
         {/* Dashboard Content */}
         <div className="flex-1 flex overflow-hidden relative">
-          
+
           {/* Left panel wrapper with drawer toggle */}
           <div className="relative flex shrink-0 h-full z-[45]">
             <motion.div
-              animate={{ width: isSidebarOpen ? 380 : 0, opacity: isSidebarOpen ? 1 : 0 }}
+              animate={{ width: isSidebarOpen ? 'min(380px, 100vw)' : '0px', opacity: isSidebarOpen ? 1 : 0 }}
               transition={{ duration: 0.25, ease: 'easeInOut' }}
-              className="h-full border-r border-white/5 bg-[#09090c]/80 backdrop-blur-md flex flex-col overflow-hidden"
+              className="h-full border-r border-white/5 bg-neutral-900 flex flex-col overflow-hidden"
             >
               {/* Scrollable inputs panel */}
-              <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6 w-[380px] shrink-0">
+              <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6 w-[380px] max-w-[100vw] shrink-0">
                 {/* Subject Image Input Zone */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-white/60 flex items-center gap-1.5">
-                      <ImageIcon className="w-3.5 h-3.5 text-orange-400" /> Subject Reference Image
+                    <label className="text-xs font-semibold text-neutral-300 flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5 text-[#c8f135]" /> Subject photo
                     </label>
                     {refImage && (
-                      <button 
-                        onClick={() => setRefImage(null)} 
-                        className="text-[9px] font-bold text-red-400 hover:text-red-300 flex items-center gap-1 uppercase tracking-wider"
+                      <button
+                        onClick={() => setRefImage(null)}
+                        className="text-xs font-bold text-red-400 hover:text-red-300 flex items-center gap-1 uppercase tracking-wider"
                       >
                         <Trash2 size={10} /> Clear
                       </button>
@@ -579,23 +602,23 @@ export default function MotionControl() {
                   </div>
 
                   {!refImage ? (
-                    <div 
+                    <div
                       onClick={() => imageInputRef.current?.click()}
-                      className="group relative flex flex-col items-center justify-center border border-dashed border-white/10 hover:border-orange-500/40 bg-white/[0.01] hover:bg-white/[0.03] rounded-2xl p-6 cursor-pointer transition-all duration-300 min-h-[120px]"
+                      className="group relative flex flex-col items-center justify-center border border-dashed border-white/10 hover:border-lime-400/60 bg-white/[0.01] hover:bg-white/[0.03] rounded-2xl p-6 cursor-pointer transition-colors duration-300 min-h-[120px]"
                     >
-                      <input 
-                        type="file" 
-                        ref={imageInputRef} 
-                        onChange={handleImageUpload} 
-                        accept="image/jpeg,image/png,image/jpg" 
-                        className="hidden" 
+                      <input
+                        type="file"
+                        ref={imageInputRef}
+                        onChange={handleImageUpload}
+                        accept="image/jpeg,image/png,image/jpg"
+                        className="hidden"
                       />
                       {isUploadingImage ? (
-                        <Loader2 className="w-6 h-6 text-orange-400 animate-spin" />
+                        <Loader2 className="w-6 h-6 text-[#c8f135] animate-spin" />
                       ) : (
-                        <Upload className="w-6 h-6 text-white/20 group-hover:text-orange-400 transition-colors" />
+                        <Upload className="w-6 h-6 text-white/20 group-hover:text-[#c8f135] transition-colors" />
                       )}
-                      <span className="text-[10px] font-bold text-white/40 uppercase tracking-widest mt-3 group-hover:text-white/60 transition-colors">
+                      <span className="text-xs font-bold text-neutral-400 uppercase tracking-widest mt-3 group-hover:text-neutral-300 transition-colors">
                         Upload Subject Image
                       </span>
                       <span className="text-[8px] text-white/20 font-medium mt-1 text-center max-w-[240px]">
@@ -606,18 +629,18 @@ export default function MotionControl() {
                     <div className="relative rounded-2xl overflow-hidden border border-white/10 group aspect-video bg-black flex items-center justify-center">
                       <img src={refImage.url} alt="Subject Reference" className="w-full h-full object-contain" />
                       <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                        <button 
+                        <button
                           onClick={() => imageInputRef.current?.click()}
-                          className="px-4 py-2 rounded-xl bg-white text-black text-[9px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-lg"
+                          className="px-4 py-2 rounded-xl bg-white text-black text-xs font-semibold hover:scale-105 transition-colors shadow-lg"
                         >
                           Change Image
                         </button>
-                        <input 
-                          type="file" 
-                          ref={imageInputRef} 
-                          onChange={handleImageUpload} 
-                          accept="image/jpeg,image/png,image/jpg" 
-                          className="hidden" 
+                        <input
+                          type="file"
+                          ref={imageInputRef}
+                          onChange={handleImageUpload}
+                          accept="image/jpeg,image/png,image/jpg"
+                          className="hidden"
                         />
                       </div>
                     </div>
@@ -626,63 +649,71 @@ export default function MotionControl() {
 
                 {/* Motion Video Input Zone */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-white/60 flex items-center gap-1.5">
-                      <Film className="w-3.5 h-3.5 text-orange-400" /> Motion Pattern Video
-                    </label>
-                    {motionVideo && (
-                      <button 
-                        onClick={() => setMotionVideo(null)} 
-                        className="text-[9px] font-bold text-red-400 hover:text-red-300 flex items-center gap-1 uppercase tracking-wider"
-                      >
-                        <Trash2 size={10} /> Clear
-                      </button>
-                    )}
-                  </div>
+                  {!motionVideo && (
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-neutral-300 flex items-center gap-1.5">
+                        <Film className="w-3.5 h-3.5 text-[#c8f135]" /> Motion Pattern Video
+                      </label>
+                    </div>
+                  )}
 
                   {!motionVideo ? (
-                    <div 
+                    <div
                       onClick={() => videoInputRef.current?.click()}
-                      className="group relative flex flex-col items-center justify-center border border-dashed border-white/10 hover:border-orange-500/40 bg-white/[0.01] hover:bg-white/[0.03] rounded-2xl p-6 cursor-pointer transition-all duration-300 min-h-[120px]"
+                      className="group relative flex flex-col items-center justify-center border border-dashed border-white/10 hover:border-lime-400/60 bg-white/[0.01] hover:bg-white/[0.03] rounded-2xl p-6 cursor-pointer transition-colors duration-300 min-h-[120px]"
                     >
-                      <input 
-                        type="file" 
-                        ref={videoInputRef} 
-                        onChange={handleVideoUpload} 
-                        accept="video/mp4,video/quicktime,video/x-matroska" 
-                        className="hidden" 
+                      <input
+                        type="file"
+                        ref={videoInputRef}
+                        onChange={handleVideoUpload}
+                        accept="video/mp4,video/quicktime,video/x-matroska"
+                        className="hidden"
                       />
                       {isUploadingVideo ? (
-                        <Loader2 className="w-6 h-6 text-orange-400 animate-spin" />
+                        <Loader2 className="w-6 h-6 text-[#c8f135] animate-spin" />
                       ) : (
-                        <Upload className="w-6 h-6 text-white/20 group-hover:text-orange-400 transition-colors" />
+                        <Upload className="w-6 h-6 text-white/20 group-hover:text-[#c8f135] transition-colors" />
                       )}
-                      <span className="text-[10px] font-bold text-white/40 uppercase tracking-widest mt-3 group-hover:text-white/60 transition-colors">
+                      <span className="text-xs font-bold text-neutral-400 uppercase tracking-widest mt-3 group-hover:text-neutral-300 transition-colors">
                         Upload Motion Video
                       </span>
                       <span className="text-[8px] text-white/20 font-medium mt-1 text-center max-w-[240px]">
-                        MP4 or QuickTime (Max 100MB, 3-30s). Needs subject matching the image layout.
+                        MP4 or MOV, 3 to 45 seconds, up to 100 MB
                       </span>
                     </div>
                   ) : (
                     <div className="relative rounded-2xl overflow-hidden border border-white/10 group aspect-video bg-black flex items-center justify-center">
-                      <video src={motionVideo.url} className="w-full h-full object-contain" controls />
+                      <video
+                        src={motionVideo.url}
+                        className="w-full h-full object-contain"
+                        controls
+                        playsInline
+                        preload="metadata"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setMotionVideo(null)}
+                        aria-label="Remove Motion Video"
+                        className="absolute top-3 left-3 z-10 p-1.5 rounded-lg bg-black/60 hover:bg-red-500/80 border border-white/10 backdrop-blur-md text-red-400 hover:text-white transition-colors"
+                      >
+                        <Trash2 size={12} />
+                      </button>
                       <div className="absolute top-3 right-3 bg-black/60 border border-white/10 backdrop-blur-md px-2 py-1 rounded-lg text-[8px] font-mono text-white/80">
                         {motionVideo.duration ? `${motionVideo.duration.toFixed(1)}s` : 'Video Loaded'}
                       </div>
                       <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
-                        <button 
+                        <button
                           onClick={() => videoInputRef.current?.click()}
-                          className="px-4 py-2 rounded-xl bg-white text-black text-[9px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-lg pointer-events-auto"
+                          className="px-4 py-2 rounded-xl bg-white text-black text-xs font-semibold hover:scale-105 transition-colors shadow-lg pointer-events-auto"
                         >
                           Change Video
                         </button>
-                        <input 
-                          type="file" 
-                          ref={videoInputRef} 
-                          onChange={handleVideoUpload} 
-                          accept="video/mp4,video/quicktime" 
-                          className="hidden" 
+                        <input
+                          type="file"
+                          ref={videoInputRef}
+                          onChange={handleVideoUpload}
+                          accept="video/mp4,video/quicktime"
+                          className="hidden"
                         />
                       </div>
                     </div>
@@ -691,24 +722,24 @@ export default function MotionControl() {
 
                 {/* Prompt Guidance Input */}
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-white/60">
-                    Text Prompt Guidance (Optional)
+                  <label className="text-xs font-semibold text-neutral-300">
+                    Additional instructions (optional)
                   </label>
                   <textarea
                     value={prompt}
                     onChange={e => setPrompt(e.target.value)}
-                    placeholder="Describe subject motion details or guidelines to steer generation content (e.g. energetic expressions, sunset lighting)..."
-                    className="w-full h-20 bg-white/[0.02] border border-white/10 rounded-2xl p-4 text-xs text-white/90 placeholder-white/20 focus:outline-none focus:border-orange-500/40 transition-colors resize-none leading-relaxed"
+                    placeholder="Keep the red jacket and use warm evening light."
+                    className="w-full h-20 bg-white/[0.02] border border-white/10 rounded-2xl p-4 text-xs text-white/90 placeholder-white/20 focus:outline-none focus:border-lime-400/60 transition-colors resize-none leading-relaxed"
                   />
                 </div>
 
                 {/* Advanced Parameter Toggle */}
                 <div className="border-t border-white/5 pt-4">
-                  <button 
+                  <button
                     onClick={() => setShowParams(!showParams)}
-                    className="flex items-center justify-between w-full text-[10px] font-black uppercase tracking-widest text-white/60 hover:text-white transition-colors"
+                    className="flex items-center justify-between w-full text-xs font-semibold text-neutral-300 hover:text-white transition-colors"
                   >
-                    <span className="flex items-center gap-1.5"><Settings size={12} /> Advanced parameters</span>
+                    <span className="flex items-center gap-1.5"><Settings size={12} /> Video settings</span>
                     <ChevronDown size={12} className={`transition-transform duration-200 ${showParams ? 'rotate-180' : ''}`} />
                   </button>
 
@@ -719,7 +750,7 @@ export default function MotionControl() {
                           {/* Kling Quality Mode */}
                           <div className="space-y-2">
                             <div className="flex items-center justify-between">
-                              <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">Video Quality Mode</label>
+                              <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Video Quality Mode</label>
                               <span title="std is faster, pro is higher fidelity">
                                 <HelpCircle size={10} className="text-white/20" />
                               </span>
@@ -727,20 +758,20 @@ export default function MotionControl() {
                             <div className="grid grid-cols-2 gap-2">
                               <button
                                 onClick={() => setKlingMode('std')}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  klingMode === 'std' 
-                                    ? 'bg-orange-500/10 border-orange-500/50 text-orange-400' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
+                                className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                                  klingMode === 'std'
+                                    ? 'bg-orange-500/10 border-orange-500/50 text-[#c8f135]'
+                                    : 'border-white/5 bg-transparent text-neutral-400 hover:text-white'
                                 }`}
                               >
                                 Standard (720p)
                               </button>
                               <button
                                 onClick={() => setKlingMode('pro')}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  klingMode === 'pro' 
-                                    ? 'bg-orange-500/10 border-orange-500/50 text-orange-400' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
+                                className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                                  klingMode === 'pro'
+                                    ? 'bg-orange-500/10 border-orange-500/50 text-[#c8f135]'
+                                    : 'border-white/5 bg-transparent text-neutral-400 hover:text-white'
                                 }`}
                               >
                                 Professional (1080p)
@@ -750,24 +781,24 @@ export default function MotionControl() {
 
                           {/* Character Orientation Reference */}
                           <div className="space-y-2">
-                            <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">Character Orientation Reference</label>
+                            <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Character Orientation Reference</label>
                             <div className="grid grid-cols-2 gap-2">
                               <button
                                 onClick={() => setCharacterOrientation('video')}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  characterOrientation === 'video' 
-                                    ? 'bg-orange-500/10 border-orange-500/50 text-orange-400' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
+                                className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                                  characterOrientation === 'video'
+                                    ? 'bg-orange-500/10 border-orange-500/50 text-[#c8f135]'
+                                    : 'border-white/5 bg-transparent text-neutral-400 hover:text-white'
                                 }`}
                               >
                                 Video (Recommended)
                               </button>
                               <button
                                 onClick={() => setCharacterOrientation('image')}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  characterOrientation === 'image' 
-                                    ? 'bg-orange-500/10 border-orange-500/50 text-orange-400' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
+                                className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                                  characterOrientation === 'image'
+                                    ? 'bg-orange-500/10 border-orange-500/50 text-[#c8f135]'
+                                    : 'border-white/5 bg-transparent text-neutral-400 hover:text-white'
                                 }`}
                               >
                                 Image
@@ -777,24 +808,24 @@ export default function MotionControl() {
 
                           {/* Background Source */}
                           <div className="space-y-2">
-                            <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">Background Source</label>
+                            <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Background Source</label>
                             <div className="grid grid-cols-2 gap-2">
                               <button
                                 onClick={() => setBackgroundSource('input_video')}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  backgroundSource === 'input_video' 
-                                    ? 'bg-orange-500/10 border-orange-500/50 text-orange-400' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
+                                className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                                  backgroundSource === 'input_video'
+                                    ? 'bg-orange-500/10 border-orange-500/50 text-[#c8f135]'
+                                    : 'border-white/5 bg-transparent text-neutral-400 hover:text-white'
                                 }`}
                               >
                                 Video Background
                               </button>
                               <button
                                 onClick={() => setBackgroundSource('input_image')}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  backgroundSource === 'input_image' 
-                                    ? 'bg-orange-500/10 border-orange-500/50 text-orange-400' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
+                                className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                                  backgroundSource === 'input_image'
+                                    ? 'bg-orange-500/10 border-orange-500/50 text-[#c8f135]'
+                                    : 'border-white/5 bg-transparent text-neutral-400 hover:text-white'
                                 }`}
                               >
                                 Image Background
@@ -804,47 +835,18 @@ export default function MotionControl() {
                         </>
                       ) : (
                         <>
-                          {/* HappyWan Tier (Prime / Standard — priced separately by the backend) */}
-                          <div className="space-y-2">
-                            <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">
-                              {MOTION_CONTROL_ENGINE_BRAND} Model Tier
-                            </label>
-                            <div className="grid grid-cols-2 gap-2">
-                              <button
-                                onClick={() => setHappyWanTier('prime')}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  happyWanTier === 'prime' 
-                                    ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
-                                }`}
-                              >
-                                {MOTION_CONTROL_ENGINE_BRAND} Prime
-                              </button>
-                              <button
-                                onClick={() => setHappyWanTier('standard')}
-                                className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                  happyWanTier === 'standard' 
-                                    ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
-                                    : 'border-white/5 bg-transparent text-white/40 hover:text-white'
-                                }`}
-                              >
-                                {MOTION_CONTROL_ENGINE_BRAND} Standard
-                              </button>
-                            </div>
-                          </div>
-
                           {/* HappyWan Resolution */}
                           <div className="space-y-2">
-                            <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">Resolution</label>
+                            <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Resolution</label>
                             <div className="grid grid-cols-3 gap-2">
                               {HAPPYWAN_RESOLUTIONS.map((res) => (
                                 <button
                                   key={res}
                                   onClick={() => setHappyWanResolution(res)}
-                                  className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                    happyWanResolution === res 
-                                      ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
-                                      : 'border-white/5 bg-transparent text-white/40 hover:text-white'
+                                  className={`py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                                    happyWanResolution === res
+                                      ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]'
+                                      : 'border-white/5 bg-transparent text-neutral-400 hover:text-white'
                                   }`}
                                 >
                                   {res}
@@ -853,30 +855,9 @@ export default function MotionControl() {
                             </div>
                           </div>
 
-                          {/* HappyWan Output Duration — follows the uploaded motion clip */}
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                              <label className="text-[9px] font-bold text-white/40 uppercase tracking-wider">Duration</label>
-                              <span title="The output follows your motion clip. The price bills the output seconds plus the driver clip, so a longer motion video costs more.">
-                                <HelpCircle size={10} className="text-white/20" />
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-3 gap-2">
-                              {HAPPYWAN_DURATIONS.map((sec) => (
-                                <button
-                                  key={sec}
-                                  onClick={() => setDuration(sec)}
-                                  className={`py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                    duration === sec 
-                                      ? 'bg-[#c8f135]/10 border-[#c8f135]/50 text-[#c8f135]' 
-                                      : 'border-white/5 bg-transparent text-white/40 hover:text-white'
-                                  }`}
-                                >
-                                  {sec}s
-                                </button>
-                              ))}
-                            </div>
-                          </div>
+                          <p className="text-sm text-neutral-300" aria-live="polite">
+                            {motionVideo ? `One ${duration}s video` : 'Output length follows your clip.'}
+                          </p>
                         </>
                       )}
                     </div>
@@ -889,20 +870,20 @@ export default function MotionControl() {
                 {engine === 'happywan' && (
                   <div className="pb-3">
                     <HappyWanPriceCardView
-                      quote={happyWanQuote}
-                      loading={happyWanQuoteLoading}
-                      error={happyWanQuoteError}
+                      quote={displayHappyWanQuote}
+                      loading={happyWanQuoteLoading && !happyWanQuote}
+                      error={null}
                       availableCredits={shorts}
                       brandLabel={MOTION_CONTROL_ENGINE_BRAND}
                     />
                   </div>
                 )}
-                <button
+                <button data-zl-action="generate"
                   onClick={handleGenerate}
                   disabled={isGenerating || isUploadingImage || isUploadingVideo || happyWanQuotePending}
-                  className={`w-full py-4 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] transition-all flex items-center justify-center gap-2 border shadow-lg ${
-                    isGenerating 
-                      ? 'bg-white/5 border-white/10 text-white/40' 
+                  className={`w-full py-4 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] transition-colors flex items-center justify-center gap-2 border shadow-lg ${
+                    isGenerating
+                      ? 'bg-white/5 border-white/10 text-neutral-400'
                       : engine === 'kling'
                         ? 'bg-gradient-to-r from-orange-500 via-amber-500 to-orange-500 hover:from-orange-400 hover:to-orange-500 text-black border-orange-400/20 shadow-[0_4px_25px_rgba(249,115,22,0.25)] hover:shadow-[0_4px_30px_rgba(249,115,22,0.4)] hover:scale-[1.01] active:scale-[0.99]'
                         : 'bg-gradient-to-r from-[#c8f135] via-[#d4f545] to-[#a8d31a] hover:from-[#d4f545] hover:to-[#c8f135] text-black border-[#c8f135]/20 shadow-[0_4px_25px_rgba(200,241,53,0.25)] hover:shadow-[0_4px_30px_rgba(200,241,53,0.4)] hover:scale-[1.01] active:scale-[0.99]'
@@ -915,8 +896,8 @@ export default function MotionControl() {
                     </>
                   ) : (
                     <>
-                      <span>Generate Motion Transfer</span>
-                      <span className="opacity-40 font-mono text-[9px] ml-1">
+                      <span>Generate Video</span>
+                      <span className="opacity-40 font-mono text-xs ml-1">
                         ({engine === 'happywan' && !quotedCost ? '…' : quotedCost} SHORTS)
                       </span>
                     </>
@@ -928,10 +909,10 @@ export default function MotionControl() {
             {/* Drawer toggle button */}
             <button
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className={`absolute -right-5 md:-right-3 top-1/2 -translate-y-1/2 z-30 w-10 h-16 md:w-6 md:h-12 flex items-center justify-center rounded-r-xl transition-all shadow-lg
+              className={`absolute -right-5 md:-right-3 top-1/2 -translate-y-1/2 z-30 w-10 h-16 md:w-6 md:h-12 flex items-center justify-center rounded-r-xl transition-colors shadow-lg
                 ${isSidebarOpen
                   ? engine === 'kling'
-                    ? 'bg-[#111113] border border-orange-500/20 text-orange-400 hover:text-orange-300 hover:border-orange-500/60 hover:bg-orange-500/5 shadow-[0_0_8px_rgba(249,115,22,0.1)]'
+                    ? 'bg-[#111113] border border-orange-500/20 text-[#c8f135] hover:text-orange-300 hover:border-orange-500/60 hover:bg-orange-500/5 shadow-[0_0_8px_rgba(249,115,22,0.1)]'
                     : 'bg-[#111113] border border-[#c8f135]/20 text-[#c8f135]/60 hover:text-[#c8f135] hover:border-[#c8f135]/60 hover:bg-[#c8f135]/5 shadow-[0_0_8px_rgba(200,241,53,0.1)]'
                   : engine === 'kling'
                     ? 'bg-orange-500 border border-orange-500 text-black hover:bg-orange-400 shadow-[0_0_12px_rgba(249,115,22,0.7)] animate-pulse'
@@ -948,8 +929,32 @@ export default function MotionControl() {
           </div>
 
           {/* Right panel: Creation Gallery */}
-          <div className="flex-1 bg-black/40 flex flex-col overflow-hidden pl-6 pb-6 pt-0 pr-0">
-            <GalleryGrid motionVideoActions />
+          <div ref={galleryPanelRef} className="flex-1 bg-black/40 flex flex-col overflow-y-auto pl-6 pb-6 pt-4 pr-6 gap-4">
+            {isGenerating && (
+              <MotionTransferLiveStageView
+                activeFiveIdx={
+                  /uploading subject/i.test(statusMsg)
+                    ? 0
+                    : /uploading motion/i.test(statusMsg)
+                      ? 1
+                      : /creating task/i.test(statusMsg)
+                        ? 2
+                        : 3
+                }
+                mode="motion"
+                subjectThumb={refImage?.url || ''}
+                sourceVideoThumb={motionVideo?.url || ''}
+                engineLabel={
+                  engine === 'kling'
+                    ? 'Kling 3.0'
+                    : `${MOTION_CONTROL_ENGINE_BRAND} ${happyWanTier === 'standard' ? 'Standard' : 'Prime'}`
+                }
+                statusText={statusMsg || 'Motion transfer in progress — this usually takes 2–4 minutes.'}
+              />
+            )}
+            <div className="flex-1 min-h-0">
+              <GalleryGrid motionVideoActions />
+            </div>
           </div>
 
         </div>

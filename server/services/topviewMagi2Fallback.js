@@ -15,6 +15,8 @@ export const TOPVIEW_MAGI2_OMNI_ENDPOINT =
   'https://platform-backend.topview.ai/api/v1/models/sandai/magi-2/omni-reference-to-video/predictions';
 export const TOPVIEW_MAGI2_T2V_ENDPOINT =
   'https://platform-backend.topview.ai/api/v1/models/sandai/magi-2/text-to-video/predictions';
+export const TOPVIEW_HAPPYWAN_REFERENCE_ENDPOINT =
+  'https://platform-backend.topview.ai/api/v1/models/alibaba/happywan/reference-to-video/predictions';
 export const TOPVIEW_PREDICTIONS_BASE =
   'https://platform-backend.topview.ai/api/v1/predictions';
 
@@ -32,6 +34,144 @@ export function getTopviewMagi2ApiKey(override = '') {
 
 export function isTopviewMagi2Configured(override = '') {
   return Boolean(getTopviewMagi2ApiKey(override));
+}
+
+export function buildTopviewHappyWanRequest({
+  prompt = '',
+  referenceVideoUrl,
+  referenceImageUrls = [],
+  duration = 5,
+  resolution = '720p',
+  aspectRatio = 'adaptive',
+} = {}) {
+  const images = (Array.isArray(referenceImageUrls) ? referenceImageUrls : [])
+    .filter((url) => typeof url === 'string' && /^https:\/\/\S+/i.test(url.trim()))
+    .slice(0, 50);
+  if (!images.length) throw new Error('Topview HappyWan requires at least one HTTPS reference image.');
+  if (typeof referenceVideoUrl !== 'string' || !/^https:\/\/\S+/i.test(referenceVideoUrl.trim())) {
+    throw new Error('Topview HappyWan requires an HTTPS motion reference video.');
+  }
+  const resolvedResolution = ({ '480p': '480P', '720p': '720P', '1080p': '1080P' })[String(resolution).toLowerCase()] || '720P';
+  const validAspect = new Set(['adaptive', '16:9', '9:16', '4:3', '3:4', '1:1', '21:9']);
+  const requestedAspect = String(aspectRatio || 'adaptive').trim();
+  const outputDuration = Math.max(2, Math.min(45, Math.round(Number(duration) || 5)));
+  return {
+    endpoint: TOPVIEW_HAPPYWAN_REFERENCE_ENDPOINT,
+    modelSlug: 'alibaba/happywan/reference-to-video',
+    input: {
+      prompt: String(prompt || '').trim().slice(0, 25000) || 'Transfer the motion of reference video 1 onto the subject in reference image 1.',
+      resolution: resolvedResolution,
+      duration: outputDuration,
+      reference_task_type: 'reference',
+      reference_images: images,
+      reference_videos: [referenceVideoUrl.trim()],
+      aspect_ratio: validAspect.has(requestedAspect) ? requestedAspect : 'adaptive',
+      generate_audio: false,
+    },
+  };
+}
+
+export async function submitTopviewHappyWanPrediction(payload, options = {}) {
+  const apiKey = getTopviewMagi2ApiKey(options.apiKey);
+  if (!apiKey) throw new Error('Topview API key is not configured for Happy fallback.');
+  const { endpoint, modelSlug, input } = buildTopviewHappyWanRequest(payload);
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': options.idempotencyKey || crypto.randomUUID(),
+    },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(options.timeoutMs || 120000),
+  });
+  const rawText = await response.text();
+  let body = null;
+  try { body = rawText ? JSON.parse(rawText) : null; } catch (_) {}
+  if (!response.ok || (body && body.code !== undefined && body.code !== 200)) {
+    const detail = body?.data?.error || body?.message || body?.error?.message || body?.error || rawText.slice(0, 260) || `HTTP ${response.status}`;
+    throw new Error(`Topview HappyWan submit failed (HTTP ${response.status}): ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
+  }
+  const task = body?.data || {};
+  const taskId = String(task.id || '').trim();
+  const immediateUrl = Array.isArray(task.outputs) ? task.outputs.find((url) => typeof url === 'string' && /^https?:\/\//i.test(url)) : null;
+  if (!taskId && !immediateUrl) throw new Error('Topview HappyWan returned neither a task ID nor an output URL.');
+  return { taskId, videoUrl: immediateUrl || null, modelSlug, chargedUsd: task.charged_usd ?? null };
+}
+
+export async function runTopviewHappyWanAndPoll(payload, options = {}) {
+  const submitted = await submitTopviewHappyWanPrediction(payload, options);
+  if (submitted.taskId && typeof options.onTaskId === 'function') {
+    await options.onTaskId(submitted.taskId, 'topview');
+  }
+  if (submitted.videoUrl) return submitted;
+  const maxWaitMs = Number(options.maxWaitMs) || 30 * 60 * 1000;
+  const deadline = Date.now() + maxWaitMs;
+  let intervalMs = 3000;
+  let errors = 0;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(intervalMs, Math.max(0, deadline - Date.now()))));
+    let response;
+    try {
+      response = await fetch(`${TOPVIEW_PREDICTIONS_BASE}/${encodeURIComponent(submitted.taskId)}`, {
+        headers: { Authorization: `Bearer ${getTopviewMagi2ApiKey(options.apiKey)}` },
+        signal: AbortSignal.timeout(options.pollTimeoutMs || 30000),
+      });
+    } catch (error) {
+      if (++errors >= 10) throw new Error(`Topview HappyWan polling failed: ${error.message}`);
+      intervalMs = Math.min(15000, Math.round(intervalMs * 1.3));
+      continue;
+    }
+    if (response.status === 429 || response.status >= 500) {
+      if (++errors >= 10) throw new Error(`Topview HappyWan polling unavailable (HTTP ${response.status}).`);
+      intervalMs = Math.min(20000, Math.round(intervalMs * 1.35));
+      continue;
+    }
+    const rawText = await response.text();
+    let body = null;
+    try { body = rawText ? JSON.parse(rawText) : null; } catch (_) {}
+    if (!response.ok || (body && body.code !== undefined && body.code !== 200)) {
+      throw new Error(`Topview HappyWan status HTTP ${response.status}: ${String(body?.message || rawText).slice(0, 220) || 'request failed'}`);
+    }
+    const task = body?.data || {};
+    const status = String(task.status || '').toLowerCase();
+    errors = 0;
+    if (status === 'completed') {
+      const videoUrl = Array.isArray(task.outputs) ? task.outputs.find((url) => typeof url === 'string' && /^https?:\/\//i.test(url)) : null;
+      if (!videoUrl) throw new Error('Topview HappyWan completed without a video output URL.');
+      return { ...submitted, videoUrl, chargedUsd: task.charged_usd ?? submitted.chargedUsd, billingState: task.billing_state || null };
+    }
+    if (status === 'failed') throw new Error(task.error || `Topview HappyWan task ${submitted.taskId} failed.`);
+    if (status === 'payment_required') throw new Error(`Topview HappyWan workspace balance insufficient (shortfall: ${task.shortfall_usd || 'unknown'} USD).`);
+    intervalMs = Math.min(12000, Math.round(intervalMs * 1.15));
+  }
+  throw new Error(`Topview HappyWan timed out waiting for task ${submitted.taskId}.`);
+}
+
+export async function pollTopviewHappyWanPredictionOnce(taskId, options = {}) {
+  const apiKey = getTopviewMagi2ApiKey(options.apiKey);
+  if (!apiKey) throw new Error('Topview API key is not configured for Happy fallback.');
+  const response = await fetch(`${TOPVIEW_PREDICTIONS_BASE}/${encodeURIComponent(String(taskId || '').trim())}`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(options.pollTimeoutMs || 30000),
+  });
+  if (response.status === 429 || response.status >= 500) return { transient: true, httpStatus: response.status };
+  const rawText = await response.text();
+  let body = null;
+  try { body = rawText ? JSON.parse(rawText) : null; } catch (_) {}
+  if (!response.ok || (body && body.code !== undefined && body.code !== 200)) {
+    throw new Error(`Topview HappyWan status HTTP ${response.status}: ${String(body?.message || rawText).slice(0, 220)}`);
+  }
+  const task = body?.data || {};
+  const outputs = Array.isArray(task.outputs) ? task.outputs : [];
+  return {
+    transient: false,
+    status: String(task.status || '').toLowerCase(),
+    videoUrl: outputs.find((url) => typeof url === 'string' && /^https?:\/\//i.test(url)) || null,
+    error: task.error || '',
+    shortfallUsd: task.shortfall_usd || null,
+    chargedUsd: task.charged_usd ?? null,
+  };
 }
 
 function isValidHttpOrDataUri(val) {
@@ -239,10 +379,22 @@ export async function pollTopviewMagi2PredictionOnce(taskId, options = {}) {
     throw new Error(`Topview MAGI-2 status HTTP ${response.status}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
   }
 
-  const task = body?.data || {};
-  const status = String(task.status || '').toLowerCase();
-  const outputs = Array.isArray(task.outputs) ? task.outputs : [];
-  const videoUrl = outputs.find((u) => typeof u === 'string' && /^https?:\/\//i.test(u)) || null;
+  const task = body?.data || body || {};
+  const rawStatus = String(task.status || task.state || '').toLowerCase();
+  const status = ['succeeded', 'success', 'done', 'finished'].includes(rawStatus) ? 'completed' : rawStatus;
+  const outputs = Array.isArray(task.outputs)
+    ? task.outputs
+    : Array.isArray(task.output)
+      ? task.output
+      : [];
+  const extractedOutput = outputs
+    .map((item) => (typeof item === 'string' ? item : item?.url || item?.video_url || item?.videoUrl || null))
+    .find((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+  const videoUrl =
+    extractedOutput ||
+    [task.video_url, task.videoUrl, task.output_url, task.url, task.result?.url, task.result?.video_url]
+      .find((u) => typeof u === 'string' && /^https?:\/\//i.test(u)) ||
+    null;
 
   return {
     transient: false,

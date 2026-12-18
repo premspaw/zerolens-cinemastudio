@@ -95,7 +95,7 @@ export default function createRouter(deps) {
             });
 
             if (!existingProfile && user.email) {
-                const initialBal = user.email === 'premspaw@gmail.com' ? 15000 : 60;
+                const initialBal = user.email === 'premspaw@gmail.com' ? 7500 : 30;
                 sendWelcomeEmail({
                     email: user.email,
                     name: user.user_metadata?.full_name || '',
@@ -171,7 +171,7 @@ export default function createRouter(deps) {
                 case '299':
                 case '300':
                 case '399':
-                    creditsToAdd = 300;
+                    creditsToAdd = 150;
                     newTier = 'STARTER';
                     priceAmount = 299;
                     planName = 'Starter Fuel';
@@ -183,7 +183,7 @@ export default function createRouter(deps) {
                 case 'topup-1000':
                 case '1000':
                 case '999':
-                    creditsToAdd = 1300;
+                    creditsToAdd = 650;
                     newTier = 'CREATOR';
                     priceAmount = 999;
                     planName = 'Creator Pro';
@@ -199,7 +199,7 @@ export default function createRouter(deps) {
                 case '2500':
                 case '2499':
                 case '1999':
-                    creditsToAdd = 2600;
+                    creditsToAdd = 1300;
                     newTier = 'INFLUENCER';
                     priceAmount = 2499;
                     planName = 'Studio Master';
@@ -214,7 +214,7 @@ export default function createRouter(deps) {
                 case '5000':
                 case '4999':
                 case '3999':
-                    creditsToAdd = 5500;
+                    creditsToAdd = 2750;
                     newTier = 'DIRECTOR';
                     priceAmount = 4999;
                     planName = 'Director';
@@ -232,7 +232,7 @@ export default function createRouter(deps) {
                 case '10000':
                 case '9999':
                 case '7999':
-                    creditsToAdd = 11500;
+                    creditsToAdd = 5750;
                     newTier = 'ENTERPRISE';
                     priceAmount = 9999;
                     planName = 'Agency Max';

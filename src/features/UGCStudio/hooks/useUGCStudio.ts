@@ -245,7 +245,7 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
     const sanitizedMsg = sanitizeUserErrorMessage(e, context);
     showToast(sanitizedMsg, 'error');
 
-    if (sanitizedMsg.toLowerCase().includes('insufficient shorts balance')) {
+    if (sanitizedMsg.toLowerCase().includes('insufficient coins balance')) {
       useAppStore.getState().setActiveTab('pricing');
     }
   };
@@ -286,7 +286,7 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
   const [thGeneratedImg, setThGeneratedImg] = useState<string>('');
   const [thGeneratedVideo, setThGeneratedVideo] = useState<string>('');
   const [thScript, setThScript] = useState<string>('');
-  const [thEngine, setThEngine] = useState<'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'seedance-2.5'>('omni-flash-1.2');
+  const [thEngine, setThEngine] = useState<'muse-video-2' | 'omni-flash-1.2' | 'omni-flash' | 'magi-2'>('muse-video-2');
   const [thAnimation, setThAnimation] = useState<string>('none');
   const [thIsGeneratingImg, setThIsGeneratingImg] = useState(false);
   const [thIsGeneratingVideo, setThIsGeneratingVideo] = useState(false);
@@ -492,132 +492,35 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
   const [selectedCameraPreset, setSelectedCameraPreset] = useState('auto');
   const [chatTab, setChatTab] = useState<'script' | 'video'>('script');
   const [isChatCollapsed, setIsChatCollapsed] = useState(false);
-  const [videoGenMode, setVideoGenMode] = useState<'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'seedance-fast' | 'seedance-2.5' | 'montage'>('omni-flash-1.2');
+  const [videoGenMode, setVideoGenMode] = useState<'muse-video-2' | 'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'montage'>('muse-video-2');
   const [showVideoMontageOptions, setShowVideoMontageOptions] = useState(false);
   const [showLiveGuide, setShowLiveGuide] = useState(false);
   const [showPromptDropdown, setShowPromptDropdown] = useState(false);
   const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3 | 4 | null>(null);
-  const onboardingStartedRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!galleryRequest) return;
     setActiveTab('ugc');
     setGalleryTab('video');
     setMobileTab('gallery');
-    setOnboardingStep(null);
   }, [galleryRequest, setGalleryTab]);
 
+  // Self-guiding onboarding has been removed; keep safe no-op callbacks for context compatibility
   const dismissOnboardingGuide = React.useCallback(() => {
     setOnboardingStep(null);
-    try {
-      sessionStorage.removeItem('zerolens_start_ugc_guide');
-      if (currentUserId && currentUserId !== 'local_user') {
-        localStorage.setItem(`zerolens_ugc_guide_done_${currentUserId}`, '1');
-      } else {
-        localStorage.setItem('zerolens_ugc_guide_done_guest', '1');
-      }
-    } catch {
-      // Ignore storage failures
-    }
-  }, [currentUserId]);
+  }, []);
 
   const startOnboardingGuide = React.useCallback(() => {
-    setActiveTab('ugc');
-    setIsSidebarOpen(true);
-    setIsChatCollapsed(false);
-    setChatTab('script');
-    setMobileTab('controls');
-    setOnboardingStep(characterImg ? (productImg ? (script.trim() ? 4 : 3) : 2) : 1);
-    if (characterImg && productImg && script.trim()) {
-      setChatTab('video');
-    }
-  }, [characterImg, productImg, script]);
-
-  // Auto-start subtle guided onboarding after sign-in from Landing chat bar or first visit to empty UGC Studio
-  useEffect(() => {
-    if (!isPageVisible || galleryRequest || pendingLandingUgcDraft || landingTrialStatus?.active) return;
-    let requestedFromLanding = false;
-    let alreadyCompleted = false;
-    try {
-      requestedFromLanding = sessionStorage.getItem('zerolens_start_ugc_guide') === '1';
-      const doneKey =
-        currentUserId && currentUserId !== 'local_user'
-          ? `zerolens_ugc_guide_done_${currentUserId}`
-          : 'zerolens_ugc_guide_done_guest';
-      alreadyCompleted = localStorage.getItem(doneKey) === '1';
-    } catch {
-      requestedFromLanding = false;
-    }
-
-    const shouldAutoStart =
-      requestedFromLanding ||
-      (currentUserId !== 'local_user' &&
-        !alreadyCompleted &&
-        rawGallery.length === 0 &&
-        !characterImg &&
-        !productImg);
-
-    if (!shouldAutoStart) return;
-    const triggerKey = `${currentUserId}:${requestedFromLanding ? 'landing' : 'first'}`;
-    if (onboardingStartedRef.current === triggerKey) return;
-    onboardingStartedRef.current = triggerKey;
-
-    try {
-      sessionStorage.removeItem('zerolens_start_ugc_guide');
-    } catch {
-      // Ignore storage errors
-    }
-
-    const timer = setTimeout(() => {
-      setActiveTab('ugc');
-      setIsSidebarOpen(true);
-      setIsChatCollapsed(false);
-      setChatTab('script');
-      setMobileTab('controls');
-      setOnboardingStep(1);
-    }, 320);
-
-    return () => clearTimeout(timer);
-  }, [isPageVisible, galleryRequest, currentUserId, pendingLandingUgcDraft, landingTrialStatus?.active, rawGallery.length, characterImg, productImg]);
-
-  // Smooth, unhurried auto-advance as user completes each step
-  useEffect(() => {
-    if (!onboardingStep) return;
-    if (activeTab !== 'ugc') {
-      setOnboardingStep(null);
-      return;
-    }
-    if (onboardingStep === 1 && characterImg) {
-      const t = setTimeout(() => setOnboardingStep(2), 450);
-      return () => clearTimeout(t);
-    }
-    if (onboardingStep === 2 && productImg) {
-      const t = setTimeout(() => {
-        setChatTab('script');
-        setIsChatCollapsed(false);
-        setOnboardingStep(3);
-      }, 500);
-      return () => clearTimeout(t);
-    }
-    if (onboardingStep === 3 && chatTab === 'video') {
-      setOnboardingStep(4);
-      return;
-    }
-    if (onboardingStep === 3 && script.trim().length >= 12) {
-      const t = setTimeout(() => {
-        setOnboardingStep(4);
-      }, 650);
-      return () => clearTimeout(t);
-    }
-  }, [onboardingStep, activeTab, characterImg, productImg, chatTab, script]);
+    setOnboardingStep(null);
+  }, []);
 
   const handleScriptModelChange = (model: 'omni' = 'omni') => {
     setScriptModel('omni');
-    setVideoGenMode(prev => (prev === 'magi-2' || prev === 'seedance-2.5') ? prev : 'omni-flash-1.2');
+    setVideoGenMode(prev => (prev === 'muse-video-2' || prev === 'magi-2' || prev === 'omni-flash-1.2') ? prev : 'muse-video-2');
     const prior = parseUgcDurationSec(scriptDuration, 15);
     const snapped = Math.min(40, Math.max(10, Math.round(prior / 5) * 5));
     setScriptDuration(`${snapped} seconds`);
-    setDurationSeconds(String(getUgcClipDurations(snapped)[0]) as any);
+    setDurationSeconds(String(getUgcClipDurations(snapped, videoGenMode)[0]) as any);
   };
 
 
@@ -642,17 +545,20 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
   }, [showTemplates]);
 
   useEffect(() => {
-    if (videoGenMode === 'seedance-2.5' || videoGenMode === 'magi-2') {
+    if (videoGenMode === 'muse-video-2') {
+      if (videoResolution !== '720p') {
+        setVideoResolution('720p');
+      }
+      const d = Number(durationSeconds);
+      if (!Number.isFinite(d) || d < 4 || d > 30) {
+        setDurationSeconds('15');
+      }
+    } else if (videoGenMode === 'magi-2') {
       if (durationSeconds !== '10' && durationSeconds !== '15' && durationSeconds !== '30') {
         setDurationSeconds('15');
       }
-      if (videoGenMode === 'magi-2' && videoResolution === '720p' && durationSeconds === '30') {
+      if (videoResolution === '720p' && durationSeconds === '30') {
         setDurationSeconds('15');
-      }
-    } else if (videoGenMode === 'seedance-fast') {
-      setDurationSeconds('15');
-      if (videoResolution === '1080p') {
-        setVideoResolution('720p');
       }
     } else {
       // Omni Flash 1.2 generates 10s-15s clips
@@ -1224,10 +1130,16 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
 
       clearPendingLandingUgcDraft?.();
 
+      setActiveTab('ugc');
+      setGalleryTab('video');
+      if (ugcCtxRef.current.isMobile) {
+        setMobileTab('gallery');
+      }
+
       setLandingTrialStatus({
         active: true,
         step: 1,
-        message: 'Step 1/3 · Loading & scanning your uploaded image and location...',
+        message: 'Your first video is generating · Scanning your attached image...',
       });
 
       const validRatio: '9:16' | '16:9' | '1:1' =
@@ -1237,10 +1149,10 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
 
       setAspectRatio(validRatio);
       setThAspectRatio(thRatio);
-      setScriptDuration('10 seconds');
-      setDurationSeconds('10');
+      setScriptDuration('15 seconds');
+      setDurationSeconds('15');
       setVideoResolution('720p');
-      setVideoGenMode('omni-flash-1.2');
+      setVideoGenMode('muse-video-2');
       setLanguage(langLabel);
       if (draft.languageCode && draft.languageCode !== 'auto') {
         useAppStore.getState().setSelectedLanguage?.(draft.languageCode);
@@ -1248,10 +1160,10 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
 
       ugcCtxRef.current.aspectRatio = validRatio;
       ugcCtxRef.current.thAspectRatio = thRatio;
-      ugcCtxRef.current.scriptDuration = '10 seconds';
-      ugcCtxRef.current.durationSeconds = '10';
+      ugcCtxRef.current.scriptDuration = '15 seconds';
+      ugcCtxRef.current.durationSeconds = '15';
       ugcCtxRef.current.videoResolution = '720p';
-      ugcCtxRef.current.videoGenMode = 'omni-flash-1.2';
+      ugcCtxRef.current.videoGenMode = 'muse-video-2';
       ugcCtxRef.current.language = langLabel;
 
       // Convert Base64 / URLs into genuine { url, file } ImageAssets so Sidebar, Product Scan & Omni Video work cleanly
@@ -1300,16 +1212,16 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
         ugcCtxRef.current.locationDetails = scannedLocText;
       }
 
-      // Step 2: Generate tailored 10-second spoken script & visual cue
+      // Step 2: Generate tailored 15-second spoken script & visual cue based on attached image(s)
       const baseBrief = draft.prompt
         ? `${draft.prompt}.`
-        : 'Create a realistic, high-converting 10-second talking-head UGC sample video naturally showcasing the product.';
+        : 'Create a realistic, high-converting 15-second talking-head UGC video naturally showcasing the attached product.';
       const locDirective = scannedLocText
         ? ` Setting / Location: ${scannedLocText}.`
         : locAsset
           ? ' Place the creator naturally inside the uploaded location background.'
           : '';
-      const enrichedUserPrompt = `${baseBrief}${locDirective} Deliver naturally in ${langLabel} within one 10-second clip.`;
+      const enrichedUserPrompt = `${baseBrief}${locDirective} Deliver naturally in ${langLabel} within one complete 15-second clip.`;
 
       setUserPrompt(enrichedUserPrompt);
       ugcCtxRef.current.userPrompt = enrichedUserPrompt;
@@ -1317,7 +1229,7 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
       setLandingTrialStatus({
         active: true,
         step: 2,
-        message: `Step 2/3 · Writing 10s ${langLabel} script & scene direction...`,
+        message: `Your first video is generating · Writing auto 15s ${langLabel} script...`,
       });
 
       try {
@@ -1332,8 +1244,8 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
       if (!latestScenes[0]?.text && !ugcCtxRef.current.script) {
         const prodTitle = scannedProdObj?.productName || draft.productName || 'this product';
         const fallbackDialogue = draft.prompt
-          ? draft.prompt.slice(0, 160)
-          : `Honestly, ${prodTitle} completely upgraded my daily routine — look at the quality right out of the box, you have to try it!`;
+          ? draft.prompt.slice(0, 220)
+          : `Honestly, ${prodTitle} completely upgraded my daily routine — look at the quality right out of the box. It feels effortless to use every single day, and once you try it you will not go back!`;
         const fallbackVisual = `Natural handheld smartphone UGC shot of a relatable creator showcasing ${prodTitle}${scannedLocText ? ` in ${scannedLocText}` : ''}, speaking directly to camera with authentic energy.`;
         const fallbackScene: Scene = {
           id: '1',
@@ -1341,7 +1253,7 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
           prompt: fallbackVisual,
           visualCue: fallbackVisual,
           isApproved: true,
-          timestamp: '[0:00 - 0:10]',
+          timestamp: '[0:00 - 0:15]',
           label: 'HOOK',
         };
         setScript(fallbackDialogue);
@@ -1352,7 +1264,7 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
         ugcCtxRef.current.videoPrompt = fallbackVisual;
       }
 
-      // Step 3: Auto-render the 1 Free Trial Sample Video (only when eligible so we never auto-spend paid credits)
+      // Step 3: Auto-render the Complete 15-Second 720p Free First Video (only when eligible so we never auto-spend paid credits)
       const latestProfile = useAppStore.getState().userProfile || ugcCtxRef.current.userProfile;
       const canAutoRenderFreeSample =
         isAdmin ||
@@ -1363,7 +1275,7 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
         setLandingTrialStatus({
           active: true,
           step: 3,
-          message: 'Step 3/3 · Rendering your Free Trial Sample Video (10s · 0₹)...',
+          message: 'Your first video is generating · Producing 15s 720p video...',
         });
         if (ugcCtxRef.current.isMobile) {
           setMobileTab('gallery');
@@ -1374,13 +1286,13 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
           enrichedUserPrompt;
         const sampleMotionPrompt = `${sceneZeroPrompt}${scannedLocText ? ` Location Setting: ${scannedLocText}.` : locAsset ? ' Keep the background strictly consistent with the uploaded location reference image.' : ''}`;
 
-        await generateVideo(sampleMotionPrompt, undefined, 10);
+        await generateVideo(sampleMotionPrompt, undefined, 15);
         if (cancelled) return;
 
         setLandingTrialStatus({
           active: false,
           step: 4,
-          message: 'Your Free Trial Sample Video is ready below!',
+          message: 'Your first 15s video is ready in your UGC Gallery!',
         });
         setTimeout(() => {
           setLandingTrialStatus((prev) => (prev?.step === 4 ? null : prev));
@@ -1389,7 +1301,7 @@ export function useUGCStudio(isPageVisible: boolean = true, galleryRequest = 0) 
         setLandingTrialStatus({
           active: false,
           step: 4,
-          message: 'Assets & 10s script loaded! Click Generate Video to render with Shorts.',
+          message: 'Assets & 15s script loaded! Click Generate Video to render with Shorts.',
         });
       }
     };

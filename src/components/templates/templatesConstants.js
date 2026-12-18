@@ -1,5 +1,5 @@
 import { TrendingUp, Cake, Heart, Megaphone, Zap, Sparkles, Scissors } from 'lucide-react';
-import { NANO3_SHORTS, nano3Resolution } from '../../config/nano3Pricing';
+import { NANO3_SHORTS, nano3Resolution } from '../../config/nano3Pricing.js';
 
 export const COLOR_GRADE_OPTIONS = [
   { id: 'original', label: 'Original' },
@@ -11,6 +11,51 @@ export const COLOR_GRADE_OPTIONS = [
 ];
 
 export const HYBRID_EDIT_PRESETS_CLIENT = {
+  parallax_3d_frozen: {
+    id: 'parallax_3d_frozen',
+    title: '3D Frozen-Time Parallax',
+    subtitle: 'Upload one photo for a five-second parallax video with separate subject and background motion.',
+    engine_mode: 'hybrid',
+    media_type: 'video',
+    default_grade: 'original',
+    duration: '5s',
+    min_slots: 1,
+    max_slots: 1,
+    accept: 'image/*',
+    ai_credit_cost: 0,
+    slots: [
+      { key: 'slot_1', label: 'Your Photo', required: true, accept: 'image/*' },
+    ],
+    default_texts: {},
+    text_fields: [],
+  },
+  memory_grid_year_recap: {
+    id: 'memory_grid_year_recap',
+    title: 'Memory Grid – Year Recap',
+    subtitle: 'Add 6–30 photos (5 per group) for a rapid 9:16 year-in-review 2×3 collage (12.2s)',
+    engine_mode: 'non_ai',
+    media_type: 'video',
+    default_grade: 'original',
+    duration: '12.2s',
+    min_slots: 6,
+    max_slots: 30,
+    accept: 'image/*',
+    ai_credit_cost: 0,
+    slots: [
+      'JAN–FEB', 'MAR–APR', 'MAY–JUN', 'JUL–AUG', 'SEP–OCT', 'NOV–DEC',
+    ].flatMap((month, gIdx) =>
+      [1, 2, 3, 4, 5].map((num, pIdx) => ({
+        key: `slot_${gIdx * 5 + pIdx + 1}`,
+        label: num === 5 ? `${month} 5 (Final)` : `${month} ${num}`,
+        required: gIdx * 5 + pIdx < 6,
+        accept: 'image/*',
+      }))
+    ),
+    default_texts: { headerText: 'my year 2026' },
+    text_fields: [
+      { key: 'headerText', label: 'Small Top Title', placeholder: 'e.g. my year 2026' },
+    ],
+  },
   infinite_memory_zoom: {
     id: 'infinite_memory_zoom',
     title: 'Infinite Memory Zoom',
@@ -28,11 +73,10 @@ export const HYBRID_EDIT_PRESETS_CLIENT = {
       required: true,
       accept: 'image/*',
     })),
-    default_texts: { line1: 'my year', line2: 'in pictures', brandText: '' },
+    default_texts: { line1: 'my year', line2: 'in pictures' },
     text_fields: [
       { key: 'line1', label: 'Tagline Line 1', placeholder: 'my year' },
       { key: 'line2', label: 'Tagline Line 2', placeholder: 'in pictures' },
-      { key: 'brandText', label: 'Outro Handle (Optional)', placeholder: 'e.g. @yourhandle' },
     ],
   },
   memory_zoom_collage: {
@@ -52,11 +96,10 @@ export const HYBRID_EDIT_PRESETS_CLIENT = {
       required: true,
       accept: 'image/*',
     })),
-    default_texts: { line1: 'my year', line2: 'in pictures', brandText: '' },
+    default_texts: { line1: 'my year', line2: 'in pictures' },
     text_fields: [
       { key: 'line1', label: 'Tagline Line 1', placeholder: 'my year' },
       { key: 'line2', label: 'Tagline Line 2', placeholder: 'in pictures' },
-      { key: 'brandText', label: 'Outro Handle (Optional)', placeholder: 'e.g. @yourhandle' },
     ],
   },
   infinite_photo_zoom: {
@@ -127,6 +170,66 @@ export const HYBRID_EDIT_PRESETS_CLIENT = {
 };
 
 export const SEED_TEMPLATES = [
+  {
+    id: 'seed-r2v-face-lock-example',
+    title: 'Golden Hour Street Portrait (Face-Locked R2V)',
+    media_type: 'video',
+    category: 'trending',
+    engine_mode: 'r2v_variable',
+    badge: 'MAYA R2V',
+    video_url: '/templates/parallax-3d-frozen-demo.mp4',
+    thumbnail_url: '/templates/parallax-3d-frozen-poster.jpg',
+    default_grade: 'original',
+    duration: '10s',
+    aspect_ratio: '9:16',
+    credit_cost: 80,
+    views_count: 3400000,
+    likes_count: 218000,
+    default_texts: {
+      r2v_config: {
+        slotLabel: 'Upload Face',
+        slotType: 'face',
+        defaultEngine: 'vivix_film',
+        faceLock: true,
+      },
+    },
+    prompt:
+      'A cinematic 9:16 vertical reel of {{face}} walking slowly through a sunlit golden-hour European street, warm backlight rim glow, shallow 85mm depth of field, smooth gimbal push-in camera movement, natural confident glance toward the lens, crisp filmic color grading.',
+  },
+  {
+    id: 'seed-parallax-3d-frozen',
+    title: '3D Frozen-Time Parallax',
+    media_type: 'video',
+    category: 'editing_tips',
+    engine_mode: 'hybrid',
+    edit_preset: 'parallax_3d_frozen',
+    video_url: '/templates/parallax-3d-frozen-demo.mp4',
+    thumbnail_url: '/templates/parallax-3d-frozen-poster.jpg',
+    default_grade: 'original',
+    duration: '5s',
+    aspect_ratio: '9:16',
+    credit_cost: 4,
+    views_count: 1920000,
+    likes_count: 134000,
+    prompt: 'Upload 1 photo to reconstruct a frozen 3D moment with layered camera motion.',
+  },
+  {
+    id: 'seed-memory-grid-year-recap',
+    title: 'Memory Grid – Year Recap',
+    media_type: 'video',
+    category: 'editing_tips',
+    engine_mode: 'non_ai',
+    edit_preset: 'memory_grid_year_recap',
+    video_url: '/templates/memory-grid-year-recap-demo.mp4',
+    thumbnail_url: '/templates/memory-grid-year-recap-poster.jpg',
+    default_grade: 'original',
+    duration: '12.2s',
+    aspect_ratio: '9:16',
+    credit_cost: 0,
+    views_count: 2850000,
+    likes_count: 168000,
+    prompt: 'Add 6–18 gallery photos for a crisp 9:16 2×3 year recap collage with smooth cubic ease-out transitions and animated outro.',
+  },
   {
     id: 'seed-infinite-memory-zoom',
     title: 'Infinite Memory Zoom',

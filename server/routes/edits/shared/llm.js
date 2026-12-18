@@ -16,6 +16,8 @@ export { parseDataUri, extractResponseOutputText };
 let cachedVertexAuth = null;
 const VERTEX_PROMPT_CACHE = new Map();
 const VERTEX_FORBIDDEN_MODELS = new Map(); // modelId -> disabledUntilMs (circuit-breaks HTTP 403/429 models)
+let AI_STUDIO_QUOTA_DISABLED_UNTIL = 0; // circuit-breaks AI Studio on HTTP 402 prepayment depleted
+let OPENAI_QUOTA_DISABLED_UNTIL = 0; // circuit-breaks OpenAI on HTTP 429 credit_balance_exhausted
 
 /**
  * Resolves the correct Vertex AI hostname for a location.
@@ -222,8 +224,8 @@ export const AVAILABLE_BRAINS = {
   },
   codex: {
     id: 'codex',
-    label: 'OpenAI Codex (GPT-5.4)',
-    models: ['gpt-5.4-mini', 'gpt-5.4'],
+    label: 'OpenAI GPT-6.3 Astra',
+    models: ['gpt-6.3-astra'],
     provider: 'openai-codex',
     description: 'OpenAI reasoning and code generation',
   },
@@ -491,6 +493,7 @@ export async function callGeminiModel({
   const runAiStudioPass = async () => {
     const aiStudioKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_STUDIO_API_KEY || '').trim();
     if (!aiStudioKey || aiStudioKey === 'VERTEX_AI_CLIENT') return null;
+    if (Date.now() < AI_STUDIO_QUOTA_DISABLED_UNTIL) return null;
     for (const modelId of activeModelList) {
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(aiStudioKey)}`;
@@ -529,6 +532,11 @@ export async function callGeminiModel({
             rawText = await res.text();
           }
           if (!res.ok) {
+            if (res.status === 402) {
+              AI_STUDIO_QUOTA_DISABLED_UNTIL = Date.now() + 15 * 60_000;
+              console.warn(`[PipelineA AI Studio Gemini] HTTP 402 prepayment depleted — routing to Vertex AI for 15m.`);
+              return null;
+            }
             throw new Error(`AI Studio Gemini (${modelId}) HTTP ${res.status}: ${rawText.slice(0, 260)}`);
           }
           const data = JSON.parse(rawText);
@@ -918,7 +926,7 @@ export async function callMetaMuseModel({
 }
 
 /**
- * Call OpenAI Codex / GPT-5.4 (`gpt-5.4` -> `gpt-5` -> `o3`) via OPENAI_API_KEY.
+ * Call OpenAI GPT-6.3 Astra (`gpt-6.3-astra`) via OpenAI Responses API (`/v1/responses`).
  */
 export async function callOpenAICodexModel({
   systemInstruction = '',
@@ -926,42 +934,55 @@ export async function callOpenAICodexModel({
   referenceImageDataUri = null,
   jsonMode = false,
   maxOutputTokens = 16384,
-  preferredModels = ['gpt-5.4-mini', 'gpt-5.4', 'gpt-5', 'o3'],
+  reasoningEffort = 'medium',
+  preferredModels = [process.env.OPENAI_GPT_MODEL || 'gpt-6.3-astra'],
   timeoutMs = 150000,
 }) {
   const apiKey = (process.env.OPENAI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('Missing OpenAI API key (OPENAI_API_KEY)');
   }
+  if (Date.now() < OPENAI_QUOTA_DISABLED_UNTIL) {
+    throw new Error('OpenAI credit balance exhausted (cached quota circuit-breaker).');
+  }
   const baseUrl = (process.env.OPENAI_API_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
 
-  const messages = [];
+  const userContent =
+    referenceImageDataUri && String(referenceImageDataUri).startsWith('data:image/')
+      ? [
+          { type: 'input_text', text: userPrompt },
+          { type: 'input_image', image_url: referenceImageDataUri },
+        ]
+      : [{ type: 'input_text', text: userPrompt }];
+
+  const input = [];
   if (systemInstruction) {
-    messages.push({ role: 'system', content: systemInstruction });
+    input.push({ role: 'developer', content: [{ type: 'input_text', text: systemInstruction }] });
   }
-  if (referenceImageDataUri && String(referenceImageDataUri).startsWith('data:image/')) {
-    messages.push({
-      role: 'user',
-      content: [
-        { type: 'text', text: userPrompt },
-        { type: 'image_url', image_url: { url: referenceImageDataUri } },
-      ],
-    });
-  } else {
-    messages.push({ role: 'user', content: userPrompt });
-  }
+  input.push({ role: 'user', content: userContent });
 
   let lastErr = null;
   for (const modelId of preferredModels) {
     try {
       const body = {
         model: modelId,
-        messages,
-        max_completion_tokens: maxOutputTokens,
-        ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+        service_tier: 'default',
+        input,
+        max_output_tokens: Math.max(1024, Number(maxOutputTokens) || 8192),
+        text: {
+          format: { type: jsonMode ? 'json_object' : 'text' },
+          verbosity: 'medium',
+        },
+        reasoning: {
+          effort: reasoningEffort || 'medium',
+          mode: 'standard',
+          summary: 'auto',
+        },
+        tools: [],
+        store: true,
       };
 
-      const res = await fetch(`${baseUrl}/chat/completions`, {
+      const res = await fetch(`${baseUrl}/responses`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -973,21 +994,37 @@ export async function callOpenAICodexModel({
 
       const rawText = await res.text();
       if (!res.ok) {
-        throw new Error(`OpenAI Codex (${modelId}) HTTP ${res.status}: ${rawText.slice(0, 240)}`);
+        if (res.status === 429 && /credit_balance_exhausted|insufficient_quota/i.test(rawText)) {
+          OPENAI_QUOTA_DISABLED_UNTIL = Date.now() + 5 * 60_000;
+        }
+        throw new Error(`OpenAI (${modelId}) HTTP ${res.status}: ${rawText.slice(0, 260)}`);
       }
       const data = JSON.parse(rawText);
-      const content = data?.choices?.[0]?.message?.content;
-      const text = typeof content === 'string' ? content.trim() : '';
+      const outputTextFromItems = Array.isArray(data?.output)
+        ? data.output
+            .filter((item) => item?.type === 'message' && Array.isArray(item.content))
+            .flatMap((item) => item.content)
+            .filter((c) => c?.type === 'output_text' && typeof c.text === 'string')
+            .map((c) => c.text)
+            .join('')
+        : '';
+      const text = String(data?.output_text || outputTextFromItems || extractResponseOutputText(data) || '').trim();
       if (text) {
-        return { text, modelUsed: `codex-${modelId}`, provider: 'openai-codex' };
+        const usage = buildTokenUsage({
+          systemInstruction,
+          userPrompt,
+          outputText: text,
+          usage: data?.usage || null,
+        });
+        return { text, modelUsed: modelId, provider: 'openai', usage };
       }
     } catch (err) {
       lastErr = err;
-      console.warn(`[PipelineA OpenAI Codex] ${modelId} failed:`, err?.message || err);
+      console.warn(`[PipelineA OpenAI] ${modelId} failed:`, err?.message || err);
     }
   }
 
-  throw lastErr || new Error('OpenAI Codex models (gpt-5.4 / gpt-5 / o3) failed.');
+  throw lastErr || new Error('OpenAI GPT-6.3 Astra failed.');
 }
 
 /**
@@ -995,6 +1032,7 @@ export async function callOpenAICodexModel({
  * with automatic fallback to OpenAI Codex / Gemini 4 Argon.
  */
 export async function callClaudeModel({
+  strictEngine = false,
   deps = {},
   systemInstruction = '',
   userPrompt = '',
@@ -1003,6 +1041,8 @@ export async function callClaudeModel({
   maxOutputTokens = 16384,
   timeoutMs = 150000,
 }) {
+  let claudeError;
+  const claudeModel = process.env.ANTHROPIC_VERTEX_MODEL || "claude-sonnet-5";
   const userContent = [];
   if (referenceImageDataUri && String(referenceImageDataUri).startsWith('data:image/')) {
     const parsed = parseDataUri(referenceImageDataUri);
@@ -1026,7 +1066,7 @@ export async function callClaudeModel({
       const projectId = deps.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
       const primaryRegion = process.env.ANTHROPIC_VERTEX_REGION || 'global';
       const regions = [primaryRegion, ...(primaryRegion === 'global' ? ['us-east5'] : ['global'])];
-      const modelId = process.env.ANTHROPIC_VERTEX_MODEL || 'claude-sonnet-5';
+      const modelId = claudeModel;
 
       for (const region of regions) {
         const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
@@ -1063,6 +1103,7 @@ export async function callClaudeModel({
               };
             }
           } else if (res.status === 429) {
+            claudeError = new Error("Claude HTTP 429");
             console.warn(`[Vertex Claude ${modelId} in ${region}] Quota limit reached (HTTP 429).`);
             break; // Don't churn all regions if quota is 0 in project
           }
@@ -1088,7 +1129,7 @@ export async function callClaudeModel({
       'claude-3-5-sonnet-20241022',
       'claude-3-5-haiku-latest',
     ];
-    for (const modelId of claudeModels) {
+    for (const modelId of strictEngine ? [claudeModel] : claudeModels) {
       try {
         const res = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
@@ -1106,6 +1147,7 @@ export async function callClaudeModel({
           signal: AbortSignal.timeout(timeoutMs),
         });
 
+        if (!res.ok) claudeError = new Error('Claude HTTP ' + res.status);
         if (res.ok) {
           const data = await res.json();
           const text = (data?.content || [])
@@ -1118,10 +1160,13 @@ export async function callClaudeModel({
           }
         }
       } catch (err) {
+        claudeError = err;
         console.warn(`[PipelineA Claude] ${modelId} failed:`, err?.message || err);
       }
     }
   }
+
+  if (strictEngine) throw claudeError || new Error("Claude unavailable");
 
   // 3. Automatic bridge fallback via OpenAI Codex GPT-5.4 or Gemini 4 Argon
   try {
@@ -1166,6 +1211,7 @@ export async function callClaudeModel({
  *   only on retries; never `xhigh`) and Vertex AI context caching enabled.
  */
 export async function callUnifiedDirectorLLM({
+  strictEngine = false,
   deps = {},
   role = 'wonder', // 'wonder' | 'router' | 'argon' | 'coder' | 'hydrogen' | legacy 'spark'
   engine = 'spark', // 'gemini' | 'hydrogen' | 'neon' | 'spark' | 'codex' | 'claude' | 'argon'
@@ -1242,7 +1288,7 @@ export async function callUnifiedDirectorLLM({
       maxOutputTokens,
       thinkingLevel: activeThinkingLevel,
       thinkingBudget: activeThinkingLevel === 'none' ? 0 : undefined,
-      preferredModels: geminiModels,
+      preferredModels: strictEngine ? [modelOverride || geminiModels[0]] : geminiModels,
       enableGoogleSearch,
       enableUrlContext,
       enableContextCache: shouldUseContextCache,
@@ -1258,12 +1304,14 @@ export async function callUnifiedDirectorLLM({
       userPrompt,
       referenceImageDataUri,
       jsonMode,
+      reasoningEffort,
       maxOutputTokens,
       timeoutMs,
     });
 
   const tryClaude = async () =>
     callClaudeModel({
+      strictEngine,
       deps,
       systemInstruction,
       userPrompt,
@@ -1311,7 +1359,7 @@ export async function callUnifiedDirectorLLM({
     : (enginePriorityMap[effectiveEngine] || [tryGemini]);
   let lastBrainErr = null;
 
-  for (const fn of plan) {
+  for (const fn of strictEngine ? plan.slice(0, 1) : plan) {
     try {
       return done(await fn());
     } catch (err) {

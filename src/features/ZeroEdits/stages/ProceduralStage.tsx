@@ -541,7 +541,7 @@ export default function ProceduralStage({
 
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1">
-            <button
+            <button data-zl-action="play"
               type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? "Pause" : "Play"}

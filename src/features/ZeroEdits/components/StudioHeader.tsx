@@ -4,6 +4,7 @@ import React from "react";
 import { Scissors, Coins, Plus, Download, Menu, Sparkles } from "lucide-react";
 import AppleDockNav, { type HeaderTab } from "./AppleDockNav";
 import { useShorts } from "../../../hooks/useShorts";
+import CoinIcon from "../../../components/common/CoinIcon";
 import type { StudioProject } from "../lib/studio-projects";
 
 export interface StudioHeaderProps {
@@ -30,7 +31,7 @@ export default function StudioHeader({
   const { shorts } = useShorts();
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#0A0B0E]/90 backdrop-blur-md border-b border-[#2A2E3D] px-4 py-2 flex items-center justify-between select-none">
+    <header className="relative lg:sticky lg:top-0 z-40 w-full bg-[#0A0B0E]/90 backdrop-blur-md border-b border-[#2A2E3D] px-4 py-2 flex items-center justify-between select-none">
       {/* Left: Brand / Project Identity */}
       <div className="flex items-center gap-3">
         <button
@@ -61,21 +62,21 @@ export default function StudioHeader({
       </div>
 
       {/* Center: Apple Dock Navigation */}
-      <div className="hidden md:flex items-center justify-center">
+      <div className="flex items-center justify-center">
         <AppleDockNav activeTab={activeTab} onTabChange={onTabChange} />
       </div>
 
-      {/* Right: Shorts Credits & Actions */}
+      {/* Right: Coins & Actions */}
       <div className="flex items-center gap-2 sm:gap-2.5">
-        {/* Shorts Balance Badge */}
+        {/* Coins Balance Badge */}
         <div
-          title="Your available Shorts credits for AI generation"
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#14161D] border border-[#2A2E3D] text-[11px] mono font-bold text-white shadow-xs"
+          title="Your available Coins for AI generation"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#14161D] border border-amber-400/25 text-[11px] mono font-bold text-amber-200 shadow-xs"
         >
-          <Coins size={13} className="text-[#D5FF40]" />
-          <span>{typeof shorts === "number" ? shorts.toFixed(0) : "—"}</span>
+          <CoinIcon size={14} />
+          <span>{typeof shorts === "number" ? Number(shorts.toFixed(2)) : "—"}</span>
           <span className="text-[9px] text-[#C0C2B8] hidden sm:inline uppercase tracking-wider font-normal">
-            Shorts
+            Coins
           </span>
         </div>
 

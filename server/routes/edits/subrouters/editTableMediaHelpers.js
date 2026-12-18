@@ -11,11 +11,9 @@ import { spawn } from 'child_process';
 import { probeMediaExact } from '../../../pipeline-b/media/mediaProbe.js';
 import { getH264VideoEncodeArgs } from '../../../lib/gpuAcceleration.js';
 import {
-  VIDEO_USE_SUB_FORCE_STYLE,
-  buildMasterSrtFromEditedWords,
   resolveVideoUseGradeFilter,
 } from './editTableVideoUseSkills.js';
-import { buildCaptionStudioAss } from './editTableCaptionAss.js';
+import { captureCaptionLayer } from './editTableCaptionFrames.js';
 import {
   buildBackdropAndOverlayFilters,
   buildCameraMotionScaleCropFilter,
@@ -23,7 +21,7 @@ import {
 } from './editTablePowerFeatures.js';
 import { resolveClipMayaInputs } from './editTableMayaBridge.js';
 import { buildSfxMixFilter } from './editTableSfxEngine.js';
-import { captureHtmlCards } from './editTableHtmlFrames.js';
+import { captureHtmlCards, buildCardAndCutoutFilterPlan } from './editTableHtmlFrames.js';
 
 export const MAX_EDIT_TABLE_CLIPS = 5;
 export const MAX_EDIT_TABLE_DURATION_SEC = 300; // 5 minutes raw footage cap
@@ -59,6 +57,13 @@ function runFfmpegArgs(args, timeoutMs = 240000) {
     });
     child.on('close', (code) => {
       clearTimeout(timer);
+      // FFmpeg 9 removed -filter_complex_script. Older deployment images
+      // still require it, so retry only on this specific option error.
+      if (code !== 0 && args.includes('-filter_complex_script') &&
+          /Unrecognized option ['"]?filter_complex_script/i.test(stderr)) {
+        return resolve(runFfmpegArgs(args.map(arg => arg === '-filter_complex_script'
+          ? '-/filter_complex' : arg), timeoutMs));
+      }
       if (code !== 0) {
         return reject(new Error(stderr.slice(-420) || `FFmpeg exited with code ${code}`));
       }
@@ -425,13 +430,14 @@ export async function renderEditTableFfmpeg({
   rawVideoPath, outputPath, clips = [], aspectRatio = '9:16', hasAudio = true,
   grade = 'none', burnSubtitles = false, editedWords = [], loudnorm = true,
   animations = [], backgrounds = [], sfxCues = [], captionStyle = 'hormozi',
-  captionSizeScale = 1, captionYPercent,
+  captionSizeScale = 0.5, captionYPercent,
 }) {
   if (!fs.existsSync(rawVideoPath)) throw new Error('Source raw video not found on server.');
-  const activeClips = (clips || []).filter((c) => c && c.enabled !== false && Number(c.rawEnd) - Number(c.rawStart) >= 0.08);
+  const activeClips = (clips || []).filter((c) => c && c.enabled !== false && Math.round((Number(c.rawEnd) - Number(c.rawStart)) * 1000) >= 40);
   if (activeClips.length === 0) throw new Error('Timeline has no active video slices to render.');
   const srcProbe = await probeMediaExact(rawVideoPath).catch(() => null);
   const effectiveHasAudio = hasAudio !== false && (srcProbe ? srcProbe.hasAudio !== false : true);
+  const mixAudio = effectiveHasAudio || sfxCues.some(c => c?.audioUrl || c?.filePath);
   const outW = aspectRatio === '16:9' ? 1920 : 1080;
   const outH = aspectRatio === '16:9' ? 1080 : 1920;
   const gradeFilter = await resolveVideoUseGradeFilter(grade, rawVideoPath, 15);
@@ -442,11 +448,11 @@ export async function renderEditTableFfmpeg({
   for (let i = 0; i < activeClips.length; i++) {
     const c = activeClips[i];
     const rsNum = Math.max(0, Number(c.rawStart) || 0);
-    const reNum = Math.max(rsNum + 0.08, Number(c.rawEnd) || 0.1);
+    const reNum = Number(c.rawEnd);
     const rs = rsNum.toFixed(3);
     const re = reNum.toFixed(3);
     const speed = Math.max(0.5, Math.min(8.0, Number(c.playbackRate) || 1.0));
-    const segEditDur = Math.max(0.06, (reNum - rsNum) / speed);
+    const segEditDur = (reNum - rsNum) / speed;
     const zoom = Math.max(1.0, Math.min(1.4, Number(c.zoom) || 1.0));
     const camFilter = buildCameraMotionScaleCropFilter({
       outW,
@@ -460,8 +466,9 @@ export async function renderEditTableFfmpeg({
     const gradeChain = gradeFilter ? `,${gradeFilter}` : '';
     const aiInput = clipInputIdx.get(i);
     if (aiInput) {
+      const offset = Math.max(0, Math.min(600, Number(c.aiOffsetSec) || 0));
       lines.push(
-        `[${aiInput}:v:0]trim=start=0:end=${segEditDur.toFixed(3)},setpts=PTS-STARTPTS,` +
+        `[${aiInput}:v:0]trim=start=${offset.toFixed(3)}:end=${(offset + segEditDur).toFixed(3)},setpts=PTS-STARTPTS,` +
           `${camFilter}${gradeChain},setsar=1,fps=30,format=yuv420p[v${i}]`
       );
     } else {
@@ -489,36 +496,26 @@ export async function renderEditTableFfmpeg({
   try {
     const duration = activeClips.reduce((sum, c) => sum + (c.rawEnd - c.rawStart) / Math.max(0.5, Math.min(8, Number(c.playbackRate) || 1)), 0);
     const cards = await captureHtmlCards({ animations, runFolder: path.dirname(rawVideoPath), tempDir, outW, outH, duration });
-    let srtFile = null;
-    if (burnSubtitles && Array.isArray(editedWords) && editedWords.length > 0) {
-      // Preferred: styled .ass that matches the Caption Studio preview; fallback: plain SRT
-      const assBody = buildCaptionStudioAss({
-        editedWords,
-        styleId: captionStyle,
-        sizeScale: captionSizeScale,
-        yPercent: captionYPercent,
-        outW,
-        outH,
-      });
-      if (assBody) {
-        srtFile = path.join(tempDir, 'captions.ass');
-        fs.writeFileSync(srtFile, assBody, 'utf8');
-      } else {
-        const srtBody = buildMasterSrtFromEditedWords(editedWords);
-        if (srtBody) {
-          srtFile = path.join(tempDir, 'captions.srt');
-          fs.writeFileSync(srtFile, srtBody, 'utf8');
-        }
-      }
+    if (burnSubtitles && editedWords.length) {
+      cards.push(await captureCaptionLayer({
+        editedWords, captionStyle, captionSizeScale, captionYPercent,
+        outW, outH, duration, tempDir,
+      }));
     }
 
-    const overlayFilters = buildBackdropAndOverlayFilters({ outW, outH, backgrounds, animations: animations.filter(a => !a?.htmlOverlay) });
-    const hasPostVideoFx = cards.length > 0 || overlayFilters.length > 0 || Boolean(srtFile);
+    const spans = backgrounds.filter(b => b && b.preset !== 'none' && b.endSec > b.startSec && b.startSec < duration);
+    const overlayFilters = buildBackdropAndOverlayFilters({ outW, outH, animations: animations.filter(a => !a?.htmlOverlay) });
+    const hasPostVideoFx = spans.length || cards.length > 0 || overlayFilters.length > 0;
     const rawVLabel = hasPostVideoFx ? '[catv]' : '[outv]';
 
     let extraAudioInputs = [];
-    if (effectiveHasAudio) {
-      lines.push(`${concatPairs.join('')}concat=n=${activeClips.length}:v=1:a=1${rawVLabel}[cata]`);
+    if (mixAudio) {
+      if (effectiveHasAudio) {
+        lines.push(`${concatPairs.join('')}concat=n=${activeClips.length}:v=1:a=1${rawVLabel}[cata]`);
+      } else {
+        lines.push(`${concatPairs.join('')}concat=n=${activeClips.length}:v=1:a=0${rawVLabel}`);
+        lines.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${duration.toFixed(3)}[cata]`);
+      }
       const sfxMix = buildSfxMixFilter({
         sfxCues,
         baseInputIndex: 1 + extraInputs.length,
@@ -537,48 +534,47 @@ export async function renderEditTableFfmpeg({
     }
 
     // video-use Hard Rule 1: Backdrop & Callout Overlays FIRST, Subtitles ALWAYS LAST!
+    let extraCutoutArgs = [];
     if (hasPostVideoFx) {
       let video = rawVLabel;
+      // Use the unframed picture for every span. The first matching span wins, as in preview.
+      if (spans.length) {
+        const branches = spans.map((_, i) => '[bgsrc' + i + ']');
+        lines.push(video + 'split=' + (spans.length + 1) + '[base]' + branches.join(''));
+        video = '[base]';
+        for (let i = spans.length - 1; i >= 0; --i) {
+          const bg = spans[i];
+          const frame = buildBackdropAndOverlayFilters({ outW, outH, backgrounds: [bg] });
+          const start = Math.max(0, Number(bg.startSec)).toFixed(3);
+          const end = Math.min(duration, Number(bg.endSec)).toFixed(3);
+          lines.push(branches[i] + (frame.join(',') || 'null') + '[framed' + i + ']');
+          lines.push(video + '[framed' + i + "]overlay=enable='between(t," + start + "," + end + ")'[span" + i + ']');
+          video = '[span' + i + ']';
+        }
+      }
       if (overlayFilters.length) {
         lines.push(`${video}${overlayFilters.join(',')}[backdrop]`);
         video = '[backdrop]';
       }
-      for (const [i, card] of cards.entries()) {
-        const input = 1 + extraInputs.length + extraAudioInputs.length + i;
-        lines.push(`[${input}:v]setpts=PTS-STARTPTS+${card.start.toFixed(3)}/TB[card${i}]`);
-        lines.push(`${video}[card${i}]overlay=eof_action=pass:enable='between(t,${card.start},${card.end})'[layer${i}]`);
-        video = `[layer${i}]`;
+      if (cards.length > 0) {
+        const cardPlan = buildCardAndCutoutFilterPlan({ cards, baseVideoLabel: video, firstCardInputIdx: 1 + extraInputs.length + extraAudioInputs.length, runFolder: path.dirname(rawVideoPath), activeClips, gradeFilter, outW, outH });
+        lines.push(...cardPlan.filterLines); extraCutoutArgs = cardPlan.extraCutoutArgs; video = cardPlan.outVideoLabel;
       }
-      const postChain = ['format=yuv420p'];
-      if (srtFile) {
-        const escapedSrt = srtFile.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
-        postChain.push(
-          srtFile.endsWith('.ass')
-            ? `ass='${escapedSrt}'`
-            : `subtitles='${escapedSrt}':force_style='${VIDEO_USE_SUB_FORCE_STYLE}'`
-        );
-      }
-      lines.push(`${video}${postChain.join(',')}[outv]`);
+      lines.push(`${video}format=yuv420p[outv]`);
     }
-
     const scriptFile = path.join(tempDir, 'filter.txt');
     fs.writeFileSync(scriptFile, lines.join(';\n'), 'utf8');
-
     const encArgs = getH264VideoEncodeArgs({ crf: 18, preset: 'fast', threads: 4 });
     const args = [
-        '-hide_banner',
-        '-y',
-        '-i', rawVideoPath,
-        ...extraInputs.flatMap((p) => ['-stream_loop', '-1', '-i', p]),
-        ...extraAudioInputs.flatMap((p) => ['-i', p]),
-        ...cards.flatMap(c => ['-framerate', String(c.fps), '-i', c.pattern]),
-        '-filter_complex_threads', '2', '-filter_complex_script', scriptFile,
-        '-map', '[outv]',
-        ...(effectiveHasAudio ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : ['-an']),
-        ...encArgs,
-        '-movflags', '+faststart',
-        outputPath,
-      ];
+      '-hide_banner', '-y', '-i', rawVideoPath,
+      ...extraInputs.flatMap((p) => ['-stream_loop', '-1', '-i', p]),
+      ...extraAudioInputs.flatMap((p) => ['-i', p]),
+      ...cards.flatMap((c) => ['-framerate', String(c.fps), '-i', c.pattern]),
+      ...extraCutoutArgs,
+      '-filter_complex_threads', '2', '-filter_complex_script', scriptFile, '-map', '[outv]',
+      ...(mixAudio ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : ['-an']),
+      ...encArgs, '-movflags', '+faststart', outputPath,
+    ];
       await runFfmpegArgs(args, 540000);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
@@ -586,7 +582,7 @@ export async function renderEditTableFfmpeg({
 
   const [probe, qa] = await Promise.all([
     probeMediaExact(outputPath).catch(() => null),
-    effectiveHasAudio ? runExportLoudnessQa(outputPath) : Promise.resolve({ integratedLufs: -14.0, truePeakDbtp: -1.0, passed: true }),
+    mixAudio ? runExportLoudnessQa(outputPath) : Promise.resolve({ integratedLufs: -14.0, truePeakDbtp: -1.0, passed: true }),
   ]);
   return {
     duration: +(probe?.duration || 0).toFixed(2),

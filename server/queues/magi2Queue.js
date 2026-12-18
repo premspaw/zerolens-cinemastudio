@@ -426,13 +426,20 @@ export class Magi2JobQueue {
             if (pollJson?.usage?.cost !== undefined) record.usageCost = pollJson.usage.cost;
             const st = String(pollJson.status || '').toLowerCase();
             const polledUrl =
-              (Array.isArray(pollJson.data) && pollJson.data[0]?.url) ||
-              pollJson.url ||
-              pollJson.video_url ||
+              (Array.isArray(pollJson.data) && (pollJson.data[0]?.url || pollJson.data[0]?.video_url || (typeof pollJson.data[0] === 'string' ? pollJson.data[0] : null))) ||
+              pollJson.data?.url ||
+              pollJson.data?.video_url ||
+              (Array.isArray(pollJson.output) && (pollJson.output[0]?.url || (typeof pollJson.output[0] === 'string' ? pollJson.output[0] : null))) ||
               pollJson.output?.url ||
+              pollJson.output?.video_url ||
+              pollJson.result?.url ||
+              pollJson.result?.video_url ||
+              pollJson.videoUrl ||
+              pollJson.video_url ||
+              pollJson.url ||
               null;
 
-            if (polledUrl || st === 'completed' || st === 'succeeded' || st === 'done' || st === 'success') {
+            if (polledUrl || st === 'completed' || st === 'succeeded' || st === 'done' || st === 'success' || st === 'finished') {
               if (polledUrl) {
                 this.finalizing.add(jobId);
                 try {

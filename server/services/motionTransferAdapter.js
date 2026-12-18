@@ -1,3 +1,4 @@
+import { usesFullMotionClip } from '../config/motionTransferModels.js';
 /**
  * ZeroLens Motion Transfer Studio — Provider Adapter
  *
@@ -15,7 +16,7 @@ import { GoogleGenAI } from '@google/genai';
 import { GoogleAuth } from 'google-auth-library';
 import { setTimeout as delay } from 'node:timers/promises';
 import { callVertexGenerateContent, getVertexGenAIClient, getVertexAccessToken, getFallbackVertexGenAIClient } from '../lib/vertexClient.js';
-import { isTopviewMagi2Configured, runTopviewMagi2AndPoll } from './topviewMagi2Fallback.js';
+import { isTopviewMagi2Configured, runTopviewMagi2AndPoll, runTopviewHappyWanAndPoll, pollTopviewHappyWanPredictionOnce } from './topviewMagi2Fallback.js';
 import { createVivixVideoService, vivixCdnUrl } from './vivixVideoService.js';
 import { VIVIX_AUTO_MODEL_ID } from '../../src/config/vivixVideo.js';
 import {
@@ -77,7 +78,7 @@ function resolveVertexImageModel(slotModel) {
     return 'gemini-nano-banana-2.1';
   }
   if (m === 'nano-banana-2' || m === 'nano-banana-2-edit') {
-    return 'gemini-3.1-flash-image';
+    return 'gemini-nano-banana-3';
   }
   if (m === 'nano-banana-pro') {
     return 'gemini-3-pro-image-preview';
@@ -193,7 +194,7 @@ export function createMotionTransferAdapter(deps = {}) {
         : mode === 'location_swap'
           ? 'Use reference video 1 for the person, clothing, body motion, camera movement, and timing. Replace ONLY the background environment/location with reference image 1 while matching natural lighting and perspective.\n'
           : mode === 'motion_transfer'
-            ? 'Use reference video 1 for the exact body motion, gestures, camera movement, and timing. Replace ONLY the performing subject with the identity and appearance in reference image 1 while keeping motion, lighting, and framing seamless.\n'
+            ? 'Completely replace the performing person in reference video 1 with the EXACT complete person from reference image 1 — match their exact face, facial features, 3/4 face profile, eyes, nose, lips, jawline, skin tone, hairstyle, body build, and full outfit/costume from reference image 1. Do NOT keep or blend the original actor\'s face or head from reference video 1. Use reference video 1 strictly for body motion, gestures, head movement, camera movement, framing, and timing.\n'
             : 'Use reference video 1 for the motion, camera movement, and timing.\n';
       const shot = await service.prepareShot({
         prompt: modeDirective + direction,
@@ -311,7 +312,7 @@ export function createMotionTransferAdapter(deps = {}) {
   /**
    * Slot 1: Video Vision (Google AI Studio Gemini 4 Carbon -> Neon) with native function calling (`submit_motion_analysis`).
    */
-  async function analyzeSourceVideo({ videoBuffer, mimeType = 'video/mp4', mode, durationSec, creativeBrief = '', taggedAssets = '', model }) {
+  async function analyzeSourceVideo({ videoBuffer, frameScan, mimeType = 'video/mp4', mode, durationSec, creativeBrief = '', taggedAssets = '', model }) {
     const intentBlock = creativeBrief
       ? ` USER_PROMPT: "${creativeBrief}".`
       : '';
@@ -321,7 +322,8 @@ export function createMotionTransferAdapter(deps = {}) {
     const userText =
       `Analyze this ${durationSec.toFixed(1)}-second source video for ZeroLens mode="${mode}".${assetsBlock}${intentBlock} ` +
       `Pay close attention to what the user requested in USER_PROMPT and how each tagged asset interacts with the video's subjects, hands, objects, and background. ` +
-      `Divide 0.0 to ${durationSec.toFixed(1)}s into contiguous 2-4s mechanical beats, select optimal clean_plate_timestamps, ` +
+      (frameScan ? `Local scan of ${frameScan.frameCount} frames. Review motion near these times in seconds with the largest brightness changes per second: ${frameScan.peaks.map(p => p.time).join(', ')}. Check sound cues against visible actions when audio is present. ` : '') +
+      `Cover the whole timeline, select optimal clean_plate_timestamps, ` +
       `and call submit_motion_analysis with the complete structured telemetry.`;
 
     const response = await runMotionLlmBrain({
@@ -477,7 +479,7 @@ export function createMotionTransferAdapter(deps = {}) {
    */
   async function callVertexImageModel({ model, prompt, inputImages = [], aspectRatio = '16:9' }) {
     const primaryModel = resolveVertexImageModel(model);
-    const candidates = [...new Set([primaryModel, 'gemini-3.1-flash-image', 'gemini-2.5-flash-image'])];
+    const candidates = [...new Set([primaryModel, 'gemini-nano-banana-3', 'gemini-2.5-flash-image'])];
 
     const parts = [];
     for (const img of inputImages) {
@@ -588,9 +590,11 @@ export function createMotionTransferAdapter(deps = {}) {
   async function generateSwappedFirstFrame({
     firstFrameBuffer,
     characterImages = [],
+    character2Images = [],
     locationImages = [],
     mode,
     identityLock,
+    identityLock2 = null,
     lighting,
     locationBrief,
     creativeBrief,
@@ -599,9 +603,14 @@ export function createMotionTransferAdapter(deps = {}) {
     jobId,
     shotIndex = 0,
   }) {
+    const c1 = characterImages.slice(0, 2);
+    const c2 = character2Images.slice(0, 2);
     const prompt = buildSwappedFirstFramePrompt({
       mode,
       identityLock,
+      identityLock2,
+      char1Count: c1.length,
+      char2Count: c2.length,
       lighting,
       locationBrief,
       creativeBrief,
@@ -609,7 +618,8 @@ export function createMotionTransferAdapter(deps = {}) {
 
     const inputImages = [
       { buffer: firstFrameBuffer, mimeType: 'image/jpeg' },
-      ...characterImages.slice(0, 2),
+      ...c1,
+      ...c2,
       ...(mode === 'location_swap' ? locationImages.slice(0, 2) : []),
     ];
 
@@ -688,9 +698,63 @@ export function createMotionTransferAdapter(deps = {}) {
     assetManifest,
     motionAnalysis,
     subjectForensics,
+    subjectForensics2 = null,
     creativeBrief,
     model,
   }) {
+    if (usesFullMotionClip(engine)) {
+      const manifestEntries = Object.entries(assetManifest || {}).filter(([key]) => key.startsWith('@Image'));
+      const images = manifestEntries.map(([key]) => key);
+      const hasOpeningFrame = assetManifest?.['@Image1']?.startsWith('Swapped First-Frame');
+      const char1Tokens = manifestEntries
+        .filter(([key, desc]) => (!hasOpeningFrame || key !== '@Image1') && /Character 1|turnaround|close-up reference photo/i.test(String(desc)) && !/Character 2/i.test(String(desc)))
+        .map(([key]) => key);
+      const char2Tokens = manifestEntries
+        .filter(([, desc]) => /Character 2/i.test(String(desc)))
+        .map(([key]) => key);
+      const envTokens = manifestEntries
+        .filter(([, desc]) => /location|background plate/i.test(String(desc)))
+        .map(([key]) => key);
+
+      const formatTokens = (list, fallback) => (list.length ? list.join(' and ') : fallback);
+      const identity1 = formatTokens(char1Tokens, images[hasOpeningFrame ? 1 : 0] || '@Image1');
+      const identity2 = char2Tokens.length ? char2Tokens.join(' and ') : '';
+      const faceCue1 = subjectForensics?.identity_lock?.facial_structure_and_features;
+      const faceCue2 = subjectForensics2?.identity_lock?.facial_structure_and_features;
+      const faceDetail1 = faceCue1 && faceCue1 !== 'N/A' ? ` (exact facial traits: ${faceCue1})` : '';
+      const faceDetail2 = faceCue2 && faceCue2 !== 'N/A' ? ` (exact facial traits: ${faceCue2})` : '';
+
+      let edit;
+      if (mode === 'object_swap') {
+        edit = `Replace only the target object with ${identity1}, preserving hand contact and occlusion.`;
+      } else if (identity2) {
+        const envClause = mode === 'location_swap' && envTokens.length
+          ? ` Place both performers inside the new environment from ${envTokens.join(' and ')} with matched perspective, floor contact, and lighting.`
+          : '';
+        edit =
+          `Completely replace BOTH performers in @Video1 with TWO distinct people: ` +
+          `replace the first/primary (or left-side) performer with the EXACT complete person from ${identity1}${faceDetail1}, ` +
+          `and replace the second (or right-side) performer with the EXACT complete person from ${identity2}${faceDetail2}. ` +
+          `FACIAL LIKENESS IS TOP PRIORITY for both dancers: lock each person's exact face, eyes, eyebrows, nose, lips, jawline, skin tone, hairstyle, body build, and full costume throughout every turn and fast dance move — NEVER keep or blend the original actors' faces from @Video1, and never swap or merge Person 1 and Person 2.${envClause}`;
+      } else if (mode === 'location_swap') {
+        const envList = envTokens.length ? envTokens.join(' and ') : 'the supplied location references';
+        edit = char1Tokens.length
+          ? `Completely replace the performing person in @Video1 with the EXACT complete person from ${identity1}${faceDetail1} — lock their exact face, eyes, nose, lips, jawline, skin tone, hairstyle, body build, and full outfit — and place them inside the new environment from ${envList} with matched perspective, floor contact, and lighting. Do NOT keep or blend the original actor's face from @Video1.`
+          : `Use ${envList} for the environment and preserve the performer's motion.`;
+      } else {
+        edit =
+          `Completely replace the performing person in @Video1 with the EXACT complete person from ${identity1}${faceDetail1} — ` +
+          `FACIAL LIKENESS IS TOP PRIORITY: match their exact face, eyes, eyebrows, nose, lips, jawline, skin tone, 3/4 face profile, hairstyle, body build, and full outfit/costume from ${identity1}. ` +
+          `Do NOT only match the costume while letting the face drift, and do NOT keep or blend the original actor's face or head from @Video1 even during fast dance turns or head motion.`;
+      }
+      return [
+        edit,
+        'Use @Video1 strictly for body motion, choreography, head movement, camera move, framing, and timing from start to finish at its original pace.',
+        hasOpeningFrame && 'Use @Image1 as the opening frame.',
+        'Keep facial features sharp, lighting, shadows and perspective consistent throughout. Do not add cuts, loops or pauses.',
+        creativeBrief?.trim(),
+      ].filter(Boolean).join(' ');
+    }
     const userPrompt = buildCompilerUserPrompt({
       mode,
       engine,
@@ -699,6 +763,7 @@ export function createMotionTransferAdapter(deps = {}) {
       assetManifest,
       motionAnalysis,
       subjectForensics,
+      subjectForensics2,
       creativeBrief,
     });
 
@@ -1209,12 +1274,19 @@ export function createMotionTransferAdapter(deps = {}) {
 
               const st = String(pollJson.status || '').toLowerCase();
               const url =
-                (Array.isArray(pollJson.data) && pollJson.data[0]?.url) ||
-                pollJson.url ||
+                (Array.isArray(pollJson.data) && (pollJson.data[0]?.url || pollJson.data[0]?.video_url || (typeof pollJson.data[0] === 'string' ? pollJson.data[0] : null))) ||
+                pollJson.data?.url ||
+                pollJson.data?.video_url ||
+                pollJson.output?.url ||
+                pollJson.output?.video_url ||
+                pollJson.result?.url ||
+                pollJson.result?.video_url ||
+                pollJson.videoUrl ||
                 pollJson.video_url ||
+                pollJson.url ||
                 null;
 
-              if (url || st === 'succeeded' || st === 'completed' || st === 'done' || st === 'success') {
+              if (url || st === 'succeeded' || st === 'completed' || st === 'done' || st === 'success' || st === 'finished') {
                 if (!url) throw new Error('Tein Magic 2 completed without returning a video URL.');
                 finalUrl = url;
                 break;
@@ -1271,6 +1343,208 @@ export function createMotionTransferAdapter(deps = {}) {
     if (!dlResp.ok) throw new Error(`Failed to download Magic 2 video (HTTP ${dlResp.status})`);
     const videoBuffer = Buffer.from(await dlResp.arrayBuffer());
     return { videoBuffer, rawRenderUrl: finalUrl, taskId, provider: providerUsed };
+  }
+
+  async function renderWithHappyWanStandard({
+    job = {},
+    prompt,
+    referenceImageUrls = [],
+    referenceVideoUrl = '',
+    durationSec = 5,
+    resolution = '720p',
+    aspectRatio = '16:9',
+    existingTaskId = '',
+    existingTaskProvider = 'tein',
+    onTaskId = null,
+  }) {
+    const apiKey = String(process.env.TEIN_API_KEY || '').trim();
+    const topviewConfigured = job.engine !== 'happywan_prime' && isTopviewMagi2Configured();
+    if (!apiKey && !topviewConfigured) throw new Error('Happy is unavailable because neither TEIN_API_KEY nor TOPVIEW_API_PLATFORM_KEY is configured.');
+
+    const validAspects = new Set(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']);
+    const resolvedAspect = validAspects.has(aspectRatio) ? aspectRatio : '16:9';
+    const images = (Array.isArray(referenceImageUrls) ? referenceImageUrls : [])
+      .filter((url) => typeof url === 'string' && /^https:\/\/\S+/i.test(url.trim()) )
+      .slice(0, 50);
+    if (!images.length) throw new Error('Happy requires at least one public HTTPS character reference image.');
+    if (typeof referenceVideoUrl !== 'string' || !/^https:\/\/\S+/i.test(referenceVideoUrl.trim())) {
+      throw new Error('Happy requires a public HTTPS motion reference video.');
+    }
+
+    const body = {
+      model: job.engine === 'happywan_prime' ? 'happywan-prime' : 'happywan-standard',
+      mode: 'multi_reference',
+      prompt: String(prompt || '').trim().slice(0, 15000),
+      images,
+      videos: [referenceVideoUrl.trim()],
+      duration: Math.max(4, Math.min(45, Math.round(Number(durationSec) || 5))),
+      resolution: ['480p', '720p', '1080p'].includes(resolution) ? resolution : '720p',
+      aspect_ratio: resolvedAspect,
+      purpose: 'motion_control',
+    };
+
+    let finalUrl = null;
+    let taskId = '';
+    let provider = 'tein';
+    let teinError = null;
+    if (existingTaskId) {
+      provider = existingTaskProvider === 'topview' ? 'topview' : 'tein';
+      taskId = String(existingTaskId);
+      const deadline = Date.now() + 30 * 60 * 1000;
+      let errors = 0;
+      while (!finalUrl && Date.now() < deadline) {
+        await delay(3000);
+        if (provider === 'topview') {
+          const poll = await pollTopviewHappyWanPredictionOnce(taskId);
+          if (poll.transient) {
+            if (++errors >= 10) throw new Error('Topview HappyWan status polling is temporarily unavailable.');
+            continue;
+          }
+          errors = 0;
+          finalUrl = poll.videoUrl;
+          if (!finalUrl && poll.status === 'failed') throw new Error(poll.error || 'Topview HappyWan task failed.');
+          if (!finalUrl && poll.status === 'payment_required') throw new Error('Topview HappyWan payment is required to complete this task.');
+        } else {
+          if (!apiKey) throw new Error('TEIN_API_KEY is required to resume this Happy task.');
+          const response = await fetch(`https://api.tein.ai/v1/jobs/${encodeURIComponent(taskId)}`, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(30000),
+          });
+          if (!response.ok) {
+            if ((response.status === 429 || response.status >= 500) && ++errors < 10) continue;
+            throw new Error(`Tein Happy status HTTP ${response.status}.`);
+          }
+          const status = await response.json().catch(() => null);
+          if (!status) continue;
+          errors = 0;
+          finalUrl =
+            (Array.isArray(status.data) && (status.data[0]?.url || status.data[0]?.video_url || (typeof status.data[0] === 'string' ? status.data[0] : null))) ||
+            status.data?.url ||
+            status.data?.video_url ||
+            status.output?.url ||
+            status.output?.video_url ||
+            status.result?.url ||
+            status.result?.video_url ||
+            status.videoUrl ||
+            status.video_url ||
+            status.url ||
+            null;
+          const state = String(status.status || '').toLowerCase();
+          if (!finalUrl && ['completed', 'succeeded', 'done', 'success', 'finished'].includes(state)) {
+            throw new Error(`Tein HappyWan completed (${state}) without returning a video URL.`);
+          }
+          if (!finalUrl && ['failed', 'error', 'canceled', 'cancelled', 'nsfw'].includes(state)) {
+            const rawError = status.error?.message || status.error || status.message || `HappyWan Standard ${state}`;
+            throw new Error(typeof rawError === 'string' ? rawError : JSON.stringify(rawError));
+          }
+        }
+      }
+      if (!finalUrl) throw new Error(`HappyWan task ${taskId} timed out while waiting for ${provider}.`);
+    }
+
+    if (!existingTaskId && apiKey) {
+      let rejected = false;
+      try {
+        const submitRes = await fetch('https://api.tein.ai/v1/generate', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(180000),
+        });
+        const submitText = await submitRes.text();
+        let submitted;
+        try { submitted = JSON.parse(submitText); } catch (_) { submitted = null; }
+        if (!submitRes.ok) {
+          rejected = true;
+          const rawError = submitted?.error?.message || submitted?.error || submitted?.message || `Tein HappyWan Standard HTTP ${submitRes.status}: ${submitText.slice(0, 220)}`;
+          throw new Error(typeof rawError === 'string' ? rawError : JSON.stringify(rawError));
+        }
+
+        taskId = submitted?.id || '';
+        finalUrl = (Array.isArray(submitted?.data) && submitted.data[0]?.url) || submitted?.url || submitted?.video_url || null;
+        if (!finalUrl && !taskId) throw new Error('Tein HappyWan Standard did not return a job ID or video URL.');
+        if (taskId && typeof onTaskId === 'function') await onTaskId(taskId, 'tein');
+
+        const deadline = Date.now() + 30 * 60 * 1000;
+        let transientErrors = 0;
+        while (!finalUrl && Date.now() < deadline) {
+          await delay(6000);
+          let response;
+          try {
+            response = await fetch(`https://api.tein.ai/v1/jobs/${encodeURIComponent(taskId)}`, {
+              headers: { Authorization: `Bearer ${apiKey}` },
+              signal: AbortSignal.timeout(30000),
+            });
+          } catch (error) {
+            if (++transientErrors >= 10) throw new Error(`Happy status polling failed: ${error.message}`);
+            continue;
+          }
+          if (!response.ok) {
+            if ((response.status === 429 || response.status >= 500) && ++transientErrors < 10) continue;
+            const text = await response.text().catch(() => '');
+            throw new Error(`Tein Happy status HTTP ${response.status}: ${text.slice(0, 180)}`);
+          }
+          const status = await response.json().catch(() => null);
+          if (!status) continue;
+          transientErrors = 0;
+          finalUrl =
+            (Array.isArray(status.data) && (status.data[0]?.url || status.data[0]?.video_url || (typeof status.data[0] === 'string' ? status.data[0] : null))) ||
+            status.data?.url ||
+            status.data?.video_url ||
+            status.output?.url ||
+            status.output?.video_url ||
+            status.result?.url ||
+            status.result?.video_url ||
+            status.videoUrl ||
+            status.video_url ||
+            status.url ||
+            null;
+          const state = String(status.status || '').toLowerCase();
+          if (!finalUrl && ['completed', 'succeeded', 'done', 'success', 'finished'].includes(state)) {
+            throw new Error(`Tein HappyWan completed (${state}) without returning a video URL.`);
+          }
+          if (!finalUrl && ['failed', 'error', 'canceled', 'cancelled', 'nsfw'].includes(state)) {
+            const rawError = status.error?.message || status.error || status.message || `HappyWan Standard ${state}`;
+            throw new Error(typeof rawError === 'string' ? rawError : JSON.stringify(rawError));
+          }
+        }
+        if (!finalUrl) throw new Error('HappyWan Standard motion transfer timed out while waiting for Tein AI.');
+      } catch (error) {
+        teinError = error;
+        if (!rejected || taskId || !topviewConfigured) throw error;
+        console.warn(`[MOTION-TRANSFER] Tein HappyWan failed; trying Topview fallback: ${error?.message || error}`);
+      }
+    }
+
+    if (!finalUrl && topviewConfigured) {
+      const fallback = await runTopviewHappyWanAndPoll({
+        prompt: body.prompt
+          .replace(/@Video(\d*)\b/gi, (_match, index) => `video ${index || 1}`)
+          .replace(/@Image(\d+)\b/gi, (_match, index) => `image ${index}`),
+        referenceImageUrls: images,
+        referenceVideoUrl: referenceVideoUrl.trim(),
+        duration: body.duration,
+        resolution: body.resolution,
+        aspectRatio: job?.aspect_ratio === 'auto' ? job?.source_meta?.aspectRatio : body.aspect_ratio,
+      }, {
+        maxWaitMs: 30 * 60 * 1000,
+        onTaskId: async (id) => {
+          taskId = id;
+          provider = 'topview';
+          await onTaskId?.(id, 'topview');
+        },
+      });
+      taskId = fallback.taskId || '';
+      finalUrl = fallback.videoUrl;
+      provider = 'topview';
+    }
+    if (!finalUrl) throw teinError || new Error('HappyWan Standard render failed on all configured providers.');
+
+    const download = await fetch(finalUrl, { redirect: 'error', signal: AbortSignal.timeout(240000) });
+    if (!download.ok) throw new Error(`Failed to download Happy video (HTTP ${download.status}).`);
+    const videoBuffer = Buffer.from(await download.arrayBuffer());
+    if (!videoBuffer.length) throw new Error('HappyWan Standard returned an empty video.');
+    return { videoBuffer, rawRenderUrl: finalUrl, taskId, provider };
   }
 
   /**
@@ -1366,6 +1640,7 @@ export function createMotionTransferAdapter(deps = {}) {
     pollTopviewPrediction,
     renderWithGeminiOmni,
     renderWithMagi2,
+    renderWithHappyWanStandard,
     renderWithVivix,
   };
 }

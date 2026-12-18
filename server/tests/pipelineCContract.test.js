@@ -22,6 +22,7 @@ import {
   validatePipelineCPlan,
 } from '../pipeline-c/pipelineCContract.js';
 import { getPipelineCArgonSystemPrompt } from '../pipeline-c/argonPlanner.js';
+import { getCinemaVideoGenerationMaxDuration } from '../../src/config/cinemaVideoEngines.js';
 import {
   buildCineDirectorOmniSkillPrompt,
   lintOmniFlash12Prompt,
@@ -31,6 +32,27 @@ import { recordCortexPreferencePair } from '../cortex/cortexBrain.js';
 
 const promptsPath = path.resolve(process.cwd(), 'server/pipeline-c/prompts.json');
 const promptsJson = JSON.parse(fs.readFileSync(promptsPath, 'utf8'));
+
+test('Pipeline C uses the selected video model duration for provider clip schedules', () => {
+  const caps = [
+    ['omni-flash-1.2', '1080p', 15],
+    ['maya', '1080p', 15],
+    ['magi-2', '720p', 15],
+    ['magi-2', '1080p', 30],
+    ['happywan-standard', '720p', 45],
+    ['happywan-prime', '1080p', 45],
+  ];
+  for (const [engine, resolution, expected] of caps) {
+    assert.equal(getCinemaVideoGenerationMaxDuration(engine, resolution), expected);
+  }
+
+  const magicSchedule = buildBalancedClipSchedule(30, { maxClipSec: getCinemaVideoGenerationMaxDuration('magi-2', '1080p') });
+  const happyWanSchedule = buildBalancedClipSchedule(45, { maxClipSec: getCinemaVideoGenerationMaxDuration('happywan-prime', '1080p') });
+  const omniSchedule = buildBalancedClipSchedule(30, { maxClipSec: getCinemaVideoGenerationMaxDuration('omni-flash-1.2', '1080p') });
+  assert.deepEqual(magicSchedule.clips.map((clip) => clip.durationSec), [30]);
+  assert.deepEqual(happyWanSchedule.clips.map((clip) => clip.durationSec), [45]);
+  assert.deepEqual(omniSchedule.clips.map((clip) => clip.durationSec), [15, 15]);
+});
 
 test('prompts.json keeps baseSystemPrompt clean (no Zack D or Micro Drama leakage) and includes Router, Precedence, Style/Audio Bibles & 4-Ref Budget', () => {
   const baseText = promptsJson.baseSystemPrompt.join('\n\n');
@@ -271,6 +293,9 @@ test('templateId null (No Template / Custom) normalizes cleanly, avoids preset l
 
   // Null template system prompt has zero template addendum leakage
   const nullPrompt = getPipelineCArgonSystemPrompt(null);
+  assert.match(nullPrompt, /# Make the Film/);
+  assert.match(nullPrompt, /Do not request per-beat stills/);
+  assert.doesNotMatch(getPipelineCArgonSystemPrompt('productAd'), /# Make the Film/);
   assert.doesNotMatch(nullPrompt, /ZACK D 3D/i);
   assert.doesNotMatch(nullPrompt, /MICRO DRAMA/i);
   assert.doesNotMatch(nullPrompt, /PRODUCT AD/i);
@@ -471,6 +496,18 @@ test('Cine-Director Omni 1.2 Flash skill loads for microDrama & storyboard with 
   assert.equal(sbMatrix.valid, true);
   assert.equal(sbMatrix.contentSource, 'storyboard');
 
+  const happyWanStoryboardPrompt = getPipelineCArgonSystemPrompt(null, {
+    contentSource: 'storyboard',
+    isStoryboardMode: true,
+    effectiveDuration: 45,
+    videoEngine: 'happywan-prime',
+    videoResolution: '1080p',
+  });
+  assert.match(happyWanStoryboardPrompt, /One provider generation may be at most 45 seconds/);
+  assert.match(happyWanStoryboardPrompt, /timed moment inside its generated clip/);
+  assert.match(happyWanStoryboardPrompt, /AUTHORITATIVE SKILL SET: FILM STORYTELLER/);
+  assert.doesNotMatch(happyWanStoryboardPrompt, /AUTHORITATIVE SKILL SET: CINE-DIRECTOR/);
+
   // Storyboard / Reference-to-Video (skipKeyframes: true) puts character sheet first
   const sbRefs = enforceClipReferenceBudget(
     { referenceIds: ['loc-1', 'char-1', 'prod-1', 'cont-1', 'style-1'] },
@@ -590,4 +627,12 @@ test('Collage B-Roll (collageBroll) loads zerolens-collage-broll skill, maps emo
   assert.match(compiled, /Stop-Motion Assembly:/);
   assert.match(compiled, /\[TACTILE PAPER-COLLAGE STOP-MOTION LOCK\]/);
   assert.doesNotMatch(compiled, /\[CAST LOCK/);
+});
+
+test('custom filmmaking instructions stay out of selected templates', () => {
+  const options = { effectiveDuration: 30 };
+  assert.match(getPipelineCArgonSystemPrompt(null, options), /Fill all 30s/);
+  for (const id of ['microDrama', 'productAd', 'collageBroll']) {
+    assert.equal(getPipelineCArgonSystemPrompt(id, options), getPipelineCArgonSystemPrompt(id));
+  }
 });

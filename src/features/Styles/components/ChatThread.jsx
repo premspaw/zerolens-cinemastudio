@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import PhotoStrip from './PhotoStrip';
+
 import {
   AlertCircle,
+  ArrowDown,
   Camera,
   Check,
   ChevronRight,
@@ -24,14 +26,6 @@ import {
   Upload,
   Wand2,
 } from 'lucide-react';
-
-const VIDEO_HERO_PHRASES = [
-  'cinematic AI videos.',
-  'product commercials.',
-  '3D explainer reels.',
-  'voiceover story films.',
-  'keyframe-locked shorts.',
-];
 
 const VIDEO_QUICK_STARTERS = [
   {
@@ -70,10 +64,12 @@ function AttachmentBadge({ att }) {
           ? FileText
           : ImageIcon;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-[12px] font-medium text-white/85">
-      <Icon size={12} className="shrink-0 text-white/60" />
-      <span className="max-w-[160px] truncate">{att.name || att.kind}</span>
-      {att.durationSec ? <span className="text-white/45">· {Math.round(att.durationSec)}s</span> : null}
+    <span className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/[0.1] bg-white/[0.05] px-2.5 py-1.5 text-[12px] font-medium text-white/85">
+      {att.kind === 'image' && att.url ? (
+        <img src={att.url} loading="lazy" alt="" className="size-8 shrink-0 rounded-lg object-cover" />
+      ) : <Icon size={14} className="shrink-0 text-white/75" />}
+      <span className="min-w-0 max-w-[180px] [overflow-wrap:anywhere]">{att.name || att.kind}</span>
+      {att.durationSec ? <span className="text-white/70">· {Math.round(att.durationSec)}s</span> : null}
     </span>
   );
 }
@@ -126,7 +122,7 @@ function UnderstoodCard({
           <AlertCircle size={15} />
           <span>What should this video be about?</span>
         </div>
-        <p className="mt-1 text-[12px] text-white/65">
+        <p className="mt-1 text-[12px] text-white/75">
           Drop a topic, script, voiceover audio, storyboard, or product image into the chat bar below so I know what to build.
         </p>
       </div>
@@ -145,13 +141,13 @@ function UnderstoodCard({
   const hasImage = (summary.detectedItems || []).some((d) => d.icon === 'image' || d.icon === 'product');
 
   return (
-    <div className="w-full max-w-[520px] rounded-2xl border border-white/[0.1] bg-[#111318] p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
+    <div className="w-full max-w-[580px] rounded-2xl border border-white/[0.1] bg-[#111318] p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-semibold uppercase tracking-wider text-white/50">
-          Understood as
+        <span className="text-[15px] font-semibold text-white">
+          Your Video Plan
         </span>
         {card.launched ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[12px] font-medium text-white/65">
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[12px] font-medium text-white/75">
             <Check size={12} className="text-[#D5FF40]" />
             Started
           </span>
@@ -172,32 +168,22 @@ function UnderstoodCard({
         {(summary.detectedItems || []).map((item, idx) => (
           <span
             key={`${item.label}-${idx}`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[12px] font-medium text-white"
+            className="inline-flex min-w-0 max-w-full items-center gap-2 [overflow-wrap:anywhere] text-[13px] font-medium text-white"
           >
-            <span>
-              {item.icon === 'audio'
-                ? '🎙'
-                : item.icon === 'product'
-                  ? '📦'
-                  : item.icon === 'image'
-                    ? '🖼'
-                    : item.icon === 'board'
-                      ? '🗂'
-                      : '📝'}
-            </span>
+            <Check size={14} className="shrink-0 text-[#D5FF40]" />
             <span>{item.label}</span>
           </span>
         ))}
       </div>
 
       {/* Summary line + Cost */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-white/65">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[13px] leading-5 text-white/75">
         <span>
           → {summary.resolvedDurationSec}s · {summary.aspectRatio} · {summary.templateName} · {modeTitle} · {summary.engineLabel}
         </span>
         <span className="font-mono font-semibold tabular-nums text-white/90">
           Est. {summary.estimatedShorts}⚡{' '}
-          <span className="font-normal text-white/45">(bal {shortsBalance}⚡)</span>
+          <span className="font-normal text-white/70">(bal {shortsBalance}⚡)</span>
         </span>
       </div>
 
@@ -216,7 +202,7 @@ function UnderstoodCard({
         <div className="mt-3 space-y-2.5 border-t border-white/[0.08] pt-2.5">
           {(hasAudio || hasText || hasImage) && (
             <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-              <span className="mr-0.5 text-white/45">Wrong?</span>
+              <span className="mr-0.5 text-white/70">Change how I use this</span>
               {hasAudio && summary.audioRole !== 'music' && (
                 <button
                   type="button"
@@ -288,7 +274,7 @@ function UnderstoodCard({
               <button
                 type="button"
                 onClick={() => onCancelCard(card)}
-                className="min-h-[40px] lg:min-h-[34px] rounded-xl px-3 text-[12px] font-medium text-white/55 hover:text-white cursor-pointer"
+                className="min-h-[40px] lg:min-h-[34px] rounded-xl px-3 text-[12px] font-medium text-white/75 hover:text-white cursor-pointer"
               >
                 Cancel
               </button>
@@ -336,7 +322,7 @@ function ProductAdConceptsCard({ card, busy, onSelectConcept, onCancelCard }) {
           <Loader2 size={16} className="shrink-0 animate-spin text-[#D5FF40]" />
           <span>Analyzing your product photo for {card.durationSec || 15}s Instagram Reel concepts</span>
         </div>
-        <p className="mt-1.5 text-[12px] text-white/55">
+        <p className="mt-1.5 text-[12px] text-white/75">
           Checking silhouette, materials, lighting &amp; building 3 creative shoot options (Minimalist, Crazy Ad, Lifestyle).
         </p>
       </div>
@@ -352,13 +338,13 @@ function ProductAdConceptsCard({ card, busy, onSelectConcept, onCancelCard }) {
             Choose your Reel Shoot
           </span>
         </div>
-        <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#D5FF40]">
+        <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 font-mono text-[12px] font-semibold text-[#D5FF40]">
           {card.durationSec || 15}s · {card.aspectRatio || '9:16'}
         </span>
       </div>
 
       {card.productSummary && (
-        <p className="mt-1.5 text-[12px] text-white/65">
+        <p className="mt-1.5 text-[12px] text-white/75">
           Detected: <span className="font-medium text-white/90">{card.productSummary}</span>
         </p>
       )}
@@ -382,7 +368,7 @@ function ProductAdConceptsCard({ card, busy, onSelectConcept, onCancelCard }) {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-bold ${
+                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full font-mono text-[12px] font-bold ${
                       isChosen
                         ? 'bg-[#D5FF40] text-[#0A0B0E]'
                         : 'bg-white/[0.08] text-white/80 group-hover:bg-[#D5FF40] group-hover:text-[#0A0B0E]'
@@ -390,7 +376,7 @@ function ProductAdConceptsCard({ card, busy, onSelectConcept, onCancelCard }) {
                   >
                     {idx + 1}
                   </span>
-                  <span className="truncate text-[13px] font-bold text-white">
+                  <span className="[overflow-wrap:anywhere] text-[14px] font-bold text-white">
                     {opt.title}
                   </span>
                 </div>
@@ -399,15 +385,15 @@ function ProductAdConceptsCard({ card, busy, onSelectConcept, onCancelCard }) {
                 </span>
               </div>
               {opt.hook && (
-                <div className="mt-1.5 text-[11px] font-medium text-[#D5FF40]/90">
+                <div className="mt-1.5 text-[12px] font-medium text-[#D5FF40]/90">
                   Hook: {opt.hook}
                 </div>
               )}
-              <p className="mt-1 text-[12px] leading-relaxed text-white/65">
+              <p className="mt-1 text-[12px] leading-relaxed text-white/75">
                 {opt.summary}
               </p>
               <div className="mt-2 flex items-center justify-end">
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#D5FF40]">
+                <span className="inline-flex items-center gap-1 text-[12px] font-bold text-[#D5FF40]">
                   {isChosen && card.launched ? (
                     <>
                       <Check size={12} />
@@ -428,13 +414,13 @@ function ProductAdConceptsCard({ card, busy, onSelectConcept, onCancelCard }) {
 
       {!card.launched && (
         <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
-          <span className="text-[11px] text-white/45">
+          <span className="text-[12px] text-white/70">
             Tap 1, 2, or 3 to start, or type your own script below.
           </span>
           <button
             type="button"
             onClick={() => onCancelCard?.(card.id)}
-            className="text-[11px] font-medium text-white/55 hover:text-white cursor-pointer"
+            className="text-[12px] font-medium text-white/75 hover:text-white cursor-pointer"
           >
             Dismiss
           </button>
@@ -465,25 +451,25 @@ function StageCard({
   switch (card.type) {
     case 'plan_ready':
       return (
-        <div className="flex w-full max-w-[460px] items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
+        <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
           <button
             type="button"
             onClick={() => onOpenStage?.('plan')}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+            className="flex min-w-0 flex-1 basis-44 items-center gap-2.5 text-left cursor-pointer"
           >
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-white/80">
               <FileText size={15} />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[13px] font-semibold text-white">
+              <span className="block [overflow-wrap:anywhere] text-[14px] font-semibold text-white">
                 Plan ready · {card.beatCount || 0} beats
               </span>
-              <span className="block text-[12px] text-white/45">
-                {card.durationSec ? `${card.durationSec}s total` : 'Tap to inspect script & beats'}
+              <span className="block text-[13px] text-white/70">
+                {card.durationSec ? `${card.durationSec}s total` : 'Review the script and shots'}
               </span>
             </span>
           </button>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => onOpenStage?.('plan')}
@@ -493,7 +479,7 @@ function StageCard({
               <ChevronRight size={13} />
             </button>
             {card.awaitingGenerate && onGenerateFromPlan && (
-              <button
+              <button data-zl-action="generate"
                 type="button"
                 disabled={busy}
                 onClick={onGenerateFromPlan}
@@ -508,25 +494,25 @@ function StageCard({
 
     case 'look_ready':
       return (
-        <div className="flex w-full max-w-[460px] items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
+        <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
           <button
             type="button"
             onClick={() => onOpenStage?.('look')}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+            className="flex min-w-0 flex-1 basis-44 items-center gap-2.5 text-left cursor-pointer"
           >
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-white/80">
               <ImageIcon size={15} />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[13px] font-semibold text-white">
+              <span className="block [overflow-wrap:anywhere] text-[14px] font-semibold text-white">
                 Look ready · {card.imageCount || 0} images
               </span>
-              <span className="block text-[12px] text-white/45">
-                {card.awaitingApproval ? 'Paused for review in Manual mode' : 'Cast, location & keyframes'}
+              <span className="block text-[13px] text-white/70">
+                {card.awaitingApproval ? 'Paused for review in Manual mode' : 'Visual references'}
               </span>
             </span>
           </button>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => onOpenStage?.('look')}
@@ -561,25 +547,25 @@ function StageCard({
             <button
               type="button"
               onClick={() => onOpenStage?.('shots')}
-              className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+              className="flex min-w-0 flex-1 basis-44 items-center gap-2.5 text-left cursor-pointer"
             >
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-amber-300">
                 {isRunning ? <Loader2 size={15} className="animate-spin" /> : <Layers size={15} className="text-white/70" />}
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-[13px] font-semibold text-white">
+                <span className="block [overflow-wrap:anywhere] text-[14px] font-semibold text-white">
                   {card.stopped
                     ? `Stopped at ${done}/${total} shots`
                     : done >= total && !isRunning
                       ? `Shots complete · ${total}/${total}`
                       : `Making shots ${done}/${total}`}
                 </span>
-                <span className="block text-[12px] text-white/45">
-                  {isRunning ? `${pct}% complete` : 'View shot rows in panel'}
+                <span className="block text-[13px] text-white/70">
+                  {isRunning ? `${pct}% complete` : 'View Shots'}
                 </span>
               </span>
             </button>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex max-w-full flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onOpenStage?.('shots')}
@@ -614,21 +600,21 @@ function StageCard({
 
     case 'beat_failed':
       return (
-        <div className="flex w-full max-w-[460px] items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-[#111318] px-3.5 py-3">
+        <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-[#111318] px-3.5 py-3">
           <button
             type="button"
             onClick={() => onOpenStage?.('shots')}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+            className="flex min-w-0 flex-1 basis-44 items-center gap-2.5 text-left cursor-pointer"
           >
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-rose-500/15 text-rose-300">
               <AlertCircle size={15} />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[13px] font-semibold text-rose-200">
+              <span className="block [overflow-wrap:anywhere] text-[14px] font-semibold text-rose-200">
                 Beat {card.beatId} failed
               </span>
-              <span className="block truncate text-[12px] text-white/55">
-                {card.error || 'Credits refunded · Ready to retry'}
+              <span className="block [overflow-wrap:anywhere] text-[13px] text-white/75">
+                {card.error || 'Ready to retry'}
               </span>
             </span>
           </button>
@@ -639,32 +625,32 @@ function StageCard({
             className="inline-flex min-h-[40px] lg:min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 text-[12px] font-semibold text-rose-100 hover:bg-rose-500/25 cursor-pointer disabled:opacity-45"
           >
             <RotateCcw size={13} />
-            <span>Retry beat {card.beatId}</span>
+            <span>{card.retryMode === 'project' ? 'Retry project' : `Retry beat ${card.beatId}`}</span>
           </button>
         </div>
       );
 
     case 'video_ready':
       return (
-        <div className="flex w-full max-w-[460px] items-center justify-between gap-3 rounded-2xl border border-white/[0.1] bg-[#111318] px-3.5 py-3">
+        <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.1] bg-[#111318] px-3.5 py-3">
           <button
             type="button"
             onClick={() => onOpenStage?.('video')}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+            className="flex min-w-0 flex-1 basis-44 items-center gap-2.5 text-left cursor-pointer"
           >
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[#D5FF40]/15 text-[#D5FF40]">
               <Film size={15} />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[13px] font-semibold text-white">
+              <span className="block [overflow-wrap:anywhere] text-[14px] font-semibold text-white">
                 Video v{card.version || 1} · {Math.round(Number(card.durationSec) || 10)}s
               </span>
-              <span className="block text-[12px] text-white/45">
+              <span className="block text-[13px] text-white/70">
                 Ready in player
               </span>
             </span>
           </button>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => onOpenStage?.('video')}
@@ -687,27 +673,27 @@ function StageCard({
 
     case 'beat_updated':
       return (
-        <div className="flex w-full max-w-[460px] items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
+        <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
           <button
             type="button"
             onClick={() => onOpenStage?.('shots')}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+            className="flex min-w-0 flex-1 basis-44 items-center gap-2.5 text-left cursor-pointer"
           >
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-300">
               <Edit3 size={14} />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[13px] font-semibold text-white">
+              <span className="block [overflow-wrap:anywhere] text-[14px] font-semibold text-white">
                 {card.undone
                   ? `Beat ${card.beatId} restored to v${card.restoredVersion || 1}`
                   : `Beat ${card.beatId} updated · v${card.version || 2}`}
               </span>
-              <span className="block truncate text-[12px] text-white/45">
+              <span className="block [overflow-wrap:anywhere] text-[13px] text-white/70">
                 {card.undone ? 'Reverted instantly · 0⚡' : card.instruction || 'Only this beat changed'}
               </span>
             </span>
           </button>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5">
             {!card.undone && card.canUndo && (
               <button
                 type="button"
@@ -733,7 +719,7 @@ function StageCard({
     case 'confirm_edit':
       if (card.confirmed || card.cancelled) {
         return (
-          <div className="w-full max-w-[460px] rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-2.5 text-[12px] text-white/55">
+          <div className="w-full max-w-[460px] rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-2.5 text-[12px] text-white/75">
             {card.confirmed
               ? `Confirmed redo of Beat ${card.beatId} (${card.costShorts}⚡)`
               : `Cancelled edit on Beat ${card.beatId}`}
@@ -746,11 +732,11 @@ function StageCard({
             <span className="text-[13px] font-semibold text-white">
               Redo beat {card.beatId} · <span className="font-mono text-[#D5FF40]">{card.costShorts}⚡</span>
             </span>
-            <span className="text-[12px] text-white/45">Only beat {card.beatId} re-renders</span>
+            <span className="text-[12px] text-white/70">Only beat {card.beatId} re-renders</span>
           </div>
-          <p className="mt-1 truncate text-[12px] text-white/65">“{card.instruction}”</p>
+          <p className="mt-1 [overflow-wrap:anywhere] text-[13px] text-white/75">“{card.instruction}”</p>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-[12px] text-white/55 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[12px] text-white/75 cursor-pointer">
               <input
                 type="checkbox"
                 checked={Boolean(skipConfirmUnder30)}
@@ -763,7 +749,7 @@ function StageCard({
               <button
                 type="button"
                 onClick={() => onCancelBeatEdit?.(card)}
-                className="min-h-[40px] lg:min-h-[34px] rounded-xl px-3 text-[12px] font-medium text-white/55 hover:text-white cursor-pointer"
+                className="min-h-[40px] lg:min-h-[34px] rounded-xl px-3 text-[12px] font-medium text-white/75 hover:text-white cursor-pointer"
               >
                 Cancel
               </button>
@@ -781,12 +767,12 @@ function StageCard({
 
     case 'queued_edit':
       return (
-        <div className="flex w-full max-w-[460px] items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
+        <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
           <div className="min-w-0">
-            <div className="truncate text-[13px] font-semibold text-white">
+            <div className="[overflow-wrap:anywhere] text-[14px] font-semibold text-white">
               {card.cancelled ? `Cancelled queued edit (Beat ${card.beatId})` : `Queued: Beat ${card.beatId} edit`}
             </div>
-            <div className="truncate text-[12px] text-white/45">
+            <div className="[overflow-wrap:anywhere] text-[13px] text-white/70">
               {card.cancelled ? 'Removed from queue' : 'Runs automatically after current render'}
             </div>
           </div>
@@ -804,17 +790,17 @@ function StageCard({
 
     case 'exported':
       return (
-        <div className="flex w-full max-w-[460px] items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
+        <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-300">
               <Download size={15} />
             </span>
             <div className="min-w-0">
-              <div className="truncate text-[13px] font-semibold text-white">Exported MP4</div>
-              <div className="truncate text-[12px] text-white/45">{card.filename || 'Video ready'}</div>
+              <div className="[overflow-wrap:anywhere] text-[14px] font-semibold text-white">Exported MP4</div>
+              <div className="[overflow-wrap:anywhere] text-[13px] text-white/70">{card.filename || 'Video ready'}</div>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5">
             {card.url && (
               <button
                 type="button"
@@ -873,22 +859,31 @@ export default function ChatThread({
   onApplyStarter,
 }) {
   const scrollRef = useRef(null);
+  const followLatest = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
+  const jumpToLatest = () => {
+    followLatest.current = true;
+    setShowLatest(false);
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
   const [draggingOver, setDraggingOver] = useState(false);
-  const [heroPhraseIdx, setHeroPhraseIdx] = useState(0);
-
+  const lastMessage = messages[messages.length - 1];
+  const hasMessages = messages.length > 0;
   useEffect(() => {
-    if (messages.length > 0) return undefined;
-    const timer = window.setInterval(() => {
-      setHeroPhraseIdx((prev) => (prev + 1) % VIDEO_HERO_PHRASES.length);
-    }, 2800);
-    return () => window.clearInterval(timer);
-  }, [messages.length]);
+    if (!lastMessage?.role || lastMessage.role === 'user') jumpToLatest();
+  }, [lastMessage?.id, lastMessage?.role]);
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-  }, [messages.length, busy]);
+    if (!el || !hasMessages) return;
+    const observer = new ResizeObserver(() => {
+      if (followLatest.current) el.scrollTop = el.scrollHeight;
+    });
+    const conversation = el.querySelector('[data-conversation]');
+    if (conversation) observer.observe(conversation);
+    return () => observer.disconnect();
+  }, [hasMessages]);
 
   const handleDragOver = (e) => {
     if (!e.dataTransfer?.types?.includes('Files')) return;
@@ -911,6 +906,14 @@ export default function ChatThread({
   return (
     <div
       ref={scrollRef}
+      aria-label="Video conversation"
+      role="region"
+      onScroll={(event) => {
+        const el = event.currentTarget;
+        const nearEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        followLatest.current = nearEnd;
+        setShowLatest(!nearEnd);
+      }}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -926,120 +929,58 @@ export default function ChatThread({
         </div>
       )}
 
-      <div className="mx-auto flex min-h-full w-full max-w-[740px] flex-col gap-3.5">
+      <div data-conversation className="mx-auto flex min-h-full w-full max-w-[740px] flex-col gap-3 [overflow-wrap:anywhere] [&_button:focus-visible]:ring-2 [&_button:focus-visible]:ring-[#D5FF40]">
         {messages.length === 0 ? (
-          <div className="relative flex flex-1 min-h-[290px] sm:min-h-[380px] flex-col items-center justify-center px-2 sm:px-6 py-8 sm:py-12 text-center">
-            <div className="relative flex w-full max-w-2xl flex-col items-center">
-              {/* Subtle 3D floating studio depth cards (desktop flanking accents) */}
-              <div
-                aria-hidden="true"
-                className="zl-card-float pointer-events-none absolute -left-20 -top-4 hidden xl:flex h-28 w-24 flex-col justify-between rounded-2xl border border-white/[0.09] bg-gradient-to-br from-white/[0.07] via-[#131722]/80 to-transparent p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="size-2 rounded-full bg-[#D5FF40]/80" />
-                  <span className="font-mono text-[9px] font-bold uppercase text-neutral-400">1080P</span>
-                </div>
-                <div className="h-12 rounded-lg border border-white/[0.08] bg-gradient-to-tr from-[#D5FF40]/15 via-emerald-400/10 to-indigo-400/20" />
-                <div className="h-1.5 w-12 rounded-full bg-white/15" />
-              </div>
-
-              <div
-                aria-hidden="true"
-                className="zl-card-float-alt pointer-events-none absolute -right-20 top-2 hidden xl:flex h-28 w-24 flex-col justify-between rounded-2xl border border-white/[0.09] bg-gradient-to-bl from-[#D5FF40]/[0.08] via-[#131722]/80 to-transparent p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[9px] font-bold uppercase text-[#D5FF40]">REELS</span>
-                  <span className="size-2 rounded-full bg-emerald-400/80" />
-                </div>
-                <div className="h-12 rounded-lg border border-white/[0.08] bg-gradient-to-br from-indigo-500/20 via-white/[0.04] to-[#D5FF40]/15" />
-                <div className="h-1.5 w-14 rounded-full bg-white/15" />
-              </div>
-
-              {/* Studio Eyebrow Badge */}
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                className="mb-4 sm:mb-5 inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.04] px-3.5 py-1"
-              >
-                <span className="size-1.5 rounded-full bg-[#D5FF40] animate-pulse" />
-                <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-300">
-                  ZeroLens AI Video Studio
-                </span>
-              </motion.div>
-
-              {/* Big Animated Hero H1 Headline */}
-              <motion.h1
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-                className="text-[2rem] leading-[1.08] sm:text-5xl md:text-[3.35rem] font-black tracking-[-0.035em] text-balance"
-              >
-                <span className="block bg-gradient-to-b from-white via-white to-neutral-400 bg-clip-text text-transparent">
-                  Describe any story.
-                </span>
-                <span className="mt-1 sm:mt-1.5 flex min-h-[1.25em] flex-wrap items-center justify-center gap-x-2 sm:gap-x-3">
-                  <span className="text-neutral-300">Make</span>
-                  <span className="relative inline-flex overflow-hidden align-bottom pb-0.5">
-                    <AnimatePresence mode="wait">
-                      <motion.span
-                        key={VIDEO_HERO_PHRASES[heroPhraseIdx]}
-                        initial={{ opacity: 0, y: 22 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -22 }}
-                        transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-                        className="inline-block text-[#D5FF40] drop-shadow-[0_0_24px_rgba(213,255,64,0.28)]"
-                      >
-                        {VIDEO_HERO_PHRASES[heroPhraseIdx]}
-                      </motion.span>
-                    </AnimatePresence>
-                  </span>
-                </span>
-              </motion.h1>
-
-              {/* Subtitle */}
-              <motion.p
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.42, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-                className="mt-3 sm:mt-4 max-w-md sm:max-w-lg px-2 text-[13px] sm:text-[15px] font-medium leading-relaxed text-neutral-400 text-pretty"
-              >
-                Drop a prompt, script, voiceover audio, storyboard, or product photo below to plan, direct, and render studio reels in seconds.
-              </motion.p>
-
-              {/* Interactive 1-Tap Starter Chips */}
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.42, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="mt-5 sm:mt-7 flex max-w-xl flex-wrap items-center justify-center gap-2 sm:gap-2.5"
-              >
-                {VIDEO_QUICK_STARTERS.map((starter) => (
-                  <button
-                    key={starter.label}
-                    type="button"
-                    onClick={() => onApplyStarter?.(starter.prompt)}
-                    className="group inline-flex items-center rounded-xl border border-white/[0.09] bg-white/[0.04] px-3 sm:px-3.5 py-2 text-[12px] font-semibold text-neutral-200 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D5FF40]/45 hover:bg-[#D5FF40]/10 hover:text-white active:scale-[0.98] cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
-                  >
-                    <span>{starter.label}</span>
-                  </button>
-                ))}
-              </motion.div>
+          <div className="studio-intro my-auto flex flex-col items-center py-5 text-center">
+            <h1 className="text-balance text-[clamp(2rem,10cqw,4.25rem)] font-black tracking-[-0.035em] leading-[1.06] text-white">
+              Turn your idea into
+              <span className="sr-only"> a commercial, a short film or a 3D explainer.</span>
+              <span className="studio-headline grid text-[#D5FF40]" aria-hidden="true">
+                <span>a commercial.</span>
+                <span>a short film.</span>
+                <span>a 3D explainer.</span>
+              </span>
+            </h1>
+            <p className="mt-4 max-w-[42ch] text-balance text-sm leading-6 text-white/70 sm:text-base">
+              Attach a file or tell us what to make.
+              <span className="block">ZeroLens will create your video.</span>
+            </p>
+            <div className="studio-starters mt-6 grid gap-2">
+              {VIDEO_QUICK_STARTERS.map(({ icon: Icon, label, prompt }) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => onApplyStarter?.(prompt)}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3 text-[13px] font-medium text-white/85 transition-colors hover:border-[#D5FF40]/45 hover:bg-white/[0.07] cursor-pointer"
+                >
+                  <Icon aria-hidden="true" size={16} className="shrink-0 text-[#D5FF40]" />
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
         ) : (
-          messages.map((msg) => {
+          messages.map((msg, index) => {
+            const newTurn = messages[index - 1]?.role !== msg.role;
             const isUser = msg.role === 'user';
             const attachments = Array.isArray(msg.attachments) ? msg.attachments : [];
+            const photos = attachments.filter(att => att.kind === 'image' && att.url);
+            const files = attachments.filter(att => att.kind !== 'image' || !att.url);
             const cards = Array.isArray(msg.cards) ? msg.cards : [];
 
             if (isUser) {
               return (
-                <div key={msg.id} className="flex flex-col items-end gap-1.5">
-                  <div className="max-w-[85%] rounded-2xl border border-white/[0.08] bg-[#161922] px-3.5 py-2.5 text-[13px] leading-relaxed text-white">
-                    {attachments.length > 0 && (
-                      <div className="mb-1.5 flex flex-wrap gap-1.5">
-                        {attachments.map((att, idx) => (
+                <div key={msg.id} className="flex min-w-0 flex-col items-end gap-1.5">
+                  {newTurn && <span className="mt-2 px-1 text-[13px] font-semibold text-[#C0C5D1]">You</span>}
+                  <div className="max-w-[92%] rounded-2xl rounded-tr-md border border-[#353C50] bg-[#202635] px-4 py-3 text-[15px] leading-6 text-white sm:max-w-[80%]">
+                    {photos.length > 0 && (
+                      <div className="min-w-0 [&:not(:last-child)]:mb-2">
+                        <PhotoStrip photos={photos} />
+                      </div>
+                    )}
+                    {files.length > 0 && (
+                      <div className="flex flex-wrap gap-2 [&:not(:last-child)]:mb-2">
+                        {files.map((att, idx) => (
                           <AttachmentBadge key={att.id || idx} att={att} />
                         ))}
                       </div>
@@ -1051,9 +992,15 @@ export default function ChatThread({
             }
 
             return (
-              <div key={msg.id} className="flex flex-col items-start gap-2">
+              <div key={msg.id} className="flex min-w-0 flex-col items-start gap-2.5">
+                {newTurn && (
+                  <div className="mt-2 flex items-center gap-2 text-[14px] font-semibold text-white">
+                    <Sparkles size={16} className="text-[#D5FF40]" aria-hidden="true" />
+                    ZeroLens AI
+                  </div>
+                )}
                 {msg.text ? (
-                  <div className="max-w-[88%] rounded-2xl border border-white/[0.08] bg-[#111318] px-3.5 py-2.5 text-[13px] leading-relaxed text-white/85">
+                  <div className="max-w-[65ch] whitespace-pre-wrap text-pretty text-[15px] leading-6 text-[#ECEEF4] sm:text-[16px] sm:leading-7">
                     {msg.text}
                   </div>
                 ) : null}
@@ -1104,12 +1051,23 @@ export default function ChatThread({
 
         {/* Live subtle status line when planning before the first card arrives */}
         {busy && stageMessage && (
-          <div className="flex items-center gap-2 px-1 py-1 text-[12px] text-white/55">
+          <div role="status" className="flex items-center gap-2 px-1 py-2 text-[14px] leading-5 text-[#D3D8E3]">
             <Loader2 size={13} className="shrink-0 animate-spin text-[#D5FF40]" />
-            <span className="truncate">{stageMessage}</span>
+            <span>{stageMessage}</span>
           </div>
         )}
       </div>
+      {showLatest && messages.length > 0 && (
+        <div className="pointer-events-none sticky bottom-2 flex h-0 justify-center">
+          <button
+            type="button"
+            onClick={jumpToLatest}
+            className="pointer-events-auto inline-flex h-10 -translate-y-full cursor-pointer items-center gap-2 rounded-full border border-[#41485B] bg-[#1C1F2B] px-4 text-[13px] font-semibold text-white shadow-lg hover:bg-[#282D3D] focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+          >
+            <ArrowDown size={15} aria-hidden="true" /> Jump to Latest
+          </button>
+        </div>
+      )}
     </div>
   );
 }

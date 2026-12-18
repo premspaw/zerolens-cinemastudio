@@ -40,6 +40,17 @@ const adminLoginLimiter = rateLimit({
 });
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
+import emailService from '../services/emailService.js';
+
+const workshopRegistrationLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many registration attempts. Please try again later.' },
+});
+
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 
 export default function createRouter(deps) {
     const router = express.Router();
@@ -87,6 +98,69 @@ export default function createRouter(deps) {
     const workshopSlots = new Set(['intro', 'cinematic-story', 'micro-drama', 'movie-moment']);
     const workshopSettingKey = 'filmmaking_workshop_videos';
     const workshopDb = supabaseAdmin || supabase;
+    const workshopRegistrationDb = supabaseAdmin;
+
+    router.post('/workshop/registrations', workshopRegistrationLimiter, async (req, res) => {
+        try {
+            if (!workshopRegistrationDb) return res.status(503).json({ error: 'Workshop registration is temporarily unavailable.' });
+            const body = req.body || {};
+            const name = String(body.name || '').trim().replace(/\s+/g, ' ');
+            const email = String(body.email || '').trim().toLowerCase();
+            const phone = String(body.phone || '').trim();
+            const packCredits = Number(body.packCredits);
+            const packPrice = Number(body.packPrice);
+            const workshopDate = String(body.workshopDate || '').trim();
+            const allowedPacks = new Map([[300, 299], [1000, 999]]);
+            if (!name || name.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !/^\+?[\d\s().-]{7,20}$/.test(phone) || allowedPacks.get(packCredits) !== packPrice || !workshopDate || workshopDate.length > 50) {
+                return res.status(400).json({ error: 'Enter a valid name, email, phone number, and workshop pack.' });
+            }
+
+            const id = crypto.randomUUID();
+            const createdAt = new Date().toISOString();
+            const registration = {
+                id,
+                name,
+                email,
+                phone,
+                pack_credits: packCredits,
+                pack_price: packPrice,
+                workshop_date: workshopDate,
+                status: 'awaiting_payment',
+                created_at: createdAt,
+            };
+            const { error } = await workshopRegistrationDb.from('workshop_registrations').insert({ id, name, email, phone, pack_credits: packCredits, pack_price: packPrice, workshop_date: workshopDate, status: 'awaiting_payment', created_at: createdAt });
+            if (error) throw error;
+
+            const ownerEmail = process.env.WORKSHOP_NOTIFICATION_EMAIL || process.env.ADMIN_OWNER_EMAIL || 'premspaw@gmail.com';
+            const safe = Object.fromEntries(Object.entries(registration).map(([key, value]) => [key, escapeHtml(value)]));
+            void emailService.sendEmail({
+                to: ownerEmail,
+                subject: 'New filmmaking workshop signup',
+                text: `New workshop signup (awaiting payment)\nName: ${name}\nEmail: ${email}\nPhone: ${phone}\nPack: ${packCredits} credits for ₹${packPrice}\nWorkshop: ${workshopDate}`,
+                html: `<h2>New filmmaking workshop signup</h2><p><strong>Status:</strong> Awaiting payment</p><p><strong>Name:</strong> ${safe.name}<br><strong>Email:</strong> ${safe.email}<br><strong>Phone:</strong> ${safe.phone}<br><strong>Pack:</strong> ${safe.pack_credits} credits for ₹${safe.pack_price}<br><strong>Workshop:</strong> ${safe.workshop_date}</p>`,
+            }).catch((error) => console.error('[WORKSHOP_REGISTRATION] Notification email failed:', error?.message || error));
+
+            return res.status(201).json({ success: true, registrationId: id });
+        } catch (error) {
+            console.error('[WORKSHOP_REGISTRATION] Save failed:', error?.message || error);
+            return res.status(error.status || 503).json({ error: 'Could not save your registration. Please try again.' });
+        }
+    });
+
+    router.get('/admin/workshop/registrations', async (req, res) => {
+        try {
+            await requireAdmin(req);
+            if (!workshopRegistrationDb) return res.status(503).json({ error: 'Workshop registrations are temporarily unavailable.' });
+            const { data, error } = await workshopRegistrationDb.from('workshop_registrations')
+                .select('id, name, email, phone, pack_credits, pack_price, workshop_date, status, created_at')
+                .order('created_at', { ascending: false })
+                .limit(500);
+            if (error) throw error;
+            return res.setHeader('Cache-Control', 'no-store').json({ registrations: data || [] });
+        } catch (error) {
+            return res.status(error.status || 503).json({ error: error.status === 401 || error.status === 403 ? error.message : 'Could not load workshop registrations.' });
+        }
+    });
 
     router.get('/workshop/videos', async (_req, res) => {
         res.setHeader('Cache-Control', 'public, max-age=30');

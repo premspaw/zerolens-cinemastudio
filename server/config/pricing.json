@@ -143,6 +143,17 @@
       "costTier": "legacy-flash",
       "verified_at": "2026-12-03T00:00:00Z"
     },
+    "gemini-nano-banana-3": {
+      "provider": "google",
+      "name": "Nano Banana 3",
+      "company": "Google AI Studio",
+      "releaseDate": "2026-12-10",
+      "inputPerMtok": 1.5,
+      "outputPerMtok": 7.5,
+      "imageOutputUsd": 0.0336,
+      "costTier": "image",
+      "verified_at": "2026-12-15T00:00:00Z"
+    },
     "gemini-nano-banana-2.1": {
       "provider": "google",
       "name": "Nano Banana 2.1",

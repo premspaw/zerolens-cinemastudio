@@ -24,10 +24,9 @@ export default function Header() {
     setLandingTrialStatus,
   } = useUGC() as any;
 
-  const isFreeVideo = !isAdmin && !isGlobalAdmin && hasFreeVideoAvailable(currentUserId, userProfile);
   const isGeneratingImgAny = Boolean(isGeneratingImage || isGeneratingMontageImg || thIsGeneratingImg);
   const isCreatingMedia = Boolean(isGeneratingVideo || isGeneratingImgAny);
-  const hasSecondaryStatus = Boolean(landingTrialStatus || isFreeVideo || isAnalyzing || isGeneratingScript);
+  const hasSecondaryStatus = Boolean(landingTrialStatus || isAnalyzing || isGeneratingScript);
   const hasAnyStatus = Boolean(isCreatingMedia || hasSecondaryStatus);
 
   if (!hasAnyStatus) return null;
@@ -69,17 +68,10 @@ export default function Header() {
         </div>
       )}
 
-      {/* Compact Secondary Status Strip (Free sample / Scanning / Writing Script) */}
-      {(isFreeVideo || isAnalyzing || isGeneratingScript || (!isMobile && isCreatingMedia)) && (
-        <div className="py-1.5 px-3 md:px-4 flex items-center justify-between gap-2">
-          {isFreeVideo && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-medium">
-              1 Free Sample Video Active
-            </span>
-          )}
-
-          {(isAnalyzing || isGeneratingScript || (!isMobile && isCreatingMedia)) && (
-            <div className="flex items-center gap-2 ml-auto shrink-0">
+      {/* Compact Secondary Status Strip (Scanning / Writing Script / Desktop Generating) */}
+      {(isAnalyzing || isGeneratingScript || (!isMobile && isCreatingMedia)) && (
+        <div className="py-1.5 px-3 md:px-4 flex items-center justify-end gap-2">
+          <div className="flex items-center gap-2 ml-auto shrink-0">
               {isAnalyzing && (
                 <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-900 border border-white/[0.08]">
                   <Loader2 className="size-3 animate-spin text-neutral-400" />
@@ -100,8 +92,7 @@ export default function Header() {
                   <span className="text-[11px] font-medium text-neutral-300">Writing Script</span>
                 </div>
               )}
-            </div>
-          )}
+          </div>
         </div>
       )}
 

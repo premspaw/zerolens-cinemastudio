@@ -183,7 +183,7 @@ export function ScriptTeleprompterModal({
 
           {/* Autoscroll controls */}
           <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#2A2E3D] bg-[#0A0B0E] px-3 py-2">
-            <button
+            <button data-zl-action="play"
               type="button"
               onClick={onToggleAutoScroll}
               aria-pressed={teleprompterAutoScroll}

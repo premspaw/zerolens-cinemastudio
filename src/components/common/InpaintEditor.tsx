@@ -452,13 +452,49 @@ export function InpaintEditor({
               .join(', ')}.`
           : '';
 
+      // Resolve base image as clean data URL when canvas is readable, else full absolute HTTPS URL
+      let resolvedBaseImage = resolveUrl(imageUrl);
+      let detectedAspectRatio = 'auto';
+      const imgEl = imgRef.current;
+      if (imgEl && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+        const r = imgEl.naturalWidth / imgEl.naturalHeight;
+        const ratios: Array<[string, number]> = [
+          ['16:9', 16 / 9],
+          ['4:3', 4 / 3],
+          ['1:1', 1],
+          ['3:4', 3 / 4],
+          ['9:16', 9 / 16],
+        ];
+        detectedAspectRatio = ratios.reduce((best, cur) =>
+          Math.abs(cur[1] - r) < Math.abs(best[1] - r) ? cur : best
+        )[0];
+        try {
+          const tmp = document.createElement('canvas');
+          tmp.width = imgEl.naturalWidth;
+          tmp.height = imgEl.naturalHeight;
+          const tctx = tmp.getContext('2d');
+          if (tctx) {
+            tctx.drawImage(imgEl, 0, 0);
+            resolvedBaseImage = tmp.toDataURL('image/png');
+          }
+        } catch {
+          // Cross-origin image: fall back to absolute URL so server fetches it cleanly
+          if (resolvedBaseImage && resolvedBaseImage.startsWith('/') && typeof window !== 'undefined') {
+            resolvedBaseImage = `${window.location.origin}${resolvedBaseImage}`;
+          }
+        }
+      } else if (resolvedBaseImage && resolvedBaseImage.startsWith('/') && typeof window !== 'undefined') {
+        resolvedBaseImage = `${window.location.origin}${resolvedBaseImage}`;
+      }
+
       const resp = await fetch(getApiUrl('/api/edit-image'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          imageBase64: resolveUrl(imageUrl),
+          imageBase64: resolvedBaseImage,
           maskBase64: masks.maskBase64,
           openaiMaskBase64: masks.openaiMaskBase64,
+          aspectRatio: detectedAspectRatio,
           prompt:
             instruction.trim() +
             pinpointHint +

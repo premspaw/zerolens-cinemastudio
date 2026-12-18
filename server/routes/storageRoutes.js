@@ -74,6 +74,27 @@ export default function createRouter(deps) {
             const parsedUrl = await validateProxyUrl(url);
             const finalUrl = parsedUrl.toString();
 
+            // Fast-path direct R2 attachment downloads: redirect straight to a presigned R2 URL
+            // with Content-Disposition: attachment so large videos (30-200+ MB) bypass Cloud Run's
+            // 32 MiB HTTP response limit and start downloading immediately in the browser.
+            const downloadFilename = req.query.download;
+            if (
+                downloadFilename &&
+                parsedUrl.hostname === 'cdn.zerolens.in' &&
+                typeof storageService?.getR2SignedDownloadUrl === 'function'
+            ) {
+                try {
+                    const r2Key = decodeURIComponent(parsedUrl.pathname.replace(/^\/+/, ''));
+                    const signedUrl = await storageService.getR2SignedDownloadUrl(r2Key, String(downloadFilename));
+                    if (signedUrl) {
+                        res.setHeader('Cache-Control', 'no-store');
+                        return res.redirect(302, signedUrl);
+                    }
+                } catch (signErr) {
+                    console.warn('[PROXY-IMAGE] Presigned R2 download fallback to stream:', signErr?.message || signErr);
+                }
+            }
+
             // Detect video by extension (needs Range + streaming support) unless explicitly requested as image
             const isImageParam = req.query.as === 'image' || req.query.type === 'image' || req.query.format === 'image';
             const isVideo = !isImageParam && /\.(mp4|webm|mov|m4v)(\?|$)/i.test(finalUrl);
@@ -122,7 +143,6 @@ export default function createRouter(deps) {
             res.setHeader('Content-Type', ct);
 
             // Force download if requested via query parameter
-            const downloadFilename = req.query.download;
             if (downloadFilename) {
                 const encodedFilename = encodeURIComponent(downloadFilename);
                 res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"; filename*=UTF-8''${encodedFilename}`);

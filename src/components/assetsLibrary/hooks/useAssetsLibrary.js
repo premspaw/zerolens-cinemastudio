@@ -51,8 +51,13 @@ export function useAssetsLibrary({ defaultTab = 'all', onSelectReference, setApp
     return targetUser;
   };
 
+  const isValidUuid = (id) =>
+    typeof id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
   const fetchStandardAssets = async (force = false) => {
     const targetUser = await getTargetUser();
+    const isAuthedUser = Boolean(targetUser?.id && targetUser.id !== 'local_user');
     
     if (!force && loadedGroups.standard && cachedAssets && cachedAssetsUserId === targetUser?.id) {
       setLoading(false);
@@ -61,8 +66,13 @@ export function useAssetsLibrary({ defaultTab = 'all', onSelectReference, setApp
 
     setLoading(true);
     try {
-      const response = await fetch(getApiUrl(`/api/list-assets?userId=${targetUser.id}`));
-      const data = await response.json();
+      let data = { assets: [] };
+      if (isAuthedUser) {
+        const response = await fetch(getApiUrl(`/api/list-assets?userId=${targetUser.id}`));
+        if (response.ok) {
+          data = await response.json().catch(() => ({ assets: [] }));
+        }
+      }
       
       const deletedSet = (() => {
         try {
@@ -110,7 +120,7 @@ export function useAssetsLibrary({ defaultTab = 'all', onSelectReference, setApp
 
       let avatarStudioImages = [];
       try {
-        if (supabase) {
+        if (supabase && isValidUuid(targetUser.id)) {
           const { data: avatarData } = await supabase
             .from('avatar_generations')
             .select('*')
@@ -217,13 +227,18 @@ export function useAssetsLibrary({ defaultTab = 'all', onSelectReference, setApp
         });
       }
 
-      const charResponse = await fetch(getApiUrl(`/api/list-characters?userId=${targetUser.id}`));
-      const charData = await charResponse.json();
-      const dbCharacters = charData.characters || [];
+      let dbCharacters = [];
+      if (targetUser?.id && targetUser.id !== 'local_user') {
+        const charResponse = await fetch(getApiUrl(`/api/list-characters?userId=${targetUser.id}`));
+        if (charResponse.ok) {
+          const charData = await charResponse.json().catch(() => ({}));
+          dbCharacters = charData.characters || [];
+        }
+      }
 
       let dbAvatars = [];
       try {
-        if (supabase) {
+        if (supabase && isValidUuid(targetUser.id)) {
           const { data: avatarData } = await supabase
             .from('avatar_generations')
             .select('*')

@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import BrandLogo from '../../common/BrandLogo';
+import CoinIcon from '../../common/CoinIcon';
 
 export function CinematicHeader({
   userCredits = 0,
@@ -31,11 +32,11 @@ export function CinematicHeader({
 
       <div className="w-px h-4 bg-white/10 flex-shrink-0" />
 
-      {/* Credit Badge */}
-      <div className="flex items-center gap-1 px-2.5 py-0.5 bg-[#c8f135]/15 border border-[#c8f135]/40 rounded-lg">
-        <Sparkles size={9} className="text-[#c8f135]" />
-        <span className="text-[9px] font-black text-[#c8f135]">{userCredits}</span>
-        <span className="text-[7px] font-mono text-gray-400 uppercase tracking-widest">Shorts</span>
+      {/* Coin Badge */}
+      <div className="flex items-center gap-1.5 px-2.5 py-0.5 bg-amber-400/15 border border-amber-400/40 rounded-lg">
+        <CoinIcon size={13} />
+        <span className="text-[10px] font-black text-amber-300 tabular-nums">{userCredits}</span>
+        <span className="text-[7px] font-mono text-gray-300 uppercase tracking-widest">Coins</span>
       </div>
 
       {/* Project Selector Dropdown */}

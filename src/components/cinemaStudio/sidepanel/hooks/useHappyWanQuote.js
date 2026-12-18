@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getApiUrl } from '../../../../config/apiConfig';
-import { isHappyWanVideoModel } from '../../../../config/cinemaVideoEngines';
+import { getHappyWanSettings, isHappyWanVideoModel } from '../../../../config/cinemaVideoEngines';
+import { getCachedHappyWanCredits, setCachedHappyWanCredits } from '../../../../config/happyWanQuoteCache';
 
 /**
  * Debounce before asking the backend to price a HappyWan shot. Long enough that dragging a
@@ -14,15 +15,7 @@ const QUOTE_DEBOUNCE_MS = 320;
  * authoritative number instead of inventing one. Entries are only ever written for an exact
  * reference signature, so a ref-less lookup never inherits a ref-inflated price.
  */
-const quoteCache = new Map();
-const cacheKey = (model, resolution, duration, clipsKey = '', purpose = '') =>
-  `${String(model || '').toLowerCase()}|${String(resolution || '').toLowerCase()}|${Math.round(Number(duration) || 0)}|${purpose}|${clipsKey}`;
-
-/** Credits quoted for this exact shot with NO reference video, or 0 when nothing is cached. */
-export function getCachedHappyWanCredits(model, resolution, duration) {
-  const credits = quoteCache.get(cacheKey(model, resolution, duration));
-  return Number.isFinite(credits) && credits > 0 ? credits : 0;
-}
+export { getCachedHappyWanCredits };
 
 /** Collapse the reference deck into the { url, duration } shape POST /api/magi2/quote expects. */
 function toQuoteClips(videos) {
@@ -58,6 +51,9 @@ export function useHappyWanQuote({ engine, resolution, duration, videos = [], en
 
   const isHappyWan = Boolean(enabled) && isHappyWanVideoModel(engine);
   const normalizedPurpose = String(purpose || '').trim().toLowerCase();
+  const normalizedSettings = getHappyWanSettings({ resolution, duration });
+  const normalizedResolution = normalizedSettings.resolution;
+  const normalizedDuration = normalizedSettings.duration;
 
   // Stable signature so a re-render with an equal deck does not trigger a new request.
   const clipsKey = toQuoteClips(videos)
@@ -83,8 +79,8 @@ export function useHappyWanQuote({ engine, resolution, duration, videos = [], en
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model: engine,
-            resolution,
-            duration,
+            resolution: normalizedResolution,
+            duration: normalizedDuration,
             ...(normalizedPurpose ? { purpose: normalizedPurpose } : {}),
             videos: toQuoteClips(videosRef.current),
           }),
@@ -94,10 +90,7 @@ export function useHappyWanQuote({ engine, resolution, duration, videos = [], en
         if (!response.ok) throw new Error(data.error || 'Unable to price this generation.');
         if (requestId !== requestRef.current) return;
         const credits = Number(data.quote?.credits) || 0;
-        if (credits > 0) {
-          if (quoteCache.size > 64) quoteCache.clear();
-          quoteCache.set(cacheKey(engine, resolution, duration, clipsKey, normalizedPurpose), credits);
-        }
+        setCachedHappyWanCredits(engine, normalizedResolution, normalizedDuration, credits, clipsKey, normalizedPurpose);
         setState({ quote: data.quote || null, loading: false, error: null });
       } catch (err) {
         if (controller.signal.aborted || requestId !== requestRef.current) return;
@@ -109,7 +102,7 @@ export function useHappyWanQuote({ engine, resolution, duration, videos = [], en
       clearTimeout(timer);
       controller.abort();
     };
-  }, [isHappyWan, engine, resolution, duration, clipsKey, normalizedPurpose]);
+  }, [isHappyWan, engine, normalizedResolution, normalizedDuration, clipsKey, normalizedPurpose]);
 
   return { ...state, isHappyWan };
 }

@@ -89,7 +89,7 @@ export function LightboxMediaViewer({
           }}
         >
           {/* Prominent Play / Pause quick toggle button */}
-          <button
+          <button data-zl-action="play"
             type="button"
             onClick={(e) => {
               e.stopPropagation();

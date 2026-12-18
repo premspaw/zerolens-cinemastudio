@@ -1,3 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { dispatchVideoJob } from '../videoJobs.js';
+import {
+  OMNI_ENGINE, OMNI_ENGINES, OMNI_NAME, OMNI_RESOLUTIONS, OMNI_RATES, OMNI_ASPECTS, OMNI_DURATION, getOmniFlashQuote
+} from '../../../src/config/omniFlash.js';
 import { renderWidgetHtml } from '../ui/widgetRenderer.js';
 import { resolveProjectMentionReferences } from './projectTools.js';
 import { createVivixVideoService } from '../../services/vivixVideoService.js';
@@ -10,17 +15,21 @@ import {
   DEFAULT_HAPPYWAN_PRICING
 } from '../../config/happyWanPricing.js';
 
+const ENGINE_IDS = ['maya', HAPPYWAN_STANDARD_MODEL, HAPPYWAN_PRIME_MODEL, 'magi-2', ...OMNI_ENGINES, 'seedance-2.5', 'seedance-fast'];
+export const MAYA_RATES = ['720p', '1080p', '1440p'].map(r => r + ' = ' + getVivixVideoQuality(r).creditsPerSecond).join(', ');
+export const OMNI_DESCRIPTION = `${OMNI_ENGINE} (${OMNI_NAME}) supports ${OMNI_DURATION.min}–${OMNI_DURATION.max}s, ${OMNI_ASPECTS.join(' or ')}, first and last frames, and optional audio. Coins/sec with or without audio: ${OMNI_RESOLUTIONS.map(r => r + ' = ' + OMNI_RATES[r]).join(', ')}. Round the total up once.`;
+
 export function getVideoToolDefinitions() {
   return [
     {
       name: 'generate_video',
       description:
         'Starts an AI video render in the user\'s ZeroLens account and returns a generation_id to poll with check_generation. Choose the right engine tier for the user\'s goal and confirm engine, resolution, aspect_ratio, duration, and Shorts credit cost before calling:\n' +
-        '- "maya" (Low-Cost / Everyday Tier): cheapest 1080p! 720p = 2⚡/s, 1080p = 4⚡/s, 1440p/2K = 6⚡/s (5–15s, up to 8 reference images).\n' +
+        `- "maya" (Everyday): ${MAYA_RATES} coins/s (5–15s, up to 8 reference images).\n` +
         '- "happywan-standard" (Default AI Filmmaking / Budget Cinematic Look): 480p / 720p / 1080p, up to 45s in ONE single shot + up to 50 reference_image_urls!\n' +
         '- "happywan-prime" (Flagship Cinematic Look): 480p / 720p / 1080p, up to 45s in ONE single shot + up to 50 reference_image_urls.\n' +
         '- "magi-2" (Complete Cinematic Drama): 720p = 6.5⚡/s (up to 15s, 9 refs), 1080p = 18⚡/s (up to 30s in ONE shot, 10 refs) — best for dramatic acting & storytelling.\n' +
-        '- "omni-flash-1.1" (Google Gemini Omni Flash): 5⚡/s (6⚡/s with audio), 720p.\n' +
+        `- ${OMNI_DESCRIPTION}\n` +
         '- "seedance-fast" (ByteDance Fast): 5⚡/s, 720p.\n' +
         '- "seedance-2.5" (ByteDance Cinematic): 8⚡/s (480p), 10⚡/s (720p).',
       inputSchema: {
@@ -32,26 +41,24 @@ export function getVideoToolDefinitions() {
           },
           engine: {
             type: 'string',
-            enum: ['maya', 'happywan-standard', 'happywan-prime', 'magi-2', 'omni-flash-1.1', 'seedance-2.5', 'seedance-fast'],
-            description: 'Video generation engine tier: "maya" (low-cost everyday & cheap 1080p), "happywan-standard" / "happywan-prime" (complete cinematic look), "magi-2" (complete cinematic drama), "omni-flash-1.1" (Google Gemini with audio), "seedance-2.5", "seedance-fast". Default: "maya"',
-            default: 'maya'
+            enum: ENGINE_IDS,
+            description: `Default: ${OMNI_ENGINE}. Older Omni names are aliases for the same model.`,
+            default: OMNI_ENGINE
           },
           aspect_ratio: {
             type: 'string',
             enum: ['16:9', '9:16', '1:1'],
-            description: 'Video aspect ratio. "16:9" (Landscape/YouTube), "9:16" (Vertical/Instagram Reels/TikTok), "1:1" (Square). Default: "16:9"',
+            description: `Omni supports ${OMNI_ASPECTS.join(' or ')}. Square is available on other engines.`,
             default: '16:9'
           },
           duration: {
             type: 'number',
-            description: 'Duration in seconds (e.g. 5, 8, 10). Default: 5 for maya/magi-2/happywan, 10 for omni/seedance.',
-            default: 5
+            description: `Duration in seconds. Omni accepts ${OMNI_DURATION.min}–${OMNI_DURATION.max} (default ${OMNI_DURATION.mcpDefault}). Defaults to 5 for Maya, Magi and HappyWan, 10 for Seedance.`
           },
           resolution: {
             type: 'string',
-            enum: ['480p', '720p', '1080p', '1440p', '2k', '4k'],
-            description: 'Resolution: maya supports 720p/1080p/1440p(2k)/4k (1080p is low cost); happywan supports 480p/720p/1080p; magi-2 supports 720p/1080p; omni/seedance default 720p or 480p.',
-            default: '720p'
+            enum: [...OMNI_RESOLUTIONS, '320p', '480p', '1440p', '2k'],
+            description: `Omni supports ${OMNI_RESOLUTIONS.join(', ')} (default 720p, legacy 320p maps to 360p). Maya defaults to 1080p, Seedance 2.5 to 480p, other engines to 720p.`
           },
           user_confirmed: {
             type: 'boolean',
@@ -112,15 +119,19 @@ export async function executeGenerateVideo(args, user, deps) {
 
   const {
     prompt,
-    engine = 'omni-flash-1.1',
+    engine: requestedEngine = OMNI_ENGINE,
     aspect_ratio = '16:9',
-    duration = 10,
+    duration,
     first_frame_url,
     last_frame_url,
     reference_image_urls = [],
     generate_audio = false,
     project_id = 'default'
   } = args;
+  const isOmni = OMNI_ENGINES.includes(requestedEngine);
+  const engine = isOmni ? OMNI_ENGINE : requestedEngine;
+  if (!ENGINE_IDS.includes(engine) && !['vivix-maya', 'seedace'].includes(engine)) throw new Error('Unsupported video engine.');
+  if (typeof generate_audio !== 'boolean') throw new Error('generate_audio must be a boolean.');
   const promptMentions = [...String(prompt || '').matchAll(/@(?:image\d+|character-[a-z0-9_-]+|location-[a-z0-9_-]+|beat-\d+|product)\b/gi)].map((m) => m[0]);
   const rawRefs = [
     ...(Array.isArray(reference_image_urls) ? reference_image_urls : []),
@@ -153,10 +164,13 @@ export async function executeGenerateVideo(args, user, deps) {
     }
   }
   const resLower = String(resolution).toLowerCase();
+  if (!isOmni && ['320p', '360p'].includes(resLower)) throw new Error('This resolution is only supported by Omni.');
   if (resLower === '2k') resolution = '1440p';
 
   // Video duration in seconds
-  const durationSec = Math.max(Number(duration) || (isMaya || isHappyWan || isMagi2 ? 5 : 10), 1);
+  const defaultDuration = isOmni ? OMNI_DURATION.mcpDefault : (isMaya || isHappyWan || isMagi2 ? 5 : 10);
+  const durationSec = Number(duration ?? defaultDuration);
+  if (!Number.isFinite(durationSec) || durationSec <= 0) throw new Error('Invalid video duration.');
 
   // Per-second rate & total cost calculation
   let costPerSec = 8;
@@ -182,9 +196,11 @@ export async function executeGenerateVideo(args, user, deps) {
   } else if (engine === 'seedance-fast') {
     costPerSec = 5;
     cost = Math.ceil(costPerSec * durationSec);
-  } else if (engine.toLowerCase().includes('omni')) {
-    costPerSec = resLower === '4k' ? 27 : (resLower === '1080p' ? 13 : ((resLower === '360p' || resLower === '320p') ? 2.7 : 8));
-    cost = Math.ceil(costPerSec * durationSec);
+  } else if (isOmni) {
+    const quote = getOmniFlashQuote({ duration: durationSec, aspectRatio: aspect_ratio, resolution }, true);
+    resolution = quote.resolution;
+    costPerSec = quote.rate;
+    cost = quote.credits;
   } else if (engine === 'seedance-2.5') {
     costPerSec = (resLower === '480p' ? 8 : 10);
     cost = Math.ceil(costPerSec * durationSec);
@@ -195,57 +211,14 @@ export async function executeGenerateVideo(args, user, deps) {
     cost = Math.ceil(costPerSec * durationSec);
   }
 
-  const {
-    consumeCredits,
-    supabaseAdmin,
-    supabase,
-    videoQueue,
-    updateJobStatus
-  } = deps;
-  const dbClient = supabaseAdmin || supabase;
-
-  // 1. Check user credit balance
-  let currentBalance = 0;
-  if (dbClient) {
-    const { data: profile } = await dbClient
-      .from('profiles')
-      .select('shorts_balance, brand_voice')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    if (profile) {
-      const fractional = profile.brand_voice?.fractional_shorts || 0;
-      currentBalance = (profile.shorts_balance ?? 0) + fractional;
-      if (currentBalance < cost) {
-        throw new Error(`Insufficient Shorts credits. Current balance: ${currentBalance}, required: ${cost}.`);
-      }
-    }
-  }
-
-  // 2. Deduct credits server-side
-  if (typeof consumeCredits === 'function') {
-    try {
-      await consumeCredits(user.id, cost, 'mcp_chatgpt_video_generation');
-    } catch (creditErr) {
-      throw new Error(`Credit verification failed: ${creditErr.message}`);
-    }
-  }
-
-  const generationId = `gen_vid_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const generationId = `gen_vid_${randomUUID()}`;
   const appBaseUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
-  const isOmni = engine.toLowerCase().includes('omni');
-  let targetKieModel = 'bytedance/seedance-2-5';
-  if (engine === 'seedance-fast' || resolution === '480p') {
-    targetKieModel = 'bytedance/seedance-2-fast';
-  }
-
   const provider = isMaya ? 'maya' : (isHappyWan || isMagi2) ? 'magi2' : isOmni ? 'omni' : 'seedance';
 
   const jobPayload = {
     jobId: generationId,
     prompt,
     engine,
-    targetModel: targetKieModel,
     aspectRatio: aspect_ratio,
     aspect_ratio,
     duration: durationSec,
@@ -254,36 +227,12 @@ export async function executeGenerateVideo(args, user, deps) {
     lastFrame: last_frame_url,
     referenceImages: cleanReferenceImageUrls,
     generateAudio: Boolean(generate_audio),
-    userId: user.id,
     projectId: project_id,
     folder: project_id,
     provider
   };
 
-  // 3. Mark job as queued in tracking system
-  if (typeof updateJobStatus === 'function') {
-    await updateJobStatus(generationId, 'queued', {
-      prompt,
-      engine,
-      aspect_ratio,
-      userId: user.id,
-      cost
-    });
-  }
-
-  // 4. Enqueue into BullMQ or background runner
-  if (videoQueue && typeof videoQueue.add === 'function') {
-    try {
-      await videoQueue.add('video-generation', { reqBody: jobPayload }, { jobId: generationId });
-      console.log(`[MCP Video] Enqueued job ${generationId} in Redis BullMQ`);
-    } catch (qErr) {
-      console.warn('[MCP Video] Failed to add to BullMQ, falling back to background worker:', qErr.message);
-      launchBackgroundVideoWorker(jobPayload, generationId, cost, user, deps);
-    }
-  } else {
-    // Background execution with automatic status updates and refunds on failure
-    launchBackgroundVideoWorker(jobPayload, generationId, cost, user, deps);
-  }
+  await dispatchVideoJob({ subject: user.id, cost, payload: jobPayload }, deps, renderMcpVideo);
 
   const widgetUrl = `${appBaseUrl}/api/mcp/ui/widget?id=${generationId}&type=video&status=processing`;
 
@@ -325,258 +274,118 @@ function normalizeAspectRatio(ratio) {
   return '16:9';
 }
 
-/**
- * Fallback background runner when Redis/BullMQ worker is not running in separate process
- */
-async function launchBackgroundVideoWorker(jobPayload, generationId, cost, user, deps) {
-  const { updateJobStatus, supabaseAdmin, supabase } = deps;
-  const dbClient = supabaseAdmin || supabase;
-
-  // Run asynchronously without blocking tool return
-  (async () => {
-    try {
-      if (typeof updateJobStatus === 'function') {
-        await updateJobStatus(generationId, 'processing', { progress: 0.1 });
+export async function renderMcpVideo(jobPayload, subject, deps) {
+  const generationId = jobPayload.jobId;
+  if (jobPayload.provider === 'omni') return deps.generateMcpOmni(subject, jobPayload);
+  if (jobPayload.provider === 'seedance') {
+    const kieModel = jobPayload.engine === 'seedance-fast' ? 'bytedance/seedance-2-fast' : 'bytedance/seedance-2-5';
+    return deps.handleSeedanceJob({ ...jobPayload, userId: subject }, kieModel);
+  }
+  const dbClient = deps.supabaseAdmin || deps.supabase;
+  let finalVideoUrl = null;
+  // 0A. Maya (Vivix) low-cost 720p/1080p/2K path
+  if (jobPayload.provider === 'maya') {
+    const apiKey = (process.env.VIVIX_API_KEY || '').trim();
+    if (!apiKey) throw new Error('Maya (Vivix) API key is not configured on this server.');
+    const vivix = createVivixVideoService({ apiKey });
+    const mayaRes = ['720p', '1080p', '1440p'].includes(String(jobPayload.resolution)) ? jobPayload.resolution : '1080p';
+    const shotSpec = {
+      sceneId: generationId,
+      prompt: jobPayload.prompt,
+      duration: Math.min(15, Math.max(5, Number(jobPayload.duration) || 5)),
+      aspectRatio: normalizeAspectRatio(jobPayload.aspectRatio || jobPayload.aspect_ratio),
+      resolution: mayaRes,
+      ...(jobPayload.firstFrame ? { firstFrame: jobPayload.firstFrame } : {}),
+      ...(jobPayload.lastFrame ? { lastFrame: jobPayload.lastFrame } : {}),
+      ...(!jobPayload.firstFrame && Array.isArray(jobPayload.referenceImages) && jobPayload.referenceImages.length
+        ? { referenceImages: jobPayload.referenceImages.slice(0, 8) }
+        : {})
+    };
+    const prepared = await vivix.prepareShot(shotSpec);
+    const remoteJobId = await vivix.submitShot(prepared, VIVIX_MODEL_ID);
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 5000));
+      const info = await vivix.checkShot(remoteJobId);
+      const st = String(info?.status || '').toLowerCase();
+      if (st === 'succeeded' || st === 'completed') {
+        finalVideoUrl = info.video_url || info.url || info.output_url;
+        break;
       }
-
-      let finalVideoUrl = null;
-
-      // 0A. Maya (Vivix) low-cost 720p/1080p/2K path
-      if (jobPayload.provider === 'maya') {
-        const apiKey = (process.env.VIVIX_API_KEY || '').trim();
-        if (!apiKey) throw new Error('Maya (Vivix) API key is not configured on this server.');
-        const vivix = createVivixVideoService({ apiKey });
-        const mayaRes = ['720p', '1080p', '1440p'].includes(String(jobPayload.resolution)) ? jobPayload.resolution : '1080p';
-        const shotSpec = {
-          sceneId: generationId,
-          prompt: jobPayload.prompt,
-          duration: Math.min(15, Math.max(5, Number(jobPayload.duration) || 5)),
-          aspectRatio: normalizeAspectRatio(jobPayload.aspectRatio || jobPayload.aspect_ratio),
-          resolution: mayaRes,
-          ...(jobPayload.firstFrame ? { firstFrame: jobPayload.firstFrame } : {}),
-          ...(jobPayload.lastFrame ? { lastFrame: jobPayload.lastFrame } : {}),
-          ...(!jobPayload.firstFrame && Array.isArray(jobPayload.referenceImages) && jobPayload.referenceImages.length
-            ? { referenceImages: jobPayload.referenceImages.slice(0, 8) }
-            : {})
-        };
-        const prepared = await vivix.prepareShot(shotSpec);
-        const remoteJobId = await vivix.submitShot(prepared, VIVIX_MODEL_ID);
-        for (let i = 0; i < 60; i++) {
-          await new Promise(r => setTimeout(r, 5000));
-          const info = await vivix.checkShot(remoteJobId);
-          const st = String(info?.status || '').toLowerCase();
-          if (st === 'succeeded' || st === 'completed') {
-            finalVideoUrl = info.video_url || info.url || info.output_url;
-            break;
-          }
-          if (st === 'failed' || st === 'error' || st === 'canceled') {
-            throw new Error(info?.error || 'Maya video generation failed.');
-          }
-        }
-      }
-
-      // 0B. HappyWan Standard / Prime & Magi 2 path via magi2Queue
-      else if (jobPayload.provider === 'magi2') {
-        const teinApiKey = (process.env.TEIN_API_KEY || '').trim();
-        if (!teinApiKey) throw new Error('TEIN_API_KEY is not configured for HappyWan / Magi 2.');
-        const hwRes = ['480p', '720p', '1080p'].includes(String(jobPayload.resolution).toLowerCase())
-          ? String(jobPayload.resolution).toLowerCase()
-          : '720p';
-        const maxRefs = jobPayload.engine === 'magi-2' ? (hwRes === '1080p' ? 10 : 9) : 50;
-        const multiImages = [...new Set([
-          jobPayload.firstFrame,
-          ...(Array.isArray(jobPayload.referenceImages) ? jobPayload.referenceImages : []),
-          jobPayload.lastFrame
-        ].filter(Boolean))].slice(0, maxRefs);
-        const useMultiRef = Array.isArray(jobPayload.referenceImages) && jobPayload.referenceImages.length > 0;
-        const payload = {
-          prompt: jobPayload.prompt,
-          model: jobPayload.engine,
-          mode: useMultiRef ? 'multi_reference' : (jobPayload.firstFrame ? 'image_to_video' : 'text_to_video'),
-          aspect_ratio: normalizeAspectRatio(jobPayload.aspectRatio || jobPayload.aspect_ratio),
-          duration: Math.max(jobPayload.engine === 'magi-2' ? 4 : 1, Math.min(jobPayload.engine === 'magi-2' ? (hwRes === '1080p' ? 30 : 15) : 45, Number(jobPayload.duration) || 5)),
-          resolution: hwRes,
-          generate_audio: Boolean(jobPayload.generateAudio),
-          ...(useMultiRef
-            ? { images: multiImages }
-            : {
-                ...(jobPayload.firstFrame ? { first_frame_image: jobPayload.firstFrame, image_url: jobPayload.firstFrame, first_frame_url: jobPayload.firstFrame } : {}),
-                ...(jobPayload.lastFrame ? { last_frame_image: jobPayload.lastFrame } : {})
-              })
-        };
-        await magi2Queue.enqueue({
-          jobId: generationId,
-          userId: user.id,
-          projectId: jobPayload.projectId || 'default',
-          payload,
-          model: jobPayload.engine,
-          aspectRatio: payload.aspect_ratio,
-          creditCost: cost,
-          teinApiKey
-        });
-        for (let i = 0; i < 72; i++) {
-          await new Promise(r => setTimeout(r, 5000));
-          const job = await magi2Queue.getJob(generationId, teinApiKey);
-          const st = String(job?.status || '').toLowerCase();
-          if (st === 'completed' || st === 'succeeded') {
-            finalVideoUrl = job.videoUrl || job.url;
-            break;
-          }
-          if (st === 'failed' || st === 'error') {
-            throw new Error(job?.error || `${jobPayload.engine} generation failed.`);
-          }
-        }
-      }
-
-      // 1. Omni Flash 1.1 path (Google Gemini Omni Flash 1.1)
-      else if (jobPayload.provider === 'omni' || jobPayload.engine.toLowerCase().includes('omni')) {
-        const port = process.env.PORT || 3002;
-        const appBaseUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
-        console.log(`[MCP Video Worker] Generating video with Google Gemini Omni Flash 1.1 on port ${port}...`);
-
-        const omniPayload = {
-          prompt: jobPayload.prompt,
-          image: jobPayload.firstFrame || null,
-          lastFrame: jobPayload.lastFrame || null,
-          duration: Number(jobPayload.duration) || 6,
-          aspect_ratio: normalizeAspectRatio(jobPayload.aspectRatio || jobPayload.aspect_ratio),
-          resolution: jobPayload.resolution || '720p',
-          generate_audio: Boolean(jobPayload.generateAudio),
-          userId: user.id
-        };
-
-        let resp;
-        const localUrl = `http://127.0.0.1:${port}/api/omni-i2v`;
-        try {
-          resp = await fetch(localUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(omniPayload)
-          });
-        } catch (fetchErr) {
-          console.warn(`[MCP Video Worker] Local loopback failed (${localUrl}): ${fetchErr.message}, falling back to ${appBaseUrl}`);
-          resp = await fetch(`${appBaseUrl}/api/omni-i2v`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(omniPayload)
-          });
-        }
-
-        const data = await resp.json();
-        const videoOutputUrl = data.videoUrl || data.url || data.resultUrl;
-        if (!resp.ok || !videoOutputUrl) {
-          throw new Error(data.error || data.message || `Omni Flash 1.1 generation failed with status ${resp.status}`);
-        }
-        finalVideoUrl = videoOutputUrl;
-        console.log(`[MCP Video Worker] ✅ Omni Flash 1.1 render finished: ${finalVideoUrl}`);
-      }
-
-      // 2. Seedance path via Kie.ai
-      else if (jobPayload.provider === 'seedance') {
-        const arkApiKey = process.env.ARK_API_KEY;
-        const kieApiKey = process.env.KIE_API_KEY;
-
-        if (kieApiKey) {
-          const input = {
-            prompt: jobPayload.prompt,
-            aspect_ratio: normalizeAspectRatio(jobPayload.aspectRatio || jobPayload.aspect_ratio),
-            duration: Number(jobPayload.duration) || 5,
-            resolution: jobPayload.resolution || '720p',
-            generate_audio: Boolean(jobPayload.generateAudio)
-          };
-          if (jobPayload.firstFrame) input.first_frame_url = jobPayload.firstFrame;
-
-          const resp = await fetch('https://api.kie.ai/api/v1/jobs/createTask', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${kieApiKey}` },
-            body: JSON.stringify({ model: jobPayload.targetModel || 'bytedance/seedance-2-5', input })
-          });
-          const d = await resp.json();
-          if (d.code !== 200 || !d.data?.taskId) {
-            throw new Error(`Kie.ai task creation failed: ${d.msg || JSON.stringify(d)}`);
-          }
-          const taskId = d.data.taskId;
-
-          if (taskId) {
-            // Poll Kie.ai
-            for (let i = 0; i < 60; i++) {
-              await new Promise(r => setTimeout(r, 5000));
-              const poll = await fetch(`https://api.kie.ai/api/v1/jobs/task?taskId=${taskId}`, {
-                headers: { 'Authorization': `Bearer ${kieApiKey}` }
-              });
-              const pData = await poll.json();
-              const st = pData.data?.status;
-              if (st === 'succeed' || st === 'completed') {
-                finalVideoUrl = pData.data?.videos?.[0]?.url || pData.data?.resultUrl;
-                break;
-              }
-              if (st === 'failed' || st === 'error') {
-                throw new Error(pData.data?.failMsg || 'Kie.ai render failed');
-              }
-              if (typeof updateJobStatus === 'function') {
-                await updateJobStatus(generationId, 'processing', { progress: Math.min(0.15 + (i * 0.015), 0.9) });
-              }
-            }
-          }
-        }
-      }
-
-      // If finished and we have a video URL, save to Supabase assets
-      if (finalVideoUrl) {
-        if (dbClient) {
-          try {
-            await dbClient.from('assets').insert([{
-              name: `video_${Date.now()}.mp4`,
-              type: 'video',
-              url: finalVideoUrl,
-              user_id: user.id,
-              created_at: new Date().toISOString(),
-              model: jobPayload.engine || 'omni-flash-1.1',
-              metadata: {
-                prompt: jobPayload.prompt,
-                engine: jobPayload.engine,
-                aspect: jobPayload.aspectRatio,
-                projectId: jobPayload.projectId || 'default',
-                generationId
-              }
-            }]);
-          } catch (dbErr) {
-            console.warn('[MCP Video Worker] DB insert warning:', dbErr.message);
-          }
-        }
-
-        if (typeof updateJobStatus === 'function') {
-          await updateJobStatus(generationId, 'completed', { videoUrl: finalVideoUrl, url: finalVideoUrl });
-        }
-        console.log(`[MCP Video Worker] ✅ Completed job ${generationId}: ${finalVideoUrl}`);
-      } else {
-        throw new Error('Video generation reached maximum timeout without result URL.');
-      }
-
-    } catch (err) {
-      console.error(`[MCP Video Worker] ❌ Job ${generationId} failed:`, err.message);
-      if (typeof updateJobStatus === 'function') {
-        await updateJobStatus(generationId, 'failed', null, err.message);
-      }
-
-      // Refund user credits on failure
-      if (dbClient) {
-        try {
-          const { data: prof } = await dbClient.from('profiles').select('shorts_balance').eq('id', user.id).single();
-          if (prof) {
-            await dbClient.from('profiles').update({ shorts_balance: prof.shorts_balance + cost }).eq('id', user.id);
-            await dbClient.from('shorts_transactions').insert([{
-              user_id: user.id,
-              amount: Math.round(cost),
-              action_type: 'refund_mcp_chatgpt_video_generation',
-              created_at: new Date().toISOString()
-            }]);
-            console.log(`[MCP Video Worker] 🔄 Refunded ${cost} credits to user ${user.id}`);
-          }
-        } catch (refErr) {
-          console.warn('[MCP Video Worker] Refund error:', refErr.message);
-        }
+      if (st === 'failed' || st === 'error' || st === 'canceled') {
+        throw new Error(info?.error || 'Maya video generation failed.');
       }
     }
-  })();
+  }
+
+  // 0B. HappyWan Standard / Prime & Magi 2 path via magi2Queue
+  else if (jobPayload.provider === 'magi2') {
+    const teinApiKey = (process.env.TEIN_API_KEY || '').trim();
+    if (!teinApiKey) throw new Error('TEIN_API_KEY is not configured for HappyWan / Magi 2.');
+    const hwRes = ['480p', '720p', '1080p'].includes(String(jobPayload.resolution).toLowerCase())
+      ? String(jobPayload.resolution).toLowerCase()
+      : '720p';
+    const maxRefs = jobPayload.engine === 'magi-2' ? (hwRes === '1080p' ? 10 : 9) : 50;
+    const multiImages = [...new Set([
+      jobPayload.firstFrame,
+      ...(Array.isArray(jobPayload.referenceImages) ? jobPayload.referenceImages : []),
+      jobPayload.lastFrame
+    ].filter(Boolean))].slice(0, maxRefs);
+    const useMultiRef = Array.isArray(jobPayload.referenceImages) && jobPayload.referenceImages.length > 0;
+    const payload = {
+      prompt: jobPayload.prompt,
+      model: jobPayload.engine,
+      mode: useMultiRef ? 'multi_reference' : (jobPayload.firstFrame ? 'image_to_video' : 'text_to_video'),
+      aspect_ratio: normalizeAspectRatio(jobPayload.aspectRatio || jobPayload.aspect_ratio),
+      duration: Math.max(jobPayload.engine === 'magi-2' ? 4 : 1, Math.min(jobPayload.engine === 'magi-2' ? (hwRes === '1080p' ? 30 : 15) : 45, Number(jobPayload.duration) || 5)),
+      resolution: hwRes,
+      generate_audio: Boolean(jobPayload.generateAudio),
+      ...(useMultiRef
+        ? { images: multiImages }
+        : {
+            ...(jobPayload.firstFrame ? { first_frame_image: jobPayload.firstFrame, image_url: jobPayload.firstFrame, first_frame_url: jobPayload.firstFrame } : {}),
+            ...(jobPayload.lastFrame ? { last_frame_image: jobPayload.lastFrame } : {})
+          })
+    };
+    await magi2Queue.enqueue({
+      jobId: generationId,
+      userId: subject,
+      projectId: jobPayload.projectId || 'default',
+      payload,
+      model: jobPayload.engine,
+      aspectRatio: payload.aspect_ratio,
+      creditCost: 0, // MCP owns the spend and the only refund.
+      teinApiKey
+    });
+    for (let i = 0; i < 72; i++) {
+      await new Promise(r => setTimeout(r, 5000));
+      const job = await magi2Queue.getJob(generationId, teinApiKey);
+      const st = String(job?.status || '').toLowerCase();
+      if (st === 'completed' || st === 'succeeded') {
+        if (job.savedOnServer) return job.videoUrl || job.url;
+        finalVideoUrl = job.videoUrl || job.url;
+        break;
+      }
+      if (st === 'failed' || st === 'error') {
+        throw new Error(job?.error || `${jobPayload.engine} generation failed.`);
+      }
+    }
+  }
+
+  // If finished and we have a video URL, save to Supabase assets
+  if (finalVideoUrl && dbClient) {
+    try {
+      const { error } = await dbClient.from('assets').insert([{
+        name: `video_${Date.now()}.mp4`, type: 'video', url: finalVideoUrl, user_id: subject,
+        created_at: new Date().toISOString(), model: jobPayload.engine,
+        metadata: {
+          prompt: jobPayload.prompt, engine: jobPayload.engine, aspect: jobPayload.aspectRatio,
+          projectId: jobPayload.projectId || 'default', generationId
+        }
+      }]);
+      if (error) throw error;
+    } catch (err) {
+      console.warn('[MCP Video] Could not index video asset:', err.message);
+    }
+  }
+  return finalVideoUrl;
 }

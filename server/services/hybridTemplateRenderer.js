@@ -49,6 +49,59 @@ export const COLOR_GRADE_PRESETS = {
  * Used both as ready-to-use templates and as engine recipes for Admin-created templates.
  */
 export const HYBRID_EDIT_PRESETS = {
+    parallax_3d_frozen: {
+        id: 'parallax_3d_frozen',
+        title: '3D Frozen-Time Parallax',
+        subtitle: 'Upload one photo for a five-second parallax video with separate subject and background motion.',
+        category: 'editing_tips',
+        media_type: 'video',
+        engine_mode: 'hybrid',
+        credit_cost: 4,
+        ai_credit_cost: 0,
+        aspect_ratio: '9:16',
+        duration: '5s',
+        default_grade: 'original',
+        min_slots: 1,
+        max_slots: 1,
+        accept: 'image/*',
+        slots: [
+            { key: 'slot_1', label: 'Your Photo', required: true, accept: 'image/*' },
+        ],
+        default_texts: {},
+        text_fields: [],
+    },
+    memory_grid_year_recap: {
+        id: 'memory_grid_year_recap',
+        title: 'Memory Grid – Year Recap',
+        subtitle: 'Add 6–30 photos (5 per group) for a rapid 9:16 year-in-review 2×3 collage (12.2s)',
+        category: 'editing_tips',
+        media_type: 'video',
+        engine_mode: 'non_ai',
+        credit_cost: 0,
+        ai_credit_cost: 0,
+        aspect_ratio: '9:16',
+        duration: '12.2s',
+        default_grade: 'original',
+        min_slots: 6,
+        max_slots: 30,
+        accept: 'image/*',
+        slots: [
+            'JAN–FEB', 'MAR–APR', 'MAY–JUN', 'JUL–AUG', 'SEP–OCT', 'NOV–DEC',
+        ].flatMap((month, gIdx) =>
+            [1, 2, 3, 4, 5].map((num, pIdx) => ({
+                key: `slot_${gIdx * 5 + pIdx + 1}`,
+                label: num === 5 ? `${month} 5 (Final)` : `${month} ${num}`,
+                required: gIdx * 5 + pIdx < 6,
+                accept: 'image/*',
+            }))
+        ),
+        default_texts: {
+            headerText: 'my year 2026',
+        },
+        text_fields: [
+            { key: 'headerText', label: 'Small Top Title', placeholder: 'e.g. my year 2026' },
+        ],
+    },
     infinite_memory_zoom: {
         id: 'infinite_memory_zoom',
         title: 'Infinite Memory Zoom',
@@ -73,12 +126,10 @@ export const HYBRID_EDIT_PRESETS = {
         default_texts: {
             line1: 'my year',
             line2: 'in pictures',
-            brandText: '',
         },
         text_fields: [
             { key: 'line1', label: 'Tagline Line 1', placeholder: 'my year' },
             { key: 'line2', label: 'Tagline Line 2', placeholder: 'in pictures' },
-            { key: 'brandText', label: 'Outro Handle (Optional)', placeholder: 'e.g. @yourhandle' },
         ],
     },
     memory_zoom_collage: {
@@ -105,12 +156,10 @@ export const HYBRID_EDIT_PRESETS = {
         default_texts: {
             line1: 'my year',
             line2: 'in pictures',
-            brandText: '',
         },
         text_fields: [
             { key: 'line1', label: 'Tagline Line 1', placeholder: 'my year' },
             { key: 'line2', label: 'Tagline Line 2', placeholder: 'in pictures' },
-            { key: 'brandText', label: 'Outro Handle (Optional)', placeholder: 'e.g. @yourhandle' },
         ],
     },
     infinite_photo_zoom: {

@@ -276,7 +276,7 @@ export function useLivingAvatarPageState() {
       const spendRes = await spend('avatar_forge', 3);
 
       if (!spendRes?.success) {
-        throw new Error('Credit deduction failed. Insufficient shorts balance.');
+        throw new Error('Credit deduction failed. Insufficient coins balance.');
       }
 
       setForgeStep('Assembling visual and vocal DNA in database...');

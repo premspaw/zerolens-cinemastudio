@@ -44,7 +44,7 @@ export function useAvatarStudio(userId = 'anon') {
     };
 
     // --- GENERATION ENGINE SELECTION ---
-    const [activeModel, setActiveModel] = useState('banana2'); // 'banana2', 'banana', 'seedream5', 'gpt2'
+    const [activeModel, setActiveModel] = useState('gemini-nano-banana-3'); // 'gemini-nano-banana-3', 'banana', 'seedream5', 'gpt2'
 
     // --- ASPECT RATIO SELECTION ---
     const [aspectRatio, setAspectRatio] = useState('16:9'); // '9:16', '16:9', '1:1'
@@ -195,6 +195,7 @@ export function useAvatarStudio(userId = 'anon') {
                     userId,
                     model: targetModel,
                     aspectRatio: targetAspect,
+                    imageSize: overrideOptions.imageSize || '2K',
                     isFreeTier: !!overrideOptions.isFreeTier
                 })
             });

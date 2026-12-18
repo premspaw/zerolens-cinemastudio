@@ -1,3 +1,4 @@
+import { isMotionApi, usesFullMotionClip } from '../config/motionTransferModels.js';
 /**
  * ZeroLens Motion Transfer Studio — 6-Stage Async Pipeline Worker
  *
@@ -162,7 +163,8 @@ export function probeVideoFile(videoPath) {
       if (!vStream) return reject(new Error('No video stream found in uploaded file.'));
 
       const hasAudio = streams.some((s) => s.codec_type === 'audio');
-      const duration = Number(metadata?.format?.duration || vStream?.duration || 0);
+      const duration = Number(vStream.duration) || Number(metadata?.format?.duration);
+      if (!Number.isFinite(duration) || duration <= 0) return reject(new Error('Invalid video duration.'));
       const width = Number(vStream.width || 0);
       const height = Number(vStream.height || 0);
 
@@ -199,48 +201,64 @@ function extractKeyframe(videoPath, timestampSec, outPath) {
   });
 }
 
-/**
- * Creates a lightweight 480p 2fps video proxy for Vertex AI Video Vision so
- * even 30s 1080p 100MB clips analyze cleanly without hitting inline size caps.
- */
-function createVisionProxyVideo(videoPath, outPath) {
+// Inspect each decoded frame before encoding. Bound the model context to one peak per second.
+export function scanMotionFrames(videoPath, outPath, hasAudio) {
   return new Promise((resolve, reject) => {
-    ffmpeg(videoPath)
+    const peaks = new Map();
+    let frameCount = 0;
+    let time = 0;
+    let peakDb = null;
+    ffmpeg(videoPath, { timeout: 180 })
+      .inputOptions(['-xerror'])
       .outputOptions([
-        '-vf', 'scale=640:-2',
-        '-r', '2',
-        '-c:v', 'libx264',
-        '-preset', 'ultrafast',
-        '-crf', '30',
-        '-an',
-        '-movflags', '+faststart',
+        '-map 0:v:0', '-vsync 0',
+        "-vf scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p,signalstats,metadata=print:key=lavfi.signalstats.YDIF",
+        ...(hasAudio ? ['-map 0:a:0', '-af volumedetect'] : ['-an']),
+        ...(outPath ? ['-c:v libx264', '-preset veryfast', '-crf 24', '-maxrate 1800k', '-bufsize 1800k', '-c:a aac', '-b:a 96k'] : ['-f null']),
       ])
-      .output(outPath)
-      .on('end', () => resolve(outPath))
+      .output(outPath || '-')
+      .on('stderr', line => {
+        const stamp = line.match(/pts_time:([\d.e+-]+)/);
+        if (stamp) time = Number(stamp[1]);
+        const diff = line.match(/lavfi\.signalstats\.YDIF=([\d.e+-]+)/);
+        if (diff) {
+          const change = Number(diff[1]);
+          const second = Math.floor(time);
+          if (!peaks.has(second) || peaks.get(second).change < change) {
+            peaks.set(second, { time: +time.toFixed(4), change: +change.toFixed(4) });
+          }
+          frameCount++;
+        }
+        const volume = line.match(/max_volume: ([-\d.]+) dB/);
+        if (volume) peakDb = Number(volume[1]);
+      })
+      .on('end', () => {
+        if (!frameCount) return reject(new Error('No video frames could be analyzed.'));
+        resolve({ frameCount, peakDb, peaks: [...peaks.values()] });
+      })
       .on('error', reject)
       .run();
   });
 }
 
 /**
- * Restore the source soundtrack. Film exports trim the encoded video to the requested duration.
+ * Restore the source soundtrack; motion-reference engines trim the export to the requested duration.
  */
-function restoreSourceAudioLossless(generatedMp4, sourceMp4, outMp4, hasAudio, durationSec) {
-  if (!hasAudio && !durationSec) {
-    fs.copyFileSync(generatedMp4, outMp4);
-    return Promise.resolve(outMp4);
-  }
+export async function restoreSourceAudioLossless(generatedMp4, sourceMp4, outMp4, hasAudio, durationSec) {
+  const audioCodec = hasAudio ? await new Promise((resolve, reject) =>
+    ffmpeg.ffprobe(sourceMp4, (err, meta) => err ? reject(err) :
+      resolve(meta.streams.find(stream => stream.codec_type === 'audio')?.codec_name))
+  ) : null;
   return new Promise((resolve, reject) => {
     const command = ffmpeg().input(generatedMp4);
     if (hasAudio) command.input(sourceMp4);
     command.outputOptions([
         '-map', '0:v:0',
-        '-map', hasAudio ? '1:a:0?' : '0:a:0?',
+        ...(hasAudio ? ['-map 1:a:0'] : ['-an']),
         ...(durationSec
           ? ['-c:v', 'libx264', '-preset', 'fast', '-crf', '19', '-pix_fmt', 'yuv420p']
           : ['-c:v', 'copy']),
-        '-c:a', 'copy',
-        ...(hasAudio ? ['-shortest'] : []),
+        ...(hasAudio ? (audioCodec === 'aac' ? ['-c:a copy'] : ['-c:a aac', '-b:a 192k']) : []),
         ...(durationSec ? ['-t', String(durationSec)] : []),
         '-movflags', '+faststart',
       ])
@@ -568,7 +586,7 @@ export function createMotionTransferWorker(deps = {}) {
       }
     }
 
-    const safeDur = Math.max(4, Math.min(35, Number(durationSec) || Number(job?.source_meta?.duration) || 10));
+    const safeDur = Math.max(4, Math.min(45, Number(durationSec) || Number(job?.source_meta?.duration) || 10));
     // Target ~14.5 MB total so even VBR peaks + MP4 atoms stay well below Topview's 20 MB ceiling
     const targetBytes = 14.5 * 1024 * 1024;
     const audioKbps = 96;
@@ -659,6 +677,30 @@ export function createMotionTransferWorker(deps = {}) {
       if (taskId && typeof onTaskId === 'function') await onTaskId(taskId, taskId);
       fs.writeFileSync(outMp4Path, videoBuffer);
       return { rawRenderUrl, taskId };
+    }
+
+    if (isMotionApi(engine)) {
+      const safeRefVideoUrl = await ensureProviderSafeVideoUrl({
+        job,
+        localVideoPath: referenceVideoPath,
+        referenceVideoUrl,
+        durationSec,
+      });
+      const { videoBuffer, rawRenderUrl, taskId, provider } = await adapter.renderWithHappyWanStandard({
+        job,
+        prompt,
+        referenceImageUrls: clampedImages,
+        referenceVideoUrl: safeRefVideoUrl,
+        durationSec: Math.max(4, Math.min(engineSpec.maxDurationSec, Math.round(durationSec || 5))),
+        resolution,
+        aspectRatio: job.aspect_ratio,
+        existingTaskId,
+        existingTaskProvider: job.render_provider || 'tein',
+        onTaskId: async (taskId, providerName) => onTaskId?.(taskId, taskId, providerName),
+      });
+      if (taskId && typeof onTaskId === 'function') await onTaskId(taskId, taskId, provider || 'tein');
+      fs.writeFileSync(outMp4Path, videoBuffer);
+      return { rawRenderUrl, taskId, provider: provider || 'tein' };
     }
 
     if (engine === 'gemini_omni') {
@@ -756,7 +798,8 @@ export function createMotionTransferWorker(deps = {}) {
 
     const shots = Array.isArray(job.source_meta?.shots) ? job.source_meta.shots : [];
     const isFilm = job.engine === 'vivix_film';
-    const isMultiShot = shots.length > 1 && !isFilm;
+    const usesOriginalMotionReference = isFilm || usesFullMotionClip(job.engine);
+    const isMultiShot = shots.length > 1 && !usesOriginalMotionReference;
 
     // Stage 5: Render (single-shot fast path OR multi-shot exact-cut pipeline)
     job.stage = 'rendering';
@@ -764,7 +807,7 @@ export function createMotionTransferWorker(deps = {}) {
     await persistJob(job);
 
     if (!isMultiShot) {
-      const drivingVideoUrl = isFilm ? job.source_video_url : job.depth_video_url || job.source_video_url;
+      const drivingVideoUrl = usesOriginalMotionReference ? job.source_video_url : job.depth_video_url || job.source_video_url;
       const firstLock = shots[0]?.swappedFirstFrameUrl ? [shots[0].swappedFirstFrameUrl] : [];
       const allImages = [
         ...firstLock,
@@ -772,7 +815,7 @@ export function createMotionTransferWorker(deps = {}) {
         ...(Array.isArray(job.environment_plates) ? job.environment_plates : []),
       ];
 
-      const { rawRenderUrl } = await renderOneClipToFile({
+      const { rawRenderUrl, provider: renderProvider } = await renderOneClipToFile({
         job,
         engine: job.engine,
         resolution: job.resolution,
@@ -783,12 +826,14 @@ export function createMotionTransferWorker(deps = {}) {
         durationSec: job.duration_sec,
         outMp4Path: rawMp4Path,
         existingTaskId: job.render_task_id,
-        onTaskId: async (tid, idempKey) => {
+        onTaskId: async (tid, idempKey, provider = 'tein') => {
           job.render_task_id = tid;
           job.render_idempotency_key = idempKey;
+          job.render_provider = provider;
           await persistJob(job);
         },
       });
+      if (renderProvider) job.render_provider = renderProvider;
       if (rawRenderUrl) job.raw_render_url = rawRenderUrl;
       for (const shot of shots) shot.status = 'completed';
       if (shots.length === 1) {
@@ -801,7 +846,7 @@ export function createMotionTransferWorker(deps = {}) {
       await persistJob(job);
 
       const hasAudio = Boolean(job.source_meta?.hasAudio);
-      await restoreSourceAudioLossless(rawMp4Path, localSource, finalMp4Path, hasAudio, isFilm
+      await restoreSourceAudioLossless(rawMp4Path, localSource, finalMp4Path, hasAudio, usesOriginalMotionReference
         ? getMotionTransferOutputDuration(job.engine, job.duration_sec)
         : undefined);
     } else {
@@ -911,6 +956,7 @@ export function createMotionTransferWorker(deps = {}) {
     job,
     sourcePath,
     characterFiles,
+    character2Files = [],
     locationFiles,
     locationBrief,
     isCharacterSheet = false,
@@ -968,6 +1014,16 @@ export function createMotionTransferWorker(deps = {}) {
           )
         );
 
+        const uploadedChar2Urls = await Promise.all(
+          character2Files.map((f, idx) =>
+            uploadToR2OrGcs(
+              f.buffer,
+              `users/${job.user_id}/motion-transfer/${job.id}/char2_${idx}.jpg`,
+              f.mimetype || 'image/jpeg'
+            )
+          )
+        );
+
         const uploadedLocUrls = await Promise.all(
           locationFiles.map((f, idx) =>
             uploadToR2OrGcs(
@@ -983,21 +1039,20 @@ export function createMotionTransferWorker(deps = {}) {
         job.stage = 'depth_and_vision';
         await persistJob(job);
 
-        let visionVideoBuf = sourceBuf;
-        if (sourceBuf.length > 14 * 1024 * 1024) {
-          const proxyPath = path.join(jobDir, 'vision_proxy.mp4');
-          await createVisionProxyVideo(sourcePath, proxyPath);
-          visionVideoBuf = fs.readFileSync(proxyPath);
-        }
+        const proxyPath = sourceBuf.length > 14 * 1024 * 1024 ? path.join(jobDir, 'vision_proxy.mp4') : null;
+        const frameScan = await scanMotionFrames(sourcePath, proxyPath, job.source_meta.hasAudio);
+        job.source_meta.frameScan = frameScan;
+        const visionVideoBuf = proxyPath ? fs.readFileSync(proxyPath) : sourceBuf;
 
         const taggedAssetsSummary = [
           '@Video (source motion/camera reference)',
           characterFiles.length > 0 ? `@Person (${characterFiles.length} photo${characterFiles.length > 1 ? 's' : ''})` : null,
+          character2Files.length > 0 ? `@Person2 (${character2Files.length} photo${character2Files.length > 1 ? 's' : ''})` : null,
           locationFiles.length > 0 || locationBrief ? `@Location (${locationFiles.length} photo${locationFiles.length !== 1 ? 's' : ''}${locationBrief ? `, "${locationBrief}"` : ''})` : null,
           job.mode === 'object_swap' ? `@Object (${characterFiles.length} photo${characterFiles.length > 1 ? 's' : ''})` : null,
         ].filter(Boolean).join(', ');
 
-        const [guideRes, motionAnalysis, subjectForensics] = await Promise.all([
+        const [guideRes, motionAnalysis, subjectForensics, subjectForensics2] = await Promise.all([
           adapter.extractMotionGuideVideo({
             sourceVideoUrl: job.source_video_url,
             mode: job.mode,
@@ -1005,6 +1060,7 @@ export function createMotionTransferWorker(deps = {}) {
             jobId: job.id,
           }),
           adapter.analyzeSourceVideo({
+            frameScan,
             videoBuffer: visionVideoBuf,
             mimeType: 'video/mp4',
             mode: job.mode,
@@ -1021,12 +1077,21 @@ export function createMotionTransferWorker(deps = {}) {
                 model: models.subjectInspector,
               })
             : Promise.resolve(null),
+          character2Files.length > 0
+            ? adapter.inspectSubjectPhotos({
+                imageItems: character2Files.map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' })),
+                mode: 'motion_transfer',
+                creativeBrief: job.creative_brief,
+                model: models.subjectInspector,
+              })
+            : Promise.resolve(null),
         ]);
 
         job.depth_video_url = guideRes.depthVideoUrl;
         job.source_meta = { ...job.source_meta, guideType: guideRes.guideType };
         job.motion_analysis = motionAnalysis;
         job.subject_forensics = subjectForensics;
+        if (subjectForensics2) job.subject_forensics_2 = subjectForensics2;
         await persistJob(job);
 
         // Stage 3: Parallel Reference Plate Preparation (Character Sheet + Clean/Location Plates)
@@ -1069,6 +1134,21 @@ export function createMotionTransferWorker(deps = {}) {
                 return null;
               });
 
+        const sheet2Promise = character2Files.length === 0
+          ? Promise.resolve(null)
+          : adapter
+              .generateCharacterSheet({
+                imageItems: character2Files.map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' })),
+                mode: 'motion_transfer',
+                identityLock: subjectForensics2?.identity_lock,
+                model: models.characterSheetGen,
+                jobId: `${job.id}_c2`,
+              })
+              .catch((err) => {
+                console.warn('[MOTION-TRANSFER] Character 2 sheet fallback to uploaded photos:', err.message);
+                return null;
+              });
+
         const platePromises = [];
         if (job.mode === 'location_swap' && uploadedLocUrls.length > 0) {
           job.environment_plates = uploadedLocUrls;
@@ -1107,25 +1187,53 @@ export function createMotionTransferWorker(deps = {}) {
           }
         }
 
-        const [sheetResult, ...plateResults] = await Promise.all([sheetPromise, ...platePromises]);
+        const [sheetResult, sheet2Result, ...plateResults] = await Promise.all([sheetPromise, sheet2Promise, ...platePromises]);
 
+        // Keep original close-up face photo FIRST for each character, paired with their 3-view turnaround sheet,
+        // and track exact manifest labels so both Character 1 and Character 2 bind cleanly in video prompts.
         const finalCharSheets = [];
-        if (alreadyHasSheet && uploadedCharUrls[sheetIdx]) {
-          // Put the user's untouched character sheet directly at @Image1
-          finalCharSheets.push(uploadedCharUrls[sheetIdx]);
-          contactBuffers.unshift(characterFiles[sheetIdx].buffer);
-        } else if (sheetResult?.url) {
-          finalCharSheets.push(sheetResult.url);
-          contactBuffers.unshift(sheetResult.buffer);
-        }
-        if (primaryPhotoUrl && !finalCharSheets.includes(primaryPhotoUrl)) {
-          finalCharSheets.push(primaryPhotoUrl);
+        const charSheetLabels = [];
+        const pushCharRef = (url, label) => {
+          if (!url || finalCharSheets.includes(url)) return;
+          finalCharSheets.push(url);
+          charSheetLabels.push(label);
+        };
+
+        const char1Prefix = character2Files.length > 0 ? 'Character 1 (first/left performer) — ' : '';
+        if (primaryPhotoUrl) {
+          pushCharRef(primaryPhotoUrl, `${char1Prefix}User uploaded original close-up face & subject reference photo (primary facial likeness lock)`);
           contactBuffers.push(characterFiles[primaryIdx].buffer);
         }
-        // Include up to 2 extra distinct user angles if available
+        if (alreadyHasSheet && uploadedCharUrls[sheetIdx]) {
+          pushCharRef(uploadedCharUrls[sheetIdx], `${char1Prefix}3-view turnaround character/object reference sheet (body & wardrobe lock)`);
+          if (sheetIdx !== primaryIdx) contactBuffers.unshift(characterFiles[sheetIdx].buffer);
+        } else if (sheetResult?.url) {
+          pushCharRef(sheetResult.url, `${char1Prefix}3-view turnaround character/object reference sheet (body & wardrobe lock)`);
+          contactBuffers.unshift(sheetResult.buffer);
+        }
+        // Include up to 1 extra distinct user angle for Character 1
         uploadedCharUrls.forEach((u) => {
-          if (!finalCharSheets.includes(u) && finalCharSheets.length < 4) {
-            finalCharSheets.push(u);
+          if (finalCharSheets.length < 3) {
+            pushCharRef(u, `${char1Prefix}User uploaded secondary close-up reference photo`);
+          }
+        });
+
+        // Character 2 (second/right performer) — kept strictly separate from Character 1
+        const primary2Idx = character2Files.length > 0
+          ? Math.max(0, Math.min(character2Files.length - 1, Number(subjectForensics2?.best_primary_index) || 0))
+          : 0;
+        const primary2PhotoUrl = uploadedChar2Urls[primary2Idx];
+        if (primary2PhotoUrl) {
+          pushCharRef(primary2PhotoUrl, 'Character 2 (second/right performer) — User uploaded original close-up face & subject reference photo (primary facial likeness lock)');
+          contactBuffers.push(character2Files[primary2Idx].buffer);
+        }
+        if (sheet2Result?.url) {
+          pushCharRef(sheet2Result.url, 'Character 2 (second/right performer) — 3-view turnaround character reference sheet (body & wardrobe lock)');
+          contactBuffers.push(sheet2Result.buffer);
+        }
+        uploadedChar2Urls.forEach((u) => {
+          if (finalCharSheets.length < 6) {
+            pushCharRef(u, 'Character 2 (second/right performer) — User uploaded secondary close-up reference photo');
           }
         });
         job.character_sheets = finalCharSheets;
@@ -1138,9 +1246,22 @@ export function createMotionTransferWorker(deps = {}) {
 
         // Stage 3c: Per-Shot Swapped First-Frame Keyframe Lock (rea-video / capsule-cinema pattern)
         const resolvedRatioForLock = job.aspect_ratio === 'auto' ? job.source_meta.aspectRatio : job.aspect_ratio;
-        const charLockInputs = sheetResult?.buffer
-          ? [{ buffer: sheetResult.buffer, mimeType: sheetResult.mimeType || 'image/png' }, { buffer: characterFiles[primaryIdx].buffer, mimeType: characterFiles[primaryIdx].mimetype || 'image/jpeg' }]
-          : characterFiles.slice(0, 2).map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' }));
+        const charLockInputs = characterFiles.length > 0
+          ? [
+              { buffer: characterFiles[primaryIdx].buffer, mimeType: characterFiles[primaryIdx].mimetype || 'image/jpeg' },
+              ...(sheetResult?.buffer
+                ? [{ buffer: sheetResult.buffer, mimeType: sheetResult.mimeType || 'image/png' }]
+                : characterFiles.filter((_, idx) => idx !== primaryIdx).slice(0, 1).map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' }))),
+            ]
+          : [];
+        const char2LockInputs = character2Files.length > 0
+          ? [
+              { buffer: character2Files[primary2Idx].buffer, mimeType: character2Files[primary2Idx].mimetype || 'image/jpeg' },
+              ...(sheet2Result?.buffer
+                ? [{ buffer: sheet2Result.buffer, mimeType: sheet2Result.mimeType || 'image/png' }]
+                : character2Files.filter((_, idx) => idx !== primary2Idx).slice(0, 1).map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' }))),
+            ]
+          : [];
         const locLockInputs = locationFiles.slice(0, 2).map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' }));
 
         const jobShots = Array.isArray(job.source_meta?.shots) ? job.source_meta.shots : [];
@@ -1153,9 +1274,11 @@ export function createMotionTransferWorker(deps = {}) {
               const locked = await adapter.generateSwappedFirstFrame({
                 firstFrameBuffer: ffBuf,
                 characterImages: charLockInputs,
+                character2Images: char2LockInputs,
                 locationImages: locLockInputs,
                 mode: job.mode,
                 identityLock: subjectForensics?.identity_lock,
+                identityLock2: subjectForensics2?.identity_lock || null,
                 lighting: motionAnalysis?.lighting,
                 locationBrief,
                 creativeBrief: job.creative_brief,
@@ -1189,9 +1312,7 @@ export function createMotionTransferWorker(deps = {}) {
         }
         job.character_sheets.forEach((_, idx) => {
           assetManifest[`@Image${imgIndex++}`] =
-            idx === 0 && (alreadyHasSheet || sheetResult?.url)
-              ? '3-view turnaround character/object reference sheet (primary identity lock)'
-              : 'User uploaded subject/object close-up reference photo';
+            charSheetLabels[idx] || 'User uploaded subject/object close-up reference photo';
         });
         job.environment_plates.forEach(() => {
           assetManifest[`@Image${imgIndex++}`] =
@@ -1210,6 +1331,7 @@ export function createMotionTransferWorker(deps = {}) {
           assetManifest,
           motionAnalysis,
           subjectForensics,
+          subjectForensics2,
           creativeBrief: job.creative_brief,
           model: models.promptCompiler,
         });
@@ -1220,7 +1342,9 @@ export function createMotionTransferWorker(deps = {}) {
       } catch (err) {
         console.error(`[MOTION-TRANSFER] Job ${job.id} failed at stage=${job.stage}:`, err);
         job.status = 'failed';
-        job.error = err?.message || 'Motion transfer failed. Any deducted Shorts have been refunded.';
+        job.error = isMotionApi(job.engine)
+          ? 'Video generation failed. Any deducted Shorts have been refunded.'
+          : err?.message || 'Motion transfer failed. Any deducted Shorts have been refunded.';
         await safeRefundJob(job, `motion_transfer_failed_${job.id}`);
         await persistJob(job);
       }
@@ -1265,7 +1389,9 @@ export function createMotionTransferWorker(deps = {}) {
         } catch (err) {
           console.error(`[MOTION-TRANSFER] Regenerate job ${job.id} failed:`, err);
           job.status = 'failed';
-          job.error = err?.message || 'Regeneration failed. Any deducted Shorts have been refunded.';
+          job.error = isMotionApi(job.engine)
+            ? 'Video generation failed. Any deducted Shorts have been refunded.'
+            : err?.message || 'Regeneration failed. Any deducted Shorts have been refunded.';
           await safeRefundJob(job, `motion_transfer_regen_failed_${job.id}`);
           await persistJob(job);
         }
@@ -1295,7 +1421,9 @@ export function createMotionTransferWorker(deps = {}) {
         } catch (err) {
           console.error(`[MOTION-TRANSFER] Recover job ${job.id} failed:`, err);
           job.status = 'failed';
-          job.error = err?.message || 'Could not recover rendered video. Any deducted Shorts have been refunded.';
+          job.error = isMotionApi(job.engine)
+            ? 'Video generation failed. Any deducted Shorts have been refunded.'
+            : err?.message || 'Could not recover rendered video. Any deducted Shorts have been refunded.';
           await safeRefundJob(job, `motion_transfer_recover_failed_${job.id}`);
           await persistJob(job);
         }
@@ -1410,7 +1538,9 @@ export function createMotionTransferWorker(deps = {}) {
         console.error(`[MOTION-TRANSFER] Single-shot regen ${job.id}#${shotIndex} failed:`, err);
         targetShot.status = 'failed';
         job.status = 'failed';
-        job.error = err?.message || 'Single-shot regeneration failed. Deducted Shorts refunded.';
+        job.error = isMotionApi(job.engine)
+          ? 'Video generation failed. Any deducted Shorts have been refunded.'
+          : err?.message || 'Single-shot regeneration failed. Deducted Shorts refunded.';
         await safeRefundJob(job, `motion_transfer_shot_regen_failed_${job.id}_${shotIndex}`);
         await persistJob(job);
       }

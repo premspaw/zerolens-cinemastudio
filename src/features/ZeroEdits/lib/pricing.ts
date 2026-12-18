@@ -2,10 +2,11 @@
 // Keep USD_TO_INR and the rate table in sync with that doc and server/config/pricing.json.
 
 export const USD_TO_INR = 96;
+export const INR_PER_COIN = 2; // 1 Coin = ₹2
 
-/** Fallback Shorts for a reel with no recorded charge (legacy reels). */
-export const SHORTS_PER_REEL = 3;
-export const SHORTS_PER_SCENE_RECREATE = 1.2; // zeroedits_scene_regen (+20% extra margin)
+/** Fallback Coins for a reel with no recorded charge (legacy reels). */
+export const SHORTS_PER_REEL = 1.5;
+export const SHORTS_PER_SCENE_RECREATE = 0.6; // zeroedits_scene_regen (+20% extra margin)
 
 /** Official Google AI Studio USD per 1M tokens (verified Dec 2026: https://aistudio.google.com/docs/pricing). */
 const MODEL_RATES: Array<{ match: RegExp; input: number; cachedInput: number; output: number }> = [
@@ -120,10 +121,10 @@ export function estimateReelCost(message: {
   };
 }
 
-// Shorts pricing (1 Short is about Rs 1, same convention as shortsConfig.js)
+// Coins pricing (1 Coin = Rs 2, same convention as shortsConfig.js)
 /** Margin over wholesale AI cost (+20% margin for LLM works). */
 export const SHORTS_MARGIN = 1.2;
-export const MIN_REEL_SHORTS = 2;
+export const MIN_REEL_SHORTS = 1;
 
 /**
  * Official Google AI Studio USD / 1M tokens by dual-brain adapter id:
@@ -162,8 +163,8 @@ export function calcAutoEditUpfrontShorts(engine: string, videoSeconds: number):
   let usd = (t.input * rate.input + t.output * rate.output) / 1_000_000;
   // Deepgram Nova-3 ASR ($0.0043/min) + FFmpeg/GPU compositing + R2 infra ($0.005 + $0.0002/s)
   usd += safeSeconds * (0.0043 / 60) + 0.005 + safeSeconds * 0.0002;
-  const durationMinShorts = Math.max(MIN_REEL_SHORTS, Math.ceil(safeSeconds / 20) * 2);
-  return Math.max(durationMinShorts, Math.ceil(usd * USD_TO_INR * SHORTS_MARGIN));
+  const durationMinShorts = Math.max(MIN_REEL_SHORTS, Math.ceil(safeSeconds / 20));
+  return Math.max(durationMinShorts, Math.ceil(((usd * USD_TO_INR * SHORTS_MARGIN) / INR_PER_COIN) * 2) / 2);
 }
 
 /** Expected tokens for a reel of `seconds` (about 1 scene per 3.0 s on top of a fixed prompt). */
@@ -196,14 +197,14 @@ export function calcReelShorts(
   // GPU render + R2 storage compute ($0.005 base + $0.0003/sec of output video)
   usd += 0.005 + safeSeconds * 0.0003;
   // Scale floor by duration tier so 31-60s GPU reels always cover compute even on free LLM engines
-  const durationMinShorts = Math.max(MIN_REEL_SHORTS, Math.ceil(safeSeconds / 15) * 2);
+  const durationMinShorts = Math.max(MIN_REEL_SHORTS, Math.ceil(safeSeconds / 15));
   const styleCloneAddon =
-    styleReferenceKind === "video" ? 2 : styleReferenceKind === "image" ? 1 : 0;
-  return Math.max(durationMinShorts, Math.ceil(usd * USD_TO_INR * SHORTS_MARGIN)) + styleCloneAddon;
+    styleReferenceKind === "video" ? 1 : styleReferenceKind === "image" ? 0.5 : 0;
+  return Math.max(durationMinShorts, Math.ceil(((usd * USD_TO_INR * SHORTS_MARGIN) / INR_PER_COIN) * 2) / 2) + styleCloneAddon;
 }
 
 /**
- * Exact post-generation Shorts settlement from real Stage 1 (Director) + Stage 2 (Coder) token usage
+ * Exact post-generation Coins settlement from real Stage 1 (Director) + Stage 2 (Coder) token usage
  * so Carbon, Neon (including context-cache discounts), Hydrogen, and Very Smart cut exact Shorts per token!
  */
 export function calcActualReelShortsFromTokens({
@@ -266,8 +267,8 @@ export function calcActualReelShortsFromTokens({
   }
   usd += 0.005 + safeSeconds * 0.0003;
 
-  const durationMinShorts = Math.max(MIN_REEL_SHORTS, Math.ceil(safeSeconds / 15) * 2);
+  const durationMinShorts = Math.max(MIN_REEL_SHORTS, Math.ceil(safeSeconds / 15));
   const styleCloneAddon =
-    styleReferenceKind === "video" ? 2 : styleReferenceKind === "image" ? 1 : 0;
-  return Math.max(durationMinShorts, Math.ceil(usd * USD_TO_INR * SHORTS_MARGIN)) + styleCloneAddon;
+    styleReferenceKind === "video" ? 1 : styleReferenceKind === "image" ? 0.5 : 0;
+  return Math.max(durationMinShorts, Math.ceil(((usd * USD_TO_INR * SHORTS_MARGIN) / INR_PER_COIN) * 2) / 2) + styleCloneAddon;
 }

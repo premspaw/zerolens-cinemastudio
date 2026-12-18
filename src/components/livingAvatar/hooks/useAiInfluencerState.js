@@ -561,7 +561,7 @@ export function useAiInfluencerState() {
         useAppStore
           .getState()
           .showToast?.(
-            `Insufficient Credits: Need ${requiredCredits} Shorts (Balance: ${userCredits}).`,
+            `Insufficient Credits: Need ${requiredCredits} Coins (Balance: ${userCredits}).`,
             'error'
           );
         return;
@@ -599,6 +599,7 @@ export function useAiInfluencerState() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             userId,
+            engine: 'gemini-nano-banana-3',
             tier,
             brief: compiledBrief,
             characterName: characterName.trim(),

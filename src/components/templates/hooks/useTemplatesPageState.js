@@ -174,10 +174,17 @@ export function useTemplatesPageState() {
   // Hybrid / Non-AI Editing Template Studio Modal
   const [activeHybridTemplate, setActiveHybridTemplate] = useState(null);
 
+  // R2V Variable-Only Recreate Modal (No Input Video — MAYA / HappyWan Standard / Prime)
+  const [activeR2VTemplate, setActiveR2VTemplate] = useState(null);
+
   // Admin Upload Modal
   const [showAdminUpload, setShowAdminUpload] = useState(false);
   const [uploadMediaType, setUploadMediaTypeState] = useState('video'); // 'video' | 'image'
-  const [uploadEngineMode, setUploadEngineMode] = useState('non_ai'); // 'non_ai' | 'hybrid' | 'ai'
+  const [uploadEngineMode, setUploadEngineMode] = useState('non_ai'); // 'non_ai' | 'hybrid' | 'ai' | 'r2v_variable'
+  const [uploadR2VSlotLabel, setUploadR2VSlotLabel] = useState('Upload Your Face Photo');
+  const [uploadR2VSlotType, setUploadR2VSlotType] = useState('face'); // 'face' | 'location' | 'object'
+  const [uploadR2VEngine, setUploadR2VEngine] = useState('vivix_film'); // 'vivix_film' (MAYA) | 'happywan_standard' | 'happywan_prime'
+  const [uploadR2VFaceLock, setUploadR2VFaceLock] = useState(true);
   const [uploadEditPreset, setUploadEditPreset] = useState('infinite_memory_zoom');
   const [uploadAudioUrl, setUploadAudioUrl] = useState('');
   const [uploadCreditCost, setUploadCreditCost] = useState(0);
@@ -322,6 +329,13 @@ export function useTemplatesPageState() {
   const handleRemix = (template, e) => {
     e?.stopPropagation();
     if (!template) return;
+
+    // Smart Engine Router: R2V Variable-Only opens the single-placeholder modal (NO input video sent!)
+    if (template.engine_mode === 'r2v_variable') {
+      setActivePreview(null);
+      setActiveR2VTemplate(template);
+      return;
+    }
 
     // Smart Engine Router: Non-AI & Hybrid templates open the instant slot-based Editing Studio!
     if (template.engine_mode === 'non_ai' || template.engine_mode === 'hybrid') {
@@ -568,6 +582,16 @@ export function useTemplatesPageState() {
         likes_label: parsedLikesCount ? formatCompactCount(parsedLikesCount) : null,
         engine_mode: uploadEngineMode || 'ai',
         edit_preset: (uploadEngineMode === 'non_ai' || uploadEngineMode === 'hybrid') ? uploadEditPreset : null,
+        default_texts: uploadEngineMode === 'r2v_variable'
+          ? {
+              r2v_config: {
+                slotLabel: uploadR2VSlotLabel?.trim() || 'Upload Your Face Photo',
+                slotType: uploadR2VSlotType || 'face',
+                defaultEngine: uploadR2VEngine || 'vivix_film',
+                faceLock: uploadR2VFaceLock !== false,
+              },
+            }
+          : null,
         default_audio_url: uploadAudioUrl?.trim() || null,
         credit_cost: Number.isFinite(Number(uploadCreditCost)) ? Number(uploadCreditCost) : 0,
         created_by: userProfile?.email || authUser?.email || 'admin',
@@ -708,6 +732,8 @@ export function useTemplatesPageState() {
     copyPromptText,
     activeHybridTemplate,
     setActiveHybridTemplate,
+    activeR2VTemplate,
+    setActiveR2VTemplate,
     showAdminUpload,
     setShowAdminUpload,
     openAdminUpload,
@@ -715,6 +741,14 @@ export function useTemplatesPageState() {
     setUploadMediaType,
     uploadEngineMode,
     setUploadEngineMode,
+    uploadR2VSlotLabel,
+    setUploadR2VSlotLabel,
+    uploadR2VSlotType,
+    setUploadR2VSlotType,
+    uploadR2VEngine,
+    setUploadR2VEngine,
+    uploadR2VFaceLock,
+    setUploadR2VFaceLock,
     uploadEditPreset,
     setUploadEditPreset,
     uploadAudioUrl,

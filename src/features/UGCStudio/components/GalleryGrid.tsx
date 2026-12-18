@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { Play, Video, Download, Wand2, Plus, Film, Clock, AlertCircle, X, RotateCcw, CheckCircle2, Layers, ArrowRight, Sparkles, Zap, Loader2, Check } from 'lucide-react';
 import { resolveUrl } from '../../../config/apiConfig';
 import { UGCStickerGeneratingCard } from './UGCStickerGeneratingCard';
+import UGCCreatorStage, { UGCArt, type UgcArtKind } from './UGCCreatorStage';
 import { Ugc3DPersonIcon } from './UGC3DIcons';
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore } from '../../../store';
@@ -173,8 +174,6 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
     isGeneratingScript,
     currentUserId,
     isAdmin,
-    onboardingStep,
-    startOnboardingGuide,
   } = ugc;
   const {
     isGlobalAdmin,
@@ -211,18 +210,20 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
 
   return (
     <div id="tour-script" className="flex-1 min-w-0 flex flex-col overflow-hidden min-h-0 bg-[#06080C] relative">
-      {/* Filter tabs & Scene Templates drawer trigger */}
-      <div className="relative z-20 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/[0.08] bg-gradient-to-b from-[#111520]/90 to-[#0A0D14]/90 backdrop-blur-xl shrink-0">
+      {/* Single Compact Header on Mobile & Full Toolbar on Desktop */}
+      <div className="relative z-20 flex items-center justify-between gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 border-b border-white/[0.08] bg-gradient-to-b from-[#111520]/95 to-[#0A0D14]/95 backdrop-blur-xl shrink-0">
         <button
           type="button"
           onClick={() => setMobileTab('controls')}
-          className="md:hidden inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#6E8B10] active:translate-y-[1px] transition cursor-pointer shrink-0"
+          className="md:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer shrink-0"
         >
-          <span>← Create</span>
+          <span>← Studio</span>
         </button>
-        <div className="flex items-center gap-2 min-w-0">
+
+        {/* Scrollable Filter Row */}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0 overflow-x-auto no-scrollbar">
           {realItems.length > 0 ? (
-            <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)] shrink-0">
+            <div className="flex items-center gap-0.5 sm:gap-1 p-0.5 rounded-xl bg-[#07090D] border border-white/[0.08] shrink-0">
               {(['all', 'image', 'video'] as const).map(t => (
                 <button
                   key={t}
@@ -269,11 +270,6 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
         {/* Single-header inline status pills (Desktop) */}
         {!isMobile && (
           <div className="flex items-center gap-2 min-w-0">
-            {isFreeVideo && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-medium shrink-0">
-                1 Free Sample Video Active
-              </span>
-            )}
             {isAnalyzing && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-900 border border-white/[0.08] shrink-0">
                 <Loader2 className="size-3 animate-spin text-neutral-400" />
@@ -289,34 +285,24 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
           </div>
         )}
 
-        <div className="ml-auto flex items-center gap-2 shrink-0">
-          {!onboardingStep && (
-            <button
-              type="button"
-              onClick={startOnboardingGuide}
-              title="Start step-by-step UGC Studio guide"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border border-white/[0.1] bg-white/[0.04] hover:border-[#D5FF40]/45 hover:text-[#D5FF40] text-neutral-300 transition-colors cursor-pointer shrink-0"
-            >
-              <Sparkles className="size-3 text-[#D5FF40]" />
-              <span>Step Guide</span>
-            </button>
-          )}
+        <div className="flex ml-auto items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setShowTemplates(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border border-white/[0.12] bg-gradient-to-b from-[#1B2030] to-[#111520] hover:from-[#232A3E] hover:to-[#161B29] text-white shadow-[0_3px_0_#06080C,inset_0_1px_0_rgba(255,255,255,0.12)] active:translate-y-[1px] transition-all cursor-pointer shrink-0"
+            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border border-white/[0.12] bg-gradient-to-b from-[#1B2030] to-[#111520] hover:from-[#232A3E] hover:to-[#161B29] text-white shadow-[0_3px_0_#06080C,inset_0_1px_0_rgba(255,255,255,0.12)] active:translate-y-[1px] transition-all cursor-pointer shrink-0"
           >
             <Layers className="size-3.5 text-[#D5FF40]" />
-            <span>Scene Templates</span>
+            <span className="hidden sm:inline">Scene Templates</span>
+            <span className="sm:hidden">Templates</span>
           </button>
 
           <div
             className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8),0_1px_0_rgba(255,255,255,0.05)] shrink-0"
-            title="Available Shorts Credits"
+            title="Available Coins"
           >
             <Zap className="size-3.5 text-[#D5FF40] fill-[#D5FF40] shrink-0" />
             <span className="text-xs font-bold text-white tabular-nums">{userCredits}</span>
-            <span className="text-[11px] text-[#8E95A8] hidden sm:inline">Shorts</span>
+            <span className="text-[11px] text-[#8E95A8] hidden sm:inline">Coins</span>
           </div>
         </div>
       </div>
@@ -338,8 +324,8 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
             <div className="flex items-center gap-1.5 ml-auto">
               {[
                 { n: 1, label: '1. Scan' },
-                { n: 2, label: '2. Script' },
-                { n: 3, label: '3. Free Video' },
+                { n: 2, label: '2. Auto Script' },
+                { n: 3, label: '3. 15s Video (720p)' },
               ].map((item) => {
                 const done = landingTrialStatus.step > item.n;
                 const current = landingTrialStatus.step === item.n;
@@ -376,17 +362,27 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
 
       {/* Grid / 3D Preview Stage */}
       <div
-        className={`flex-1 overflow-y-auto custom-scrollbar bg-[#06080C] relative transition-all duration-500 ease-out ${
-          onboardingStep ? 'opacity-40 blur-[2px]' : ''
-        }`}
+        className="flex-1 overflow-y-auto custom-scrollbar bg-[#06080C] relative"
         style={{ paddingBottom: '210px', minHeight: 0 }}
       >
-        {(isGeneratingVideo || isGeneratingImg) && realItems.length === 0 && loadingItems.length === 0 && failedItems.length === 0 ? (
-          <div className="w-full h-full flex items-center justify-center p-4 min-h-[340px]">
+        {(isGeneratingVideo || isGeneratingImg || landingTrialStatus?.active) && realItems.length === 0 && loadingItems.length === 0 && failedItems.length === 0 ? (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-4 p-4 min-h-[360px]">
+            {landingTrialStatus?.active && (
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/40 bg-[#12180C] px-3.5 py-1.5 text-xs font-bold text-[#E6FF8A] shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+                <Loader2 className="size-3.5 animate-spin text-[#D5FF40]" />
+                <span>Your first 15s video is generating (720p)</span>
+              </div>
+            )}
             <div className="relative w-full max-w-[260px] aspect-[9/16] rounded-3xl border border-[#D5FF40]/45 overflow-hidden shadow-[0_16px_48px_rgba(213,255,64,0.16)]">
               <UGCStickerGeneratingCard
-                type={isGeneratingVideo ? 'video' : 'image'}
-                progressMsg={isGeneratingVideo ? videoProgressMsg : imageMsg}
+                type={isGeneratingVideo || landingTrialStatus?.active ? 'video' : 'image'}
+                progressMsg={
+                  landingTrialStatus?.active
+                    ? landingTrialStatus.message
+                    : isGeneratingVideo
+                      ? videoProgressMsg
+                      : imageMsg
+                }
               />
             </div>
           </div>
@@ -414,41 +410,66 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
               />
             </div>
 
-            <div className="relative z-10 max-w-2xl mx-auto flex flex-col items-center">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#121622] border border-[#D5FF40]/35 shadow-[0_6px_20px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.1)]">
-                <Sparkles className="size-3.5 text-[#D5FF40]" />
-                <span className="text-[11px] font-bold tracking-wide text-[#D5FF40]">
-                  UGC Video Studio
-                </span>
+            <div className="relative z-10 w-full max-w-2xl mx-auto flex flex-col items-center">
+              <div className="flex flex-col items-center mb-3.5">
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white text-balance">
+                  UGC Creator <span className="text-[#D5FF40]">Stage</span>
+                </h1>
               </div>
 
-              <h1 className="mt-4 text-3xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight leading-[1.1] text-white text-balance">
-                Create Scroll-Stopping
-                <span className="block text-[#D5FF40] mt-1">UGC Product Videos.</span>
-              </h1>
+              {/* Interactive Illustrated Creator + Product + Stage */}
+              <UGCCreatorStage
+                characterImg={characterImg}
+                productImg={productImg}
+                locationImg={locationImg}
+              />
 
-              <p className="mt-3.5 text-sm sm:text-base font-medium text-[#D1D5DB] max-w-xl leading-relaxed text-pretty">
-                Turn any product photo and creator into high-converting talking-head ads, multi-shot reels, and viral hooks.
-              </p>
-
-              <div className="mt-6 w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left">
-                {[
-                  { num: '01', title: 'Upload Product & Creator', sub: 'Lock framing and brand look' },
-                  { num: '02', title: 'Write or Auto-Script', sub: 'Pick voice, tone, and language' },
-                  { num: '03', title: 'Render UGC Video', sub: 'Ready-to-post 9:16 ads' },
-                ].map((step, idx) => (
+              {/* 3 Visual Illustrated Step Cards (minimal text, instant clarity) */}
+              <div className="mt-4 w-full max-w-[660px] grid grid-cols-3 gap-2 sm:gap-2.5 text-left">
+                {(
+                  [
+                    {
+                      num: '01',
+                      art: 'product' as UgcArtKind,
+                      tone: '#D5FF40',
+                      title: 'Add Assets',
+                      sub: 'Person · Product',
+                    },
+                    {
+                      num: '02',
+                      art: 'script' as UgcArtKind,
+                      tone: '#5CE1E6',
+                      title: 'Write Script',
+                      sub: 'Auto-hook · Voice',
+                    },
+                    {
+                      num: '03',
+                      art: 'video' as UgcArtKind,
+                      tone: '#FFD074',
+                      title: 'Make Video',
+                      sub: '9:16 UGC Ad',
+                    },
+                  ] as const
+                ).map((step) => (
                   <div
                     key={step.num}
-                    className="p-3.5 rounded-2xl bg-gradient-to-b from-[#161B28] to-[#0D1018] border border-white/[0.09] shadow-[0_5px_0_#06080D,0_14px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.09)]"
+                    className="flex flex-col sm:flex-row items-center sm:justify-between gap-1.5 sm:gap-2 p-2.5 sm:p-3 rounded-2xl bg-gradient-to-b from-[#161B28] to-[#0D1018] border border-white/[0.09] shadow-[0_4px_0_#06080D,0_12px_24px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.08)]"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-mono font-bold text-[#D5FF40] tabular-nums">
+                    <div className="min-w-0 text-center sm:text-left">
+                      <span
+                        className="text-[9.5px] font-mono font-bold tabular-nums"
+                        style={{ color: step.tone }}
+                      >
                         {step.num}
                       </span>
-                      {idx < 2 && <ArrowRight className="size-3.5 text-white/25 hidden sm:block" />}
+                      <p className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate">
+                        {step.title}
+                      </p>
+                      <p className="text-[10px] text-[#8E95A8] truncate">{step.sub}</p>
                     </div>
-                    <p className="mt-1.5 text-xs font-bold text-white">{step.title}</p>
-                    <p className="mt-0.5 text-[11px] text-[#8E95A8]">{step.sub}</p>
+                    <div style={{ color: step.tone }} className="shrink-0">
+                      <UGCArt kind={step.art} className="w-12 h-8 sm:w-14 sm:h-10" />
+                    </div>
                   </div>
                 ))}
               </div>
@@ -456,7 +477,7 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
               <button
                 type="button"
                 onClick={() => setShowTemplates(true)}
-                className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-b from-[#1E2538] to-[#121724] hover:from-[#262F47] hover:to-[#171D2E] border border-[#D5FF40]/45 text-xs font-extrabold text-white shadow-[0_4px_0_#06080C,0_12px_26px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.14)] active:translate-y-[1px] transition-all cursor-pointer"
+                className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-b from-[#1E2538] to-[#121724] hover:from-[#262F47] hover:to-[#171D2E] border border-[#D5FF40]/45 text-xs font-extrabold text-white shadow-[0_4px_0_#06080C,0_12px_26px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.14)] active:translate-y-[1px] transition-all cursor-pointer"
               >
                 <Layers className="size-4 text-[#D5FF40]" />
                 <span>Browse Scene Templates</span>
@@ -587,7 +608,7 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                 const isAttachedToGlobal = (attachedRefImages || []).includes(item.url);
                 const isAdded = isStartFrame || isAttachedToActiveScene || isAttachedToGlobal;
                 const baseSlotsUsed = [characterImg, productImg, locationImg].filter(Boolean).length;
-                const maxAllowedRefs = Math.max(3, ((videoGenMode === 'magi-2' || videoGenMode === 'seedance-2.5') ? 10 : 4) - baseSlotsUsed);
+                const maxAllowedRefs = Math.max(3, ((videoGenMode === 'muse-video-2' ? 20 : videoGenMode === 'magi-2' ? 10 : 4)) - baseSlotsUsed);
                 const isFull = !isAdded && (attachedRefImages || []).length >= maxAllowedRefs;
 
                 const handleDownloadItem = async (e: React.MouseEvent) => {

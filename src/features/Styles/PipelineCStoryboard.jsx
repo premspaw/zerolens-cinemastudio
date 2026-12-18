@@ -1,3 +1,4 @@
+import { usesSceneKeyframes } from './filmWorkflow.js';
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Bot, Check, FilePlus2, Film, FolderOpen, Loader2, MapPin, Plus, Square, Trash2 } from 'lucide-react';
 import {
@@ -15,6 +16,7 @@ import {
 import './PipelineCStoryboard.css';
 import {
   isMagi2Engine,
+  isHappyWanVideoModel,
   isMayaEngine,
   videoEngineDisplayName,
   videoRatePerSecondShorts,
@@ -92,7 +94,7 @@ export default function PipelineCStoryboard({
   const locations = Array.isArray(workspace.plan?.locations) && workspace.plan.locations.length
     ? workspace.plan.locations
     : [{ locationId: 'location-1', name: 'Primary location', description: workspace.locationBible || 'Describe this location’s layout, materials, lighting, and defining landmarks.' }];
-  const usesKeyframes = currentTemplateId === 'collageBroll' || !workspace.agentMode;
+  const usesKeyframes = usesSceneKeyframes(currentTemplateId, workspace.agentMode);
   const activeStages = currentTemplateId === 'collageBroll'
     ? STAGES.filter(([key]) => key !== 'character')
     : !usesKeyframes
@@ -140,6 +142,7 @@ export default function PipelineCStoryboard({
   const imageShorts = generatedImagesCount * 1;
   const isMaya = isMayaEngine(workspace.videoEngine);
   const isMagi = isMagi2Engine(workspace.videoEngine);
+  const isHappyWan = isHappyWanVideoModel(workspace.videoEngine);
   const videoRatePerSec = videoRatePerSecondShorts(workspace.videoEngine, workspace.resolution);
   const videoShorts = countedVideos.reduce(
     (sum, a) => sum + (Number(a.creditsCharged) > 0 ? Number(a.creditsCharged) : Math.ceil(videoRatePerSec * Math.max(0, Number(a.duration) || 0))),
@@ -513,7 +516,7 @@ export default function PipelineCStoryboard({
           {beats.length > 0 && <button type="button" disabled={busy || beats.every((beat) => !sceneEditFor(beat).include) || beats.some((beat) => sceneEditFor(beat).include && !(sceneEditFor(beat).end > sceneEditFor(beat).start))} onClick={applyStoryboardCuts} className="sticky bottom-0 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 px-3.5 py-2.5 text-xs font-bold text-white shadow-lg cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"><Icon3DScissors className="w-3.5 h-3.5"/>{busy ? 'Preparing final edit…' : 'Apply cuts & update final video'}</button>}
         </div>}
 
-        {boardTab === 'Audio' && <div className="space-y-2.5"><div className="rounded-xl border border-teal-400/25 bg-teal-500/[.06] p-3.5"><div className="flex items-center gap-1.5 text-xs font-semibold text-teal-200"><Icon3DSoundWave className="w-3.5 h-3.5"/><span>Voice &amp; Sound Continuity</span></div><p className="mt-1 text-[11px] leading-relaxed text-white/65">{isMagi ? (workspace.voiceReferenceUrl ? `Magic synced to uploaded voiceover (${workspace.voiceReferenceFileName || 'Audio'})` : 'Magic scene sound effects (upload audio to use a custom voice track)') : isMaya ? `MAYA · Native synchronized speech, dialogue & scene foley · ${workspace.voiceEnabled === false ? 'Speech OFF' : 'Speech ON'}` : `Google Omni Flash · Voice: ${workspace.voice || 'GEMINI-KORE'} (${workspace.voiceMode === 'tts' ? 'Google TTS Single-Track Lock' : 'Omni Voice + Tempo & Seed Lock'}) · ${workspace.voiceEnabled === false ? 'Speech OFF' : 'Speech ON'}`}</p></div>{beats.map((beat) => <div key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="text-xs font-semibold text-teal-300">{beat.label}</div>{beat.narration && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.dialogue}</p>}<div className="mt-1 text-[11px] leading-relaxed text-white/45">{beat.audio || 'Scene-matched ambience and effects are included with the video.'}</div></div>)}</div>}
+        {boardTab === 'Audio' && <div className="space-y-2.5"><div className="rounded-xl border border-teal-400/25 bg-teal-500/[.06] p-3.5"><div className="flex items-center gap-1.5 text-xs font-semibold text-teal-200"><Icon3DSoundWave className="w-3.5 h-3.5"/><span>Voice &amp; Sound Continuity</span></div><p className="mt-1 text-[11px] leading-relaxed text-white/65">{isHappyWan ? `HappyWan generates sound in the video. ${workspace.voiceReferenceUrl ? `A voiceover is attached (${workspace.voiceReferenceFileName || 'Audio'}).` : 'Upload a voiceover to use your own recording.'}` : isMagi ? (workspace.voiceReferenceUrl ? `Magic synced to uploaded voiceover (${workspace.voiceReferenceFileName || 'Audio'})` : 'Magic scene sound effects (upload audio to use a custom voice track)') : isMaya ? `MAYA · Native synchronized speech, dialogue & scene foley · ${workspace.voiceEnabled === false ? 'Speech OFF' : 'Speech ON'}` : `Google Omni Flash · Voice: ${workspace.voice || 'GEMINI-KORE'} (${workspace.voiceMode === 'tts' ? 'Google TTS Single-Track Lock' : 'Omni Voice + Tempo & Seed Lock'}) · ${workspace.voiceEnabled === false ? 'Speech OFF' : 'Speech ON'}`}</p></div>{beats.map((beat) => <div key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="text-xs font-semibold text-teal-300">{beat.label}</div>{beat.narration && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-xs leading-relaxed text-white/75">{beat.dialogue}</p>}<div className="mt-1 text-[11px] leading-relaxed text-white/45">{beat.audio || 'Scene-matched ambience and effects are included with the video.'}</div></div>)}</div>}
       </div>
     </section>
   );

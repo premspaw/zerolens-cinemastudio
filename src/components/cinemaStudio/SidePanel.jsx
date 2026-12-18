@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Film } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
 import { useSidePanelState } from './sidepanel/hooks/useSidePanelState';
@@ -8,6 +9,7 @@ import { PromptStudio } from './sidepanel/PromptStudio';
 import { SeedanceTab } from './sidepanel/SeedanceTab';
 import { Magi2Tab } from './sidepanel/Magi2Tab';
 import { CinemaBanner } from './sidepanel/CinemaBanner';
+import { CinemaEngineRow } from './sidepanel/CinemaEngineRow';
 import { OmniMultiTab } from './sidepanel/OmniMultiTab';
 import { RemixTab } from './sidepanel/RemixTab';
 import { MotionControlTab } from './sidepanel/MotionControlTab';
@@ -40,6 +42,8 @@ export const SidePanel = React.memo((props) => {
     setResolution,
     generateAudio = false,
     setGenerateAudio,
+    generateMusic = false,
+    setGenerateMusic,
     canGenerate = true,
     isBusy = false,
     activeJobsCount = 0,
@@ -84,6 +88,7 @@ export const SidePanel = React.memo((props) => {
   const renderModeTabs = (overlay = false) => (
     <SidePanelTabs
       overlay={overlay}
+      hideOverlayGalleryButton={overlay && typeof onClose === 'function'}
       showDocs={state.showDocs}
       setShowDocs={state.setShowDocs}
       onClose={onClose}
@@ -109,17 +114,40 @@ export const SidePanel = React.memo((props) => {
   );
 
   const panelContent = (
-    <div className={cn(
-      "h-full bg-[#07070b] flex flex-col z-10 overflow-hidden relative",
-      inlineMode
-        ? "w-full border-r border-white/[0.08]"
-        : "w-full md:w-[350px] lg:w-[370px] border-r border-white/[0.08] shadow-[20px_0_60px_rgba(0,0,0,0.8)]"
-    )}>
-      {!isMobileKeyboardOpen ? (
-        <CinemaBanner modeKey={panelTab}>
-          {renderModeTabs(true)}
-        </CinemaBanner>
-      ) : renderModeTabs()}
+    <div
+      style={{ fontFamily: "'Geist', 'Inter', system-ui, sans-serif" }}
+      className={cn(
+        "h-full bg-[#07070b] flex flex-col z-10 overflow-hidden relative antialiased tracking-[-0.01em]",
+        inlineMode
+          ? "w-full border-r border-white/[0.08]"
+          : "w-full md:w-[350px] lg:w-[370px] border-r border-white/[0.08] shadow-[20px_0_60px_rgba(0,0,0,0.8)]"
+      )}
+    >
+      {isMobileKeyboardOpen && renderModeTabs()}
+
+      {/* Mobile Gallery shortcut pinned outside the scroll container so it never scrolls up and hides */}
+      {!isMobileKeyboardOpen && typeof onClose === 'function' && (
+        <div className="absolute top-3.5 right-3.5 z-50 md:hidden">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            aria-label="Open Studio Gallery"
+            className="shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+          >
+            <Film className="size-3.5 stroke-[2.4]" />
+            <span>Gallery</span>
+            {isBusy && <span className="size-2 rounded-full bg-emerald-600 animate-ping" />}
+            {(gallery?.length || 0) > 0 && (
+              <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
+                {gallery.length}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* Hidden File Inputs */}
       <input type="file" ref={state.startFrameInputRef} accept="image/*" className="hidden" onChange={state.handleStartFrameSelect} />
@@ -147,19 +175,33 @@ export const SidePanel = React.memo((props) => {
       <input type="file" ref={state.magi2VideoInputRef} accept={vivixSelected ? 'video/mp4,video/quicktime,video/webm' : 'video/mp4,video/quicktime'} className="hidden" onChange={state.handleMagi2VideoSelect} />
       <input type="file" ref={state.magi2AudioInputRef} accept={vivixSelected ? 'audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/ogg,audio/webm' : 'audio/mpeg,audio/mp3,audio/wav'} className="hidden" onChange={state.handleMagi2AudioSelect} />
 
-      {/* 2. Scrollable Body Controls */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-2 flex flex-col gap-2.5 custom-scrollbar">
+      {/* 2. Scrollable Body Controls (Banner scrolls up; Cinema Engine row sticks in header) */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col custom-scrollbar">
+        {!isMobileKeyboardOpen && (
+          <CinemaBanner modeKey={panelTab}>
+            {renderModeTabs(true)}
+          </CinemaBanner>
+        )}
+        {isCinema && (
+          <CinemaEngineRow
+            cinemaEngine={state.cinemaEngine}
+            setCinemaEngine={state.setCinemaEngine}
+            duration={vivixSelected ? state.vivixDuration : duration}
+            setDuration={vivixSelected ? state.setVivixDuration : setDuration}
+            resolution={vivixSelected ? state.vivixResolution : resolution}
+            setResolution={vivixSelected ? state.setVivixResolution : setResolution}
+            aspectRatio={vivixSelected ? state.vivixAspectRatio : aspectRatio}
+            setAspectRatio={vivixSelected ? state.setVivixAspectRatio : setAspectRatio}
+            reserveMobileGallerySpace={typeof onClose === 'function'}
+          />
+        )}
+        <div className={cn('flex-1 flex flex-col gap-2.5 px-2 pb-2', isCinema ? 'pt-0' : 'pt-2')}>
         {isCinema ? (
           <Magi2Tab
             filmSelected={vivixSelected}
             referenceLimits={state.cinemaReferenceLimits}
             videoRange={state.cinemaReferenceVideoRange}
             maxSeed={vivixSelected ? VIVIX_MAX_SEED : undefined}
-            pricingEngine={state.cinemaEngine}
-            happyWanQuote={state.happyWanQuote}
-            happyWanQuoteLoading={state.happyWanQuoteLoading}
-            happyWanQuoteError={state.happyWanQuoteError}
-            availableCredits={state.userCredits}
             magi2Images={state.magi2Images}
             magi2Videos={state.magi2Videos}
             magi2Audios={state.magi2Audios}
@@ -202,6 +244,8 @@ export const SidePanel = React.memo((props) => {
             textareaRef={state.textareaRef}
             generateAudio={generateAudio}
             setGenerateAudio={setGenerateAudio}
+            generateMusic={generateMusic}
+            setGenerateMusic={setGenerateMusic}
             showRefBoard={showRefBoard}
             setShowRefBoard={setShowRefBoard}
             renderPromptStudio={renderPromptStudioWrapper}
@@ -275,6 +319,8 @@ export const SidePanel = React.memo((props) => {
             setAspectRatio={setAspectRatio}
             generateAudio={generateAudio}
             setGenerateAudio={setGenerateAudio}
+            generateMusic={generateMusic}
+            setGenerateMusic={setGenerateMusic}
             characterOrientation={state.characterOrientation}
             setCharacterOrientation={state.setCharacterOrientation}
             backgroundSource={state.backgroundSource}
@@ -310,6 +356,7 @@ export const SidePanel = React.memo((props) => {
             isVideoUploading={state.isVideoUploading}
           />
         )}
+        </div>
       </div>
 
       {/* 3. Pinned Bottom Action Dock (hidden on mobile while soft keyboard is open so prompt & paste stay unobstructed) */}
@@ -333,6 +380,8 @@ export const SidePanel = React.memo((props) => {
           resolutionOptions={state.resolutionOptions}
           generateAudio={generateAudio}
           setGenerateAudio={setGenerateAudio}
+          generateMusic={generateMusic}
+          setGenerateMusic={setGenerateMusic}
           activeEngine={activeEngine}
           setActiveEngine={setActiveEngine}
           transitionModelOptions={state.transitionModelOptions}

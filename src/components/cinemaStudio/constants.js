@@ -433,10 +433,10 @@ export const PRO_FOCUS_CONTROLS = [
 
 export const AI_MODELS = [
     {
-        id: 'nano-banana-2', name: 'Nano Banana 2', provider: 'Google', type: 'image',
-        description: 'Gemini 3.1 Flash Image — high quality refinement',
+        id: 'gemini-nano-banana-3', name: 'Nano Banana 3', provider: 'Google', type: 'image',
+        description: 'Google Nano Banana 3 (NB3) — high quality generation & editing',
         credits: 2, available: true, icon: Sparkles,
-        modelId: 'gemini-3.1-flash-image-preview'
+        modelId: 'gemini-nano-banana-3'
     },
     {
         id: 'nano-banana-pro', name: 'Nano Banana Pro', provider: 'Google', type: 'image',

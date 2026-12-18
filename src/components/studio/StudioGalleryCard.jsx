@@ -40,14 +40,21 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
   const rawAspect = (item.aspectRatio || item.aspect || '16:9').trim();
   const isWideAspect = rawAspect === '16:9' || rawAspect === '21:9' || rawAspect === '4:3';
 
-  // In bento grid mode (`layout === 'bento'`), the parent cell enforces exact proportional width & height
+  // On mobile (<sm), use natural aspect ratios so 2-col cards never crush or distort;
+  // in bento grid mode on sm+, the parent cell enforces proportional width & height.
   const getAspectClass = () => {
-    if (layout === 'bento') return 'h-full';
-    if (rawAspect === '9:16') return 'aspect-[9/16]';
-    if (rawAspect === '1:1') return 'aspect-square';
-    if (rawAspect === '4:3') return 'aspect-[4/3]';
-    if (rawAspect === '21:9') return 'aspect-[21/9]';
-    return 'aspect-video';
+    const aspect =
+      rawAspect === '9:16'
+        ? 'aspect-[9/16]'
+        : rawAspect === '1:1'
+        ? 'aspect-square'
+        : rawAspect === '4:3'
+        ? 'aspect-[4/3]'
+        : rawAspect === '21:9'
+        ? 'aspect-[21/9]'
+        : 'aspect-video';
+    if (layout === 'bento') return `${aspect} sm:aspect-auto sm:h-full`;
+    return aspect;
   };
 
   if (item.status === 'generating') {
@@ -95,7 +102,7 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
 
     return (
       <div className={cn(
-        "w-full rounded-2xl flex flex-col items-center justify-between p-3 sm:p-3.5 relative overflow-hidden shadow-xl group",
+        "w-full min-h-[160px] sm:min-h-0 rounded-2xl flex flex-col items-center justify-between p-3 sm:p-3.5 relative overflow-hidden shadow-xl group",
         getAspectClass(),
         isPolicyViolation 
           ? "border-2 border-amber-500/50 bg-gradient-to-b from-[#1c1408] to-[#0f0b04]" 
@@ -139,7 +146,7 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
           {isPolicyViolation && (
             <span className="inline-flex items-center gap-1 text-[8px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
               <Check className="size-2.5 shrink-0" />
-              <span>Shorts credits refunded automatically</span>
+              <span>Coins refunded automatically</span>
             </span>
           )}
         </div>
@@ -214,15 +221,15 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
     <div
       className={cn(
         "group relative w-full rounded-2xl bg-[#09090f] border border-white/10 hover:border-[#c8f135]/70 overflow-hidden shadow-xl hover:shadow-[0_0_35px_rgba(200,241,53,0.22)] transition-all duration-300 flex flex-col select-none",
-        !isMobile && onOpenLightbox && "cursor-pointer",
+        onOpenLightbox && "cursor-pointer",
         getAspectClass()
       )}
       onClick={() => {
-        if (!isMobile && onOpenLightbox) onOpenLightbox(item);
+        if (onOpenLightbox) onOpenLightbox(item);
       }}
     >
-      {/* Media Layer */}
-      <div className="w-full h-full relative bg-black overflow-hidden flex items-center justify-center">
+      {/* Media Layer — absolute inset-0 ensures outer aspect-[9/16] / aspect-video strictly locks card shape on mobile */}
+      <div className="absolute inset-0 bg-black overflow-hidden flex items-center justify-center">
         {isVideo ? (
           <LazyVideo src={item.url} aspect={rawAspect} onOpenLightbox={!isMobile && onOpenLightbox ? () => onOpenLightbox(item) : undefined} />
         ) : (
@@ -237,33 +244,33 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
       </div>
 
       {/* Badges Top-Left */}
-      <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-20 pointer-events-none">
+      <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 flex items-center gap-1 sm:gap-1.5 z-20 pointer-events-none max-w-[65%] flex-wrap">
         {/* 1080p HD Upscaled Badge */}
         {(item.resolution === '1080p' || item.quality?.includes('1080p') || item.prompt?.includes('1080p') || item.engine?.includes('1080p')) && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fuchsia-500/90 text-white text-[9px] font-black tracking-wider uppercase backdrop-blur-md border border-fuchsia-400 shadow-[0_0_10px_rgba(217,70,239,0.5)]">
+          <span className="inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-fuchsia-500/90 text-white text-[8px] sm:text-[9px] font-black tracking-wider uppercase backdrop-blur-md border border-fuchsia-400 shadow-[0_0_10px_rgba(217,70,239,0.5)]">
             <Zap size={9} className="fill-white" />
-            1080p HD
+            <span className="hidden sm:inline">1080p </span>HD
           </span>
         )}
 
-        {/* Aspect Ratio Pill */}
-        <span className="px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold tracking-wider backdrop-blur-md shadow-md border bg-black/80 text-neutral-200 border-white/15 tabular-nums">
+        {/* Aspect Ratio Pill — high-contrast so 9:16 / 16:9 / 1:1 is immediately visible */}
+        <span className="px-2 py-0.5 rounded-md text-[9.5px] sm:text-[10px] font-mono font-black tracking-wider backdrop-blur-md shadow-md border bg-black/85 text-[#c8f135] border-[#c8f135]/45 tabular-nums">
           {rawAspect}
         </span>
 
         {/* Duration / Screenshot / Sequence */}
         {isScreenshot ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[9px] font-semibold tracking-wide shadow-md">
+          <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[8px] sm:text-[9px] font-semibold tracking-wide shadow-md">
             <Camera size={10} />
-            Screenshot
+            <span className="hidden sm:inline">Screenshot</span>
           </span>
         ) : isSequence ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-cyan-400/40 text-cyan-300 text-[9px] font-semibold tracking-wide shadow-md">
+          <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-cyan-400/40 text-cyan-300 text-[8px] sm:text-[9px] font-semibold tracking-wide shadow-md">
             <Film size={10} />
-            Sequence
+            <span className="hidden sm:inline">Sequence</span>
           </span>
         ) : (isVideo && item.duration) ? (
-          <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white/90 text-[9px] font-mono tabular-nums font-medium shadow-md">
+          <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white/90 text-[8px] sm:text-[9px] font-mono tabular-nums font-medium shadow-md">
             {item.duration}s
           </span>
         ) : null}
@@ -312,7 +319,7 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
           </button>
         )}
 
-        {/* Download — prominent pill on mobile, compact icon button on desktop */}
+        {/* Download — compact icon button on both mobile & desktop to avoid badge overlap */}
         <button
           type="button"
           onClick={(e) => {
@@ -323,13 +330,12 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
           className={cn(
             "transition-colors shadow-lg cursor-pointer flex items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none active:scale-95",
             isMobile
-              ? "gap-1 px-2.5 py-1.5 rounded-xl bg-[#c8f135] text-black font-black text-[10px] uppercase tracking-wider border border-[#c8f135]/80"
-              : "p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md"
+              ? "p-1.5 rounded-lg bg-[#c8f135] text-black border border-[#c8f135]/80"
+              : "p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md"
           )}
           title="Download Directly to Device"
         >
-          <Download className="size-[11px] sm:size-[13px] shrink-0" />
-          {isMobile && <span>Download</span>}
+          <Download className="size-3 sm:size-[13px] shrink-0" />
         </button>
 
         {/* Expand / Lightbox (Desktop only — disabled on mobile responsive) */}
@@ -345,22 +351,25 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
           </button>
         )}
 
-        {/* Delete (Desktop Hover or Lightbox on Mobile) */}
+        {/* Delete (Visible on mobile & desktop hover) */}
         <button
           type="button"
           onClick={(e) => onDeleteItem(item.id, e)}
           aria-label="Delete Asset"
-          className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-red-500 text-white border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+          className="flex p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-black/75 sm:bg-black/80 hover:bg-red-500 text-white/90 hover:text-white border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none active:scale-95"
           title="Delete Asset"
         >
-          <Trash2 className="size-[11px] sm:size-[13px]" />
+          <Trash2 className="size-3 sm:size-[13px]" />
         </button>
       </div>
 
       {/* Bottom Metadata & Prompt Overlay */}
-      <div className="absolute inset-x-0 bottom-0 p-3 pt-8 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex items-center justify-between gap-3 pointer-events-none z-10">
+      <div className={cn(
+        "absolute inset-x-0 bottom-0 p-2 sm:p-3 pt-6 sm:pt-8 bg-gradient-to-t from-black/90 via-black/45 to-transparent flex items-center justify-between gap-2 sm:gap-3 pointer-events-none z-10",
+        isVideo && "pl-10 sm:pl-10"
+      )}>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-medium text-white/95 truncate drop-shadow-md leading-tight" title={cleanPromptText}>
+          <p className="text-[10px] sm:text-[11px] font-medium text-white/95 truncate drop-shadow-md leading-tight" title={cleanPromptText}>
             {cleanPromptText}
           </p>
           {item.timestamp && (
@@ -369,14 +378,14 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {item.resolution && (
-            <span className="px-1.5 py-0.5 rounded bg-black/70 border border-white/15 text-[#c8f135] font-black uppercase text-[8px] font-mono backdrop-blur-sm shadow-sm">
+            <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-black/70 border border-white/15 text-[#c8f135] font-black uppercase text-[8px] font-mono backdrop-blur-sm shadow-sm">
               {item.resolution}
             </span>
           )}
           {!isScreenshot && !isSequence && (
-            <span className="px-1.5 py-0.5 rounded bg-black/70 border border-white/10 text-white/70 text-[8px] font-bold uppercase font-mono backdrop-blur-sm shadow-sm">
+            <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-black/70 border border-white/10 text-white/70 text-[8px] font-bold uppercase font-mono backdrop-blur-sm shadow-sm">
               {item.engine?.toLowerCase().includes('omni') ? 'Omni' : (item.engine?.includes('kling') ? 'Kling' : (item.engine || 'VEO'))}
             </span>
           )}

@@ -106,7 +106,7 @@ export default function StudioPreviewSidebar({
                     onClick={() => handleRetrySpark(true)}
                     disabled={isGenerating || isGeneratingCode}
                     aria-label="Retake full animation"
-                    title="Retake full animation (uses Shorts credits)"
+                    title="Retake full animation (uses Coins)"
                     className="h-6.5 px-2.5 rounded-lg bg-gradient-to-b from-[#1D212E] to-[#11141D] border border-white/[0.12] hover:border-[#c8f135]/50 text-neutral-300 hover:text-[#e6ff70] text-[9.5px] font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_6px_rgba(0,0,0,0.45)] inline-flex items-center gap-1 transition active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed mr-0.5"
                   >
                     <RefreshCw size={10} className={isGeneratingCode ? "animate-spin" : ""} />

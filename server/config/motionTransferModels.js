@@ -1,3 +1,6 @@
+import { calculateHappyWanQuote } from './happyWanPricing.js';
+export const isMotionApi = engine => engine === 'happywan_standard' || engine === 'happywan_prime';
+export const usesFullMotionClip = engine => isMotionApi(engine) || engine === 'magi_2';
 import { VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_SECONDS, VIVIX_REFERENCE_LIMITS, VIVIX_VIDEO_QUALITIES } from '../../src/config/vivixVideo.js';
 
 /**
@@ -15,7 +18,7 @@ export const MOTION_TRANSFER_MODES = Object.freeze([
 
 export const MOTION_TRANSFER_LIMITS = Object.freeze({
   MIN_DURATION_SEC: 4,
-  MAX_DURATION_SEC: 30,
+  MAX_DURATION_SEC: 45,
   MAX_VIDEO_BYTES: 200 * 1024 * 1024, // 200 MB (supports up to 30s 1080p clips)
   MAX_IMAGE_BYTES: 10 * 1024 * 1024,  // 10 MB per photo
   MIN_CHARACTER_IMAGES: 1,
@@ -23,25 +26,25 @@ export const MOTION_TRANSFER_LIMITS = Object.freeze({
   MAX_LOCATION_IMAGES: 3,
 });
 
-// Flat Vertex AI pipeline prep fee (Video Vision + Forensics + 2x Nano Banana 2.1 + Prompt Compiler) at 2x wholesale
-export const MOTION_TRANSFER_PREP_FEE = 28;
+// Flat Vertex AI pipeline prep fee (Video Vision + Forensics + 2x Nano Banana 2.1 + Prompt Compiler) at 2x wholesale (1 Coin = ₹2)
+export const MOTION_TRANSFER_PREP_FEE = 14;
 
 const SEEDANCE_PRO_30_SECOND_TOTALS = {
-  '480p': 380,
-  '720p': 855,
-  '1080p': 2090,
+  '480p': 190,
+  '720p': 427.5,
+  '1080p': 1045,
 };
 
 export const MOTION_TRANSFER_ENGINES = Object.freeze({
   magi_2: {
     id: 'magi_2',
-    label: 'Good Quality',
+    label: 'Happy Magic',
     maxDurationSec: 30,
     maxReferenceImages: 10,
     supportedResolutions: ['1080p'],
     defaultResolution: '1080p',
     modelSlug: () => process.env.MT_MODEL_RENDER_MAGI2 || 'magi-2',
-    shortsPerSecond: { '1080p': (1000 - MOTION_TRANSFER_PREP_FEE) / 30 },
+    shortsPerSecond: { '1080p': (500 - MOTION_TRANSFER_PREP_FEE) / 30 },
   },
   vivix_film: {
     id: 'vivix_film',
@@ -68,6 +71,24 @@ export const MOTION_TRANSFER_ENGINES = Object.freeze({
       ])
     ),
   },
+  happywan_standard: {
+    id: 'happywan_standard',
+    label: 'Happy Standard',
+    maxDurationSec: 45,
+    maxReferenceImages: 50,
+    supportedResolutions: ['480p', '720p', '1080p'],
+    defaultResolution: '720p',
+    modelSlug: () => 'happywan-standard',
+  },
+  happywan_prime: {
+    id: 'happywan_prime',
+    label: 'Happy Prime',
+    maxDurationSec: 45,
+    maxReferenceImages: 50,
+    supportedResolutions: ['480p', '720p', '1080p'],
+    defaultResolution: '720p',
+    modelSlug: () => 'happywan-prime',
+  },
   gemini_omni: {
     id: 'gemini_omni',
     label: 'Budget',
@@ -76,7 +97,7 @@ export const MOTION_TRANSFER_ENGINES = Object.freeze({
     supportedResolutions: ['720p'],
     defaultResolution: '720p',
     modelSlug: () => process.env.MT_MODEL_RENDER_OMNI || 'gemini-omni-1.2-flash',
-    shortsPerSecond: { '720p': 15 },
+    shortsPerSecond: { '720p': 7.5 },
   },
   seedance_lite: {
     id: 'seedance_lite',
@@ -87,7 +108,7 @@ export const MOTION_TRANSFER_ENGINES = Object.freeze({
     supportedResolutions: ['480p', '720p'],
     defaultResolution: '720p',
     modelSlug: () => process.env.MT_MODEL_RENDER_LITE || 'bytedance/seedance-2.0-fast',
-    shortsPerSecond: { '480p': 8, '720p': 16 },
+    shortsPerSecond: { '480p': 4, '720p': 8 },
   },
 });
 
@@ -117,10 +138,10 @@ export function getMotionTransferModelMap() {
     subjectInspector: process.env.MT_MODEL_SUBJECT_INSPECTOR || 'gemini-4-neon',
 
     // Slot 3: 3-view character / product turnaround sheet (Vertex AI Image Gen — NEW account only)
-    characterSheetGen: process.env.MT_MODEL_CHARACTER_SHEET || 'gemini-nano-banana-2.1',
+    characterSheetGen: process.env.MT_MODEL_CHARACTER_SHEET || 'gemini-nano-banana-3',
 
     // Slot 4: Clean background plate / location swap plate (Vertex AI Image Edit — NEW account only)
-    environmentPlateEd: process.env.MT_MODEL_ENV_PLATE_EDIT || 'gemini-nano-banana-2.1',
+    environmentPlateEd: process.env.MT_MODEL_ENV_PLATE_EDIT || 'gemini-nano-banana-3',
 
     // Slot 5: Seedance 2.5 / Omni 1.2 / Magi 2 Director-Brief prompt compiler (Google AI Studio LLM Brain)
     promptCompiler: process.env.MT_MODEL_PROMPT_COMPILER || 'gemini-4-neon',
@@ -146,24 +167,34 @@ export function estimateMotionTransferShorts({ engine = 'seedance_pro', duration
   const clampedDur = getMotionTransferOutputDuration(engine, durationSec);
   const resKey = spec.supportedResolutions.includes(resolution) ? resolution : spec.defaultResolution;
   if (engine === 'vivix_film') {
-    // Motion Control MAYA pricing (+20% margin):
-    // 720p: 5s = 40, 10s = 80, 15s = 120
-    // 1080p: 5s = 80, 10s = 160, 15s = 240
-    // 1440p (2K): 5s = 222, 10s = 414, 15s = 606
-    if (resKey === '720p') return Math.ceil((120 / 15) * clampedDur);
-    if (resKey === '1080p') return Math.ceil((240 / 15) * clampedDur);
-    return Math.ceil((25 + 32 * clampedDur) * 1.2);
+    // Motion Control MAYA pricing (+20% margin, 1 Coin = ₹2):
+    // 720p: 5s = 20, 10s = 40, 15s = 60
+    // 1080p: 5s = 40, 10s = 80, 15s = 120
+    // 1440p (2K): 5s = 111, 10s = 207, 15s = 303
+    if (resKey === '720p') return Math.ceil((60 / 15) * clampedDur);
+    if (resKey === '1080p') return Math.ceil((120 / 15) * clampedDur);
+    return Math.ceil((12.5 + 16 * clampedDur) * 1.2);
+  }
+  if (isMotionApi(engine)) {
+    const sourceSeconds = Number(motionSeconds) > 0 ? Number(motionSeconds) : clampedDur;
+    return calculateHappyWanQuote({
+      model: spec.modelSlug(),
+      resolution: resKey,
+      outputDuration: clampedDur,
+      referenceVideoDurations: [sourceSeconds],
+      purpose: 'motion_control',
+    }).credits;
   }
   const perSec = spec.shortsPerSecond[resKey] || Object.values(spec.shortsPerSecond)[0];
   return Math.ceil(clampedDur * perSec + MOTION_TRANSFER_PREP_FEE);
 }
 
 /**
- * Dynamic keyframe count based on clip length (4-30s).
+ * Clean background reference frames, separate from the full frame scan.
  */
 export function getKeyframeTimestampsForDuration(durationSec, suggestedTimestamps = []) {
-  const dur = Math.max(4, Math.min(30, Number(durationSec) || 8));
-  const targetCount = dur <= 10 ? 2 : dur <= 20 ? 3 : 4;
+  const dur = Math.max(4, Math.min(MOTION_TRANSFER_LIMITS.MAX_DURATION_SEC, Number(durationSec) || 8));
+  const targetCount = dur <= 10 ? 2 : dur <= 20 ? 3 : dur <= 30 ? 4 : 5;
 
   const validSuggested = (Array.isArray(suggestedTimestamps) ? suggestedTimestamps : [])
     .map((n) => Number(n))

@@ -261,6 +261,26 @@ export default function MobileRecordPage() {
     voiceDirector.setMuted(!voiceEnabled);
   }, [voiceEnabled]);
 
+  // Bluetooth Ear-Piece Script Reader: when launched with ?scriptAudio=1 (Audio ON),
+  // automatically reads each script beat into the creator's connected Bluetooth earbuds during recording.
+  const earpieceScriptAudio =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("scriptAudio") === "1";
+  const lastSpokenBeatRef = useRef<number>(-1);
+
+  useEffect(() => {
+    if (!earpieceScriptAudio || !voiceEnabled) return;
+    if (directorPhase !== "recording") {
+      lastSpokenBeatRef.current = -1;
+      return;
+    }
+    if (lastSpokenBeatRef.current === index) return;
+    const line = beats[index]?.spokenLine?.trim();
+    if (!line) return;
+    lastSpokenBeatRef.current = index;
+    voiceDirector.speak(line, "immediate");
+  }, [earpieceScriptAudio, voiceEnabled, directorPhase, index, beats]);
+
   async function analyzeReferenceStyle(opts: { file?: File | null; url?: string }) {
     if (!session) return;
     setAnalyzingStyle(true);

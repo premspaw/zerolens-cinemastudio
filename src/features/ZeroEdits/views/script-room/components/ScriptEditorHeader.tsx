@@ -92,7 +92,7 @@ export default function ScriptEditorHeader({
             </span>
           </button>
         )}
-        <button
+        <button data-zl-action="generate"
           type="button"
           onClick={onGenerateScript}
           disabled={isButtonDisabled}

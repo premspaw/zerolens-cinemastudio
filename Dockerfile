@@ -32,10 +32,11 @@ FROM node:22-trixie-slim
 
 WORKDIR /app
 
-# Full FFmpeg + Python 3 audio & transcription stack (Reels text rendering, Earshot SFX, faster-whisper)
+# Full FFmpeg + Python 3 audio, transcription & rea-video analysis stack (Reels text rendering, Earshot SFX, faster-whisper, rea-video)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     ffmpeg \
+    git \
     python3 \
     python3-pip \
     python3-pil \
@@ -43,7 +44,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-soundfile \
     curl \
     && rm -rf /var/lib/apt/lists/* \
-    && pip3 install --no-cache-dir --break-system-packages faster-whisper pillow
+    && pip3 install --no-cache-dir --break-system-packages faster-whisper pillow \
+    && pip3 install --no-cache-dir --break-system-packages "rea-video @ git+https://github.com/JuneYaooo/rea-video"
 
 ENV HF_HOME=/opt/hf-cache
 ENV HF_HUB_DISABLE_TELEMETRY=1
@@ -68,6 +70,8 @@ RUN npx playwright install --with-deps chromium \
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.js ./server.js
 COPY --from=builder /app/server ./server
+COPY src/features/ZeroEdits/components/CaptionLayerOverlay.tsx ./src/features/ZeroEdits/components/CaptionLayerOverlay.tsx
+COPY src/features/ZeroEdits/lib/captions/styles.ts ./src/features/ZeroEdits/lib/captions/styles.ts
 COPY --from=builder /app/services ./services
 COPY --from=builder /app/earshot ./earshot
 COPY --from=builder /app/data/z-animator/sfx/wyzowl-sfx-kit ./data/z-animator/sfx/wyzowl-sfx-kit

@@ -65,7 +65,7 @@ export function PropertyKeyframeReview({ workflow, onEditDetails, onRegenerate, 
           <button type="button" onClick={onEditDetails} className="min-h-11 rounded-lg px-2 text-sm text-white/70 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]">
             Edit Property Details
           </button>
-          <button type="button" onClick={onApprove} className={primary}>Approve and Generate Video</button>
+          <button data-zl-action="generate" type="button" onClick={onApprove} className={primary}>Approve and Generate Video</button>
         </div>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -78,7 +78,7 @@ export function PropertyKeyframeReview({ workflow, onEditDetails, onRegenerate, 
               <p className="break-words text-sm font-medium">{frame.name}</p>
               <p className="mt-0.5 text-xs text-white/60">{frame.role === 'generated' ? 'AI-generated visualization' : 'Uploaded reference'}</p>
               {frame.role === 'generated' && (
-                <button type="button" onClick={() => onRegenerate(key)} aria-label={`Regenerate ${frame.name}`}
+                <button data-zl-action="generate" type="button" onClick={() => onRegenerate(key)} aria-label={`Regenerate ${frame.name}`}
                   className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-xs font-medium text-[#D5FF40] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]">
                   <RotateCcw className="size-3.5" aria-hidden="true" /> Regenerate
                 </button>

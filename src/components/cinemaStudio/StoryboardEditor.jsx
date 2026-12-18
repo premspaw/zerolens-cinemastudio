@@ -13,7 +13,7 @@ export function StoryboardEditor({
 }) {
   const [selectedStoryTemplate, setSelectedStoryTemplate] = useState('story1');
   const [storyBrief, setStoryBrief] = useState('');
-  const [engine, setEngine] = useState('gemini-3.1-flash-image-preview');
+  const [engine, setEngine] = useState('gemini-nano-banana-3');
   const [isGeneratingStoryboard, setIsGeneratingStoryboard] = useState(false);
 
   const getCreditCost = () => {
@@ -251,7 +251,7 @@ identity drift, different face, different hairstyle, different clothing, differe
       type: 'image',
       loading: true,
       prompt: `Storyboard: ${storyBrief.split('.')[0]}`,
-      engine: `${engine === 'gpt-image-2' ? 'GPT-2' : engine === 'gemini-3.1-flash-lite' ? 'NB2 Lite' : 'Nano Banana 2'} (Storyboard)`,
+      engine: `${engine === 'gpt-image-2' ? 'GPT-2' : engine === 'gemini-3.1-flash-lite' ? 'NB2 Lite' : 'Nano Banana 3'} (Storyboard)`,
       aspect: referenceAspect,
       ts: Date.now(),
       projectId: activeProjectId
@@ -316,7 +316,7 @@ identity drift, different face, different hairstyle, different clothing, differe
           type: 'image',
           url: data.url,
           prompt: `Storyboard: ${storyBrief.split('.')[0]}`,
-          engine: `${engine === 'gpt-image-2' ? 'GPT-2' : engine === 'gemini-3.1-flash-lite' ? 'NB2 Lite' : 'Nano Banana 2'} (Storyboard)`,
+          engine: `${engine === 'gpt-image-2' ? 'GPT-2' : engine === 'gemini-3.1-flash-lite' ? 'NB2 Lite' : 'Nano Banana 3'} (Storyboard)`,
           aspect: referenceAspect,
           ts: Date.now(),
           projectId: activeProjectId
@@ -407,7 +407,7 @@ identity drift, different face, different hairstyle, different clothing, differe
                 className="w-full bg-black border border-white/10 rounded-xl p-2.5 text-xs text-white outline-none focus:border-emerald-500"
               >
                 <option value="gemini-3.1-flash-lite" className="bg-[#111] text-white">Nano Banana 2 Lite (NB2 Lite)</option>
-                <option value="gemini-3.1-flash-image-preview" className="bg-[#111] text-white">Nano Banana 2 (Flash)</option>
+                <option value="gemini-nano-banana-3" className="bg-[#111] text-white">Nano Banana 3 (NB3)</option>
                 <option value="gpt-image-2" className="bg-[#111] text-white">GPT 2 (OpenAI)</option>
               </select>
             </div>
@@ -424,7 +424,7 @@ identity drift, different face, different hairstyle, different clothing, differe
             </div>
 
             {/* Action button */}
-            <button
+            <button data-zl-action="generate"
               onClick={handleGenerateStoryboard}
               disabled={isGeneratingStoryboard || !storyBrief.trim()}
               className={`w-full py-3.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all ${

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { renderWidgetHtml } from '../ui/widgetRenderer.js';
 
 export function getImageToolDefinitions() {
@@ -25,9 +26,9 @@ export function getImageToolDefinitions() {
           },
           model: {
             type: 'string',
-            enum: ['nano-banana-2-lite', 'nano-banana-pro', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst', 'nano-banana-2'],
-            description: 'Image generation engine: "nano-banana-2-lite" (fast/budget), "nano-banana-pro" (ultra detail studio), "gpt-image-2.5-flare" (fast high-quality GPT), "gpt-image-2.5-sunburst" (deep typography & fidelity). Default: "nano-banana-2-lite"',
-            default: 'nano-banana-2-lite'
+            enum: ['gemini-nano-banana-3', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'nano-banana-2-lite', 'nano-banana-pro', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst', 'nano-banana-2'],
+            description: 'Image generation engine: "gemini-nano-banana-3" (latest Nano Banana 3), "gpt-image-2.6-flare" (fast GPT 2.6), "gpt-image-2.6-sunburst" (deep typography & fidelity GPT 2.6), "nano-banana-2-lite" (0.5⚡ budget), "nano-banana-pro" (ultra detail studio). Default: "gemini-nano-banana-3"',
+            default: 'gemini-nano-banana-3'
           },
           user_confirmed: {
             type: 'boolean',
@@ -96,12 +97,13 @@ export async function executeGenerateImage(args, user, deps) {
     throw new Error('Missing or empty prompt parameter.');
   }
 
-  const count = Math.min(Math.max(Number(image_count) || 1, 1), 4);
+  const count = Math.min(Math.max(Math.floor(Number(image_count)) || 1, 1), 4);
 
   // Compute credit cost per model
   let costPerImage = 1;
   const mLower = model.toLowerCase();
   if (mLower === 'nano-banana-2-lite') costPerImage = 0.5;
+  else if (mLower === 'gemini-nano-banana-3' || mLower === 'nano-banana-3' || mLower === 'nb3') costPerImage = 1.5;
   else if (mLower === 'nano-banana-pro') costPerImage = 3;
   else if (mLower === 'gpt-image-2.5-sunburst' || mLower.includes('sunburst')) costPerImage = 2.5;
   else if (mLower === 'gpt-image-2.5-flare' || mLower.includes('flare')) costPerImage = 1.5;
@@ -130,18 +132,8 @@ export async function executeGenerateImage(args, user, deps) {
   }
 
   // 2. Deduct credits server-side
-  let creditsDeducted = false;
-  if (typeof consumeCredits === 'function') {
-    try {
-      await consumeCredits(user.id, totalCost, 'mcp_chatgpt_image_generation');
-      creditsDeducted = true;
-    } catch (creditErr) {
-      throw new Error(`Credit verification failed: ${creditErr.message}`);
-    }
-  }
-
+  const generationId = `gen_img_${randomUUID()}`;
   const generatedUrls = [];
-  const generationId = `gen_img_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   let compiledPrompt = prompt;
   if (visual_context && visual_context.trim()) {
     compiledPrompt += `. Visual reference details: ${visual_context.trim()}`;
@@ -150,13 +142,16 @@ export async function executeGenerateImage(args, user, deps) {
     compiledPrompt = `${compiledPrompt}, styled in ${style} aesthetic`;
   }
 
+  await consumeCredits(user.id, totalCost, 'mcp_chatgpt_image_generation', { jobId: generationId });
   try {
     for (let i = 0; i < count; i++) {
       let finalUrl = null;
       let engineError = null;
 
       // Create a mock Express req / res to route into existing ZeroLens handlers
+      let imageBytes;
       const mockReq = {
+        _onGeneratedImage: buffer => { imageBytes = buffer; },
         body: {
           model,
           prompt: compiledPrompt,
@@ -199,10 +194,25 @@ export async function executeGenerateImage(args, user, deps) {
       }
 
       generatedUrls.push(finalUrl);
+      if (imageBytes && deps.onMcpImage) {
+        try {
+          await deps.onMcpImage(imageBytes);
+        } catch (error) {
+          // A preview is optional. The full-resolution result is already saved.
+          console.warn('[MCP Image] Preview unavailable:', error.message);
+        }
+      }
     }
 
     const appBaseUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
     const previewUrl = generatedUrls[0];
+    try {
+      await deps.updateJobStatus?.(generationId, 'completed', {
+        userId: user.id, model, prompt, aspect_ratio, progress: 1, url: previewUrl
+      });
+    } catch (error) {
+      console.warn('[MCP Image] Status update unavailable:', error.message);
+    }
     const widgetUrl = `${appBaseUrl}/api/mcp/ui/widget?id=${generationId}&type=image&status=completed&url=${encodeURIComponent(previewUrl)}`;
 
     return {
@@ -237,22 +247,10 @@ export async function executeGenerateImage(args, user, deps) {
 
   } catch (err) {
     // 3. Automatic refund if failure occurred after deduction
-    if (creditsDeducted && dbClient) {
-      try {
-        const { data: prof } = await dbClient.from('profiles').select('shorts_balance').eq('id', user.id).single();
-        if (prof) {
-          await dbClient.from('profiles').update({ shorts_balance: prof.shorts_balance + totalCost }).eq('id', user.id);
-          await dbClient.from('shorts_transactions').insert([{
-            user_id: user.id,
-            amount: Math.round(totalCost),
-            action_type: 'refund_mcp_chatgpt_image_generation',
-            created_at: new Date().toISOString()
-          }]);
-          console.log(`[MCP Image] 🔄 Refunded ${totalCost} credits to user ${user.id} after failure.`);
-        }
-      } catch (refErr) {
-        console.warn('[MCP Image] Refund error:', refErr.message);
-      }
+    try {
+      await deps.refundCredits(user.id, totalCost, 'refund_mcp_chatgpt_image_generation', { jobId: generationId });
+    } catch (refErr) {
+      console.warn('[MCP Image] Refund error:', refErr.message);
     }
     throw new Error(`ZeroLens Image Generation Failed: ${err.message}`);
   }

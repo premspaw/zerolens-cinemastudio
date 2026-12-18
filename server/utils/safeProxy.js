@@ -83,8 +83,11 @@ export async function fetchAllowedProxyResponse(rawUrl, options = {}) {
         const agent = new Agent({
             keepAlive: false,
             lookup(_host, opts, callback) {
-                if (opts?.all) return callback(null, addresses);
-                const chosen = addresses.find(a => !opts?.family || a.family === opts.family) || addresses[0];
+                // Prefer IPv4: many networks resolve AAAA but cannot route IPv6, and the pinned
+                // lookup bypasses Node's happy-eyeballs fallback, so IPv6-first fails outright.
+                const ordered = [...addresses].sort((a, b) => (a.family === 4 ? 0 : 1) - (b.family === 4 ? 0 : 1));
+                if (opts?.all) return callback(null, ordered);
+                const chosen = ordered.find(a => !opts?.family || a.family === opts.family) || ordered[0];
                 callback(null, chosen.address, chosen.family);
             }
         });

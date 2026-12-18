@@ -375,7 +375,7 @@ export default function Composer({
             )}
             <span
               className="inline-flex h-7 items-center rounded-lg border border-white/[0.1] bg-[#14161D] px-2.5 font-mono text-[12px] font-bold tabular-nums text-[#D5FF40]"
-              title="Available Shorts balance"
+              title="Available Coins balance"
             >
               {shortsBalance}⚡
             </span>

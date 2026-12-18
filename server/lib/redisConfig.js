@@ -57,6 +57,7 @@ export async function isRedisReachable(redisUrl, timeoutMs = 3000) {
     const { default: Redis } = await import('ioredis');
     const isTls = /^rediss:\/\//i.test(redisUrl);
     probe = new Redis(redisUrl, {
+      lazyConnect: true,
       maxRetriesPerRequest: 0,
       enableReadyCheck: false,
       enableOfflineQueue: false,
@@ -66,8 +67,8 @@ export async function isRedisReachable(redisUrl, timeoutMs = 3000) {
     });
     probe.on('error', () => {});
     await Promise.race([
-      probe.set('zerolens:health:probe', '1', 'EX', 5),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('redis probe timeout')), timeoutMs)),
+      probe.connect().then(() => probe.set('zerolens:health:probe', '1', 'EX', 5)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('redis probe timeout')), timeoutMs).unref()),
     ]);
     return true;
   } catch (err) {
@@ -220,6 +221,39 @@ export async function redisGetJson(key) {
     return typeof raw === 'string' && raw ? JSON.parse(raw) : null;
   } catch (_) {
     return null;
+  }
+}
+
+export async function redisDel(key) {
+  if (!key) return false;
+
+  const restUrl = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const restToken = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (restUrl && restToken) {
+    try {
+      const res = await fetch(restUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${restToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(['DEL', key]),
+        signal: AbortSignal.timeout(2500),
+      });
+      if (res.ok) return true;
+    } catch (_) {}
+  }
+
+  const client = await getSharedKvClient();
+  if (!client) return false;
+  try {
+    await Promise.race([
+      client.del(key),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('redis timeout')), 2000)),
+    ]);
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 

@@ -45,11 +45,11 @@ Every effective UGC video ad follows this 5-stage architecture:
 ### B. Performance Scriptwriting (`ugc_generate_ad_script`)
 - Automatically outputs line-by-line spoken dialogue + on-screen visual directives for each timestamp.
 
-### C. Video Synthesis (Omni 1.1 Flash / Seedance 2.5 / Seedance 2 Fast)
+### C. Video Synthesis (Omni Flash 1.2 / Seedance 2.5 / Seedance 2 Fast)
 When moving from script to video generation:
 - **Default Aspect Ratio**: `9:16` (Vertical Fullscreen).
 - **Engine Recommendation**:
-  - `omni-flash-1.1` (5 Shorts/sec) for natural movements and speech effects.
+  - `omni-flash-1.2` (4 coins/sec at 720p) for natural movements and speech effects.
   - `seedance-2.5` (8-10 Shorts/sec) for product close-up fidelity and realistic materials.
   - `seedance-fast` (5 Shorts/sec) for rapid storyboard mockups.
 
@@ -58,7 +58,7 @@ When moving from script to video generation:
 ## 3. Mandatory UGC Pre-Generation Confirmation
 
 Before generating any UGC scene video, ask:
-1. **Engine to Use**: Omni 1.1 Flash, Seedance 2.5, or Seedance Fast.
+1. **Engine to Use**: Omni Flash 1.2, Seedance 2.5, or Seedance Fast.
 2. **Duration**: 5s, 8s, or 10s per clip.
 3. **Aspect Ratio**: 9:16 (default for vertical mobile video).
 4. **Shorts Cost**: Duration × Rate.

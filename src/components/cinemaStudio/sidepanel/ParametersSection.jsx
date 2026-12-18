@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Volume2, VolumeX, Clock, Monitor, Compass, Image as ImageIcon } from 'lucide-react';
+import { Sparkles, Volume2, VolumeX, Music, Clock, Monitor, Compass, Image as ImageIcon } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { DropUpSelect } from '../../marketing/components/DropUpSelect';
 import { Pill3DIcon } from '../components/Pill3DIcon';
@@ -8,9 +8,9 @@ import {
   FILM_DURATIONS,
   HAPPYWAN_DURATIONS,
   HAPPYWAN_RESOLUTIONS,
-  HAPPYWAN_VIDEO_MODEL,
-  MAGIC_VIDEO_MODEL,
+  MUSE_DURATIONS,
   isHappyWanVideoModel,
+  isMuseVideoModel,
 } from '../../../config/cinemaVideoEngines';
 
 /* Ratio outlines are drawn inside an 18px Pill3DIcon tile, so they are
@@ -87,6 +87,8 @@ export function ParametersSection({
   resolutionOptions = [],
   generateAudio,
   setGenerateAudio,
+  generateMusic = false,
+  setGenerateMusic,
   activeEngine,
   setActiveEngine,
   transitionModelOptions = [],
@@ -134,7 +136,14 @@ export function ParametersSection({
       type="button"
       onClick={() => setGenerateAudio(!generateAudio)}
       aria-label="Toggle Sound Effects"
-      title={generateAudio ? "Sound Effects ON" : "Audio Muted"}
+      aria-pressed={Boolean(generateAudio)}
+      title={
+        generateAudio
+          ? (generateMusic
+              ? "Sound Effects ON"
+              : "Sound Effects ON — concentrating exclusively on SFX (no music)")
+          : (generateMusic ? "Sound Effects OFF (Music only)" : "Audio Muted")
+      }
       className={cn(
         "h-8 px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
         generateAudio
@@ -145,14 +154,39 @@ export function ParametersSection({
       {generateAudio
         ? <Pill3DIcon tone="emerald" icon={Volume2} />
         : <Pill3DIcon tone="slate" icon={VolumeX} />}
-      <span>{generateAudio ? 'SFX' : 'Muted'}</span>
+      <span>{generateAudio ? 'SFX' : (generateMusic ? 'No SFX' : 'Muted')}</span>
     </button>
   );
+
+  const musicPill = setGenerateMusic ? (
+    <button
+      type="button"
+      onClick={() => setGenerateMusic(!generateMusic)}
+      aria-label="Toggle Background Music"
+      aria-pressed={Boolean(generateMusic)}
+      title={
+        generateMusic
+          ? "Music ON — allow background music in generated video"
+          : "Music OFF — strips music from prompt & enforces SFX-only (no music at any cost)"
+      }
+      className={cn(
+        "h-8 px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400",
+        generateMusic
+          ? "bg-violet-500/15 border-violet-400/45 text-violet-200"
+          : "bg-neutral-900/95 border-white/[0.09] text-neutral-400 hover:text-neutral-200 hover:border-white/20"
+      )}
+    >
+      <Pill3DIcon tone={generateMusic ? "violet" : "slate"} icon={Music} />
+      <span>{generateMusic ? 'Music' : 'No Music'}</span>
+    </button>
+  ) : null;
 
   const compactAspectOptions = aspectOptions.map(shortAspect);
   const compactResolutionOptions = resolutionOptions.map(shortResolution);
   // HappyWan Prime: up to 45s at 480p / 720p / 1080p with text, frame & reference inputs.
   const happywanSelected = isHappyWanVideoModel(cinemaEngine);
+  // Meta Muse Video 2: 4–30s at 720p with up to 20 images, 5 videos & 5 audios.
+  const museSelected = isMuseVideoModel(cinemaEngine);
 
   return (
     <div className="flex items-center flex-nowrap gap-1.5 overflow-x-auto no-scrollbar">
@@ -248,83 +282,45 @@ export function ParametersSection({
             minMenuWidth={200}
           />
           {!isFilmic && sfxPill}
+          {musicPill}
         </>
         );
       })() : panelTab === 'magi-2' ? (
         <>
           <DropUpSelect
             compact
-            value={cinemaEngine || MAGIC_VIDEO_MODEL}
-            onChange={(val) => {
-              setCinemaEngine?.(val);
-              if (val === HAPPYWAN_VIDEO_MODEL) {
-                if (!HAPPYWAN_DURATIONS.includes(Number(duration))) setDuration(5);
-                if (!HAPPYWAN_RESOLUTIONS.includes(resolution)) setResolution('720p');
-                if (aspectRatio === '21:9') setAspectRatio('16:9');
-              } else if (val === VIVIX_AUTO_MODEL_ID) {
-                if (!FILM_DURATIONS.includes(Number(duration))) setDuration(5);
-                if (!['720p', '1080p', '1440p'].includes(resolution)) setResolution('720p');
-              } else {
-                // MAGIC (MAGI-2): 720p caps at 15s, 1080p reaches 30s.
-                const nextRes = resolution === '720p' ? '720p' : '1080p';
-                if (nextRes !== resolution) setResolution(nextRes);
-                const maxDur = nextRes === '720p' ? 15 : 30;
-                if (Number(duration) < 4 || Number(duration) > maxDur) setDuration(5);
-              }
-            }}
-            options={[
-              {
-                value: MAGIC_VIDEO_MODEL,
-                label: 'Magic',
-                desc: 'MAGI-2 · text, image & reference · up to 30s at 1080p',
-              },
-              {
-                value: VIVIX_AUTO_MODEL_ID,
-                label: 'MAYA',
-                desc: 'MAYA · up to 2K · 5s, 10s or 15s',
-              },
-              {
-                value: HAPPYWAN_VIDEO_MODEL,
-                label: 'HappyWan',
-                desc: 'HappyWan Prime · up to 45s · 480p/720p/1080p · text, image & reference',
-              },
-            ]}
-            accentColor="lime"
-            menuTitle="Cinema Engine"
-            ariaLabel="Cinema Engine"
-            triggerIcon={<Pill3DIcon tone="amber" icon={Sparkles} />}
-            minMenuWidth={230}
-          />
-          <DropUpSelect
-            compact
-            value={vivixSelected
-              ? resolution
-              : happywanSelected
-                ? (HAPPYWAN_RESOLUTIONS.includes(resolution) ? resolution : '720p')
-                : resolution === '720p' ? '720p' : '1080p'}
+            value={museSelected
+              ? '720p'
+              : vivixSelected
+                ? resolution
+                : happywanSelected
+                  ? (HAPPYWAN_RESOLUTIONS.includes(resolution) ? resolution : '720p')
+                  : resolution === '720p' ? '720p' : '1080p'}
             onChange={(val) => {
               setResolution(val);
-              if (!vivixSelected && !happywanSelected && val === '720p' && Number(duration) > 15) setDuration(15);
+              if (!museSelected && !vivixSelected && !happywanSelected && val === '720p' && Number(duration) > 15) setDuration(15);
             }}
-            options={vivixSelected
-              ? VIVIX_VIDEO_QUALITIES.map(({ resolution: value, label, filmCreditsPer15Seconds }) => (
-                { value, label: `${value} ${label}`, shortLabel: value, desc: `${filmCreditsPer15Seconds} Shorts for 15 seconds` }
-              ))
-              : happywanSelected
-                ? HAPPYWAN_RESOLUTIONS.map((value) => ({
-                  value,
-                  label: value === '480p' ? '480p Draft' : value === '1080p' ? '1080p Full HD' : '720p HD',
-                  shortLabel: value,
-                  desc: value === '480p'
-                    ? 'Fastest & cheapest HappyWan pass'
-                    : value === '1080p'
-                      ? 'Sharpest HappyWan pass (up to 45s)'
-                      : 'Balanced HappyWan pass',
-                }))
-                : [
-                  { value: '1080p', label: '1080p Full HD (4–30s)', shortLabel: '1080p' },
-                  { value: '720p', label: '720p Fast HD (4–15s)', shortLabel: '720p' },
-                ]}
+            options={museSelected
+              ? [{ value: '720p', label: '720p HD (Muse 2)', shortLabel: '720p', desc: 'Native Meta Muse Video 2 output' }]
+              : vivixSelected
+                ? VIVIX_VIDEO_QUALITIES.map(({ resolution: value, label, filmCreditsPer15Seconds }) => (
+                  { value, label: `${value} ${label}`, shortLabel: value, desc: `${filmCreditsPer15Seconds} Coins for 15 seconds` }
+                ))
+                : happywanSelected
+                  ? HAPPYWAN_RESOLUTIONS.map((value) => ({
+                    value,
+                    label: value === '480p' ? '480p Draft' : value === '1080p' ? '1080p Full HD' : '720p HD',
+                    shortLabel: value,
+                    desc: value === '480p'
+                      ? 'Fastest & cheapest HappyWan pass'
+                      : value === '1080p'
+                        ? 'Sharpest HappyWan pass (up to 45s)'
+                        : 'Balanced HappyWan pass',
+                  }))
+                  : [
+                    { value: '1080p', label: '1080p Full HD (4–30s)', shortLabel: '1080p' },
+                    { value: '720p', label: '720p Fast HD (4–15s)', shortLabel: '720p' },
+                  ]}
             accentColor="lime"
             menuTitle="Resolution"
             triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
@@ -349,31 +345,38 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={vivixSelected
-              ? duration
-              : happywanSelected
-                ? (HAPPYWAN_DURATIONS.includes(Number(duration)) ? Number(duration) : 5)
-                : Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Number(duration) || 5))}
+            value={museSelected
+              ? (MUSE_DURATIONS.includes(Number(duration)) ? Number(duration) : 10)
+              : vivixSelected
+                ? duration
+                : happywanSelected
+                  ? (HAPPYWAN_DURATIONS.includes(Number(duration)) ? Number(duration) : 5)
+                  : Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Number(duration) || 5))}
             onChange={(val) => setDuration(Number(val))}
-            options={(vivixSelected
-              ? FILM_DURATIONS
-              : happywanSelected
-                ? HAPPYWAN_DURATIONS
-                : resolution === '720p' ? [4, 5, 8, 10, 15] : [4, 5, 8, 10, 15, 20, 30]).map((s) => ({
+            options={(museSelected
+              ? MUSE_DURATIONS
+              : vivixSelected
+                ? FILM_DURATIONS
+                : happywanSelected
+                  ? HAPPYWAN_DURATIONS
+                  : resolution === '720p' ? [4, 5, 8, 10, 15] : [4, 5, 8, 10, 15, 20, 30]).map((s) => ({
               value: s,
               label: `${s} seconds`,
               shortLabel: `${s}s`,
             }))}
             accentColor="cyan"
-            menuTitle={vivixSelected
-              ? 'Clip Duration'
-              : happywanSelected
-                ? 'Clip Duration (up to 45s)'
-                : resolution === '720p' ? 'Clip Duration (4–15s)' : 'Clip Duration (4–30s)'}
+            menuTitle={museSelected
+              ? 'Clip Duration (4–30s)'
+              : vivixSelected
+                ? 'Clip Duration'
+                : happywanSelected
+                  ? 'Clip Duration (up to 45s)'
+                  : resolution === '720p' ? 'Clip Duration (4–15s)' : 'Clip Duration (4–30s)'}
             triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
             minMenuWidth={190}
           />
           {!vivixSelected && sfxPill}
+          {musicPill}
         </>
       ) : panelTab === 'seedance-2.5' ? (
         <>
@@ -426,6 +429,7 @@ export function ParametersSection({
             minMenuWidth={210}
           />
           {sfxPill}
+          {musicPill}
         </>
       ) : panelTab === 'seedance' ? (
         <>
@@ -476,55 +480,17 @@ export function ParametersSection({
             minMenuWidth={210}
           />
           {sfxPill}
+          {musicPill}
         </>
       ) : panelTab === 'remix' ? (() => {
-        const isMayaRemix = remixEngine === VIVIX_AUTO_MODEL_ID || remixEngine === 'vivix-w1.2';
-        const selectedRemixEngine = isMayaRemix
-          ? VIVIX_AUTO_MODEL_ID
-          : remixEngine === 'seedance-2.5'
-            ? 'seedance-2.5'
-            : 'omni';
-        const remixResOpts = isMayaRemix
-          ? VIVIX_VIDEO_QUALITIES.map(({ resolution: resVal, label }) => ({
-              value: resVal,
-              label: resVal === '1440p' ? '2K' : resVal,
-              shortLabel: resVal === '1440p' ? '2K' : resVal,
-              desc: label,
-            }))
-          : compactResolutionOptions.filter((r) => r.value !== '4k');
-        const resolvedRemixRes = isMayaRemix
-          ? (VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution) ? resolution : '720p')
-          : (resolution === '4k' || resolution === '1440p' ? '1080p' : (resolution || '720p'));
+        const remixResOpts = compactResolutionOptions.filter((r) => r.value !== '4k' && r.value !== '1440p');
+        const resolvedRemixRes = resolution === '4k' || resolution === '1440p' ? '1080p' : (resolution || '720p');
         return (
         <>
-          {setRemixEngine && (
-            <DropUpSelect
-              compact
-              value={selectedRemixEngine}
-              onChange={(val) => {
-                setRemixEngine(val);
-                if (val === VIVIX_AUTO_MODEL_ID) {
-                  setActiveEngine(VIVIX_AUTO_MODEL_ID);
-                  if (!VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution)) setResolution('720p');
-                } else if (val === 'seedance-2.5') {
-                  setActiveEngine('seedance-2.5');
-                  if (resolution === '360p' || resolution === '4k' || resolution === '1440p') setResolution('720p');
-                } else {
-                  setActiveEngine('gemini-omni-1.2-flash');
-                  if (resolution === '4k' || resolution === '1440p') setResolution('720p');
-                }
-              }}
-              options={[
-                { value: VIVIX_AUTO_MODEL_ID, label: 'MAYA', badge: 'Best & Budget', desc: 'Best value · Up to 15s · 720p / 1080p / 2K' },
-                { value: 'seedance-2.5', label: 'Seedance 2.5', badge: 'High Detail', desc: 'Premium realism · Higher cost · Up to 30s' },
-                { value: 'omni', label: 'Omni Flash', badge: 'Fast', desc: 'Quick video edit · Up to 15s · 720p / 1080p' },
-              ].map(shortEngineLabel)}
-              accentColor="lime"
-              menuTitle="Edit Engine"
-              triggerIcon={<Pill3DIcon tone="amber" icon={Sparkles} />}
-              minMenuWidth={255}
-            />
-          )}
+          <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-[#c8f135]/30 text-[#d9ff52] text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+            <Pill3DIcon tone="amber" icon={Sparkles} />
+            <span>Omni Flash</span>
+          </span>
           <DropUpSelect
             compact
             value={aspectRatio}
@@ -549,7 +515,8 @@ export function ParametersSection({
             <Pill3DIcon tone="cyan" icon={Clock} />
             <span>{motionRefVideoDuration ? `${motionRefVideoDuration}s` : 'Auto'}</span>
           </span>
-          {!isMayaRemix && sfxPill}
+          {sfxPill}
+          {musicPill}
         </>
         );
       })() : panelTab === 'motion' ? (
@@ -589,6 +556,7 @@ export function ParametersSection({
             <span>{motionEngine === 'easy' ? '10s' : (motionRefVideoDuration ? `${motionRefVideoDuration}s` : 'Auto')}</span>
           </span>
           {sfxPill}
+          {musicPill}
           {motionEngine === 'kling' && setCharacterOrientation && (
             <DropUpSelect
               compact
@@ -621,52 +589,18 @@ export function ParametersSection({
           )}
         </>
       ) : (() => {
-        /* Multi-Ref / Omni / Veo — All Controls in One Single Row */
-        const isMayaMulti = (panelTab === 'omni' || panelTab === 'omni-multi') && (multiRefEngine === VIVIX_AUTO_MODEL_ID || multiRefEngine === 'vivix-w1.2');
-        const multiDurationOpts = isMayaMulti
-          ? FILM_DURATIONS.map((seconds) => ({ value: seconds, label: `${seconds} Seconds`, shortLabel: `${seconds}s`, desc: 'MAYA multi-ref clip' }))
-          : (multiRefEngine === 'seedance-2.5' ? seedance25DurationOptions : multiRefEngine === 'vortex-3.0' ? vortexDurationOptions : durationOptions).map(shortDuration);
-        const multiResOpts = isMayaMulti
-          ? VIVIX_VIDEO_QUALITIES.map(({ resolution: resVal, label }) => ({
-              value: resVal,
-              label: resVal === '1440p' ? '2K' : resVal,
-              shortLabel: resVal === '1440p' ? '2K' : resVal,
-              desc: label,
-            }))
-          : compactResolutionOptions.filter((r) => r.value !== '1440p');
-        const resolvedMultiDur = isMayaMulti
-          ? (FILM_DURATIONS.includes(Number(duration)) ? Number(duration) : 5)
-          : duration;
-        const resolvedMultiRes = isMayaMulti
-          ? (VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution) ? resolution : '720p')
-          : (resolution === '1440p' ? '1080p' : (resolution || '720p'));
+        /* Drama (omni-multi) / Omni — Locked to Omni Flash */
+        const multiDurationOpts = durationOptions.map(shortDuration);
+        const multiResOpts = compactResolutionOptions.filter((r) => r.value !== '1440p' && r.value !== '4k');
+        const resolvedMultiDur = Number(duration) > 15 ? 15 : duration;
+        const resolvedMultiRes = resolution === '1440p' || resolution === '4k' ? '1080p' : (resolution || '720p');
         return (
         <>
           {(panelTab === 'omni' || panelTab === 'omni-multi') && (
-            <DropUpSelect
-              compact
-              value={multiRefEngine}
-              onChange={(val) => {
-                setMultiRefEngine(val);
-                setActiveEngine(val);
-                if (val === VIVIX_AUTO_MODEL_ID) {
-                  if (!FILM_DURATIONS.includes(Number(duration))) setDuration(5);
-                  if (!VIVIX_VIDEO_QUALITIES.some((q) => q.resolution === resolution)) setResolution('720p');
-                } else if (val === 'vortex-3.0' || val === 'seedance-2.5') {
-                  if (duration > 30) setDuration(30);
-                  if (val === 'seedance-2.5' && duration < 5) setDuration(5);
-                  if (resolution === '4k' || resolution === '360p' || resolution === '1440p') setResolution('720p');
-                } else {
-                  if (duration > 15) setDuration(15);
-                  if (resolution === '1440p') setResolution('720p');
-                }
-              }}
-              options={multiRefEngineOptions.map(shortEngineLabel)}
-              accentColor="lime"
-              menuTitle="Engine Model"
-              triggerIcon={<Pill3DIcon tone="amber" icon={Sparkles} />}
-              minMenuWidth={255}
-            />
+            <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-[#c8f135]/30 text-[#d9ff52] text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+              <Pill3DIcon tone="amber" icon={Sparkles} />
+              <span>Omni Flash</span>
+            </span>
           )}
           <DropUpSelect
             compact
@@ -698,7 +632,8 @@ export function ParametersSection({
             triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={200}
           />
-          {!isMayaMulti && sfxPill}
+          {sfxPill}
+          {musicPill}
         </>
         );
       })()}

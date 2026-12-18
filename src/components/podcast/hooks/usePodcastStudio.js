@@ -303,13 +303,13 @@ Return ONLY valid JSON: { "lines": [{ "hostId": 0, "text": "...", "type": "Intro
     const store = useAppStore.getState();
     if (!ensureSignedInOrRedirect({ userProfile: store.userProfile, isAdmin: store.isAdmin, returnTab: 'ugc' })) return;
     if (store.userShorts < cost && store.userProfile?.role !== 'admin') {
-      showToast(`Need ${cost} Shorts`, 'error');
+      showToast(`Need ${cost} Coins`, 'error');
       store.setActiveTab('pricing');
       return;
     }
     const spendRes = await spend('veo_fast', cost);
     if (!spendRes?.success) {
-      showToast('Insufficient Shorts!', 'error');
+      showToast('Insufficient Coins!', 'error');
       useAppStore.getState().setActiveTab('pricing');
       return;
     }

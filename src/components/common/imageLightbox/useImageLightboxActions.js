@@ -7,6 +7,8 @@ import {
   LIGHTBOX_UPSCALE_MODEL,
   LIGHTBOX_UPSCALE_OPTIONS,
   getReEditModelMeta,
+  NANO_3,
+  NANO3_EDIT_RESOLUTIONS,
   normalizeLightboxAspect,
   openAISizeForAspect,
   isVideoLightboxItem,
@@ -58,7 +60,7 @@ export function useImageLightboxActions({ folder = 'image-chat', creditReasonPre
     (cost) => {
       if (!ensureSignedInOrRedirect()) return false;
       if (isAdmin || canAfford(null, cost)) return true;
-      showToast?.(`Insufficient Shorts! You need ${cost}⚡, but have ${shorts}⚡.`, 'error');
+      showToast?.(`Insufficient Coins! You need ${cost}⚡, but have ${shorts}⚡.`, 'error');
       setActiveTab?.('pricing');
       return false;
     },
@@ -173,7 +175,7 @@ export function useImageLightboxActions({ folder = 'image-chat', creditReasonPre
   );
 
   const reEdit = useCallback(
-    async (item, instruction, modelId) => {
+    async (item, instruction, modelId, options = {}) => {
       const text = String(instruction || '').trim();
       if (!item?.url) return null;
       if (!text) {
@@ -185,21 +187,30 @@ export function useImageLightboxActions({ folder = 'image-chat', creditReasonPre
         return null;
       }
       const meta = getReEditModelMeta(modelId);
-      if (!ensureCredits(meta.reEditCost)) return null;
-      const aspect = normalizeLightboxAspect(item.aspect || item.size);
-      const isNB2 = meta.id === 'nano-banana-2';
+      const isNano3 = meta.id === NANO_3.id;
+      const requestedRes = isNano3 && options?.resolution ? String(options.resolution).toUpperCase() : '2K';
+      const nb3ResMeta = NANO3_EDIT_RESOLUTIONS.find((r) => r.value === requestedRes) || NANO3_EDIT_RESOLUTIONS[1];
+      const costToCheck = isNano3 ? nb3ResMeta.cost : meta.reEditCost;
+      if (!ensureCredits(costToCheck)) return null;
+      const requestedAspect = isNano3 && options?.aspectRatio && options.aspectRatio !== 'auto'
+        ? options.aspectRatio
+        : null;
+      const aspect = requestedAspect || (isNano3 && item.aspect ? item.aspect : normalizeLightboxAspect(item.aspect || item.size));
+      const isNano = meta.id === 'nano-banana-2' || isNano3;
+      const nanoQuality = requestedRes === '4K' ? 'high' : requestedRes === '3K' ? '3k' : requestedRes === '1K' ? 'low' : 'medium';
       return runAction({
         item,
         kind: 'reedit',
-        label: 'Re-edit',
+        label: isNano3 ? `Re-edit (${nb3ResMeta.label})` : 'Re-edit',
         payload: {
           model: meta.id,
           prompt: RE_EDIT_PROMPT(text),
-          aspectRatio: aspect,
-          aspect_ratio: aspect,
+          ...(isNano3
+            ? (requestedAspect ? { aspectRatio: requestedAspect, aspect_ratio: requestedAspect } : {})
+            : { aspectRatio: aspect, aspect_ratio: aspect }),
           size: openAISizeForAspect(aspect),
-          quality: isNB2 ? 'medium' : 'auto',
-          ...(isNB2 ? { imageSize: '2K', resolution: '2K' } : { output_format: 'png' }),
+          quality: isNano ? nanoQuality : 'auto',
+          ...(isNano ? { imageSize: nb3ResMeta.value, resolution: nb3ResMeta.value } : { output_format: 'png' }),
           image: item.url,
           referenceImages: [item.url],
           folder,
@@ -209,10 +220,11 @@ export function useImageLightboxActions({ folder = 'image-chat', creditReasonPre
           aspect,
           size: item.size,
           prompt: text,
-          modelLabel: meta.label,
+          modelLabel: isNano3 ? `${meta.label} · ${nb3ResMeta.label}` : meta.label,
           modelId: meta.id,
           engine: meta.label,
-          cost: meta.reEditCost,
+          resolution: isNano3 ? nb3ResMeta.value : undefined,
+          cost: costToCheck,
         },
       });
     },

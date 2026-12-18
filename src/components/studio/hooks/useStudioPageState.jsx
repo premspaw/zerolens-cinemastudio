@@ -4,7 +4,8 @@ import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { filmCredits, isVivixVideoModel, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_BYTES } from '../../../config/vivixVideo';
-import { buildCinemaVideoRequest } from '../../../config/cinemaVideoEngines';
+import { buildCinemaVideoRequest, cinemaVideoEngineLabel, isHappyWanVideoModel, isMuseVideoModel, prepareStudioVideoRequest } from '../../../config/cinemaVideoEngines';
+import { applyCinemaAudioPreferences, resolveEffectiveGenerateAudio } from '../../../config/cinemaAudioPrompt';
 import { extractVideoFrame, downloadDirect, getVideoDuration } from '../../../lib/videoUtils';
 import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
@@ -115,6 +116,16 @@ export function useStudioPageState() {
   const [aspectRatio, setAspectRatio] = useState('16:9');
   const [resolution, setResolution] = useState('720p');
   const [generateAudio, setGenerateAudio] = useState(true);
+  const [generateMusic, setGenerateMusicState] = useState(() => {
+    try { return localStorage.getItem('cs_generateMusic') === 'true'; } catch { return false; }
+  });
+  const setGenerateMusic = useCallback((val) => {
+    setGenerateMusicState((prev) => {
+      const next = typeof val === 'function' ? Boolean(val(prev)) : Boolean(val);
+      try { localStorage.setItem('cs_generateMusic', String(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
   const [omniTask, setOmniTask] = useState('auto');
 
   // Keyframe Conditioning States
@@ -159,7 +170,6 @@ export function useStudioPageState() {
   const [libPickerTarget, setLibPickerTarget] = useState(null);
   const [activeRefUploadCategory, setActiveRefUploadCategory] = useState(null);
   const refUploadInputRef = useRef(null);
-  const lastMagi2OptionsRef = useRef(null);
   const [seedanceRefs, setSeedanceRefs] = useState({ ref_images: [], ref_videos: [], ref_audios: [] });
 
   // Projects / Folders State from useAppStore
@@ -312,6 +322,8 @@ export function useStudioPageState() {
   }, [userProfile?.tier, userProfile?.role, userProfile?.email]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const lastGenerateAtRef = useRef(0);
+  const GENERATE_COOLDOWN_MS = 7000;
   const isMaxConcurrentReached = activeJobsCount >= maxConcurrent;
   const isBusy = isSubmitting || isMaxConcurrentReached;
   const [lightboxItem, setLightboxItem] = useState(null);
@@ -852,7 +864,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
 };
 
   // Stage local/blob/base64 references as HTTPS URLs for MAYA (Vivix W1.2 Auto)
-  const stageStudioVivixReferences = useCallback(async (sources = [], kind) => {
+  const stageStudioReferences = useCallback(async (sources = [], kind, label = 'MAYA') => {
     const MIME_TYPES = {
       'image/jpeg': ['image/jpeg', 'jpg'], 'image/png': ['image/png', 'png'], 'image/webp': ['image/webp', 'webp'],
       'video/mp4': ['video/mp4', 'mp4'], 'video/quicktime': ['video/mp4', 'mp4'], 'video/webm': ['video/webm', 'webm'],
@@ -863,9 +875,9 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     const saved = [];
     for (const source of (sources || []).filter(Boolean)) {
       const rawUrl = typeof source === 'string' ? source : source?.url;
-      if (!rawUrl) continue;
+      if (!rawUrl) throw new Error(`Please reattach the ${kind} reference.`);
       const reference = await resolveBlobToBase64(rawUrl);
-      if (!reference) throw new Error(`A ${kind} reference could not be read.`);
+      if (!reference || reference.startsWith('blob:')) throw new Error(`Please reattach the ${kind} reference. Its preview has expired.`);
       if (/^https:\/\//i.test(reference)) {
         saved.push(reference);
         continue;
@@ -883,9 +895,9 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       }
       const match = typeof dataUrl === 'string' && dataUrl.match(/^data:([^;]+);base64,(.+)$/i);
       const format = match && MIME_TYPES[match[1].toLowerCase()];
-      if (!format || !format[0].startsWith(`${kind}/`)) throw new Error(`This ${kind} reference format is unsupported by MAYA.`);
+      if (!format || !format[0].startsWith(`${kind}/`)) throw new Error(`This ${kind} reference format is unsupported by ${label}.`);
       const limit = kind === 'video' ? VIVIX_MAX_MOTION_BYTES : 10 * 1024 * 1024;
-      if (match[2].length > Math.ceil(limit / 3) * 4) throw new Error(`Each MAYA ${kind} reference must be ${limit / 1024 / 1024} MB or smaller.`);
+      if (match[2].length > Math.ceil(limit / 3) * 4) throw new Error(`Each ${label} ${kind} reference must be ${limit / 1024 / 1024} MB or smaller.`);
       const uploadRes = await fetch(getApiUrl('/api/upload-asset'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -898,7 +910,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       });
       const uploaded = await uploadRes.json().catch(() => ({}));
       if (!uploadRes.ok || !/^https:\/\//i.test(uploaded.url || '')) {
-        throw new Error(uploaded.error || 'MAYA references need a saved HTTPS URL.');
+        throw new Error(uploaded.error || `${label} references need a saved HTTPS URL.`);
       }
       saved.push(uploaded.url);
     }
@@ -980,14 +992,16 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
             }
             try { useAppStore.getState().addProjectAsset(completedAsset, targetProj); } catch (err) { console.debug(err); }
             try { useAppStore.getState().addUnifiedAsset(completedAsset); } catch (err) { console.debug(err); }
+            try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
             if (typeof refreshShorts === 'function') refreshShorts(userId);
             useAppStore.getState().showToast?.('MAYA video rendered!', 'success');
             return;
           }
         }
 
-        if (st === 'failed' || st === 'canceled') {
+        if (st === 'failed' || st === 'canceled' || st === 'cancelled') {
           removePendingStudioJob(userId, tempId, jobId);
+          try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
           const errMsg = sanitizeUserErrorMessage(json.error || 'MAYA generation failed.');
           setGallery((prev) =>
             prev.map((item) =>
@@ -1005,23 +1019,25 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     removePendingStudioJob(userId, tempId, jobId);
   };
 
-  // Poll MAGI-2 generation task until completed (persists across page refresh)
-  const pollMagi2Task = async (jobId, activePrompt, activeRatio, tempId, { resumed = false } = {}) => {
+  // Poll Cinema engine (MAGI-2 / HappyWan / Muse 2) generation task until completed (persists across page refresh)
+  const pollMagi2Task = async (jobId, activePrompt, activeRatio, tempId, { resumed = false, engine = 'Magic 2', statusPath } = {}) => {
     const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
+    const resolvedStatusPath = statusPath || (engine === 'Muse 2' ? '/api/muse-video/status' : '/api/magi2/status');
     upsertPendingStudioJob(userId, {
       kind: 'magi2',
       jobId,
       tempId,
-      prompt: activePrompt || 'Magic 2 Video',
+      prompt: activePrompt || `${engine} Video`,
       aspectRatio: activeRatio || '16:9',
-      engine: 'Magic 2',
+      engine,
+      statusPath: resolvedStatusPath,
       projectId: targetProj,
     });
     // Patient 7s polling up to ~42 minutes (Higgsfield MAGI-2 queue + 1080p render takes time)
     for (let i = 0; i < 360; i++) {
       await new Promise((r) => setTimeout(r, resumed && i === 0 ? 1200 : 7000));
       try {
-        const res = await fetch(getApiUrl(`/api/magi2/status/${encodeURIComponent(jobId)}`));
+        const res = await fetch(getApiUrl(`${resolvedStatusPath}/${encodeURIComponent(jobId)}`));
         if (res.status === 404) {
           removePendingStudioJob(userId, tempId, jobId);
           setGallery((prev) => prev.filter((item) => item.id !== tempId));
@@ -1043,7 +1059,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
           setGallery((prev) =>
             prev.map((item) =>
               item.id === tempId
-                ? { ...item, statusLabel: 'Rendering 1080p' }
+                ? { ...item, statusLabel: `Rendering ${engine}` }
                 : item
             )
           );
@@ -1057,9 +1073,9 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
               id: tempId || `magi2_${Date.now()}`,
               type: 'video',
               url,
-              prompt: activePrompt || 'Magic 2 Video',
-              name: activePrompt?.slice(0, 30) || 'Magic 2 Video',
-              engine: 'Magic 2',
+              prompt: activePrompt || `${engine} Video`,
+              name: activePrompt?.slice(0, 30) || `${engine} Video`,
+              engine,
               aspectRatio: activeRatio,
               aspect: activeRatio,
               timestamp: Date.now(),
@@ -1079,7 +1095,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
                     url: completedAsset.url,
                     type: 'video',
                     prompt: completedAsset.prompt,
-                    engine: 'Magic 2',
+                    engine,
                     aspect: completedAsset.aspectRatio,
                     projectId: targetProj,
                     userId,
@@ -1091,15 +1107,17 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
             }
             try { useAppStore.getState().addProjectAsset(completedAsset, targetProj); } catch (err) { console.debug(err); }
             try { useAppStore.getState().addUnifiedAsset(completedAsset); } catch (err) { console.debug(err); }
+            try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
             if (typeof refreshShorts === 'function') refreshShorts(userId);
-            useAppStore.getState().showToast?.('MAGI-2 1080p video rendered!', 'success');
+            useAppStore.getState().showToast?.(`${engine} video rendered!`, 'success');
             return;
           }
         }
 
         if (st === 'failed' || st === 'canceled') {
           removePendingStudioJob(userId, tempId, jobId);
-          const errMsg = sanitizeUserErrorMessage(json.error || 'MAGI-2 generation failed.');
+          try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
+          const errMsg = sanitizeUserErrorMessage(json.error || `${engine} generation failed.`);
           setGallery((prev) =>
             prev.map((item) =>
               item.id === tempId ? { ...item, loading: false, status: 'failed', error: errMsg } : item
@@ -1200,6 +1218,11 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
             } catch (_) {
               /* ignore */
             }
+            try {
+              useAppStore.getState().removeActiveGenerationJob(tempId);
+            } catch (_) {
+              /* ignore */
+            }
 
             const showToast = useAppStore.getState().showToast;
             if (showToast) showToast(`${engineLabel} video rendered!`, 'success');
@@ -1209,6 +1232,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
 
         if (st === 'failed' || st === 'error') {
           removePendingStudioJob(userId, tempId, taskId);
+          try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
           setGallery(prev => prev.map(item => item.id === tempId ? { ...item, loading: false, status: 'failed', error: json.error || json.message || `${engineLabel} generation failed.` } : item));
           throw new Error(json.error || json.message || `${engineLabel} generation failed.`);
         }
@@ -1222,6 +1246,84 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     removePendingStudioJob(userId, tempId, taskId);
     const showToast = useAppStore.getState().showToast;
     if (showToast) showToast(`${engineLabel} is rendering on cloud GPU. The server is tracking it and will save to your assets automatically.`, 'info');
+  };
+
+  // Poll async Omni / Multi-Ref video generation task (prevents 100s proxy timeouts & survives tab switches)
+  const pollOmniTask = async (jobId, activePrompt, activeRatio, engineLabel = 'Omni Flash 1.2', tempId, { resumed = false } = {}) => {
+    const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
+    upsertPendingStudioJob(userId, {
+      kind: 'omni',
+      jobId,
+      tempId,
+      prompt: activePrompt || `${engineLabel} Video`,
+      aspectRatio: activeRatio || '16:9',
+      engine: 'omni-flash-1.2',
+      engineLabel,
+      projectId: targetProj,
+    });
+
+    for (let i = 0; i < 180; i++) {
+      await new Promise((r) => setTimeout(r, resumed && i === 0 ? 1000 : 5000));
+      try {
+        const res = await fetch(getApiUrl(`/api/omni-i2v/status/${encodeURIComponent(jobId)}`));
+        if (res.status === 404) {
+          removePendingStudioJob(userId, tempId, jobId);
+          try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
+          setGallery((prev) => prev.filter((item) => item.id !== tempId));
+          return;
+        }
+        if (!res.ok) continue;
+        const json = await res.json();
+        const st = String(json.status || '').toLowerCase();
+
+        if (st === 'completed') {
+          const url = json.videoUrl || json.url;
+          if (url) {
+            removePendingStudioJob(userId, tempId, jobId);
+            const completedAsset = {
+              id: tempId || `omni_${Date.now()}`,
+              type: 'video',
+              url,
+              prompt: activePrompt || 'Cinematic Video',
+              name: activePrompt?.slice(0, 30) || `${engineLabel} Video`,
+              engine: engineLabel,
+              aspectRatio: activeRatio,
+              aspect: activeRatio,
+              timestamp: Date.now(),
+              createdAt: Date.now(),
+              status: 'completed',
+              folder: 'studio',
+              category: 'generation',
+              projectId: targetProj,
+            };
+            setGallery((prev) => prev.map((item) => (item.id === tempId ? completedAsset : item)));
+            try { useAppStore.getState().addProjectAsset(completedAsset, targetProj); } catch (_) { /* ignore */ }
+            try { useAppStore.getState().addUnifiedAsset(completedAsset); } catch (_) { /* ignore */ }
+            try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
+            if (typeof refreshShorts === 'function') refreshShorts(userId);
+            useAppStore.getState().showToast?.(`${engineLabel} video rendered!`, 'success');
+            return;
+          }
+        }
+
+        if (st === 'failed' || st === 'error') {
+          removePendingStudioJob(userId, tempId, jobId);
+          try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
+          const errMsg = sanitizeUserErrorMessage(json.error || `${engineLabel} generation failed.`, engineLabel);
+          setGallery((prev) =>
+            prev.map((item) =>
+              item.id === tempId ? { ...item, loading: false, status: 'failed', error: errMsg } : item
+            )
+          );
+          if (typeof refreshShorts === 'function') refreshShorts(userId);
+          useAppStore.getState().showToast?.(errMsg, 'error');
+          return;
+        }
+      } catch (err) {
+        console.debug('[StudioPage] Omni poll transient error:', err);
+      }
+    }
+    removePendingStudioJob(userId, tempId, jobId);
   };
 
   // Restore any in-flight video generations after a browser refresh so the waiting 3D card stays visible until the video lands
@@ -1261,9 +1363,11 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       if (job.kind === 'vivix') {
         pollVivixTask(job.jobId, job.prompt, job.aspectRatio || '16:9', job.tempId, { resumed: true }).catch(() => {});
       } else if (job.kind === 'magi2') {
-        pollMagi2Task(job.jobId, job.prompt, job.aspectRatio || '16:9', job.tempId, { resumed: true }).catch(() => {});
+        pollMagi2Task(job.jobId, job.prompt, job.aspectRatio || '16:9', job.tempId, { resumed: true, engine: job.engine }).catch(() => {});
       } else if (job.kind === 'seedance') {
         pollSeedanceTask(job.jobId, job.prompt, job.aspectRatio || '16:9', job.engine || 'seedance-2.5', job.tempId, { resumed: true }).catch(() => {});
+      } else if (job.kind === 'omni') {
+        pollOmniTask(job.jobId, job.prompt, job.aspectRatio || '16:9', job.engineLabel || 'Omni Flash 1.2', job.tempId, { resumed: true }).catch(() => {});
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1307,6 +1411,16 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       return;
     }
 
+    const now = Date.now();
+    if (now - lastGenerateAtRef.current < GENERATE_COOLDOWN_MS) {
+      const remainingSec = Math.ceil((GENERATE_COOLDOWN_MS - (now - lastGenerateAtRef.current)) / 1000);
+      useAppStore.getState().showToast?.(`Please wait ${remainingSec}s before starting the next generation.`, 'info');
+      return;
+    }
+    lastGenerateAtRef.current = now;
+    setIsSubmitting(true);
+    setTimeout(() => setIsSubmitting(false), GENERATE_COOLDOWN_MS);
+
     const finalPrompt = (overrideOpts?.prompt !== undefined ? overrideOpts.prompt : (extensionPrompt || omniPromptText || promptText || ''))?.trim();
     const targetAspect = targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9';
     const tempId = `temp-extension-${Date.now()}`;
@@ -1324,6 +1438,20 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       projectId: activeProjectId
     };
     setGallery(prev => [tempItem, ...prev]);
+    try {
+      useAppStore.getState().addActiveGenerationJob({
+        id: tempId,
+        kind: 'omni',
+        sourceStudio: 'cinema',
+        type: 'video',
+        prompt: tempItem.prompt,
+        engine: 'Omni Flash 1.2',
+        aspectRatio: targetAspect,
+        status: 'generating',
+        startedAt: Date.now(),
+      });
+    } catch (_) { /* ignore */ }
+    if (isMobile) setMobileTab('gallery');
 
     const abortController = new AbortController();
     const fetchTimeoutId = setTimeout(() => abortController.abort(), 330000);
@@ -1439,6 +1567,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       } catch (_) {
         /* ignore */
       }
+      try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
 
       setExtensionSourceVideo(finishedItem);
       const showToast = useAppStore.getState().showToast;
@@ -1447,12 +1576,13 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       console.error('[StudioPage] Extension error:', err);
       setGallery(prev => prev.filter(item => item.id !== tempId));
       const cleanErr = err?.name === 'AbortError'
-        ? 'Video extension timed out after 5 minutes. Your Shorts will be refunded automatically if the job did not finish.'
+        ? 'Video extension timed out after 5 minutes. Your Coins will be refunded automatically if the job did not finish.'
         : (err?.message || 'Video extension failed.');
       const showToast = useAppStore.getState().showToast;
       if (showToast) showToast(cleanErr, "error");
     } finally {
       clearTimeout(fetchTimeoutId);
+      try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
       if (refreshShorts) refreshShorts();
     }
   }, [
@@ -1473,7 +1603,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     generateAudio,
     setExtensionSourceVideo,
     setGallery,
-    refreshShorts
+    refreshShorts,
+    isMobile
   ]);
 
   // Omni Flash Video Edit Handler (Gemini Omni Flash 1.1 Preview - task: 'edit')
@@ -1520,6 +1651,16 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       return;
     }
 
+    const now = Date.now();
+    if (now - lastGenerateAtRef.current < GENERATE_COOLDOWN_MS) {
+      const remainingSec = Math.ceil((GENERATE_COOLDOWN_MS - (now - lastGenerateAtRef.current)) / 1000);
+      useAppStore.getState().showToast?.(`Please wait ${remainingSec}s before starting the next generation.`, 'info');
+      return;
+    }
+    lastGenerateAtRef.current = now;
+    setIsSubmitting(true);
+    setTimeout(() => setIsSubmitting(false), GENERATE_COOLDOWN_MS);
+
     const tempId = `temp-edit-${Date.now()}`;
     const tempItem = {
       id: tempId,
@@ -1534,6 +1675,20 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     };
 
     setGallery(prev => [tempItem, ...prev]);
+    try {
+      useAppStore.getState().addActiveGenerationJob({
+        id: tempId,
+        kind: 'omni',
+        sourceStudio: 'cinema',
+        type: 'video',
+        prompt: tempItem.prompt,
+        engine: 'Omni Flash 1.2',
+        aspectRatio: tempItem.aspectRatio,
+        status: 'generating',
+        startedAt: Date.now(),
+      });
+    } catch (_) { /* ignore */ }
+    if (isMobile) setMobileTab('gallery');
 
     try {
       const spendResult = await useAppStore.getState().spendShorts(userId, reqCredits, 'omni_video_edit');
@@ -1631,6 +1786,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
       } catch (_) {
         /* ignore */
       }
+      try { useAppStore.getState().removeActiveGenerationJob(tempId); } catch (_) { /* ignore */ }
 
       if (refreshShorts) refreshShorts();
       const showToast = useAppStore.getState().showToast;
@@ -1655,7 +1811,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     resolveBlobToBase64,
     resolution,
     generateAudio,
-    setGallery
+    setGallery,
+    isMobile
   ]);
 
   // Handle Generation
@@ -1697,7 +1854,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
 
     const engineToUse = customEngine || activeEngine;
     const isVivix = isVivixVideoModel(engineToUse);
-    const isMagi2 = !isVivix && (engineToUse === 'magi-2' || panelTab === 'magi-2');
+    const isMuse = isMuseVideoModel(engineToUse);
+    const isMagi2 = !isVivix && (isMuse || isHappyWanVideoModel(engineToUse) || engineToUse === 'magi-2' || panelTab === 'magi-2');
     const isRemix = !isVivix && !isMagi2 && (panelTab === 'remix' || engineToUse.includes('remix') || engineToUse.includes('genjutsu') || engineToUse.includes('motion-transfer'));
     const isMotion = !isVivix && !isRemix && (panelTab === 'motion' || engineToUse.includes('motion') || engineToUse.includes('kling'));
     const isFlashPro = !isVivix && !isRemix && !isMotion && (
@@ -1728,6 +1886,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     const activeRatio = customOptions?.aspectRatio !== undefined ? customOptions.aspectRatio : aspectRatio;
     const activeResolution = customOptions?.resolution !== undefined ? customOptions.resolution : (resolution || '720p').toLowerCase();
     const activeAudio = customOptions?.generateAudio !== undefined ? customOptions.generateAudio : generateAudio;
+    const activeMusic = customOptions?.generateMusic !== undefined ? Boolean(customOptions.generateMusic) : Boolean(generateMusic);
+    const effectiveAudio = resolveEffectiveGenerateAudio({ generateAudio: activeAudio !== false, generateMusic: activeMusic });
 
     // Validation
     const showToast = useAppStore.getState().showToast;
@@ -1762,11 +1922,9 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
         return;
       }
     } else if (isMagi2) {
-      const magiImgs = (customOptions?.image_urls?.length ? customOptions.image_urls : lastMagi2OptionsRef.current?.image_urls) || [];
-      const magiVids = (customOptions?.video_urls?.length ? customOptions.video_urls : lastMagi2OptionsRef.current?.video_urls) || [];
-      const magiAuds = (customOptions?.audio_urls?.length ? customOptions.audio_urls : lastMagi2OptionsRef.current?.audio_urls) || [];
-      if (magiImgs.length === 0 && magiVids.length === 0 && magiAuds.length === 0) {
-        const errMsg = "Attach at least one reference image, video, or audio clip for MAGI-2.";
+      if (!promptToUse?.trim() && !customOptions.firstFrame &&
+          ![customOptions.image_urls, customOptions.video_urls, customOptions.audio_urls].some(items => items?.length)) {
+        const errMsg = "Enter a prompt or attach a reference.";
         if (showToast) showToast(errMsg, "error");
         else alert(errMsg);
         return;
@@ -1792,11 +1950,18 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     }
 
     checkAuthAndRun(async () => {
+      const now = Date.now();
+      if (now - lastGenerateAtRef.current < GENERATE_COOLDOWN_MS) {
+        const remainingSec = Math.ceil((GENERATE_COOLDOWN_MS - (now - lastGenerateAtRef.current)) / 1000);
+        useAppStore.getState().showToast?.(`Please wait ${remainingSec}s before starting the next generation.`, 'info');
+        return;
+      }
+      lastGenerateAtRef.current = now;
       setIsSubmitting(true);
       const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
       const tempId = 'gen_' + Date.now();
       const isKlingMotion = isMotion && (engineToUse === 'kling-motion' || customOptions?.motionEngine === 'kling');
-      const engineDisplayLabel = isVivix
+      const engineDisplayLabel = isMagi2 ? cinemaVideoEngineLabel(engineToUse) : isVivix
         ? 'MAYA'
         : isRemix
         ? 'Genjutsu Motion Transfer'
@@ -1829,10 +1994,26 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
 
       setGallery(prev => [newClip, ...prev]);
 
-      // Release the submit lock after a short cooldown so a 2nd concurrent job can be queued
-      // while this one keeps polling in the background. Concurrency is still capped by
-      // activeJobsCount >= maxConcurrent (placeholder above has status 'generating').
-      const submitLockTimer = setTimeout(() => setIsSubmitting(false), 8000);
+      try {
+        useAppStore.getState().addActiveGenerationJob({
+          id: tempId,
+          kind: isOmni ? 'omni' : isSeedance ? 'seedance' : isMagi2 ? 'magi2' : isVivix ? 'vivix' : 'cinema',
+          sourceStudio: 'cinema',
+          type: 'video',
+          prompt: newClip.prompt,
+          engine: engineDisplayLabel,
+          aspectRatio: activeRatio,
+          status: 'generating',
+          statusLabel: `Rendering ${engineDisplayLabel}...`,
+          startedAt: Date.now(),
+        });
+      } catch (_) {
+        /* ignore */
+      }
+      if (isMobile) setMobileTab('gallery');
+
+      // Enforce a 7-second lock after payload submission to prevent accidental double/triple clicks
+      const submitLockTimer = setTimeout(() => setIsSubmitting(false), GENERATE_COOLDOWN_MS);
 
       try {
         if (isVivix) {
@@ -1844,21 +2025,23 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
             duration: mayaDur,
             resolution: mayaRes,
             aspectRatio: mayaAspect,
+            generateAudio: activeAudio !== false,
+            generateMusic: activeMusic,
             seed: customOptions?.seed,
             projectId: targetProj,
           };
           const hasKeyframes = Boolean(customOptions?.firstFrame);
           if (hasKeyframes) {
-            const stagedFrames = await stageStudioVivixReferences([customOptions.firstFrame, customOptions.lastFrame].filter(Boolean), 'image');
+            const stagedFrames = await stageStudioReferences([customOptions.firstFrame, customOptions.lastFrame].filter(Boolean), 'image');
             settings.firstFrame = stagedFrames[0];
             if (customOptions.lastFrame && stagedFrames[1]) settings.lastFrame = stagedFrames[1];
           } else {
             const rawImgs = customOptions?.image_urls || [];
             const rawVids = customOptions?.video_urls || [];
             const rawAuds = customOptions?.audio_urls || [];
-            if (rawImgs.length) settings.images = await stageStudioVivixReferences(rawImgs, 'image');
-            if (rawVids.length) settings.videos = await stageStudioVivixReferences(rawVids, 'video');
-            if (rawAuds.length) settings.audios = await stageStudioVivixReferences(rawAuds, 'audio');
+            if (rawImgs.length) settings.images = await stageStudioReferences(rawImgs, 'image');
+            if (rawVids.length) settings.videos = await stageStudioReferences(rawVids, 'video');
+            if (rawAuds.length) settings.audios = await stageStudioReferences(rawAuds, 'audio');
           }
           const mayaPrompt = (promptToUse || '').trim() || (hasKeyframes
             ? 'Smooth cinematic transition from the opening frame to the closing frame with natural motion.'
@@ -2212,42 +2395,25 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
         }
 
         if (isMagi2) {
-          const magiImages = (customOptions?.image_urls?.length ? customOptions.image_urls : lastMagi2OptionsRef.current?.image_urls) || [];
-          const magiVideos = (customOptions?.video_urls?.length ? customOptions.video_urls : lastMagi2OptionsRef.current?.video_urls) || [];
-          const magiAudios = (customOptions?.audio_urls?.length ? customOptions.audio_urls : lastMagi2OptionsRef.current?.audio_urls) || [];
-          const magiResolution = (customOptions?.resolution || resolution) === '1080p' ? '1080p' : '720p';
-          const magiMaxDur = magiResolution === '720p' ? 15 : 30;
-          const magiInputVideoDuration = Number(customOptions?.inputVideoDuration || 0);
-          if (magiImages.length > 0 || magiVideos.length > 0 || magiAudios.length > 0) {
-            lastMagi2OptionsRef.current = {
-              image_urls: magiImages,
-              video_urls: magiVideos,
-              audio_urls: magiAudios,
-            };
-          } else {
-            lastMagi2OptionsRef.current = null;
-          }
-          const resp = await fetch(getApiUrl('/api/magi2/generate'), {
+          const { path, body } = await prepareStudioVideoRequest(engineToUse, promptToUse, {
+            ...customOptions,
+            duration: activeDuration,
+            resolution: activeResolution,
+            aspectRatio: activeRatio,
+            generateAudio: activeAudio !== false,
+            generateMusic: activeMusic,
+            projectId: targetProj,
+            userId,
+          }, stageStudioReferences);
+          const resp = await fetch(getApiUrl(path), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              prompt: promptToUse || '',
-              images: magiImages,
-              videos: magiVideos,
-              audios: magiAudios,
-              inputVideoDuration: magiInputVideoDuration,
-              duration: Math.max(4, Math.min(magiMaxDur, Number(activeDuration) || 5)),
-              resolution: magiResolution,
-              aspect_ratio: activeRatio || '16:9',
-              generate_audio: activeAudio !== false,
-              userId,
-              projectId: activeProjectId || 'default',
-            }),
+            body: JSON.stringify(body),
           });
 
           if (!resp.ok) {
             const errText = await resp.text();
-            let parsedError = `Magic 2 failed (${resp.status})`;
+            let parsedError = `${engineDisplayLabel} failed (${resp.status})`;
             try {
               const parsed = JSON.parse(errText);
               if (parsed.error) parsedError = parsed.error;
@@ -2262,14 +2428,23 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
           if (data.jobId) {
             if (showToast) {
               const qMsg = data.queuePosition > 0
-                ? `Magic 2 queued (#${data.queuePosition} in queue).`
-                : `Magic 2 ${magiResolution} generation started!`;
+                ? `${engineDisplayLabel} queued (#${data.queuePosition} in queue).`
+                : `${engineDisplayLabel} ${body.resolution} generation started!`;
               showToast(qMsg, 'success');
             }
-            pollMagi2Task(data.jobId, promptToUse, activeRatio, tempId);
+            pollMagi2Task(
+              data.jobId,
+              body.prompt,
+              body.ratio || body.aspect_ratio || body.aspectRatio || activeRatio,
+              tempId,
+              {
+                engine: engineDisplayLabel,
+                statusPath: isMuse ? '/api/muse-video/status' : '/api/magi2/status',
+              }
+            );
             return;
           }
-          throw new Error('Magic 2 did not return a jobId.');
+          throw new Error(`${engineDisplayLabel} did not return a jobId.`);
         }
 
         if (isSeedance) {
@@ -2354,7 +2529,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
               resolution: activeResolution,
               userId,
               projectId: activeProjectId,
-              generateAudio: activeAudio,
+              generateAudio: effectiveAudio,
+              generateMusic: activeMusic,
               output_format: 'mp4',
               web_search: false,
               nsfw_checker: true,
@@ -2533,15 +2709,20 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
             activeRefVideoItemsCount: activeRefVideoItems.length
           });
 
+          const audioDirectedPrompt = applyCinemaAudioPreferences(directedPrompt, {
+            generateAudio: activeAudio !== false,
+            generateMusic: activeMusic,
+          });
           payload = {
-            prompt: directedPrompt,
-            motionPrompt: directedPrompt,
+            prompt: audioDirectedPrompt,
+            motionPrompt: audioDirectedPrompt,
             model: 'gemini-omni-1.2-flash',
             task: taskToUse,
             duration: activeDuration,
             aspectRatio: activeRatio,
             resolution: activeResolution,
-            generateAudio: activeAudio,
+            generateAudio: effectiveAudio,
+            generateMusic: activeMusic,
             image: primaryImg,
             firstFrame: primaryImg,
             firstFrameImage: primaryImg,
@@ -2560,7 +2741,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
             refVideo: finalRefVideos[0] || undefined,
             video: finalRefVideos[0] || undefined,
             sourceVideo: finalRefVideos[0] || undefined,
-            userId
+            userId,
+            asyncJob: true
           };
         } else {
           endpoint = getApiUrl('/api/veo-i2v');
@@ -2578,15 +2760,20 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
             directedPrompt = `[End Frame: final ending image at ${activeDuration}s]. The video concludes seamlessly matching this last frame: ${promptToUse}.`;
           }
 
+          const audioDirectedPrompt = applyCinemaAudioPreferences(directedPrompt, {
+            generateAudio: activeAudio !== false,
+            generateMusic: activeMusic,
+          });
           payload = {
-            prompt: directedPrompt,
-            motionPrompt: directedPrompt,
+            prompt: audioDirectedPrompt,
+            motionPrompt: audioDirectedPrompt,
             model: engineToUse,
             engine: engineToUse,
             duration: activeDuration,
             aspectRatio: activeRatio,
             resolution: activeResolution,
-            generateAudio: activeAudio,
+            generateAudio: effectiveAudio,
+            generateMusic: activeMusic,
             image: primaryImg,
             firstFrame: primaryImg,
             firstFrameImage: primaryImg,
@@ -2624,6 +2811,18 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
           throw new Error(`Invalid JSON response from server (${res.status})`);
         }
         if (data.error) throw new Error(data.error);
+
+        if ((res.status === 202 || data.status === 'processing') && data.jobId) {
+          try {
+            useAppStore.getState().updateActiveGenerationJob(tempId, {
+              jobId: data.jobId,
+              status: 'processing',
+              statusLabel: `Rendering ${engineDisplayLabel}...`,
+            });
+          } catch (_) { /* ignore */ }
+          await pollOmniTask(data.jobId, promptToUse, activeRatio, engineDisplayLabel, tempId);
+          return;
+        }
 
         const videoUrl = data.videoUrl || data.url || data.result;
 
@@ -2672,6 +2871,11 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
         } catch (_) {
           /* ignore */
         }
+        try {
+          useAppStore.getState().removeActiveGenerationJob(tempId);
+        } catch (_) {
+          /* ignore */
+        }
 
         if (data.newCredits !== undefined && typeof updateShortsBalance === 'function') {
           updateShortsBalance(data.newCredits);
@@ -2696,6 +2900,11 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
           loading: false,
           error: errMsg
         } : item));
+        try {
+          useAppStore.getState().removeActiveGenerationJob(tempId);
+        } catch (_) {
+          /* ignore */
+        }
 
         // Immediately reset any active cooldown in SidePanel
         try {
@@ -2723,8 +2932,11 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
           }
         }
       } finally {
-        clearTimeout(submitLockTimer);
-        setIsSubmitting(false);
+        const elapsed = Date.now() - lastGenerateAtRef.current;
+        if (elapsed >= GENERATE_COOLDOWN_MS) {
+          clearTimeout(submitLockTimer);
+          setIsSubmitting(false);
+        }
       }
     });
   };
@@ -3132,7 +3344,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
         if (spendShorts && userId) {
           const spendResult = await spendShorts(userId, creditCost, 'video_upscale_1080p');
           if (!spendResult.success) {
-            if (showToast) showToast(`Insufficient Shorts! Video upscale requires ${creditCost} Shorts.`, "error");
+            if (showToast) showToast(`Insufficient Coins! Video upscale requires ${creditCost} Coins.`, "error");
             return;
           }
         }
@@ -3155,7 +3367,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
         // Insert new generating card at top of gallery immediately
         setGallery(prev => [placeholderItem, ...prev]);
 
-        if (showToast) showToast(`Compiling 1080p HD video in gallery (${durationSec}s · ${creditCost} Shorts)...`, "info");
+        if (showToast) showToast(`Compiling 1080p HD video in gallery (${durationSec}s · ${creditCost} Coins)...`, "info");
 
         const resp = await fetch(getApiUrl('/api/video/upscale'), {
           method: 'POST',
@@ -3206,7 +3418,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
         if (spendShorts && userId) {
           const spendResult = await spendShorts(userId, 2, 'image_upscale_4k');
           if (!spendResult.success) {
-            if (showToast) showToast("Insufficient Shorts for 2K upscale.", "error");
+            if (showToast) showToast("Insufficient Coins for 2K upscale.", "error");
             return;
           }
         }
@@ -3216,7 +3428,7 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'gemini-3.1-flash-image',
+            model: 'gemini-nano-banana-3',
             prompt: `REFINE TO 2K: Upscale this image to high resolution. [Semantic Context: ${item.prompt || 'Cinematic portrait'}]`,
             aspect_ratio: item.aspect || '16:9',
             quality: '2k',
@@ -3313,6 +3525,8 @@ const removePendingStudioJob = (uid, tempId, jobId = null) => {
     setResolution,
     generateAudio,
     setGenerateAudio,
+    generateMusic,
+    setGenerateMusic,
     omniTask,
     setOmniTask,
     firstFrameImage,

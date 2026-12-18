@@ -859,7 +859,10 @@ export function createStylesProductionActions(ctxRef) {
         const existingSegment = options.resume ? (readWorkspace().assets || []).find((asset) => {
           if (!matchesRender(asset, storyId, activeVideoEngine, activeResolution, plan.renderId)) return false;
           const savedBeatIds = (asset.beatIds || [asset.beatId]).filter((id) => id != null).map(String);
-          return savedBeatIds.length === segmentBeatIds.length && savedBeatIds.every((id, savedIndex) => id === segmentBeatIds[savedIndex]);
+          if (savedBeatIds.length > 0) {
+            return savedBeatIds.length === segmentBeatIds.length && savedBeatIds.every((id, savedIndex) => id === segmentBeatIds[savedIndex]);
+          }
+          return Number(asset.clipIndex) === index + 1;
         }) : null;
         if (existingSegment?.url) {
           clips[index] = existingSegment.url;
@@ -1582,14 +1585,20 @@ export function createStylesProductionActions(ctxRef) {
     const current = readWorkspace();
     const savedPending = current.pendingProduction || {};
     const { plan: savedPlan, templateId } = retrySource(current, selectedTemplate);
-    const chosenEngineInput = typeof overrideEngine === 'string' && overrideEngine.trim()
+    const hasExplicitOverride = typeof overrideEngine === 'string' && overrideEngine.trim().length > 0;
+    const chosenEngineInput = hasExplicitOverride
       ? overrideEngine
-      : (videoEngine || current.videoEngine || savedPending.videoEngine);
+      : (savedPending.videoEngine || savedPlan?.generationConfig?.videoEngine || current.videoEngine || videoEngine);
     const selectedEngine = normalizeVideoEngine(chosenEngineInput);
-    if (typeof overrideEngine === 'string' && overrideEngine.trim() && selectedEngine !== normalizeVideoEngine(videoEngine)) {
+    if (selectedEngine !== normalizeVideoEngine(videoEngine)) {
       changeVideoEngine?.(selectedEngine);
     }
-    const selectedResolution = sanitizeEngineResolution(selectedEngine, videoResolution || current.resolution || savedPending.resolution || '720p');
+    const selectedResolution = sanitizeEngineResolution(
+      selectedEngine,
+      hasExplicitOverride
+        ? (videoResolution || current.resolution || savedPending.resolution || '720p')
+        : (savedPending.resolution || savedPlan?.generationConfig?.resolution || current.resolution || videoResolution || '720p'),
+    );
     const savedEngine = normalizeVideoEngine(savedPending.videoEngine || savedPlan?.generationConfig?.videoEngine || current.videoEngine);
     const savedResolution = sanitizeEngineResolution(savedEngine, savedPending.resolution || savedPlan?.generationConfig?.resolution || current.resolution || '720p');
     const generationSettingsChanged = selectedEngine !== savedEngine || selectedResolution !== savedResolution;

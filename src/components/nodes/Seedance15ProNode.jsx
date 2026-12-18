@@ -400,7 +400,7 @@ export const Seedance15ProNode = memo(({ id, data }) => {
                     </div>
 
                     {/* ── Generate button ── */}
-                    <button
+                    <button data-zl-action="generate"
                         onClick={generate}
                         disabled={isBusy || !prompt.trim()}
                         className={cn(

@@ -5,11 +5,11 @@
  * 1. Never expose 3rd-party vendor names (Kie, Kie.ai, XBuild, Higgsfield, Xfield, BytePlus, Ark, Kling, etc.).
  * 2. If it's a safety/policy violation:
  *    - On Google / Omni / Veo:
- *      "⚠️ Google Policy Restriction: Google does not support this content due to policy restrictions. 100% of your Shorts credits have been refunded. Please try generating with Seedance."
+ *      "⚠️ Google Policy Restriction: Google does not support this content due to policy restrictions. 100% of your Coins have been refunded. Please try generating with Seedance."
  *    - On Seedance (or if Seedance also gets a policy violation):
- *      "⚠️ Policy Restriction: This content was flagged by safety policies. 100% of your Shorts credits have been refunded. Please try with a different prompt, a different reference image, or a different person/character."
- * 3. If it's a user Shorts balance issue:
- *    "Insufficient Shorts balance. Please top up your Shorts credits in the top navigation or pricing tab to continue."
+ *      "⚠️ Policy Restriction: This content was flagged by safety policies. 100% of your Coins have been refunded. Please try with a different prompt, a different reference image, or a different person/character."
+ * 3. If it's a user Coins balance issue:
+ *    "Insufficient Coins balance. Please top up your Coins in the top navigation or pricing tab to continue."
  * 4. If it's a server/backend failure, upstream payment/credit failure, timeout, crash, or 500 error:
  *    Use neutral server-failure copy; don't guess that demand is high.
  */
@@ -53,19 +53,19 @@ export function sanitizeUserErrorMessage(rawMsg, engineContext = 'generation') {
     const isExplicitGoogle = ctx.includes('omni') || ctx.includes('veo') || ctx.includes('gemini') || ctx.includes('google');
 
     if (isExplicitSeedance) {
-      return '⚠️ Policy Restriction: This content was flagged by safety policies. 100% of your Shorts credits have been refunded. Please try with a different prompt, a different reference image, or a different person/character.';
+      return '⚠️ Policy Restriction: This content was flagged by safety policies. 100% of your Coins have been refunded. Please try with a different prompt, a different reference image, or a different person/character.';
     }
 
     if (isExplicitGoogle) {
-      return '⚠️ Google Policy Restriction: Google does not support this content due to policy restrictions. 100% of your Shorts credits have been refunded. Please try generating with Seedance.';
+      return '⚠️ Google Policy Restriction: Google does not support this content due to policy restrictions. 100% of your Coins have been refunded. Please try generating with Seedance.';
     }
 
     // If context is unspecified or general, infer from error content
     if (lower.includes('google') || lower.includes('gemini') || lower.includes('responsible ai') || lower.includes('violates google') || lower.includes('veo') || lower.includes('omni')) {
-      return '⚠️ Google Policy Restriction: Google does not support this content due to policy restrictions. 100% of your Shorts credits have been refunded. Please try generating with Seedance.';
+      return '⚠️ Google Policy Restriction: Google does not support this content due to policy restrictions. 100% of your Coins have been refunded. Please try generating with Seedance.';
     }
 
-    return '⚠️ Policy Restriction: This content was flagged by safety policies. 100% of your Shorts credits have been refunded. Please try with a different prompt, a different reference image, or a different person/character.';
+    return '⚠️ Policy Restriction: This content was flagged by safety policies. 100% of your Coins have been refunded. Please try with a different prompt, a different reference image, or a different person/character.';
   }
 
   // 2. Client-side input validation and Free Tier quota messages (keep intact for clear UX guidance)
@@ -97,12 +97,12 @@ export function sanitizeUserErrorMessage(rawMsg, engineContext = 'generation') {
     return 'Reference Video Resolution Too Low: Reference videos require a resolution of at least 409,600 pixels (e.g. 640x640, 854x480, or 1280x720). Please upload a higher resolution video.';
   }
 
-  // 4. User's personal account Shorts balance
+  // 4. User's personal account Coins balance
   if (
     (lower.includes('insufficient') && (lower.includes('shorts') || lower.includes('balance') || lower.includes('credits'))) &&
     !lower.includes('kie') && !lower.includes('higgsfield') && !lower.includes('api') && !lower.includes('prepayment') && !lower.includes('server')
   ) {
-    return 'Insufficient Shorts balance. Please top up your Shorts credits in the top navigation or pricing tab to continue.';
+    return 'Insufficient Coins balance. Please top up your Coins in the top navigation or pricing tab to continue.';
   }
 
   // 5. Vendor names, backend credits, upstream outages, quotas, timeouts, 500s, crashes

@@ -284,10 +284,9 @@ export const useVideoExportState = ({
             const isCutout = editPlan?.templateId === "cutout" || editPlan?.templateId === "samCutoutExplainer";
             const resolvedSfxUrl =
               soundEffectsEnabled
-                ? (liveOverride?.sfxUrl ||
-                    soundEffectsUrl ||
-                    (editPlan as any)?.soundEffectsUrl ||
-                    (pipelineBRunId ? `/api/pipeline-b/media/${pipelineBRunId}/sfx` : undefined))
+                ? liveOverride?.sfxUrl ||
+                  soundEffectsUrl ||
+                  (editPlan as any)?.soundEffectsUrl
                 : undefined;
             const mp4Blob = await exportExactExplainerMp4({
               cleanVideoUrl: cleanSourceUrl,

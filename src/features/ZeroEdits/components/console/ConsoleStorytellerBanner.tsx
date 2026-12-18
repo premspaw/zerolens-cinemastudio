@@ -59,7 +59,7 @@ export const ConsoleStorytellerBanner: React.FC<ConsoleStorytellerBannerProps> =
           onEnded={() => {}}
         />
       )}
-      <button
+      <button data-zl-action="play"
         type="button"
         onClick={toggleAudioVoiceoverPreview}
         className="w-4.5 h-4.5 rounded-full bg-[#D5FF40] text-[#0A0B0E] flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition cursor-pointer"

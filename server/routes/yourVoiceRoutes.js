@@ -445,7 +445,7 @@ export default function createRouter(deps) {
 
             const estGoogleCost = (estInputTokens / 1000000) * baseInputRate + (estOutputTokens / 1000000) * baseOutputRate;
             const estOurCostUSD = estGoogleCost * 1.05; // 5% margin
-            const estimatedCredits = Math.max(0.5, Math.ceil((estOurCostUSD * 96) * 10) / 10);
+            const estimatedCredits = Math.max(0.25, Math.ceil((estOurCostUSD * 48) * 10) / 10);
 
             // Verify credit balance & expiry BEFORE calling Google TTS
             let preCheckBalance = Infinity;
@@ -798,34 +798,34 @@ export default function createRouter(deps) {
     }
 
     const VOICE_MARGIN_MULTIPLIER = 1.05; // 5% margin across all Voice Studio endpoints
-    const VOICE_USD_TO_SHORTS = 96;       // ₹96/USD, 1 Short = ₹1
+    const VOICE_USD_TO_SHORTS = 48;       // ₹96/USD, 1 Coin = ₹2 => 48 Coins/USD
     const roundTenth = (n) => Math.ceil(Math.max(0, Number(n) || 0) * 10) / 10;
 
     function computeElevenLabsCredits({ mode, chars = 0, modelId = '', durationSeconds = null, fileBytes = 0 }) {
         let wholesaleUSD = 0;
-        let minShorts = 0.5;
+        let minShorts = 0.25;
         if (mode === 'clone') {
             wholesaleUSD = 0.05;
-            minShorts = 5;
+            minShorts = 2.5;
         } else if (mode === 'sfx') {
             const dur = durationSeconds !== null && durationSeconds !== '' && Number.isFinite(Number(durationSeconds))
                 ? Math.max(0.5, Math.min(22, Number(durationSeconds)))
                 : null;
             wholesaleUSD = dur ? dur * 0.008 : 0.04;
-            minShorts = 0.5;
+            minShorts = 0.25;
         } else if (mode === 'voice-changer' || mode === 'audio-isolation') {
             const estSec = fileBytes > 0 ? Math.max(5, Math.min(300, Math.round(fileBytes / 16000))) : 15;
             wholesaleUSD = (estSec / 60) * 0.20;
-            minShorts = 1.5;
+            minShorts = 0.75;
         } else {
             // TTS
             const isFast = /flash|turbo/i.test(String(modelId || ''));
             const ratePer1k = isFast ? 0.10 : 0.20;
             wholesaleUSD = (Math.max(1, Number(chars) || 0) / 1000) * ratePer1k;
-            minShorts = 0.5;
+            minShorts = 0.25;
         }
         const totalOurCostUSD = +(wholesaleUSD * VOICE_MARGIN_MULTIPLIER).toFixed(6);
-        const shorts = mode === 'clone' ? 5 : Math.max(minShorts, roundTenth(totalOurCostUSD * VOICE_USD_TO_SHORTS));
+        const shorts = mode === 'clone' ? 2.5 : Math.max(minShorts, roundTenth(totalOurCostUSD * VOICE_USD_TO_SHORTS));
         return {
             shorts,
             pricing: {

@@ -277,6 +277,26 @@ export default function ProjectPanel({
       ? timedBeats.length
       : Math.max(1, Math.ceil(totalTimelineSec / maxShotSec));
   const displayShotCount = uniqueShotUrls.size > 0 ? uniqueShotUrls.size : plannedShotCount;
+  const targetPerShotSec = plannedShotCount === 1
+    ? maxShotSec
+    : Math.min(maxShotSec, Math.ceil(totalTimelineSec / plannedShotCount));
+  let curShotIdx = 1;
+  let curShotDur = 0;
+  const beatShotNumberById = new Map();
+  for (const b of timedBeats) {
+    const dur = Number(b.durationSec || b.duration) || 3;
+    if (settings.template === 'collageBroll') {
+      beatShotNumberById.set(b.id, curShotIdx);
+      curShotIdx += 1;
+    } else {
+      if (curShotDur > 0 && (curShotDur + dur > maxShotSec || (curShotDur + dur > targetPerShotSec && curShotIdx < plannedShotCount))) {
+        curShotIdx += 1;
+        curShotDur = 0;
+      }
+      beatShotNumberById.set(b.id, Math.min(displayShotCount, curShotIdx));
+      curShotDur += dur;
+    }
+  }
 
   const comparePrevVersion =
     videoVersions.length >= 2
@@ -1349,7 +1369,9 @@ export default function ProjectPanel({
                           {beat.text || beat.label}
                         </p>
                         <div className="mt-0.5 font-mono text-[12px] text-white/40">
-                          {settings.engineLabel} · {beat.redoShortsCost}⚡ redo
+                          {displayShotCount === 1
+                            ? `Single ${Math.round(totalTimelineSec)}s shot · ${settings.engineLabel}`
+                            : `Shot ${beatShotNumberById.get(beat.id) || 1}/${displayShotCount} · ${settings.engineLabel}`}
                         </div>
                       </div>
 

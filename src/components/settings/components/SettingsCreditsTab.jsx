@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Flame, Gift, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { ArrowRight, Flame, Gift, ShieldCheck, Sparkles } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { CREDIT_PACKS } from '../settingsConstants';
+import CoinIcon from '../../common/CoinIcon';
 
 function useCountUp(target, durationMs = 750) {
   const num = Number(target) || 0;
@@ -85,7 +86,7 @@ const PACK_THEMES = {
   },
   pack_enterprise: {
     audience: 'For Directors & Multi-Brand Campaigns',
-    pitch: 'Unlocks Voice Cloning, AI Dubbing, 4K & MCP + 500 bonus Shorts.',
+    pitch: 'Unlocks Voice Cloning, AI Dubbing, 4K & MCP + 250 bonus Coins.',
     surface: 'from-[#0D2129] via-[#0F1720] to-[#0A0E14]',
     border: 'border-cyan-400/40 hover:border-cyan-300/75',
     glow: 'radial-gradient(circle, rgba(34, 211, 238, 0.22) 0%, transparent 70%)',
@@ -95,7 +96,7 @@ const PACK_THEMES = {
   },
   pack_agency: {
     audience: 'For Agencies & High-Volume Ad Studios',
-    pitch: 'Maximum savings (Save ₹5,000) + 1,500 free bonus Shorts (11,500 total).',
+    pitch: 'Maximum savings (Save ₹5,000) + 750 free bonus Coins (5,750 total).',
     surface: 'from-[#281A0B] via-[#18130E] to-[#0E0B09]',
     border: 'border-amber-400/45 hover:border-amber-300/80',
     glow: 'radial-gradient(circle, rgba(251, 191, 36, 0.24) 0%, transparent 70%)',
@@ -195,14 +196,14 @@ function Pack3DMedallion({ packId }) {
 const FREE_STARTER_PLAN = {
   id: 'plan_free',
   name: 'Free Starter',
-  credits: 60,
+  credits: 30,
   price: null,
 };
 
 const ADMIN_VAULT_PLAN = {
   id: 'plan_admin',
   name: 'Admin Vault',
-  credits: 15000,
+  credits: 7500,
   price: null,
 };
 
@@ -246,7 +247,7 @@ function resolveActivePack(billingHistory = [], currentTier = '', userCredits = 
   );
   if (matchedByTier) return matchedByTier;
 
-  // Smart fallback based on current Shorts balance
+  // Smart fallback based on current Coins balance
   for (const p of CREDIT_PACKS) {
     if (creditsNum <= p.credits) return p;
   }
@@ -479,11 +480,11 @@ export default function SettingsCreditsTab({
             )}
           </div>
 
-          {/* Shorts Count + Validity */}
+          {/* Coins Count + Validity */}
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={cn('inline-flex items-center gap-1 font-mono text-xs font-bold tabular-nums', theme.priceAccent)}>
-              <Zap className="size-3.5 fill-current" />
-              {pack.credits.toLocaleString('en-IN')} Shorts
+            <span className={cn('inline-flex items-center gap-1.5 font-mono text-xs font-bold tabular-nums', theme.priceAccent)}>
+              <CoinIcon size={15} />
+              {pack.credits.toLocaleString('en-IN')} Coins
             </span>
             <span className="text-xs text-neutral-400">· {pack.validity}</span>
           </div>
@@ -538,7 +539,7 @@ export default function SettingsCreditsTab({
 
   return (
     <div className="space-y-6">
-      {/* Animated Plan-Aware Shorts Energy Vault Card (Single Source of Truth + Buy Shorts CTA) */}
+      {/* Animated Plan-Aware Shorts Energy Vault Card (Single Source of Truth + Buy Coins CTA) */}
       <motion.section
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -570,18 +571,18 @@ export default function SettingsCreditsTab({
                 aria-hidden="true"
                 className="zl-ring-reverse absolute inset-1.5 rounded-full border border-[#00FF87]/35 border-t-[#D5FF40] border-r-transparent"
               />
-              <div className="relative flex size-9 sm:size-10 items-center justify-center rounded-full bg-[#D5FF40]/15 border border-[#D5FF40]/50 shadow-[0_0_24px_rgba(213,255,64,0.3)]">
-                <Zap className="size-4 sm:size-5 fill-[#D5FF40] text-[#D5FF40]" />
+              <div className="relative flex size-10 sm:size-11 items-center justify-center rounded-full bg-amber-400/15 border border-amber-400/50 shadow-[0_0_24px_rgba(245,184,46,0.3)]">
+                <CoinIcon size={24} />
               </div>
             </div>
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#D5FF40]">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">
                   Active Plan · {activePack?.name || currentTier}
                 </span>
                 {activePack?.price && (
-                  <span className="rounded-md border border-[#D5FF40]/30 bg-[#D5FF40]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#D5FF40]">
+                  <span className="rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
                     {activePack.price} Pack
                   </span>
                 )}
@@ -590,19 +591,19 @@ export default function SettingsCreditsTab({
                 <span className="text-3xl sm:text-4xl font-black tracking-tight text-white tabular-nums leading-none">
                   {animatedShorts.toLocaleString('en-IN')}
                 </span>
-                <span className="font-mono text-xs font-bold uppercase text-[#D5FF40]">
-                  / {packCapacity.toLocaleString('en-IN')} Shorts
+                <span className="font-mono text-xs font-bold uppercase text-amber-300">
+                  / {packCapacity.toLocaleString('en-IN')} Coins
                 </span>
               </div>
               <p className="mt-1 text-[11px] sm:text-xs text-[#8E94A6] tabular-nums">
                 {usedShorts > 0
-                  ? `${usedShorts.toLocaleString('en-IN')} Shorts used from your ${activePack?.name || 'current'} pack.`
-                  : `Full ${packCapacity.toLocaleString('en-IN')} Shorts ready for images, reels, and studio edits.`}
+                  ? `${usedShorts.toLocaleString('en-IN')} Coins used from your ${activePack?.name || 'current'} pack.`
+                  : `Full ${packCapacity.toLocaleString('en-IN')} Coins ready for images, reels, and studio edits.`}
               </p>
             </div>
           </div>
 
-          {/* Right: Decreasing Plan Energy Bar + Built-in Buy Shorts CTA */}
+          {/* Right: Decreasing Plan Energy Bar + Built-in Buy Coins CTA */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 lg:w-auto">
             <div className="w-full sm:w-64 space-y-2">
               <div className="flex items-center justify-between text-[10px] font-mono uppercase">
@@ -646,10 +647,10 @@ export default function SettingsCreditsTab({
             <button
               type="button"
               onClick={scrollToPacks}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#D5FF40] px-4 py-2.5 text-xs font-extrabold text-[#08090C] shadow-[0_8px_24px_rgba(213,255,64,0.28)] transition-all hover:bg-[#E2FF6A] active:scale-[0.98] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 px-4 py-2.5 text-xs font-extrabold text-[#120B03] shadow-[0_8px_24px_rgba(245,184,46,0.28)] transition-all hover:brightness-105 active:scale-[0.98] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
             >
-              <Zap className="size-3.5 fill-current" />
-              <span>Buy Shorts</span>
+              <CoinIcon size={16} />
+              <span>Buy Coins</span>
             </button>
           </div>
         </div>
@@ -660,7 +661,7 @@ export default function SettingsCreditsTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-extrabold text-white sm:text-lg tracking-tight">
-              Choose Your Shorts Pack
+              Choose Your Coin Pack
             </h2>
             <p className="text-[11px] sm:text-xs text-[#8E94A6]">
               One-time packs built for creators, small business owners, and agencies.
@@ -710,7 +711,7 @@ export default function SettingsCreditsTab({
                   >
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-white">
-                        {item.plan_name || item.description || 'Shorts Top-Up'}
+                        {item.plan_name || item.description || 'Coins Top-Up'}
                       </p>
                       <p className="mt-0.5 text-[11px] text-[#8E94A6]">{formattedDate}</p>
                     </div>
@@ -754,7 +755,7 @@ export default function SettingsCreditsTab({
                       <tr key={item.id || i}>
                         <td className="py-3 text-[#8E94A6] whitespace-nowrap">{formattedDate}</td>
                         <td className="py-3 font-semibold text-white">
-                          {item.plan_name || item.description || 'Shorts Top-Up'}
+                          {item.plan_name || item.description || 'Coins Top-Up'}
                         </td>
                         <td className="py-3 font-mono text-[11px] text-[#8E94A6]">
                           {item.transaction_id || '-'}

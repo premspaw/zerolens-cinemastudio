@@ -322,7 +322,7 @@ export const Timeline: React.FC = () => {
       {/* Controls Bar */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-2">
-          <button
+          <button data-zl-action="play"
             onClick={() => setIsPlaying(!isPlaying)}
             className={`p-2 rounded-xl border transition-all ${isPlaying ? 'bg-[#c8f135] text-black border-[#c8f135]' : 'bg-white/5 border-white/10 text-white hover:bg-white/10'}`}
           >

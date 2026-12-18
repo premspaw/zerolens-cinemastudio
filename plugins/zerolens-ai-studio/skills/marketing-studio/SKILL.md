@@ -35,7 +35,7 @@ Extracts the tone, rhythm, vocabulary, and identity markers from existing brand 
 
 Generates a unified launch toolkit for any product:
 1. **3 High-Intent Ad Angles**: Problem-solution, aspirational, and comparison vs alternative.
-2. **Video Ad Prompts**: Structured for Seedance 2.5 and Omni 1.1 Flash.
+2. **Video Ad Prompts**: Structured for Seedance 2.5 and Omni Flash 1.2.
 3. **Carousel Plan**: 7-slide educational authority carousel.
 4. **Email / Community Announcement Copy**: Hook, body, and CTA.
 

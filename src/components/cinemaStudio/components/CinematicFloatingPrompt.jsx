@@ -36,6 +36,8 @@ export function CinematicFloatingPrompt({
   setDuration,
   generateAudio,
   setGenerateAudio,
+  generateMusic,
+  setGenerateMusic,
   useCameraSettings,
   setUseCameraSettings,
   omniTask,
@@ -187,6 +189,8 @@ export function CinematicFloatingPrompt({
               setDuration={setDuration}
               generateAudio={generateAudio}
               setGenerateAudio={setGenerateAudio}
+              generateMusic={generateMusic}
+              setGenerateMusic={setGenerateMusic}
               onOpenPayloadModal={onOpenPayloadModal}
               activePromptText={activePromptText}
               firstFramePreview={firstFramePreview}

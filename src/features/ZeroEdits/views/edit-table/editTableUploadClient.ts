@@ -52,7 +52,7 @@ export async function pollEditTableJob(
     if (job.status === "completed") return job.result;
     if (job.status === "failed") throw new Error(job.error || "Background processing failed.");
   }
-  throw new Error("Processing timed out after 10 minutes.");
+  throw new Error(`Processing timed out after ${Math.round(timeoutMs / 60000)} minutes.`);
 }
 
 function putFileWithProgress(

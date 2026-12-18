@@ -33,7 +33,19 @@ export type FormatType =
   | "gourmetDish"
   | "mascot3d"
   | "deviceMockup3d"
-  | "universalExplainer";
+  | "universalExplainer"
+  | "desktopStickman"
+  | "kurzgesagtCosmos"
+  | "tededPaperCut"
+  | "voxHalftone"
+  | "neuralMatrix3d"
+  | "geopoliticsGlobe"
+  | "noirDossier"
+  | "crimeRoom3d"
+  | "machineCutaway3d"
+  | "orbitalNetwork3d"
+  | "microchip3d"
+  | "cityScale3d";
 
 export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s" | "75s";
 
@@ -125,6 +137,18 @@ export const ENGINE_OPTIONS: EngineOption[] = [
     userLabel: "Quick Draft",
     userBadge: "Fast · Higher Cost",
     userDesc: "Fastest generation for rapid drafts & quick edits. Slightly expensive.",
+  },
+  {
+    id: "codex",
+    label: "OpenAI 6.3",
+    subLabel: "GPT-6.3 Astra",
+    modelTag: "GPT-6.3",
+    status: "connected",
+    badgeColor: "#00FF87",
+    desc: "High-precision OpenAI GPT-6.3 Astra for complex code-driven explainers & 3D motion.",
+    userLabel: "OpenAI 6.3",
+    userBadge: "GPT-6.3 Astra",
+    userDesc: "High-precision OpenAI GPT-6.3 Astra for complex explainers & animations.",
   },
 ];
 
@@ -577,6 +601,90 @@ export const FORMAT_OPTIONS: {
     shortLabel: "Auto",
     swatch: "linear-gradient(135deg, #D5FF40 0%, #00D9FF 100%)",
     desc: "AI decides theme & style",
+  },
+  {
+    id: "desktopStickman",
+    label: "Desktop Stickman Animation",
+    shortLabel: "Desktop Stickman",
+    swatch: "linear-gradient(135deg, #1E2430 0%, #F97316 55%, #0F172A 100%)",
+    desc: "Stick figure interacts with a live desktop UI, marquee tools & cursor physics",
+  },
+  {
+    id: "kurzgesagtCosmos",
+    label: "Flat Vector Science Cosmos",
+    shortLabel: "Science Cosmos",
+    swatch: "linear-gradient(135deg, #0D1030 0%, #38BDF8 50%, #F472B6 100%)",
+    desc: "Vibrant flat-vector cosmic & prism science storytelling",
+  },
+  {
+    id: "tededPaperCut",
+    label: "Storybook Paper-Cut Animation",
+    shortLabel: "Storybook Cutout",
+    swatch: "linear-gradient(135deg, #F5EFE6 0%, #E05A47 55%, #2A7B6F 100%)",
+    desc: "Tactile storybook paper-cut collage with warm editorial depth",
+  },
+  {
+    id: "voxHalftone",
+    label: "Editorial Halftone & Relief Map",
+    shortLabel: "Halftone Map",
+    swatch: "linear-gradient(135deg, #F6F1E3 0%, #FACC15 55%, #18181B 100%)",
+    desc: "Editorial halftone print textures, orbital relief maps & callouts",
+  },
+  {
+    id: "neuralMatrix3d",
+    label: "3D Neural & Math Matrix",
+    shortLabel: "3D Neural Matrix",
+    swatch: "linear-gradient(135deg, #090D1A 0%, #58C4DD 50%, #F7D046 100%)",
+    desc: "Glowing 3D token tensors, attention matrices & math transformations",
+  },
+  {
+    id: "geopoliticsGlobe",
+    label: "3D Geopolitical Map & Globe",
+    shortLabel: "Geopolitics Globe",
+    swatch: "linear-gradient(135deg, #17202A 0%, #E74C3C 55%, #F4EBD0 100%)",
+    desc: "Paper globe dive to maritime chokepoints, routes & distance callouts",
+  },
+  {
+    id: "noirDossier",
+    label: "Dark Minimalist Mystery Dossier",
+    shortLabel: "Noir Dossier",
+    swatch: "linear-gradient(135deg, #090A0D 0%, #DC2626 55%, #1E2026 100%)",
+    desc: "Dark-noir ink portraits, red timeline pins & investigative evidence",
+  },
+  {
+    id: "crimeRoom3d",
+    label: "3D Isometric Crime Scene",
+    shortLabel: "3D Crime Scene",
+    swatch: "linear-gradient(135deg, #11131A 0%, #F59E0B 55%, #1F2937 100%)",
+    desc: "Moody 3D isometric rooms, vault walkthroughs & animated floor plans",
+  },
+  {
+    id: "machineCutaway3d",
+    label: "3D Engineering Cutaway",
+    shortLabel: "3D Cutaway",
+    swatch: "linear-gradient(135deg, #18202C 0%, #38BDF8 55%, #94A3B8 100%)",
+    desc: "3D mechanical assemblies transitioning into working cross-sections",
+  },
+  {
+    id: "orbitalNetwork3d",
+    label: "3D Subsea & Orbital Network",
+    shortLabel: "Subsea & Orbit 3D",
+    swatch: "linear-gradient(135deg, #060B19 0%, #00F0FF 55%, #3B82F6 100%)",
+    desc: "3D Earth globe tracing subsea fiber cables & low-Earth satellites",
+  },
+  {
+    id: "microchip3d",
+    label: "3D Microchip & Silicon Cutaway",
+    shortLabel: "3D Microchip",
+    swatch: "linear-gradient(135deg, #0B1410 0%, #10B981 55%, #F59E0B 100%)",
+    desc: "Macro 3D circuit-board dive down to silicon transistor channels",
+  },
+  {
+    id: "cityScale3d",
+    label: "3D City-Scale Size Comparison",
+    shortLabel: "3D City Scale",
+    swatch: "linear-gradient(135deg, #0F172A 0%, #D5FF40 55%, #38BDF8 100%)",
+    desc: "Dramatic 3D pullback comparing human-scale objects against city skylines",
   },
   {
     id: "storyBeatReel",

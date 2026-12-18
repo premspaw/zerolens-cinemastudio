@@ -1,6 +1,6 @@
 ---
 name: video-generation
-description: Generate cinematic videos, commercial video advertisements, and short-form video reels using Omni 1.1 Flash, Seedance 2.0, Seedance 2.5, and Seedance 2 Fast with strict Shorts credit budgeting and user confirmation.
+description: Generate cinematic videos, commercial video advertisements, and short-form video reels using Omni Flash 1.2, Seedance 2.0, Seedance 2.5, and Seedance 2 Fast with strict Shorts credit budgeting and user confirmation.
 ---
 
 # ZeroLens Video Generation Workflow
@@ -13,7 +13,7 @@ This skill governs all generative video creation workflows using the ZeroLens AI
 
 | Engine Key | Model Name | Primary Use Case | Resolution | Shorts Rate |
 | :--- | :--- | :--- | :--- | :--- |
-| `omni-flash-1.1` | **Omni 1.1 Flash** | Dynamic motion, physics simulation, sound effects / audio | 720p | **5 Shorts/sec** (6 Shorts/sec with audio) |
+| `omni-flash-1.2` | **Omni Flash 1.2** | Dynamic motion, physics simulation, sound effects / audio | 360p / 720p / 1080p / 4K | **1.35 / 4 / 6.5 / 13.5 coins/sec**, audio included. Round up the total once. |
 | `seedance-2.5` | **Seedance 2.5** | High-end cinematic fidelity, camera trajectories, multi-ref | 480p – 1080p | **8 Shorts/sec** (480p) / **10 Shorts/sec** (720p) |
 | `seedance-2.0` | **Seedance 2.0** | Expressive characters, product commercial motion | 720p | **7 Shorts/sec** |
 | `seedance-fast` | **Seedance 2 Fast** | Rapid generation, budget-friendly 720p | 720p | **5 Shorts/sec** |
@@ -21,6 +21,8 @@ This skill governs all generative video creation workflows using the ZeroLens AI
 ---
 
 ## 2. Supported Aspect Ratios
+
+Omni Flash 1.2 accepts 3–15 seconds at 16:9 or 9:16 and supports first and last frame URLs. The legacy `omni-flash-1.1` ID resolves to the same model.
 
 - **`9:16` (Vertical)**: Short-form vertical feeds, stories, and mobile fullscreen ads.
 - **`16:9` (Widescreen)**: Cinematic films, widescreen video platforms, website banners, and video commercials.
@@ -37,7 +39,7 @@ This skill governs all generative video creation workflows using the ZeroLens AI
 ### Step 1: Clarify and Gather Required Parameters
 Check if the user has specified all 4 required parameters:
 1. **Model Selection**: Recommend the best model for their use case:
-   - For fast action, sound effects, or rapid turnaround: Recommend **Omni 1.1 Flash** or **Seedance 2 Fast**.
+   - For fast action, sound effects, or rapid turnaround: Recommend **Omni Flash 1.2** or **Seedance 2 Fast**.
    - For cinematic scenes, dramatic lighting, and deep detail: Recommend **Seedance 2.5** or **Seedance 2.0**.
 2. **Duration (in seconds)**:
    - Standard: `5s`, `8s`, or `10s` (default is 10s if unspecified).
@@ -47,7 +49,7 @@ Check if the user has specified all 4 required parameters:
    - Compute total Shorts required:
      $$\text{Total Shorts} = \text{Duration (seconds)} \times \text{Rate per second}$$
    - Example 1: 10s on Seedance 2.5 (720p) = $10 \times 10 = 100\text{ Shorts}$.
-   - Example 2: 10s on Omni 1.1 Flash = $10 \times 5 = 50\text{ Shorts}$ (or 60 with audio).
+   - Example 2: 10s on Omni Flash 1.2 at 720p costs 40 coins with or without audio.
    - Example 3: 5s on Seedance 2 Fast = $5 \times 5 = 25\text{ Shorts}$.
 
 ### Step 2: Present the Confirmation Summary

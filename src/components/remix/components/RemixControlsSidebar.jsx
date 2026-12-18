@@ -43,7 +43,7 @@ function ResolutionPicker({ resolution, setResolution }) {
       >
         {RESOLUTION_OPTIONS.map((opt) => (
           <option key={opt.value} value={opt.value} className="bg-[#11131b] text-white">
-            {opt.badge} · {opt.title} ({opt.rate} Shorts)
+            {opt.badge} · {opt.title} ({opt.rate} Coins)
           </option>
         ))}
       </select>
@@ -460,9 +460,9 @@ export function RemixControlsSidebar({ studio }) {
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                      Quality & Resolution ({ratePerSec} Shorts/s)
+                      Quality & Resolution ({ratePerSec} Coins/s)
                     </label>
-                    <span className="text-[11px] font-bold text-[#D4FF00]">{costAmount} Shorts ({effectiveDuration}s)</span>
+                    <span className="text-[11px] font-bold text-[#D4FF00]">{costAmount} Coins ({effectiveDuration}s)</span>
                   </div>
 
                   <ResolutionPicker resolution={resolution} setResolution={setResolution} />
@@ -480,7 +480,7 @@ export function RemixControlsSidebar({ studio }) {
                       <UserFocus size={14} className="text-[#D4FF00]" />
                       <span>Character Type (`tier`)</span>
                     </label>
-                    <span className="text-[10px] text-[#D4FF00] font-mono font-bold">6 Shorts / Sheet</span>
+                    <span className="text-[10px] text-[#D4FF00] font-mono font-bold">6 Coins / Sheet</span>
                   </div>
 
                   {/* Humans vs Animals Toggle */}
@@ -800,7 +800,7 @@ export function RemixControlsSidebar({ studio }) {
                 </span>
               </div>
             )}
-            <button
+            <button data-zl-action="generate"
               onClick={handleStartGeneration}
               disabled={isGenerating}
               className={`w-full py-3.5 rounded-2xl font-black uppercase tracking-wider text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
@@ -818,7 +818,7 @@ export function RemixControlsSidebar({ studio }) {
                 <>
                   <Lightning size={16} weight="fill" />
                   <span>
-                    Generate • {isInfluencerMode ? '6 Shorts (2K Sheet)' : `${costAmount} Shorts (${effectiveDuration}s · ${resolution})`}
+                    Generate • {isInfluencerMode ? '6 Coins (2K Sheet)' : `${costAmount} Coins (${effectiveDuration}s · ${resolution})`}
                   </span>
                 </>
               )}

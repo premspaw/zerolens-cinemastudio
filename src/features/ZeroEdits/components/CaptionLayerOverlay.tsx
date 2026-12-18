@@ -1,5 +1,16 @@
 "use client";
 
+import "@fontsource/montserrat/900.css";
+import "@fontsource/luckiest-guy/400.css";
+import "@fontsource/dm-serif-display/400.css";
+import "@fontsource/dm-serif-display/400-italic.css";
+import "@fontsource/poppins/800.css";
+import "@fontsource/bebas-neue/400.css";
+import "@fontsource/cinzel/700.css";
+import "@fontsource/bodoni-moda/500-italic.css";
+import "@fontsource/anton/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/jost/300.css";
 import React, { useMemo } from "react";
 import { CaptionStyleId, CAPTION_STYLES } from "@zeroedits/lib/captions/styles";
 
@@ -83,7 +94,7 @@ export default function CaptionLayerOverlay({
   words,
   currentTime,
   styleId = "hormozi",
-  sizeScale = 1.0,
+  sizeScale = 0.5,
   captionYPercent = 82,
   hideCaptions = false,
 }: CaptionLayerOverlayProps) {

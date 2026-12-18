@@ -56,7 +56,7 @@ export const PodcastScriptSection = ({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <button
+          <button data-zl-action="generate"
             type="button"
             onClick={generateAllAudio}
             disabled={genAudioIdx !== null || lines.every((l) => !l.text.trim())}
@@ -99,7 +99,7 @@ export const PodcastScriptSection = ({
             />
           </div>
         </div>
-        <button
+        <button data-zl-action="generate"
           type="button"
           onClick={generateScript}
           disabled={!topic.trim() || genScript}

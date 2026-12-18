@@ -686,7 +686,7 @@ export default function SparkLiveRunner({
           {/* Primary Controls Row — strictly below 9:16 preview */}
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-1.5">
-              <button
+              <button data-zl-action="play"
                 onClick={handleTogglePlay}
                 disabled={!isLoaded || !!visibleError}
                 aria-label={isPlaying ? "Pause" : "Play"}

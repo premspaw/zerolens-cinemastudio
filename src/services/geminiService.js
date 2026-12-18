@@ -342,8 +342,12 @@ RULES:
 const resolveModelId = (id) => {
     const map = {
         // Use the 'latest' aliases – Google routes these to the newest 3.1 versions
-        'nano-banana': 'gemini-2.5-flash-image', // Stable 2.5
-        'nano-banana-2': 'gemini-3.1-flash-image-preview', 
+        'nano-banana': 'gemini-nano-banana-3',
+        'nano-banana-2': 'gemini-nano-banana-3',
+        'nano-banana-2.1': 'gemini-nano-banana-3',
+        'nano-banana-3': 'gemini-nano-banana-3',
+        'nb3': 'gemini-nano-banana-3',
+        'gemini-nano-banana-3': 'gemini-nano-banana-3',
         'nano-banana-pro': 'gemini-3-pro-image-preview', 
         'nano-banana-2-lite': 'gemini-3.1-flash-lite-image',
         'nb2-lite': 'gemini-3.1-flash-lite-image',
@@ -357,7 +361,7 @@ const resolveModelId = (id) => {
 export const generateCharacterImage = async (params) => {
     return withRetry(async () => {
         try {
-            const requestedEngine = params.modelEngine || 'gemini-3.1-flash-image-preview';
+            const requestedEngine = params.modelEngine || 'gemini-nano-banana-3';
             const engine = resolveModelId(requestedEngine);
             const client = getAI(params.apiKey);
 
@@ -499,7 +503,7 @@ export const upscaleImage = async (image, targetRes) => {
             const client = getAI();
             const base64Data = image.includes('base64,') ? image.split(',')[1] : image;
             const result = await client.models.generateContent({
-                model: 'gemini-3.1-flash-image-preview',
+                model: 'gemini-nano-banana-3',
                 contents: [{
                     parts: [
                         { inlineData: { data: base64Data, mimeType: 'image/png' } },
@@ -644,7 +648,7 @@ export const generateSurgicalRepair = async (originalImage, maskImage, repairPro
             const base64Mask = maskImage.includes('base64,') ? maskImage.split(',')[1] : maskImage;
 
             const result = await client.models.generateContent({
-                model: 'gemini-3.1-flash-image-preview',
+                model: 'gemini-nano-banana-3',
                 contents: [{
                     parts: [
                         { text: `In-paint the masked area: ${repairPrompt}. Ensure seamless blending with the surrounding pixels.` },

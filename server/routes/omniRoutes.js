@@ -1,11 +1,13 @@
 import express from 'express';
 import {fetchAllowedProxyResource} from '../utils/safeProxy.js';
-import {getVerifiedVideoIdentity} from '../auth/videoIdentity.js';
+import {getVerifiedVideoIdentity, getVideoIdentityForUser} from '../auth/videoIdentity.js';
+import { OMNI_MODEL, getOmniFlashQuote } from '../../src/config/omniFlash.js';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import crypto from 'crypto';
 import { GoogleAuth } from 'google-auth-library';
 import { Storage } from '@google-cloud/storage';
 import { getEmbeddedVertexCredentials } from '../config/vertexAuth.js';
@@ -69,7 +71,7 @@ function sanitizeMime(mime, defaultMime = 'image/jpeg') {
     return defaultMime;
 }
 
-async function resolveMediaToBase64(mediaUrl) {
+async function resolveMediaToBase64(mediaUrl, fetchMedia = fetchAllowedProxyResource) {
     if (!mediaUrl) return null;
     if (typeof mediaUrl !== 'string') {
         if (typeof mediaUrl === 'object' && mediaUrl.url) {
@@ -106,7 +108,7 @@ async function resolveMediaToBase64(mediaUrl) {
         let lastErr = null;
         for (let attempt = 0; attempt < 3; attempt++) {
             try {
-                const {buffer,contentType}=await fetchAllowedProxyResource(fullUrl,{maxBytes:50*1024*1024,timeoutMs:20000});
+                const {buffer,contentType}=await fetchMedia(fullUrl,{maxBytes:50*1024*1024,timeoutMs:20000});
                 data=buffer.toString('base64');
                 if (contentType) mimeType = contentType;
                 success = true;
@@ -231,7 +233,21 @@ async function uploadToGoogleFileApi(base64Data, mimeType, apiKey, token) {
 }
 
 export default function createRouter(deps) {
+    return createOmniService(deps).router;
+}
+
+export function createOmniService(deps) {
     const router = express.Router();
+    const omniAsyncJobs = new Map();
+    const OMNI_ASYNC_TTL_MS = 45 * 60 * 1000;
+    const pruneOmniAsyncJobs = () => {
+        const now = Date.now();
+        for (const [key, val] of omniAsyncJobs.entries()) {
+            if (now - (val.createdAt || 0) > OMNI_ASYNC_TTL_MS) {
+                omniAsyncJobs.delete(key);
+            }
+        }
+    };
     const {
         getVertexToken,
         uploadVideoToSupabase,
@@ -356,6 +372,7 @@ export default function createRouter(deps) {
 
     // Gemini Omni/Omni Flash Video Generation Route
     const handleOmniGenerate = async (req, res) => {
+        let asyncJobId = null;
         try {
             let identity;
             try{identity=await getVerifiedVideoIdentity(req,requireAuth,deps.supabaseAdmin||deps.supabase);}
@@ -364,7 +381,7 @@ export default function createRouter(deps) {
             req.body.userId=user.id;
             req.omniUserId = user.id;
 
-            const { image, audio, motionPrompt, prompt, duration = 8, aspectRatio = '16:9', nodeId, userId, generateAudio, resolution = '720p', model } = req.body;
+            const { motionPrompt, prompt, duration, aspectRatio, generateAudio, resolution, model } = req.body;
             const rawTask = req.body.task && req.body.task !== 'auto' ? req.body.task : null;
             const requestedTask = (rawTask === 'extension' || rawTask === 'extend') ? 'extend' : rawTask;
             if (!motionPrompt && !prompt && requestedTask !== 'extend' && requestedTask !== 'motion_control') throw new Error('No motion prompt provided');
@@ -372,10 +389,10 @@ export default function createRouter(deps) {
             const targetUserId = user.id;
 
             const isLandingQuickVideo = req.body.landingQuickVideo === true;
-            const validDuration = isLandingQuickVideo ? 10 : Number(duration) >= 3 && Number(duration) <= 15 ? Number(duration) : 8;
-            const rawRes = String(resolution || '720p').toLowerCase().trim();
-            const normalizedRes = rawRes === '320p' ? '360p' : rawRes;
-            const validResolution = !isLandingQuickVideo && ['360p', '720p', '1080p', '4k'].includes(normalizedRes) ? normalizedRes : '720p';
+            const quote = getOmniFlashQuote(isLandingQuickVideo
+                ? { duration: 15, aspectRatio: '9:16' }
+                : { duration, resolution, aspectRatio });
+            const { duration: validDuration, resolution: validResolution } = quote;
             console.log(`[OMNI-I2V] Resolution: ${validResolution} (requested: ${resolution}) | Duration: ${validDuration}s | Audio: ${!!generateAudio}`);
             const hasAnyVideo = !!(
                 req.body.video ||
@@ -389,30 +406,19 @@ export default function createRouter(deps) {
             );
             console.log(`[OMNI-I2V] Task: ${requestedTask || 'auto'} | CreditReason: ${req.body.creditReason || 'default'} | HasVideo: ${hasAnyVideo} | RefImages: ${(req.body.ref_images || req.body.refImages || []).length}`);
 
-            // Deduct credits: Gemini Omni 1.2 Flash billed per second (@ ₹96/USD, $12.00/1M video output tokens)
-            // 360p/320p: +20% margin (2.7⚡/s), 720p: +20% margin (8⚡/s), 1080p: +30% margin (13⚡/s), 4K: +30% margin (27⚡/s)
-            let requiredCredits = 10; // Default
-            const modelLower = (model || '').toLowerCase();
-            if (requestedTask === 'extend' || requestedTask === 'edit' || modelLower.includes('omni-flash') || modelLower.includes('flash') || modelLower.includes('omni')) {
-                let costPerSec = 8; // default 720p (₹6.67/s wholesale × 1.20 = ₹8.01/s → 8⚡/s)
-                if (validResolution === '4k') {
-                    costPerSec = 27; // ₹20.02/s wholesale × 1.30 = ₹26.02/s → 27⚡/s
-                } else if (validResolution === '1080p') {
-                    costPerSec = 13; // ₹10.01/s wholesale × 1.30 = ₹13.01/s → 13⚡/s
-                } else if (validResolution === '360p') {
-                    costPerSec = 2.7; // ₹2.22/s wholesale × 1.20 = ₹2.67/s → 2.7⚡/s
-                }
-                requiredCredits = Math.ceil(costPerSec * validDuration);
-            }
+            // Preserve the website's legacy non-Omni flat-rate request path.
+            const modelLower = String(model || '').toLowerCase();
+            let requiredCredits = requestedTask === 'extend' || requestedTask === 'edit' || /flash|omni/.test(modelLower)
+                ? quote.credits : 5;
 
             // Client-supplied credit amounts never override server pricing.
-            // Exception: Honor the 1-time Free Trial Sample Video (50⚡ welcome video grant) for FREE-tier users
-            // on <=10s <=720p image/prompt-to-video clips when their 50⚡ free_video_credits grant is still unused.
+            // Exception: Honor the 1-time Free Trial Sample Video (25 Coins welcome video grant) for FREE-tier users
+            // on <=15s <=720p image/prompt-to-video clips when their 25 Coins free_video_credits grant is still unused.
             let effectiveCreditReason = req.body.creditReason || 'cinematic_video_generation';
             const isFreeTrialSampleCandidate =
                 !isAdmin &&
                 (effectiveCreditReason === 'free_trial_sample_video' || req.body.freeTrialSample === true) &&
-                validDuration <= 10 &&
+                validDuration <= 15 &&
                 validResolution !== '1080p' &&
                 validResolution !== '4k' &&
                 !hasAnyVideo;
@@ -427,14 +433,14 @@ export default function createRouter(deps) {
                         .maybeSingle();
                     const tierUpper = String(trialProfile?.tier || 'FREE').toUpperCase();
                     const freeVidAvail = trialProfile
-                        ? Number(trialProfile.brand_voice?.free_video_credits ?? 50)
-                        : 50;
-                    if (tierUpper === 'FREE' && freeVidAvail >= 50) {
-                        requiredCredits = 50;
+                        ? Number(trialProfile.brand_voice?.free_video_credits ?? 25)
+                        : 25;
+                    if (tierUpper === 'FREE' && freeVidAvail >= 25) {
+                        requiredCredits = 25;
                         effectiveCreditReason = 'free_trial_sample_video';
                     }
                 } else if (process.env.NODE_ENV !== 'production') {
-                    requiredCredits = 50;
+                    requiredCredits = 25;
                     effectiveCreditReason = 'free_trial_sample_video';
                 }
             }
@@ -446,12 +452,132 @@ export default function createRouter(deps) {
                 req.omniCreditReason = effectiveCreditReason;
             }
 
+            if (req.body.asyncJob === true) {
+                pruneOmniAsyncJobs();
+                asyncJobId = `omni_${crypto.randomUUID()}`;
+                omniAsyncJobs.set(asyncJobId, {
+                    jobId: asyncJobId,
+                    status: 'processing',
+                    userId: targetUserId,
+                    createdAt: Date.now(),
+                });
+                res.status(202).json({ jobId: asyncJobId, status: 'processing' });
+            }
+
+            const publicUrl = await renderOmni(req, identity, quote, requestedTask);
+            const successPayload = { videoUrl: publicUrl, url: publicUrl, status: 'completed', creditsCharged: Number(req.omniCreditsCharged) || requiredCredits, durationSec: validDuration };
+            if (asyncJobId) {
+                omniAsyncJobs.set(asyncJobId, {
+                    ...omniAsyncJobs.get(asyncJobId),
+                    ...successPayload,
+                    completedAt: Date.now(),
+                });
+                return;
+            }
+            res.json(successPayload);
+        } catch (error) {
+            console.error('[OMNI-I2V] Error:', error);
+            const taskId = req.body.nodeId ? `veo-${req.body.nodeId}` : 'veo-default';
+            broadcastProgress(taskId, 0, 0, `Error: ${error.message}`);
+
+            // Refund user credits if deducted (through unified credit service first)
+            const targetUser = req.omniUserId;
+            const chargedCredits = Number(req.omniCreditsCharged) || 0;
+            let refundApplied = false;
+            if (targetUser && chargedCredits > 0) {
+                const refundReason = req.omniCreditReason ? `${req.omniCreditReason}_refund` : 'omni_video_generation_refund';
+                try {
+                    if (typeof refundCredits === 'function') {
+                        await refundCredits(targetUser, chargedCredits, refundReason, { detail: `Refund: ${error.message?.substring(0, 100)}` });
+                        refundApplied = true;
+                    } else if (typeof consumeCredits === 'function') {
+                        await consumeCredits(targetUser, -chargedCredits, refundReason);
+                        refundApplied = true;
+                    } else if (deps.supabaseAdmin || deps.supabase) {
+                        const dbClient = deps.supabaseAdmin || deps.supabase;
+                        const { data: prof, error: profileError } = await dbClient.from('profiles').select('shorts_balance').eq('id', targetUser).maybeSingle();
+                        if (profileError) throw profileError;
+                        if (prof) {
+                            const { error: balanceError } = await dbClient.from('profiles').update({ shorts_balance: (prof.shorts_balance || 0) + chargedCredits }).eq('id', targetUser);
+                            if (balanceError) throw balanceError;
+                            refundApplied = true;
+                            const { error: transactionError } = await dbClient.from('shorts_transactions').insert({
+                                user_id: targetUser,
+                                amount: Math.max(1, Math.round(chargedCredits)),
+                                action_type: 'omni_generation_refund',
+                                reason: `Refund: ${error.message?.substring(0, 100)}`
+                            });
+                            if (transactionError) throw transactionError;
+                        }
+                    }
+                    if (refundApplied) {
+                        console.log(`[OMNI-I2V] Refunded ${chargedCredits} credits to user ${targetUser}`);
+                    }
+                } catch (refErr) {
+                    console.warn('[OMNI-I2V] Failed to refund credits:', refErr.message);
+                }
+            }
+
+            let msg = error.message || 'Video generation failed';
+            let errorCode = 'GENERATION_FAILED';
+            let statusCode = 500;
+            const isParamOrConfigError = msg.includes('Unknown parameter') || msg.includes('safety_settings');
+            const isSafetyBlock = !isParamOrConfigError && (msg.includes('Responsible AI') || msg.includes('violates Google') || msg.includes('prominent individuals') || msg.includes('prohibited_content') || msg.includes('prohibited content') || msg.includes('content_blocked') || msg.includes('safety violations') || msg.includes('harmful content') || msg.includes('reputational harms') || msg.includes('photorealistic individuals'));
+            if (msg.includes('speech edits')) {
+                msg = `Google's video edit model currently cannot edit audio/speech tracks. The audio track has been automatically stripped. Please try again.${refundApplied ? ' Your credits have been refunded.' : ''}`;
+            } else if (isSafetyBlock) {
+                errorCode = 'SAFETY_BLOCK';
+                statusCode = 422;
+                msg = `Google's Responsible AI policy blocked this generation (detected recognizable persons or prohibited content).${refundApplied ? ' Your credits have been automatically refunded.' : ''}`;
+            } else if (msg.includes('prepayment credits are depleted')) {
+                errorCode = 'QUOTA_DEPLETED';
+                msg = `Google AI Studio API key prepayment credits are depleted. Please add credits at https://ai.studio/projects or wait for Vertex AI quota to reset.${refundApplied ? ' Credits refunded.' : ''}`;
+            } else if (msg.includes('429') || msg.includes('Quota exceeded')) {
+                errorCode = 'RATE_LIMITED';
+                statusCode = 429;
+                msg = `Omni Flash generation quota temporarily exceeded (1 request/min). Please wait 60 seconds and try again.${refundApplied ? ' Credits refunded.' : ''}`;
+            }
+            const errPayload = {
+                error: msg,
+                errorCode,
+                refunded: refundApplied,
+                retryableWithReword: isSafetyBlock,
+            };
+            if (asyncJobId) {
+                omniAsyncJobs.set(asyncJobId, {
+                    ...omniAsyncJobs.get(asyncJobId),
+                    status: 'failed',
+                    ...errPayload,
+                    completedAt: Date.now(),
+                });
+                return;
+            }
+            return res.status(statusCode).json(errPayload);
+        }
+    };
+
+    // Only the in-process MCP worker can call this entry point. Its authenticated
+    // subject comes from the dispatcher or a verified queue envelope, never the body.
+    // The MCP worker owns the spend and refund for this generation.
+    async function generateMcpOmni(subject, job) {
+        const identity = await getVideoIdentityForUser({ id: subject }, deps.supabaseAdmin || deps.supabase);
+        const quote = getOmniFlashQuote(job, true);
+        const body = {
+            prompt: job.prompt, model: OMNI_MODEL, image: job.firstFrame, lastFrame: job.lastFrame,
+            ref_images: job.referenceImages, generateAudio: job.generateAudio, projectId: job.projectId
+        };
+        return renderOmni({ body, headers: {} }, identity, quote, null, job.jobId);
+    }
+
+    async function renderOmni(req, { user, isAdmin }, quote, requestedTask, mcpJobId) {
+            const { image, audio, motionPrompt, prompt, nodeId, generateAudio, model } = req.body;
+            const { duration: validDuration, resolution: validResolution, aspectRatio: validAspectRatio } = quote;
+            const isLandingQuickVideo = req.body.landingQuickVideo === true;
+            const targetUserId = user.id;
             const taskId = nodeId ? `veo-${nodeId}` : `veo-${targetUserId}-${Date.now()}`;
-            await deps.updateJobStatus?.(taskId,'processing',{userId:targetUserId});
-            const validAspectRatio = isLandingQuickVideo ? '9:16' : ['16:9', '9:16'].includes(aspectRatio) ? aspectRatio : '16:9';
+            if (!mcpJobId) await deps.updateJobStatus?.(taskId,'processing',{userId:targetUserId});
 
             console.log(`[OMNI-I2V] Starting | taskId: ${taskId} | duration: ${validDuration}s | ratio: ${validAspectRatio} | model: ${model} | image: ${!!image}`);
-            const isOmniFlash = modelLower.includes('flash');
 
             console.log(`[OMNI-I2V] ⚡ Requesting Omni Flash (isAdmin: ${isAdmin}). Prioritizing Vertex AI Service Account as PRIMARY.`);
 
@@ -571,7 +697,7 @@ export default function createRouter(deps) {
             // 1. Primary image (Start Frame) or Primary Video (for Extend / Edit)
             let primaryImageResolved = null;
             if (inputImage && requestedTask !== 'text_to_video') {
-                primaryImageResolved = await resolveMediaToBase64(inputImage);
+                primaryImageResolved = await resolveMediaToBase64(inputImage, deps.fetchAllowedProxyResource);
                 if (primaryImageResolved) {
                     console.log(`[OMNI-I2V] ✅ Resolved Start Frame / Video (${primaryImageResolved.mimeType}, ${primaryImageResolved.data.length} chars)`);
                 }
@@ -580,10 +706,14 @@ export default function createRouter(deps) {
             // 2. Secondary image (End Frame): only include if not doing pure text_to_video
             let endImageResolved = null;
             if (endImage && requestedTask !== 'text_to_video') {
-                endImageResolved = await resolveMediaToBase64(endImage);
+                endImageResolved = await resolveMediaToBase64(endImage, deps.fetchAllowedProxyResource);
                 if (endImageResolved) {
                     console.log(`[OMNI-I2V] ✅ Resolved End Frame image (${endImageResolved.mimeType}, ${endImageResolved.data.length} chars)`);
                 }
+            }
+
+            if (mcpJobId && ((inputImage && !primaryImageResolved?.data) || (endImage && !endImageResolved?.data))) {
+                throw new Error('Unable to read an Omni frame. Supply accessible image URLs for the first and last frames.');
             }
 
             // Reference media arrays from payload
@@ -1001,7 +1131,7 @@ export default function createRouter(deps) {
 
             // Enforce Google Gemini Omni Flash 1.2 as the active model per official Gemini cookbook
             // Legacy 1.1 and retired preview identifiers from older clients are transparently routed to 1.2.
-            const modelName = 'gemini-omni-1.2-flash';
+            const modelName = OMNI_MODEL;
 
             const responseFormat = {
                 type: "video",
@@ -1096,9 +1226,9 @@ export default function createRouter(deps) {
             // Matches user Colab code: client = genai.Client(vertexai=True, project="new-zerolens-api", location="global", http_options=...)
             if (token || VERTEX_PROJECT_ID) {
                 try {
-                    console.log(`[OMNI-I2V] [Vertex AI PRIMARY] Calling Vertex Interactions API with model gemini-omni-1.2-flash on project ${VERTEX_PROJECT_ID || resolveVertexCredentials()?.project_id || 'new-zerolens-api'}`);
+                    console.log(`[OMNI-I2V] [Vertex AI PRIMARY] Calling Vertex Interactions API with model ${modelName} on project ${VERTEX_PROJECT_ID || resolveVertexCredentials()?.project_id || 'new-zerolens-api'}`);
                     const interactionParams = {
-                        model: 'gemini-omni-1.2-flash',
+                        model: modelName,
                         input: sdkInput,
                         response_format: responseFormat,
                     };
@@ -1147,8 +1277,8 @@ export default function createRouter(deps) {
                     } catch (primaryModelErr) {
                         const unsupportedModel = primaryModelErr?.status === 404 && /model|interaction/i.test(primaryModelErr.message);
                         if (unsupportedModel) {
-                            console.warn(`[OMNI-I2V] Model gemini-omni-1.2-flash failed, retrying with gemini-omni-1.2-flash-preview...`);
-                            interactionParams.model = 'gemini-omni-1.2-flash-preview';
+                            console.warn(`[OMNI-I2V] Model ${modelName} failed, retrying with ${modelName}-preview...`);
+                            interactionParams.model = `${modelName}-preview`;
                             interaction = await callVertexInteractionWithSeedFallback(interactionParams);
                         } else {
                             throw primaryModelErr;
@@ -1247,7 +1377,7 @@ export default function createRouter(deps) {
             const isPipelineC = String(req.body.nodeId || '').startsWith('pipeline_c_');
             const publicUrl = await uploadVideoToSupabase(
                 videoBuffer,
-                userId,
+                targetUserId,
                 validAspectRatio,
                 isLandingQuickVideo ? 'ugc' : 'generated',
                 motionPrompt || prompt || '',
@@ -1263,6 +1393,9 @@ export default function createRouter(deps) {
                     ...(req.body.finalCut === true ? { finalCut: true } : {}),
                     durationSec: validDuration,
                     nativeAudio: generateAudio !== false
+                } : mcpJobId ? {
+                    generationId: mcpJobId, projectId: req.body.projectId, durationSec: validDuration,
+                    nativeAudio: generateAudio !== false, model: modelName
                 } : isLandingQuickVideo ? { projectId: 'default', durationSec: validDuration } : {}
             );
             if (isPipelineC && !/^https:\/\//i.test(publicUrl)) {
@@ -1276,77 +1409,17 @@ export default function createRouter(deps) {
             broadcastComplete(taskId);
             console.log(`[OMNI-I2V] ✅ [${taskId}] Success`);
 
-            res.json({ videoUrl: publicUrl, url: publicUrl, status: 'completed', creditsCharged: Number(req.omniCreditsCharged) || requiredCredits, durationSec: validDuration });
-        } catch (error) {
-            console.error('[OMNI-I2V] Error:', error);
-            const taskId = req.body.nodeId ? `veo-${req.body.nodeId}` : 'veo-default';
-            broadcastProgress(taskId, 0, 0, `Error: ${error.message}`);
-            
-            // Refund user credits if deducted (through unified credit service first)
-            const targetUser = req.omniUserId;
-            const chargedCredits = Number(req.omniCreditsCharged) || 0;
-            let refundApplied = false;
-            if (targetUser && chargedCredits > 0) {
-                const refundReason = req.omniCreditReason ? `${req.omniCreditReason}_refund` : 'omni_video_generation_refund';
-                try {
-                    if (typeof refundCredits === 'function') {
-                        await refundCredits(targetUser, chargedCredits, refundReason, { detail: `Refund: ${error.message?.substring(0, 100)}` });
-                        refundApplied = true;
-                    } else if (typeof consumeCredits === 'function') {
-                        await consumeCredits(targetUser, -chargedCredits, refundReason);
-                        refundApplied = true;
-                    } else if (deps.supabaseAdmin || deps.supabase) {
-                        const dbClient = deps.supabaseAdmin || deps.supabase;
-                        const { data: prof, error: profileError } = await dbClient.from('profiles').select('shorts_balance').eq('id', targetUser).maybeSingle();
-                        if (profileError) throw profileError;
-                        if (prof) {
-                            const { error: balanceError } = await dbClient.from('profiles').update({ shorts_balance: (prof.shorts_balance || 0) + chargedCredits }).eq('id', targetUser);
-                            if (balanceError) throw balanceError;
-                            refundApplied = true;
-                            const { error: transactionError } = await dbClient.from('shorts_transactions').insert({
-                                user_id: targetUser,
-                                amount: Math.max(1, Math.round(chargedCredits)),
-                                action_type: 'omni_generation_refund',
-                                reason: `Refund: ${error.message?.substring(0, 100)}`
-                            });
-                            if (transactionError) throw transactionError;
-                        }
-                    }
-                    if (refundApplied) {
-                        console.log(`[OMNI-I2V] Refunded ${chargedCredits} credits to user ${targetUser}`);
-                    }
-                } catch (refErr) {
-                    console.warn('[OMNI-I2V] Failed to refund credits:', refErr.message);
-                }
-            }
+            return publicUrl;
+    }
 
-            let msg = error.message || 'Video generation failed';
-            let errorCode = 'GENERATION_FAILED';
-            let statusCode = 500;
-            const isParamOrConfigError = msg.includes('Unknown parameter') || msg.includes('safety_settings');
-            const isSafetyBlock = !isParamOrConfigError && (msg.includes('Responsible AI') || msg.includes('violates Google') || msg.includes('prominent individuals') || msg.includes('prohibited_content') || msg.includes('prohibited content') || msg.includes('content_blocked') || msg.includes('safety violations') || msg.includes('harmful content') || msg.includes('reputational harms') || msg.includes('photorealistic individuals'));
-            if (msg.includes('speech edits')) {
-                msg = `Google's video edit model currently cannot edit audio/speech tracks. The audio track has been automatically stripped. Please try again.${refundApplied ? ' Your credits have been refunded.' : ''}`;
-            } else if (isSafetyBlock) {
-                errorCode = 'SAFETY_BLOCK';
-                statusCode = 422;
-                msg = `Google's Responsible AI policy blocked this generation (detected recognizable persons or prohibited content).${refundApplied ? ' Your credits have been automatically refunded.' : ''}`;
-            } else if (msg.includes('prepayment credits are depleted')) {
-                errorCode = 'QUOTA_DEPLETED';
-                msg = `Google AI Studio API key prepayment credits are depleted. Please add credits at https://ai.studio/projects or wait for Vertex AI quota to reset.${refundApplied ? ' Credits refunded.' : ''}`;
-            } else if (msg.includes('429') || msg.includes('Quota exceeded')) {
-                errorCode = 'RATE_LIMITED';
-                statusCode = 429;
-                msg = `Omni Flash generation quota temporarily exceeded (1 request/min). Please wait 60 seconds and try again.${refundApplied ? ' Credits refunded.' : ''}`;
-            }
-            return res.status(statusCode).json({
-                error: msg,
-                errorCode,
-                refunded: refundApplied,
-                retryableWithReword: isSafetyBlock,
-            });
+    router.get('/omni-i2v/status/:jobId', (req, res) => {
+        pruneOmniAsyncJobs();
+        const job = omniAsyncJobs.get(req.params.jobId);
+        if (!job) {
+            return res.status(404).json({ error: 'Omni job not found or expired.' });
         }
-    };
+        return res.json(job);
+    });
 
     router.post('/omni-i2v', handleOmniGenerate);
     router.post('/generate', handleOmniGenerate);
@@ -1354,5 +1427,5 @@ export default function createRouter(deps) {
     router.post('/omni/generate-video', handleOmniGenerate);
     router.post('/generate-video', handleOmniGenerate);
 
-    return router;
+    return { router, generateMcpOmni };
 }

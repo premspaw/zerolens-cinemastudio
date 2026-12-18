@@ -175,7 +175,7 @@ export function PodcastTabSidebar() {
                   </button>
                 </div>
                 <p className="text-[11px] text-neutral-300 leading-relaxed line-clamp-5">{voiceTranscript}</p>
-                <button
+                <button data-zl-action="generate"
                   type="button"
                   onClick={() => { 
                     setScript(voiceTranscript); 

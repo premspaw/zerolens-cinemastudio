@@ -119,6 +119,7 @@ const ImageEditorModal = ({ imageUrl, onClose, onSubmitSuccess }) => {
                     imageBase64,
                     maskBase64,
                     prompt: editPrompt,
+                    model: 'gemini-nano-banana-3',
                     userId: user?.id
                 })
             });
@@ -200,7 +201,7 @@ const ImageEditorModal = ({ imageUrl, onClose, onSubmitSuccess }) => {
                     />
                 </div>
 
-                <button
+                <button data-zl-action="generate"
                     onClick={submitEdit}
                     disabled={isSubmitting}
                     className="bg-[#D4FF00] text-black px-6 py-2.5 rounded-xl font-black uppercase text-xs flex items-center gap-2 hover:bg-white transition disabled:opacity-50"
@@ -210,7 +211,7 @@ const ImageEditorModal = ({ imageUrl, onClose, onSubmitSuccess }) => {
                     ) : (
                         <Check className="w-4 h-4" />
                     )}
-                    Generate Edit (3⚡)
+                    Generate Edit (2⚡)
                 </button>
             </div>
         </div>

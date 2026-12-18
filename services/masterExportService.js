@@ -11,7 +11,7 @@ import * as storageService from './storageService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const EXPORT_SHORT_EDGES = new Map([['320p', 360], ['360p', 360], ['1080p', 1080], ['1440p', 1440]]);
+const EXPORT_SHORT_EDGES = new Map([['320p', 360], ['360p', 360], ['480p', 480], ['1080p', 1080], ['1440p', 1440]]);
 
 // Set ffmpeg & ffprobe binary paths so duration/audio stream probing works on Windows & Cloud Run
 if (ffmpegStatic) ffmpeg.setFfmpegPath(ffmpegStatic);
@@ -240,6 +240,9 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
         }
         const hasMusic = Boolean(resolvedMusicPath);
         const hasExternalVoiceTrack = Boolean(resolvedVoiceTrackPath);
+        if (storageOptions.pipelineC && storageOptions.voiceTrackUrl && !hasExternalVoiceTrack) {
+            throw new Error('The voiceover could not be loaded for export. Retry to mix the saved track.');
+        }
 
         await new Promise((resolve, reject) => {
             let command = ffmpeg();
@@ -266,10 +269,11 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
 
             // Complex Filter for Concatenation + Audio Mixing
             // Normalize every clip to the target aspectRatio & resolution so FFmpeg concat succeeds for both 9:16 and 16:9
-            const isLandscape = storageOptions?.aspectRatio === '16:9';
+            const isLandscape = ['16:9', '4:3'].includes(storageOptions?.aspectRatio);
             const normRes = String(storageOptions?.resolution || '720p').toLowerCase().trim();
             const shortEdge = EXPORT_SHORT_EDGES.get(normRes) || 720;
-            const longEdge = shortEdge * 16 / 9;
+            const ratio = ['4:3', '3:4'].includes(storageOptions?.aspectRatio) ? 4 / 3 : 16 / 9;
+            const longEdge = Math.round(shortEdge * ratio / 2) * 2;
             const targetW = isLandscape ? longEdge : shortEdge;
             const targetH = isLandscape || storageOptions?.aspectRatio === '1:1' ? shortEdge : longEdge;
             const scalePadFilter = `fps=30,scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p`;
@@ -480,7 +484,7 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                 .complexFilter(filters, ['v_out', 'a_out'])
                 .outputOptions([
                     '-c:v', 'libx264',
-                    '-preset', 'medium',
+                    '-preset', 'fast',
                     '-crf', '18',
                     '-c:a', 'aac',
                     '-b:a', '192k',

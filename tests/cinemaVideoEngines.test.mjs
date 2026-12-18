@@ -9,6 +9,7 @@ import {
   getMagicSettings,
   HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS,
   HAPPYWAN_VIDEO_MODEL,
+  HAPPYWAN_STANDARD_VIDEO_MODEL,
   MAGIC_VIDEO_MODEL,
 } from '../src/config/cinemaVideoEngines.js';
 import { VIVIX_AUTO_MODEL_ID } from '../src/config/vivixVideo.js';
@@ -106,10 +107,16 @@ test('each engine declares the reference clip window the deck prints and the upl
 });
 
 test('capabilities expose the very same clip window as the standalone helper', () => {
-  for (const engine of [VIVIX_AUTO_MODEL_ID, MAGIC_VIDEO_MODEL, HAPPYWAN_VIDEO_MODEL]) {
+  const labels = {
+    [VIVIX_AUTO_MODEL_ID]: 'MAYA',
+    [MAGIC_VIDEO_MODEL]: 'Magic',
+    [HAPPYWAN_STANDARD_VIDEO_MODEL]: 'HappyWan Standard',
+    [HAPPYWAN_VIDEO_MODEL]: 'HappyWan Prime',
+  };
+  for (const engine of Object.keys(labels)) {
     const caps = getCinemaEngineCapabilities(engine);
     assert.deepEqual(caps.referenceClipLimits, getCinemaReferenceClipLimits(engine));
-    assert.equal(caps.label, { [VIVIX_AUTO_MODEL_ID]: 'MAYA', [MAGIC_VIDEO_MODEL]: 'Magic', [HAPPYWAN_VIDEO_MODEL]: 'HappyWan' }[engine]);
+    assert.equal(caps.label, labels[engine]);
   }
 });
 

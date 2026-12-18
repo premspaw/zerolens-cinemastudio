@@ -250,7 +250,7 @@ export const FocusOverlay = () => {
 
                     {isVideo && (
                         <div className="absolute bottom-0 inset-x-0 p-6 bg-gradient-to-t from-black/80 to-transparent flex items-center justify-between opacity-0 hover:opacity-100 transition-opacity">
-                            <button onClick={togglePlay} className="p-3 bg-[#bef264] text-black rounded-lg">
+                            <button data-zl-action="play" onClick={togglePlay} className="p-3 bg-[#bef264] text-black rounded-lg">
                                 {isPlaying ? <Pause size={20} /> : <Play size={20} />}
                             </button>
                             <div className="flex-1 mx-6 h-1 bg-white/20 rounded-full overflow-hidden">

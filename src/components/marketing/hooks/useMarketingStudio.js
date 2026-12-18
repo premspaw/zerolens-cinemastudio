@@ -189,7 +189,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         const totalCredits = ((activeEng?.cost || 3) + adsExtraReferences * 0.5) * adsBatchSize;
 
         if (!isAdmin && userCredits < totalCredits) {
-            alert(`Insufficient Shorts! You need ${totalCredits}⚡, but you only have ${userCredits}⚡. Redirecting to Pricing...`);
+            alert(`Insufficient Coins! You need ${totalCredits}⚡, but you only have ${userCredits}⚡. Redirecting to Pricing...`);
             useAppStore.getState().setActiveTab('pricing');
             return;
         }
@@ -808,7 +808,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         try {
             // Check if user can afford
             if (!canAfford(costKey, requiredCredits)) {
-                throw new Error(`Insufficient Shorts! You need ${requiredCredits}⚡ to upscale.`);
+                throw new Error(`Insufficient Coins! You need ${requiredCredits}⚡ to upscale.`);
             }
 
             // Deduct credits
@@ -1416,7 +1416,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
         const requiredCredits = perItemCredits * plannedSlideTotal;
 
         if (!canAfford(costKey, requiredCredits)) {
-            alert(`Insufficient Shorts! You need ${requiredCredits}⚡, but you only have ${userCredits}⚡. Redirecting to Pricing...`);
+            alert(`Insufficient Coins! You need ${requiredCredits}⚡, but you only have ${userCredits}⚡. Redirecting to Pricing...`);
             useAppStore.getState().setActiveTab('pricing');
             return;
         }

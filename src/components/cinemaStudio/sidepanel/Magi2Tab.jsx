@@ -7,8 +7,6 @@ import { useAppStore } from '../../../store';
 import { FILM_INCLUDED_IMAGES } from '../../../config/vivixVideo';
 import { ReferenceBundleDeck } from './ReferenceBundleDeck';
 import { buildNamedRefEntries } from '../utils/projectRefTags';
-import { HappyWanPriceCard } from './HappyWanPriceCard';
-import { isHappyWanVideoModel } from '../../../config/cinemaVideoEngines';
 
 export function Magi2Tab({
   filmSelected = false,
@@ -30,11 +28,6 @@ export function Magi2Tab({
   referenceLimits = { images: 10, videos: 5, audios: 5 },
   videoRange = '',
   maxSeed = 4294967295,
-  pricingEngine = '',
-  happyWanQuote = null,
-  happyWanQuoteLoading = false,
-  happyWanQuoteError = null,
-  availableCredits = 0,
 }) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [bundleOpen, setBundleOpen] = useState(false);
@@ -77,7 +70,7 @@ export function Magi2Tab({
       {/* Reference Assets Card — Zero redundant header text, full height dedicated to 3D Deck */}
       <div
         className={cn(
-          'p-2 rounded-2xl bg-neutral-900/75 border border-white/[0.08] relative transition-all shrink-0',
+          'p-2 pt-1.5 rounded-b-2xl rounded-t-none bg-neutral-900/75 relative transition-all shrink-0',
           addMenuOpen || bundleOpen ? 'z-30' : 'z-10'
         )}
       >
@@ -182,16 +175,6 @@ export function Magi2Tab({
         items.length
           ? 'Describe camera motion and dialogue. Type @ to tag your references.'
           : 'Describe the scene, camera motion, and dialogue. A prompt is enough to generate a video.'
-      )}
-
-      {/* HappyWan cost preview — priced by the backend, never computed in the browser */}
-      {!filmSelected && isHappyWanVideoModel(pricingEngine) && (
-        <HappyWanPriceCard
-          quote={happyWanQuote}
-          loading={happyWanQuoteLoading}
-          error={happyWanQuoteError}
-          availableCredits={availableCredits}
-        />
       )}
 
       {/* Optional Seed Control (hidden while mobile soft keyboard is open) */}

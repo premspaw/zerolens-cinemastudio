@@ -17,22 +17,26 @@ export type EditorMode = "animator" | "edit" | "director";
 const MODES: Array<{
   id: EditorMode;
   label: string;
+  shortLabel: string;
   icon: (active: boolean) => React.ReactNode;
 }> = [
   {
     id: "director",
-    label: "Prompt",
-    icon: () => <Icon3DClapper className="size-3.5 shrink-0" />,
-  },
-  {
-    id: "animator",
-    label: "Animator",
-    icon: () => <Icon3DEditStudio className="size-3.5 shrink-0" />,
+    label: "Teleprompter",
+    shortLabel: "Teleprompter",
+    icon: () => <Icon3DClapper className="size-4 shrink-0" />,
   },
   {
     id: "edit",
-    label: "Editor",
-    icon: () => <Icon3DScissors className="size-3.5 shrink-0" />,
+    label: "Edit Your Footage",
+    shortLabel: "Edit Footage",
+    icon: () => <Icon3DScissors className="size-4 shrink-0" />,
+  },
+  {
+    id: "animator",
+    label: "Generate Motion",
+    shortLabel: "Motion",
+    icon: () => <Icon3DEditStudio className="size-4 shrink-0" />,
   },
 ];
 
@@ -55,7 +59,7 @@ export default function EditorModeSwitch({
       role="tablist"
       aria-label="Editor workspace"
       className={cn(
-        "inline-flex h-8 shrink-0 items-center rounded-xl border border-white/[0.09] bg-[#11131B] p-0.5",
+        "inline-flex h-8 shrink-0 items-center rounded-xl border border-white/[0.09] bg-[var(--zl-nav)] p-0.5",
         className
       )}
     >
@@ -66,20 +70,24 @@ export default function EditorModeSwitch({
             key={item.id}
             type="button"
             role="tab"
+            data-selected={isActive}
             aria-selected={isActive}
             disabled={disabled && !isActive}
             onClick={() => {
               if (!isActive) onChange(item.id);
             }}
+            aria-label={item.label}
+            title={item.label}
             className={cn(
-              "h-7 px-2.5 rounded-[10px] inline-flex items-center gap-1.5 text-[11px] font-bold transition disabled:opacity-40 disabled:cursor-not-allowed",
+              "zl-nav-item h-7 px-2 md:px-2.5 rounded-[10px] inline-flex items-center gap-1.5 text-[11px] font-semibold transition whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed",
               isActive
-                ? "bg-[#D5FF40] text-[#0A0B0E] shadow-[0_1px_0_rgba(255,255,255,0.35)_inset] cursor-default"
-                : "text-[#C0C2B8] hover:text-white cursor-pointer"
+                ? "cursor-default"
+                : "saturate-[.55] hover:saturate-100"
             )}
           >
             {item.icon(isActive)}
-            <span>{item.label}</span>
+            <span className="hidden xl:inline">{item.label}</span>
+            <span className="xl:hidden">{item.shortLabel}</span>
           </button>
         );
       })}

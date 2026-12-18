@@ -696,16 +696,16 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
       return;
     }
 
-    // AI Influencer Mode Generation (6 Shorts cost)
+    // AI Influencer Mode Generation (6 Coins cost)
     if (isInfluencerMode) {
       if (!canAfford('ai_influencer', 6)) {
-        setErrorMessage('Insufficient Shorts balance. You need 6 Shorts (₹6 · $0.065) for AI Influencer Character Sheet generation.');
+        setErrorMessage('Insufficient Coins balance. You need 6 Coins (₹6 · $0.065) for AI Influencer Character Sheet generation.');
         return;
       }
 
       const spendRes = await spend('ai_influencer', 6);
       if (!spendRes.success) {
-        setErrorMessage('Failed to deduct credits. Please check your Shorts balance.');
+        setErrorMessage('Failed to deduct credits. Please check your Coins balance.');
         return;
       }
 
@@ -846,13 +846,13 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
     }
 
     if (!canAfford(costKey, costAmount)) {
-      setErrorMessage(`Insufficient Shorts balance. You need ${costAmount} Shorts (${effectiveDuration}s × ${ratePerSec}⚡/s at ${resolution}) for ${isSwapMode ? 'Object Swap' : 'Motion Remix'}.`);
+      setErrorMessage(`Insufficient Coins balance. You need ${costAmount} Coins (${effectiveDuration}s × ${ratePerSec}⚡/s at ${resolution}) for ${isSwapMode ? 'Object Swap' : 'Motion Remix'}.`);
       return;
     }
 
     const spendRes = await spend(costKey, costAmount);
     if (!spendRes.success) {
-      setErrorMessage('Failed to deduct credits. Please check your Shorts balance.');
+      setErrorMessage('Failed to deduct credits. Please check your Coins balance.');
       return;
     }
 

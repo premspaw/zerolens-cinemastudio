@@ -245,7 +245,7 @@ export const DIFFERENTIATORS = [
     title: 'Pay As You Go Freedom',
     tag: 'No Lock-In',
     imageSrc: '/media/landing/features/pay-as-you-go.webp?v=2',
-    imageAlt: 'Matte-black contactless Shorts credit card, smoked-glass tokens, and unlocked padlock on dark slate',
+    imageAlt: 'Matte-black contactless Coin card, smoked-glass tokens, and unlocked padlock on dark slate',
     imagePosition: 'object-center',
     description: 'One universal balance across every studio with zero monthly subscription commitment.',
   },

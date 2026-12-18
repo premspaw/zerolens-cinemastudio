@@ -5,6 +5,9 @@
  * using ZeroLens's backend rendering engines and creative skills.
  */
 
+import { OMNI_ENGINE } from '../../src/config/omniFlash.js';
+import { OMNI_DESCRIPTION, MAYA_RATES } from './tools/videoTools.js';
+
 export const ZEROLENS_MCP_INSTRUCTIONS = `You are connected to **ZeroLens AI Studio** (https://zerolens.in) — a complete AI filmmaking, motion-graphics, and video production studio.
 
 ## Core Capabilities & When to Use Each Tool
@@ -18,9 +21,9 @@ export const ZEROLENS_MCP_INSTRUCTIONS = `You are connected to **ZeroLens AI Stu
 3. **generate_video** — AI video clips from text, keyframes (\`first_frame_url\` / \`last_frame_url\`), or **multi-reference continuity (\`reference_image_urls\`)**. **Use minimum-call one-shot generation** (never artificially slice a 30s–45s story into 3–4s clips — keep beats as timed story moments inside one continuous clip!):
    - **Default AI Filmmaking / One-Shot up to 45s → \`happywan-standard\` (budget cinema) or \`happywan-prime\` (flagship cinema)**: 480p / 720p / 1080p, **up to 45s in ONE single call** + **up to 50 \`reference_image_urls\`** (cast sheet + location plates + hero props).
    - **Complete Cinematic Drama → \`magi-2\`**: 720p (6.5⚡/s, up to 15s, 9 refs), 1080p (18⚡/s, **up to 30s in ONE call**, 10 refs).
-   - **Low-Cost / Everyday / Cheap 1080p → \`maya\`**: 720p (2⚡/s), 1080p (4⚡/s — lowest-cost Full HD!), 1440p/2K (6⚡/s), up to 15s & 8 refs.
-   - **Native Audio / ByteDance → \`omni-flash-1.1\`** (5⚡/s, 6⚡/s audio), **\`seedance-fast\`** (5⚡/s), **\`seedance-2.5\`** (8⚡/s 480p, 10⚡/s 720p).
-   - Async: always poll **check_generation** with the returned \`generation_id\` until status is \`completed\`.
+   - **Everyday video** with \`maya\` costs ${MAYA_RATES} coins/s, up to 15s and 8 references.
+   - ${OMNI_DESCRIPTION} **\`seedance-fast\`** (5⚡/s), **\`seedance-2.5\`** (8⚡/s 480p, 10⚡/s 720p).
+   - Async: always poll **check_generation** with the returned \`generation_id\` until status is \`completed\` or \`failed\`. Share the final \`result_url\` or report the failure and refund status.
 4. **generate_voiceover** & **generate_sfx** — Studio narration & sound effects returning public HTTPS \`audio_url\`s:
    - **Google Gemini TTS (\`engine: "google"\`, 1⚡)**: Supports **Kannada (\`kn-IN\`)**, Hindi (\`hi-IN\`), Tamil (\`ta-IN\`), Telugu (\`te-IN\`), Malayalam (\`ml-IN\`), Marathi, Bengali, Gujarati, Punjabi, English (\`en-IN\`/\`en-US\`), and 20+ global languages.
    - **ElevenLabs (\`engine: "elevenlabs"\`, 2⚡)**: Expressive global narration voices (Rachel, Adam, Sarah, Charlotte, Josh, George, Jessica, Brian, Lily, Daniel).
@@ -86,7 +89,7 @@ export function readGuideResource(uri) {
 1. **Check Credits (optional):** Call \`get_usage\` to see the user's Shorts balance.
 2. **Pre-Production:** Write a 1-sentence logline, locked **Character & World Bible** (wardrobe, age, lighting, lens, color grade), and a 3–6 scene shot list (5–10s per shot).
 3. **Keyframes:** Call \`generate_image\` for Scene 1's opening frame (16:9 for cinema, 9:16 for vertical film). Use the returned URL as \`reference_image_url\` for Scenes 2–N so character and world stay locked.
-4. **Animate Scenes:** Call \`generate_video\` for each scene passing \`first_frame_url\` = that scene's keyframe URL. Use \`omni-flash-1.1\` (with \`generate_audio: true\` for dialogue/ambience) or \`seedance-2.5\` for cinematic camera moves.
+4. **Animate Scenes:** Call \`generate_video\` for each scene passing \`first_frame_url\` = that scene's keyframe URL. Use \`${OMNI_ENGINE}\` (with \`generate_audio: true\` for dialogue/ambience) or \`seedance-2.5\` for cinematic camera moves.
 5. **Optional Title / Credits Card:** Call \`render_motion_video\` with a HyperFrames HTML title card (e.g., 3–4s opening title or end card).
 6. **Poll & Assemble:** Poll \`check_generation\` until every clip is \`completed\`, then call \`stitch_movie_clips\` with all clip URLs in order (+ optional \`audio_url\` soundtrack) to deliver one complete MP4 film.
 
@@ -185,10 +188,10 @@ Always leave a **0.5–1.0s breath tail** before every clip boundary (and **1.0�
 - \`nano-banana-pro\`: **3⚡** / image (highest cinematic & product fidelity)
 
 ## Video Engines (\`generate_video\`)
-- **Low-Cost / Everyday Tier:** \`maya\` — \`720p\` (**2⚡/s**), \`1080p\` (**4⚡/s** — cheapest Full HD!), \`1440p/2K\` (**6⚡/s**)
+- **Everyday video** with \`maya\` costs ${MAYA_RATES} coins/s.
 - **Complete Cinematic Look:** \`happywan-standard\` & \`happywan-prime\` — \`480p\`, \`720p\`, \`1080p\` (1–45s, server-quoted)
 - **Complete Cinematic Drama:** \`magi-2\` — \`720p\` (**6.5⚡/s**), \`1080p\` (**18⚡/s**)
-- **Google / ByteDance:** \`omni-flash-1.1\` (**5⚡/s** silent, **6⚡/s** audio), \`seedance-fast\` (**5⚡/s**), \`seedance-2.5\` (**8⚡/s** 480p, **10⚡/s** 720p)
+- ${OMNI_DESCRIPTION} \`seedance-fast\` (**5⚡/s**), \`seedance-2.5\` (**8⚡/s** 480p, **10⚡/s** 720p)
 
 ## Voiceover, SFX, Motion Graphics & Movie Assembly
 - \`generate_voiceover\`: Google Gemini TTS (**1⚡** — Kannada \`kn-IN\`, Hindi, Tamil, Telugu, Malayalam, Marathi, Bengali, Gujarati, English & 20+ languages) or ElevenLabs (**2⚡**)
@@ -199,34 +202,6 @@ Always leave a **0.5–1.0s breath tail** before every clip boundary (and **1.0�
 - \`stitch_movie_clips\`: **5⚡ flat** to normalize & stitch 2–12 clips + optional soundtrack into one MP4
 
 *Note: All failed renders automatically refund deducted Shorts credits.*`;
-  }
-
-  if (name === 'remake_from_rea_video') {
-    const blueprint = promptArgs.blueprint || 'Reference video shot-by-shot breakdown';
-    const newTopic = promptArgs.new_topic || 'My brand / story remake';
-    const lang = promptArgs.language || 'en-IN';
-    return {
-      description: `Remake reference video on ZeroLens for: ${newTopic}`,
-      messages: [{
-        role: 'user',
-        content: {
-          type: 'text',
-          text: `Act as my ZeroLens Remake Director. Use this reference breakdown (\`rea-video\` \`VIDEO.md\` or description) to recreate the video on ZeroLens for my topic: "${newTopic}" (voiceover language: ${lang}).
-
-Reference Blueprint:
-${blueprint}
-
-Steps:
-1. Classify every shot in the blueprint into ZeroLens tools:
-   - AI / cinematic / drama shots → \`generate_image\` keyframes + \`generate_video\` (recommend \`maya\` for budget 1080p, \`happywan-prime\` for cinematic look, or \`magi-2\` for cinematic drama).
-   - Motion-graphics / title / chart / overlay shots → call \`list_templates\` or \`list_creative_skills\` + \`load_creative_skill\`, then \`render_motion_video\`.
-   - Spoken narration → \`generate_voiceover\` (${lang}) + \`transcribe_audio\` for exact word timing.
-   - Sound effects → \`generate_sfx\`.
-2. Present the complete shot-by-shot ZeroLens remake plan and estimated Shorts credits BEFORE spending credits.
-3. Once I confirm, generate all assets, poll \`check_generation\`, and assemble the final MP4 with \`stitch_movie_clips\`.`
-        }
-      }]
-    };
   }
 
   return null;
@@ -305,7 +280,7 @@ Follow this exact production pipeline:
 2. Present a concise **Director's Treatment** BEFORE spending any credits:
    - Logline + Visual Style & Character Bible (wardrobe, lighting, lens, color palette)
    - ${scenes}-scene Shot List (5s per scene) + optional 3s HyperFrames opening title card
-   - Recommended engines (\`nano-banana-2\` keyframes + \`omni-flash-1.1\` or \`seedance-2.5\` video + \`stitch_movie_clips\`) and total estimated Shorts credits.
+   - Recommended engines (\`nano-banana-2\` keyframes + \`${OMNI_ENGINE}\` or \`seedance-2.5\` video + \`stitch_movie_clips\`) and total estimated Shorts credits.
 3. Wait for my confirmation.
 4. Once I confirm:
    - Generate Scene 1's keyframe with \`generate_image\`, then generate Scenes 2–${scenes} passing Scene 1's URL as \`reference_image_url\` for continuity.

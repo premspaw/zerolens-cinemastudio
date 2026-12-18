@@ -35,16 +35,14 @@ async function transcribeWithDeepgram(buf, apiKey, onLog, contentType = 'audio/m
   const model = process.env.DEEPGRAM_MODEL || 'nova-3';
   const qs = new URLSearchParams({
     model,
-    smart_format: 'true',
     punctuate: 'true',
     filler_words: 'true',
     utterances: 'true',
   });
-  if (process.env.DEEPGRAM_LANGUAGE) {
-    qs.set('language', process.env.DEEPGRAM_LANGUAGE);
-  } else if (/^nova-[23]/i.test(model)) {
-    qs.set('language', 'multi');
-  }
+  // Deepgram Nova-3 ignores `filler_words=true` when `language=multi` is set, silently dropping
+  // "uh" / "uhh" / "um". Default to `en` so fillers & stutters get exact timestamps; non-English
+  // videos automatically trigger the low-confidence Gemini regional upgrade below.
+  qs.set('language', process.env.DEEPGRAM_LANGUAGE || 'en');
   onLog('ASR_STARTED', { provider: 'deepgram', model, bytes: buf.length, contentType });
   const res = await fetch(`https://api.deepgram.com/v1/listen?${qs.toString()}`, {
     method: 'POST',
@@ -76,7 +74,7 @@ async function transcribeWithDeepgram(buf, apiKey, onLog, contentType = 'audio/m
 async function transcribeWithGeminiRegional(buf, onLog, contentType = 'audio/mpeg', durationSec = 30) {
   onLog('ASR_STARTED', { provider: 'gemini-regional', model: 'gemini-3.5-transcribe', bytes: buf.length, contentType });
   const res = await callGeminiModel({
-    userPrompt: `Precision Indian & multilingual word-level speech-to-text transcriber. Accurately transcribe Kannada (ಕನ್ನಡ / Kanglish), Telugu (తెలుగు / Tenglish), Tamil (தமிழ் / Tanglish), Malayalam (മലയാളം), Hindi (हिन्दी / Hinglish), Marathi, Gujarati, Bengali, Punjabi, Urdu, or English with exact word timestamps (preserving fillers/retakes). Return ONLY valid JSON: { "text": "full spoken transcript", "words": [{ "word": "exact", "start": 0.4, "end": 0.7 }] }`,
+    userPrompt: `Precision Indian & multilingual word-level speech-to-text transcriber. Accurately transcribe Kannada (ಕನ್ನಡ / Kanglish), Telugu (తెలుగు / Tenglish), Tamil (தமிழ் / Tanglish), Malayalam (മലയാളം), Hindi (हिन्दी / Hinglish), Marathi, Gujarati, Bengali, Punjabi, Urdu, or English with exact word timestamps. CRITICAL: NEVER clean or omit disfluencies — transcribe EVERY "uh", "uhh", "um", "umm", "ah", "er", "hmm", stutter, and repeated word as its own timestamped word entry. Return ONLY valid JSON: { "text": "full spoken transcript", "words": [{ "word": "exact", "start": 0.4, "end": 0.7 }] }`,
     inlineMedia: [{ mimeType: contentType, data: buf.toString('base64') }],
     jsonMode: true,
     temperature: 0.1,

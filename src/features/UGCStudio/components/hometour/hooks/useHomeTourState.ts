@@ -865,7 +865,7 @@ Return a JSON object structured exactly as:
     if (!isAdmin && !isGlobalAdmin) {
       const spendRes = await spend('veo_fast', totalCost as any);
       if (!spendRes?.success) {
-        showToast(`Need ${totalCost} Shorts to generate walkthrough`, 'error');
+        showToast(`Need ${totalCost} Coins to generate walkthrough`, 'error');
         return;
       }
     }
@@ -933,7 +933,7 @@ CRITICAL: The face/likeness must match the first reference photo exactly.
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              model: 'nano-banana-2.1',
+              model: 'gemini-nano-banana-3',
               prompt: compositePrompt,
               aspect_ratio: aspectRatio,
               size: '2K',
@@ -1138,7 +1138,7 @@ CRITICAL: The face/likeness must match the first reference photo exactly.
     if (!isAdmin && !isGlobalAdmin) {
       const spendRes = await spend('veo_fast', imgCost as any);
       if (!spendRes || !spendRes.success) {
-        showToast(`Need ${imgCost} Shorts to generate image`, 'error');
+        showToast(`Need ${imgCost} Coins to generate image`, 'error');
         return;
       }
     }
@@ -1189,7 +1189,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: imgEngine === 'gpt-image-2.6-sunburst' || imgEngine === 'gpt-image-2.5-sunburst' ? 'gpt-image-2.6-sunburst' : imgEngine === 'gpt-image-2.6-flare' || imgEngine === 'gpt-image-2.5-flare' ? 'gpt-image-2.6-flare' : imgEngine === 'gpt2' ? 'gpt-image-2' : imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'nano-banana-2.1',
+          model: imgEngine === 'gpt-image-2.6-sunburst' || imgEngine === 'gpt-image-2.5-sunburst' ? 'gpt-image-2.6-sunburst' : imgEngine === 'gpt-image-2.6-flare' || imgEngine === 'gpt-image-2.5-flare' ? 'gpt-image-2.6-flare' : imgEngine === 'gpt2' ? 'gpt-image-2' : imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'gemini-nano-banana-3',
           prompt,
           aspect_ratio: aspectRatio,
           size: '2K',
@@ -1258,7 +1258,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
     if (!isAdmin && !isGlobalAdmin) {
       const spendRes = await spend('veo_fast', unitCost as any);
       if (!spendRes?.success) {
-        showToast(`Need ${unitCost} Shorts to generate this room`, 'error');
+        showToast(`Need ${unitCost} Coins to generate this room`, 'error');
         return;
       }
     }
@@ -1315,7 +1315,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'nano-banana-2.1',
+            model: 'gemini-nano-banana-3',
             prompt: compositePrompt,
             aspect_ratio: aspectRatio,
             size: '2K',

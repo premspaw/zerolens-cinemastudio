@@ -432,16 +432,97 @@ export const useAppStore = create((set, get) => ({
         get().removeProjectAsset(idStr);
     },
 
+    // Global Active Generation Jobs (persists across mobile tab switches & page reloads)
+    activeGenerationJobs: (() => {
+        try {
+            const raw = JSON.parse(localStorage.getItem('zerolens_active_gen_jobs_v1') || '[]');
+            if (!Array.isArray(raw)) return [];
+            const now = Date.now();
+            return raw.filter((j) => j && j.id && now - (Number(j.startedAt) || 0) < 45 * 60 * 1000);
+        } catch {
+            return [];
+        }
+    })(),
+    addActiveGenerationJob: (job) => {
+        if (!job || !job.id) return;
+        const normalized = {
+            ...job,
+            id: String(job.id),
+            startedAt: Number(job.startedAt) || Date.now(),
+            status: job.status || 'generating',
+        };
+        set((state) => {
+            const now = Date.now();
+            const filtered = (state.activeGenerationJobs || []).filter(
+                (j) => j && String(j.id) !== normalized.id && (!normalized.jobId || j.jobId !== normalized.jobId) && now - (Number(j.startedAt) || 0) < 45 * 60 * 1000
+            );
+            const next = [normalized, ...filtered];
+            try {
+                localStorage.setItem('zerolens_active_gen_jobs_v1', JSON.stringify(next));
+            } catch (_) {
+                void 0;
+            }
+            return { activeGenerationJobs: next };
+        });
+    },
+    updateActiveGenerationJob: (idOrJobId, patch) => {
+        if (!idOrJobId || !patch) return;
+        const target = String(idOrJobId);
+        set((state) => {
+            const next = (state.activeGenerationJobs || []).map((j) =>
+                (String(j.id) === target || (j.jobId && String(j.jobId) === target))
+                    ? { ...j, ...patch }
+                    : j
+            );
+            try {
+                localStorage.setItem('zerolens_active_gen_jobs_v1', JSON.stringify(next));
+            } catch (_) {
+                void 0;
+            }
+            return { activeGenerationJobs: next };
+        });
+    },
+    removeActiveGenerationJob: (idOrJobId) => {
+        if (!idOrJobId) return;
+        const target = String(idOrJobId);
+        set((state) => {
+            const next = (state.activeGenerationJobs || []).filter(
+                (j) => String(j.id) !== target && (!j.jobId || String(j.jobId) !== target)
+            );
+            try {
+                localStorage.setItem('zerolens_active_gen_jobs_v1', JSON.stringify(next));
+            } catch (_) {
+                void 0;
+            }
+            return { activeGenerationJobs: next };
+        });
+    },
+
     cachedAssets: null,
     cachedAssetsUserId: null,
     isAssetsLoading: false,
     isShowingAuthModal: false,
     activeTab: 'home',
+    lastStudioTab: 'studio',
     isMuted: true,
     isAdmin: false,
     showAdminLogin: false,
 
-    setActiveTab: (val) => set({ activeTab: val }),
+    setActiveTab: (val) => set((state) => {
+        const studioTabs = new Set(['studio', 'ugc', 'image', 'ai', 'ai-create', 'templates', 'avatar', 'cinematic-studio', 'real-estate-studio', 'remix', 'object-swap', 'ai-influencer']);
+        return {
+            activeTab: val,
+            lastStudioTab: studioTabs.has(val) ? val : state.lastStudioTab,
+        };
+    }),
+    openMobileGalleryIfMobile: (sourceTab = null) => {
+        if (typeof window === 'undefined' || window.innerWidth >= 768) return false;
+        set((state) => ({
+            lastStudioTab: sourceTab || (state.activeTab !== 'gallery' ? state.activeTab : state.lastStudioTab),
+            activeTab: 'gallery',
+        }));
+        return true;
+    },
     setIsMuted: (val) => set({ isMuted: val }),
     setShowingAuthModal: (val) => set({ isShowingAuthModal: val }),
     setIsAdmin: (val) => set({ isAdmin: val }),
@@ -455,8 +536,8 @@ export const useAppStore = create((set, get) => ({
     extensionPrompt: '',
     setExtensionPrompt: (prompt) => set({ extensionPrompt: prompt }),
 
-    // Video Edit Engine (Omni 1.1)
-    remixEngine: 'vivix-w1.2-auto',
+    // Video Edit Engine (Omni Flash)
+    remixEngine: 'omni',
     setRemixEngine: (engine) => set({ remixEngine: engine }),
 
     clearSession: () => {
@@ -1107,11 +1188,11 @@ export const useAppStore = create((set, get) => ({
                     security_alerts: true,
                     two_factor_enabled: false,
                     tier: 'FREE',
-                    shorts_balance: 60,
+                    shorts_balance: 30,
                     brand_voice: {
                         free_tier: true,
-                        free_video_credits: 50,
-                        free_image_credits: 10,
+                        free_video_credits: 25,
+                        free_image_credits: 5,
                         free_gpt_images_used: 0,
                         max_free_gpt_images: 2
                     },
@@ -1133,7 +1214,7 @@ export const useAppStore = create((set, get) => ({
                             body: JSON.stringify({
                                 email: authUser.email,
                                 name: payload.full_name,
-                                shortsBalance: 60
+                                shortsBalance: 30
                             })
                         }).catch(e => console.debug('[WELCOME_EMAIL]', e));
                     } catch (ign) {

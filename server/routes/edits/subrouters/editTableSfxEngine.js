@@ -6,6 +6,8 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { callUnifiedDirectorLLM } from '../shared/llm.js';
+import { extractJsonObject } from '../shared/llmParsers.js';
 import {
   ELEVENLABS_SFX_CACHE_DIR,
   generateSfxClipFile,
@@ -25,6 +27,89 @@ const SPOKEN_SFX_RULES = [
 
 function snapTo30Fps(sec) {
   return +(Math.round(Math.max(0, Number(sec) || 0) * 30) / 30).toFixed(3);
+}
+
+function buildTimedTranscriptLines(words = []) {
+  const clean = (Array.isArray(words) ? words : [])
+    .map((w) => ({
+      word: String(w?.word || w?.text || '').trim(),
+      start: Number(w?.editStart ?? w?.start ?? 0),
+      end: Number(w?.editEnd ?? w?.end ?? 0),
+    }))
+    .filter((w) => w.word && Number.isFinite(w.start));
+  const lines = [];
+  let cur = [];
+  for (const w of clean) {
+    const prev = cur[cur.length - 1];
+    if (cur.length > 0 && (w.start - prev.end >= 0.45 || cur.length >= 10 || /[.?!]$/.test(prev.word))) {
+      lines.push(`[${cur[0].start.toFixed(1)}s-${cur[cur.length - 1].end.toFixed(1)}s] ${cur.map((x) => x.word).join(' ')}`);
+      cur = [];
+    }
+    cur.push(w);
+  }
+  if (cur.length > 0) {
+    lines.push(`[${cur[0].start.toFixed(1)}s-${cur[cur.length - 1].end.toFixed(1)}s] ${cur.map((x) => x.word).join(' ')}`);
+  }
+  return lines;
+}
+
+async function planScriptSfxWithLlm({ words, animations, durationSec, maxCues, userInstruction }) {
+  const lines = buildTimedTranscriptLines(words);
+  if (lines.length === 0) return [];
+  const animList = (Array.isArray(animations) ? animations : [])
+    .slice(0, 8)
+    .map((a) => `[${Number(a.startSec || 0).toFixed(1)}s] ${a.template || 'overlay'}: ${a.headline || ''}`)
+    .join('\n');
+
+  const prompt = `You are the ZeroLens SFX Director for a talking-head video (${durationSec.toFixed(1)}s long).
+Analyze the timed spoken script below and choose ${Math.min(3, maxCues)} to ${maxCues} sparse, context-matched sound effects for ElevenLabs SFX v3.
+
+RULES:
+- Minimum 2.6 seconds between cues. Never flood plain speech.
+- Every prompt MUST end with "short crisp, no music" (SFX only, never music/melodies).
+- Match the literal spoken words or overlay entrances (e.g. money -> coin clink, number -> soft counter pop, mistake -> soft wood knock, reveal -> subtle air whoosh, tech/app -> soft digital click).
+- type must be one of: "whoosh", "pop", "ding", "hit", "riser".
+- dur between 0.5 and 1.1 seconds; vol between 0.16 and 0.23 (ducked under voice).
+${userInstruction ? `USER DIRECTION: ${userInstruction}\n` : ''}${animList ? `OVERLAYS:\n${animList}\n` : ''}
+TIMED SPOKEN SCRIPT:
+${lines.slice(0, 40).join('\n')}
+
+Return ONLY valid JSON:
+{"cues":[{"timeSec":1.4,"type":"pop","label":"Short 2-word Label","prompt":"detailed elevenlabs sfx prompt, short crisp, no music","dur":0.65,"vol":0.19}]}`;
+
+  try {
+    const llmRes = await callUnifiedDirectorLLM({
+      role: 'wonder',
+      engine: 'neon',
+      allowEngineOverride: true,
+      preferGemini: true,
+      jsonMode: true,
+      systemInstruction: 'You are the ZeroLens SFX Director for talking-head videos. Return ONLY valid JSON with sparse, context-matched ElevenLabs SFX v3 cues (no music).',
+      userPrompt: prompt,
+      temperature: 0.35,
+      maxOutputTokens: 900,
+      reasoningEffort: 'low',
+      timeoutMs: 18000,
+    });
+    const parsed = extractJsonObject(llmRes?.text || '');
+    if (!Array.isArray(parsed?.cues)) return [];
+    const allowedTypes = new Set(['whoosh', 'pop', 'ding', 'hit', 'riser']);
+    return parsed.cues
+      .map((c) => ({
+        timeSec: snapTo30Fps(Math.max(0, Math.min(durationSec - 0.3, Number(c?.timeSec) || 0))),
+        type: allowedTypes.has(c?.type) ? c.type : 'pop',
+        label: String(c?.label || 'SFX Accent').slice(0, 28),
+        prompt: /no music/i.test(String(c?.prompt || ''))
+          ? String(c.prompt).slice(0, 180)
+          : `${String(c?.prompt || 'subtle crisp UI accent').slice(0, 150)}, short crisp, no music`,
+        dur: Math.max(0.5, Math.min(1.2, Number(c?.dur) || 0.7)),
+        vol: Math.max(0.14, Math.min(0.24, Number(c?.vol) || 0.19)),
+      }))
+      .slice(0, maxCues);
+  } catch (err) {
+    console.warn('[EditTableSFX] LLM script planner unavailable, using rule fallback:', err?.message);
+    return [];
+  }
 }
 
 /**
@@ -53,8 +138,23 @@ export async function planAndGenerateEditTableSfx({
   const canPlaceAt = (t) =>
     t >= 0 && t <= Math.max(0.5, dur - 0.35) && !planned.some((c) => Math.abs(c.timeSec - t) < 2.6);
 
-  // 1. Subtle opener whoosh/pop at hook start (if video >= 4s)
-  if (dur >= 4) {
+  // 0. Script-aware LLM SFX planning first (analyzes actual spoken words & context)
+  const llmCues = await planScriptSfxWithLlm({
+    words,
+    animations,
+    durationSec: dur,
+    maxCues,
+    userInstruction,
+  });
+  for (const c of llmCues) {
+    if (planned.length >= maxCues) break;
+    if (!canPlaceAt(c.timeSec)) continue;
+    usedLabels.add(c.label);
+    planned.push(c);
+  }
+
+  // 1. Subtle opener whoosh/pop at hook start (if LLM didn't fill the plan and video >= 4s)
+  if (planned.length === 0 && dur >= 4) {
     planned.push({
       timeSec: 0.06,
       type: 'whoosh',
@@ -195,13 +295,15 @@ export function buildSfxMixFilter({ sfxCues = [], baseInputIndex, voiceLabel, ru
       const cacheCandidate = path.join(ELEVENLABS_SFX_CACHE_DIR, path.basename(cue.filePath));
       if (fs.existsSync(cacheCandidate)) resolved = cacheCandidate;
     }
-    if (!resolved) continue;
+    if (!resolved) {
+      if (cue.audioUrl || cue.filePath) throw new Error('A sound effect is missing. Restore it before exporting.');
+      continue;
+    }
     validCues.push({
       filePath: resolved,
       delayMs: Math.max(0, Math.round((Number(cue.timeSec) || 0) * 1000)),
       volume: Math.max(0.08, Math.min(0.45, Number(cue.volume) || 0.2)),
     });
-    if (validCues.length >= 12) break;
   }
 
   if (validCues.length === 0) {

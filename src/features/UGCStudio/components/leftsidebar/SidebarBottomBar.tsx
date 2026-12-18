@@ -10,7 +10,6 @@ import { Ugc3DCameraGenIcon } from '../UGC3DIcons';
 
 export function SidebarBottomBar() {
   const {
-    onboardingStep,
     isMobile,
     activeTab,
     getImageCost,
@@ -39,7 +38,8 @@ export function SidebarBottomBar() {
     podcastProductImg,
     characterImg,
     productImg,
-    montageGeneratedImg
+    montageGeneratedImg,
+    setIsChatCollapsed,
   } = useUGC();
 
   const userProfile = useAppStore((s) => s.userProfile);
@@ -61,23 +61,27 @@ export function SidebarBottomBar() {
         isMobile
           ? 'rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#151822]/90 to-[#0B0D14]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden font-sans'
           : 'shrink-0 border-t border-white/[0.09] bg-gradient-to-b from-[#141722] to-[#0A0C12] shadow-[0_-8px_24px_rgba(0,0,0,0.35)] z-20 font-sans'
-      } transition-all duration-300 ease-out ${
-        onboardingStep ? 'opacity-40 blur-[1.5px] hover:opacity-90 hover:blur-0' : ''
-      }`}
+      } transition-all duration-300 ease-out`}
     >
       {isImageOptionalOnMobile && (
         <button
           type="button"
           aria-expanded={mobileImageGenOpen}
-          onClick={() => setMobileImageGenOpen(prev => !prev)}
+          onClick={() => {
+            const next = !mobileImageGenOpen;
+            setMobileImageGenOpen(next);
+            if (next && isMobile) setIsChatCollapsed?.(true);
+          }}
           className="flex w-full items-center gap-2.5 px-2.5 py-2.5 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
         >
-          <Ugc3DCameraGenIcon className="size-8" active={isGeneratingMontageImg} />
+          <img
+            src="/assets/ugc/image-generator-icon.jpg?v=2"
+            alt="Image Generator"
+            className={`size-9 rounded-xl object-cover border shrink-0 transition-all ${isGeneratingMontageImg ? 'border-[#D5FF40]/60 ring-1 ring-[#D5FF40]/30' : 'border-white/[0.12]'}`}
+          />
           <span className="min-w-0 flex-1">
             <span className="block text-xs font-semibold text-white">Image Generator</span>
-            <span className="block text-[10.5px] text-neutral-400 truncate">
-              {imgEngine === 'nb2-lite' ? 'NB2 Lite' : imgEngine === 'nb2' ? 'NB2 2.1' : imgEngine.includes('flare') ? 'Flare 2.6' : 'Sunburst 2.6'} · {aspectRatio}
-            </span>
+            <span className="block text-[10px] text-neutral-400 truncate">Create UGC</span>
           </span>
           {isGeneratingMontageImg && (
             <span className="text-[10px] font-semibold text-[#D5FF40] shrink-0">Generating</span>

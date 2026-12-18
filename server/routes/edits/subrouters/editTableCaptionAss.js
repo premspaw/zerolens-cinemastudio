@@ -66,7 +66,7 @@ function buildPages(words, maxWords, maxChars) {
  * Builds an .ass file string reproducing the chosen Caption Studio preset.
  * `editedWords` use edit-timeline times (editStart/editEnd).
  */
-export function buildCaptionStudioAss({ editedWords = [], styleId = 'hormozi', sizeScale = 1, yPercent, outW = 720, outH = 1280 }) {
+export function buildCaptionStudioAss({ editedWords = [], styleId = 'hormozi', sizeScale = 0.5, yPercent, outW = 720, outH = 1280 }) {
   const cfg = STYLES[styleId] || STYLES.hormozi;
   const words = (editedWords || [])
     .map((w) => {
@@ -78,7 +78,7 @@ export function buildCaptionStudioAss({ editedWords = [], styleId = 'hormozi', s
     .sort((a, b) => a.start - b.start);
   if (!words.length) return '';
 
-  const scale = Math.max(0.35, Math.min(2, Number(sizeScale) || 1));
+  const scale = Math.max(0.35, Math.min(2, Number(sizeScale) || 0.5));
   const fontSize = Math.round(Math.min(outW, outH) * cfg.ratio * 0.8 * scale);
   const outlinePx = cfg.stroke ? Math.max(2, Math.round(fontSize * cfg.stroke * 0.55)) : 2;
   const spacing = (cfg.ls * fontSize).toFixed(1);
@@ -111,13 +111,13 @@ export function buildCaptionStudioAss({ editedWords = [], styleId = 'hormozi', s
   };
 
   const pages = buildPages(words, cfg.maxWords, cfg.maxChars);
-  const events = [];
+  const rawEvents = [];
   pages.forEach((page, pageIdx) => {
     page.words.forEach((w, activeIdx) => {
       const segStart = w.start;
       const nextW = page.words[activeIdx + 1];
-      const segEnd = nextW ? Math.max(segStart + 0.05, nextW.start) : page.end;
-      if (segEnd - segStart < 0.03) return;
+      const segEnd = nextW ? nextW.start : page.end;
+      if (segEnd - segStart < 0.02) return;
       const visible = cfg.progressive ? page.words.slice(0, activeIdx + 1) : page.words;
       const text = visible
         .map((vw, i) => {
@@ -131,9 +131,19 @@ export function buildCaptionStudioAss({ editedWords = [], styleId = 'hormozi', s
           return `{${tag}}${base}{\\c${toAssColor(cfg.text)}\\3c${toAssColor(cfg.outline)}\\bord${outlinePx}\\blur0}`;
         })
         .join(' ');
-      events.push(`Dialogue: 0,${assTime(segStart)},${assTime(segEnd)},Default,,0,0,0,,{\\an5\\pos(${posX},${posY})}${text}`);
+      rawEvents.push({ start: segStart, end: segEnd, text });
     });
   });
+
+  // Strictly enforce non-overlapping dialogue times so libass never renders double captions
+  const events = [];
+  for (let i = 0; i < rawEvents.length; i++) {
+    const ev = rawEvents[i];
+    const nextEv = rawEvents[i + 1];
+    const end = nextEv ? Math.min(ev.end, nextEv.start) : ev.end;
+    if (end - ev.start < 0.02) continue;
+    events.push(`Dialogue: 0,${assTime(ev.start)},${assTime(end)},Default,,0,0,0,,{\\an5\\pos(${posX},${posY})}${ev.text}`);
+  }
 
   return events.length ? [...header, ...events, ''].join('\n') : '';
 }

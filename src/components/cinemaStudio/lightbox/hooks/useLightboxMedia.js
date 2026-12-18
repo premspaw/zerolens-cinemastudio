@@ -172,7 +172,7 @@ STRICT RULE: Keep the exact same subject identity, scene structure, lighting, an
 [Subject and Context: ${lightboxItem.prompt || 'Cinematic photo'}]`;
 
       const payload = {
-        model: 'gemini-3.1-flash-image',
+        model: 'gemini-nano-banana-3',
         prompt: prompt,
         aspect_ratio: lightboxItem.aspect || '16:9',
         referenceImages: [lightboxItem.url],

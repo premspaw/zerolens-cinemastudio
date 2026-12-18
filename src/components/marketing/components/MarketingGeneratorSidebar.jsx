@@ -480,13 +480,13 @@ export function MarketingGeneratorSidebar({ studio }) {
                   ]
                 : imageEngine.includes('sunburst')
                   ? [
-                      { value: 'low', label: 'Low', shortLabel: 'Low', badge: '2⚡', desc: 'Fast draft · lowest Shorts (default)' },
+                      { value: 'low', label: 'Low', shortLabel: 'Low', badge: '2⚡', desc: 'Fast draft · lowest Coins (default)' },
                       { value: 'medium', label: 'Medium', shortLabel: 'Med', badge: '2.5⚡', desc: 'Balanced studio quality' },
                       { value: 'high', label: 'High', shortLabel: 'High', badge: '3⚡', desc: 'Crisp billboard typography & detail' },
                       { value: 'xhigh', label: 'Extra High', shortLabel: 'Extra', badge: '3.5⚡', desc: 'Maximum 2.6 fidelity' },
                     ]
                   : [
-                      { value: 'low', label: 'Low', shortLabel: 'Low', badge: '1⚡', desc: 'Fast draft · lowest Shorts (default)' },
+                      { value: 'low', label: 'Low', shortLabel: 'Low', badge: '1⚡', desc: 'Fast draft · lowest Coins (default)' },
                       { value: 'medium', label: 'Medium', shortLabel: 'Med', badge: '1.5⚡', desc: 'Balanced commercial detail' },
                       { value: 'high', label: 'High', shortLabel: 'High', badge: '2⚡', desc: 'Sharp typography & textures' },
                       { value: 'xhigh', label: 'Extra High', shortLabel: 'Extra', badge: '2.5⚡', desc: 'Maximum 2.6 fidelity' },
@@ -549,11 +549,11 @@ export function MarketingGeneratorSidebar({ studio }) {
             <button
               type="button"
               onClick={() => { setShowGeneratorPanel(false); setShowTemplatePanel(false); }}
-              aria-label="Open Asset Vault"
+              aria-label="Open Gallery"
               className="md:hidden shrink-0 inline-flex items-center gap-1.5 h-11 px-2.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
             >
               <Layers className="size-3.5 stroke-[2.4]" />
-              <span>Vault</span>
+              <span>Gallery</span>
               {generationHistory.length > 0 && (
                 <span className="hidden min-[380px]:inline rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
                   {generationHistory.length}
@@ -569,7 +569,7 @@ export function MarketingGeneratorSidebar({ studio }) {
         )}>
           <div
             className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-neutral-900 border border-white/[0.09] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums"
-            title="Available Shorts Credits"
+            title="Available Coins"
           >
             <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
             <span>{userCredits}</span>
@@ -603,11 +603,11 @@ export function MarketingGeneratorSidebar({ studio }) {
                   <button
                     type="button"
                     onClick={() => { setShowGeneratorPanel(false); setShowTemplatePanel(false); }}
-                    aria-label="Open Asset Vault"
+                    aria-label="Open Gallery"
                     className="md:hidden shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
                   >
                     <Layers className="size-3.5 stroke-[2.4]" />
-                    <span>Vault</span>
+                    <span>Gallery</span>
                     {generationHistory.length > 0 && (
                       <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
                         {generationHistory.length}
@@ -1355,7 +1355,7 @@ export function MarketingGeneratorSidebar({ studio }) {
         {!isSignedIn ? (
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#c8f135]/10 border border-[#c8f135]/30">
             <span className="text-[10.5px] font-medium text-neutral-200 leading-tight truncate">
-              Sign in for <strong className="text-[#c8f135]">60 Free Shorts</strong> · 3+ free <strong className="text-white">NB2 2.1</strong> images
+              Sign in for <strong className="text-[#c8f135]">30 Free Coins</strong> · 3+ free <strong className="text-white">NB2 2.1</strong> images
             </span>
             <button
               type="button"
@@ -1414,7 +1414,7 @@ export function MarketingGeneratorSidebar({ studio }) {
 
         {!mobileCampaign && outputControls}
 
-        {/* Big Primary Generate CTA Fixed at Bottom (with compact Shorts balance indicator like Remix) */}
+        {/* Big Primary Generate CTA Fixed at Bottom (with compact Coins balance indicator like Remix) */}
         <div className="flex items-center justify-between px-1 pb-0.5 text-[10.5px] font-mono text-neutral-400 md:hidden">
           {mobileCampaign ? (
             <span className="truncate">
@@ -1423,7 +1423,7 @@ export function MarketingGeneratorSidebar({ studio }) {
           ) : <span>Balance</span>}
           <span className="inline-flex items-center gap-1 font-bold text-[#c8f135] tabular-nums">
             <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
-            <span>{userCredits} Shorts</span>
+            <span>{userCredits} Coins</span>
           </span>
         </div>
         {mobileCampaign && (

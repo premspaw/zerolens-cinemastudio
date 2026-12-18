@@ -146,7 +146,7 @@ export const NanoBananaNode = memo(({ id, data }) => {
             url: null,         // null = loading state
             loading: true,     // ← tells OutputNode to show spinner
             ratio: ratio,      // ← pass ratio for correct aspect box
-            model: model === 'banana2' ? 'Nano Banana 2' : 'Nano Banana Pro',
+            model: model === 'banana2' ? 'Nano Banana 3' : 'Nano Banana Pro',
             position: newPos
         })
 
@@ -156,7 +156,7 @@ export const NanoBananaNode = memo(({ id, data }) => {
             const identity_images = images.map(img => img.url).filter(Boolean)
 
             const payload = {
-                model: model === 'banana2' ? 'nano-banana-2' : 'nano-banana-pro',
+                model: model === 'banana2' ? 'gemini-nano-banana-3' : 'nano-banana-pro',
                 prompt: prompt.trim(),
                 aspect_ratio: ratio,
                 quality: resolution.toLowerCase(),
@@ -199,7 +199,7 @@ export const NanoBananaNode = memo(({ id, data }) => {
                 detail: {
                     url: resultUrl,
                     type: 'image',
-                    model: model === 'banana2' ? 'Nano Banana 2' : 'Nano Banana Pro'
+                    model: model === 'banana2' ? 'Nano Banana 3' : 'Nano Banana Pro'
                 }
             }))
 
@@ -238,7 +238,7 @@ export const NanoBananaNode = memo(({ id, data }) => {
                         </div>
                         <div>
                             <div className="text-[11px] font-black text-amber-400 uppercase tracking-tight">
-                                {model === 'banana2' ? 'Nano Banana 2' : 'Nano Banana Pro'}
+                                {model === 'banana2' ? 'Nano Banana 3' : 'Nano Banana Pro'}
                             </div>
                             <div className="text-[7px] font-mono text-white/30 tracking-widest uppercase">Gemini Image Engine</div>
                         </div>
@@ -345,7 +345,7 @@ export const NanoBananaNode = memo(({ id, data }) => {
                     </div>
 
                     {/* Generate Button */}
-                    <button
+                    <button data-zl-action="generate"
                         onClick={generate}
                         disabled={isBusy || !prompt.trim()}
                         className={cn(
@@ -357,7 +357,7 @@ export const NanoBananaNode = memo(({ id, data }) => {
                     >
                         {isBusy
                             ? <><Loader2 size={12} className="animate-spin" /> Generating...</>
-                            : <><Zap size={12} fill="currentColor" /> Visualize · {model === 'banana2' ? '1' : '3'} Shorts</>
+                            : <><Zap size={12} fill="currentColor" /> Visualize · {model === 'banana2' ? '1' : '3'} Coins</>
                         }
                     </button>
 

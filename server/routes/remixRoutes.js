@@ -8,6 +8,10 @@ import multer from 'multer';
 import { createHiggsfieldClient } from '@higgsfield/client/v2';
 import { isValidUuid } from '../utils/validateUuid.js';
 import { assertSafeMediaContentType } from '../utils/storageInput.js';
+import { createVivixVideoService, vivixCdnUrl } from '../services/vivixVideoService.js';
+import { VIVIX_AUTO_MODEL_ID, filmCredits } from '../../src/config/vivixVideo.js';
+import { calculateHappyWanQuote } from '../config/happyWanPricing.js';
+import { loadHappyWanPricing } from '../services/happyWanPricingStore.js';
 
 function sanitizeServerError(rawMsg) {
     if (!rawMsg) return 'High server demand or temporary service interruption. Any deducted Shorts have been refunded. Please try again or contact support at support@zerolens.in.';
@@ -1043,7 +1047,7 @@ export default function createRouter(deps) {
             views_label: merged.views_label || null,
             likes_label: merged.likes_label || null,
             badge: merged.badge || null,
-            engine_mode: ['non_ai', 'hybrid', 'ai'].includes(merged.engine_mode) ? merged.engine_mode : 'ai',
+            engine_mode: ['non_ai', 'hybrid', 'ai', 'r2v_variable'].includes(merged.engine_mode) ? merged.engine_mode : 'ai',
             edit_preset: merged.edit_preset || null,
             default_grade: merged.default_grade || null,
             default_texts: (typeof merged.default_texts === 'object' && merged.default_texts) ? merged.default_texts : null,
@@ -1267,7 +1271,7 @@ export default function createRouter(deps) {
                 likes_count: parsedLikesCount,
                 views_label: views_label ? String(views_label).trim() : null,
                 likes_label: likes_label ? String(likes_label).trim() : null,
-                engine_mode: ['non_ai', 'hybrid', 'ai'].includes(engine_mode) ? engine_mode : 'ai',
+                engine_mode: ['non_ai', 'hybrid', 'ai', 'r2v_variable'].includes(engine_mode) ? engine_mode : 'ai',
                 edit_preset: edit_preset ? String(edit_preset).trim() : null,
                 default_grade: default_grade ? String(default_grade).trim() : null,
                 default_texts: (typeof default_texts === 'object' && default_texts) ? default_texts : null,
@@ -1494,6 +1498,367 @@ export default function createRouter(deps) {
             return res.json({ success: true, id });
         } catch (err) {
             return res.status(500).json({ error: err.message || 'Delete failed' });
+        }
+    });
+
+    // ── R2V Variable-Only Template Recreate (No Reference Video Input) ─────────
+    // Supports MAYA (vivix_film, <=15s default), HappyWan Standard (happywan_standard),
+    // and HappyWan Prime (happywan_prime). Never routes to Omni and never sends video_url.
+    const r2vRecreateJobs = new Map();
+
+    const compileR2VVariablePrompt = ({ basePrompt = '', slotType = 'face', faceLock = true } = {}) => {
+        let compiled = String(basePrompt || '').trim();
+        const tokenRegex = /\{\{\s*(face|person|character|subject|location|background|object|product|image|variable)\s*\}\}/gi;
+        const hadToken = tokenRegex.test(compiled);
+        if (hadToken) {
+            compiled = compiled.replace(tokenRegex, '@Image1');
+        } else if (compiled) {
+            compiled = `Featuring @Image1 as the primary ${slotType === 'location' ? 'location and environment' : slotType === 'object' ? 'featured object' : 'subject'}: ${compiled}`;
+        } else {
+            compiled = `Cinematic 9:16 vertical reel featuring @Image1 with natural camera motion and realistic lighting.`;
+        }
+
+        const normalizedSlot = String(slotType || 'face').toLowerCase();
+        const lockDirectives = [];
+        if (faceLock !== false && (normalizedSlot === 'face' || normalizedSlot === 'character' || normalizedSlot === 'person')) {
+            lockDirectives.push(
+                'STRICT FACE & IDENTITY LOCK: Keep the exact face, facial geometry, eyes, eyebrows, nose, lips, jawline, skin tone, and hairstyle of the person in @Image1 locked across every single frame. Zero face drift, zero morphing, zero identity mismatch. Preserve natural skin texture and authentic expressions matching @Image1.'
+            );
+        } else if (normalizedSlot === 'location') {
+            lockDirectives.push(
+                'STRICT LOCATION LOCK: Anchor the environment, architecture, lighting, and atmosphere directly to the exact location shown in @Image1 across every frame.'
+            );
+        } else if (normalizedSlot === 'object') {
+            lockDirectives.push(
+                'STRICT OBJECT LOCK: Preserve the exact shape, proportions, colors, material finish, and branding details of the object in @Image1 across every frame.'
+            );
+        } else if (faceLock !== false) {
+            lockDirectives.push(
+                'STRICT IDENTITY LOCK: Faithfully preserve the exact appearance and visual identity of @Image1 across every frame without drift or distortion.'
+            );
+        }
+
+        return `${compiled}\n\n${lockDirectives.join(' ')}`.trim().slice(0, 14500);
+    };
+
+    const resolveR2VEngineAndCost = async ({ requestedEngine, durationSec, resolution }) => {
+        const dur = Math.max(5, Math.min(45, Math.round(Number(durationSec) || 10)));
+        const validEngines = new Set(['vivix_film', 'happywan_standard', 'happywan_prime']);
+        let engine = validEngines.has(requestedEngine)
+            ? requestedEngine
+            : (dur <= 15 ? 'vivix_film' : 'happywan_standard');
+
+        // Enforce <=15s cap for MAYA; longer clips automatically use HappyWan Standard
+        if (engine === 'vivix_film' && dur > 15) {
+            engine = 'happywan_standard';
+        }
+        // Fallback to HappyWan Standard if MAYA key is not configured on this server
+        if (engine === 'vivix_film' && !process.env.VIVIX_API_KEY?.trim() && process.env.TEIN_API_KEY?.trim()) {
+            engine = 'happywan_standard';
+        }
+
+        const clampedDur = engine === 'vivix_film' ? Math.min(15, Math.max(5, dur)) : dur;
+        const allowedRes = engine === 'vivix_film' ? ['720p', '1080p'] : ['480p', '720p', '1080p'];
+        const res = allowedRes.includes(resolution) ? resolution : '720p';
+
+        let shorts = 67;
+        let engineLabel = 'MAYA';
+        if (engine === 'vivix_film') {
+            engineLabel = 'MAYA';
+            // Exact Cinema Studio MAYA Film pricing (1 reference image, 0 motion video seconds)
+            shorts = filmCredits(res, clampedDur, 1, 0, 0);
+        } else {
+            const hwModel = engine === 'happywan_prime' ? 'happywan-prime' : 'happywan-standard';
+            engineLabel = engine === 'happywan_prime' ? 'HappyWan Prime' : 'HappyWan Standard';
+            const liveConfig = await loadHappyWanPricing({ supabase: supabaseAdmin || supabase }).catch(() => null);
+            const quote = calculateHappyWanQuote({
+                model: hwModel,
+                resolution: res,
+                outputSeconds: clampedDur,
+                referenceVideoSeconds: 0, // NO reference video -> Cinema output-only billing
+                ...(liveConfig ? { config: liveConfig } : {}),
+            });
+            shorts = Number(quote?.credits) > 0 ? quote.credits : (engine === 'happywan_prime' ? 110 : 80);
+        }
+
+        return { engine, engineLabel, durationSec: clampedDur, resolution: res, shorts };
+    };
+
+    router.get('/templates/recreate-r2v/quote', async (req, res) => {
+        try {
+            const quote = await resolveR2VEngineAndCost({
+                requestedEngine: String(req.query.engine || ''),
+                durationSec: Number(req.query.durationSec || 10),
+                resolution: String(req.query.resolution || '720p'),
+            });
+            return res.json(quote);
+        } catch (err) {
+            return res.status(500).json({ error: err.message || 'Failed to calculate quote.' });
+        }
+    });
+
+    router.post('/templates/recreate-r2v', authenticate, async (req, res) => {
+        const userId = req.utilityUser?.id;
+        let chargedShorts = 0;
+        try {
+            const {
+                templateId,
+                prompt = '',
+                imageUrl = '',
+                imageDataUrl = '',
+                slotType = 'face',
+                faceLock = true,
+                engine: requestedEngine = '',
+                resolution: requestedResolution = '720p',
+                durationSec: requestedDuration = 10,
+                aspectRatio = '9:16',
+            } = req.body || {};
+
+            const rawImage = String(imageUrl || imageDataUrl || '').trim();
+            if (!rawImage) {
+                return res.status(400).json({ error: 'Please upload 1 reference photo into the placeholder first.' });
+            }
+
+            // Stage data URL to public HTTPS URL so both MAYA and HappyWan can read it cleanly
+            let publicImageUrl = rawImage;
+            if (rawImage.startsWith('data:image/')) {
+                if (typeof uploadImageToSupabase === 'function') {
+                    publicImageUrl = await uploadImageToSupabase(rawImage, userId || 'r2v-template');
+                } else if (storageService && typeof storageService.uploadImage === 'function') {
+                    publicImageUrl = await storageService.uploadImage(rawImage, userId || 'r2v-template');
+                }
+            } else if (!/^https?:\/\//i.test(rawImage) && typeof resolveToPublicUrl === 'function') {
+                publicImageUrl = resolveToPublicUrl(rawImage);
+            }
+
+            const { engine, engineLabel, durationSec, resolution, shorts } = await resolveR2VEngineAndCost({
+                requestedEngine,
+                durationSec: requestedDuration,
+                resolution: requestedResolution,
+            });
+
+            const compiledPrompt = compileR2VVariablePrompt({
+                basePrompt: prompt,
+                slotType,
+                faceLock: faceLock !== false,
+            });
+
+            // Deduct cheaper image-only R2V Shorts
+            if (typeof consumeCredits === 'function' && userId && shorts > 0) {
+                const debit = await consumeCredits(
+                    userId,
+                    shorts,
+                    `Template R2V Recreate (${engineLabel}, ${durationSec}s ${resolution}, no input video)`
+                );
+                if (debit === false || debit?.error) {
+                    return res.status(402).json({
+                        error: debit?.error || `Insufficient Shorts balance. Need ${shorts} Shorts.`,
+                    });
+                }
+                chargedShorts = shorts;
+            }
+
+            const validAspects = new Set(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']);
+            const resolvedAspect = validAspects.has(aspectRatio) ? aspectRatio : '9:16';
+            const jobId = `r2v_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+            if (engine === 'vivix_film') {
+                const vivixKey = process.env.VIVIX_API_KEY?.trim();
+                if (!vivixKey) {
+                    throw new Error('MAYA (Vivix) is not configured on this server (missing VIVIX_API_KEY).');
+                }
+                const vivix = createVivixVideoService({ apiKey: vivixKey });
+                // Reference-to-Video WITHOUT any reference video (videos: [])
+                const shot = await vivix.prepareShot({
+                    prompt: compiledPrompt,
+                    duration: durationSec,
+                    aspectRatio: resolvedAspect,
+                    referenceImages: [publicImageUrl],
+                    videos: [],
+                    resolution,
+                });
+                const providerJobId = await vivix.submitShot(shot, VIVIX_AUTO_MODEL_ID);
+                r2vRecreateJobs.set(jobId, {
+                    jobId,
+                    templateId: templateId || null,
+                    provider: 'vivix',
+                    providerJobId,
+                    userId,
+                    chargedShorts,
+                    refunded: false,
+                    engine,
+                    engineLabel,
+                    resolution,
+                    durationSec,
+                    compiledPrompt,
+                    status: 'processing',
+                    videoUrl: null,
+                    createdAt: Date.now(),
+                });
+            } else {
+                const teinKey = process.env.TEIN_API_KEY?.trim();
+                if (!teinKey) {
+                    throw new Error(`${engineLabel} is not configured on this server (missing TEIN_API_KEY).`);
+                }
+                if (!/^https:\/\//i.test(publicImageUrl)) {
+                    throw new Error('Reference image could not be uploaded to a public HTTPS URL.');
+                }
+                const hwModel = engine === 'happywan_prime' ? 'happywan-prime' : 'happywan-standard';
+                // Reference-to-Video WITHOUT any input video (no videos array, no motion_control purpose)
+                const teinBody = {
+                    model: hwModel,
+                    mode: 'multi_reference',
+                    prompt: compiledPrompt,
+                    images: [publicImageUrl],
+                    duration: durationSec,
+                    resolution,
+                    aspect_ratio: resolvedAspect,
+                };
+                const teinRes = await fetch('https://api.tein.ai/v1/generate', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${teinKey}`,
+                    },
+                    body: JSON.stringify(teinBody),
+                    signal: AbortSignal.timeout(45000),
+                });
+                const teinJson = await teinRes.json().catch(() => null);
+                if (!teinRes.ok || !teinJson) {
+                    throw new Error(teinJson?.error?.message || teinJson?.message || `Tein ${engineLabel} HTTP ${teinRes.status}`);
+                }
+                const providerJobId =
+                    teinJson.job_id ||
+                    teinJson.id ||
+                    teinJson.task_id ||
+                    teinJson.data?.job_id ||
+                    teinJson.data?.id ||
+                    null;
+                if (!providerJobId) {
+                    throw new Error(`${engineLabel} did not return a job ID.`);
+                }
+                r2vRecreateJobs.set(jobId, {
+                    jobId,
+                    templateId: templateId || null,
+                    provider: 'tein',
+                    providerJobId: String(providerJobId),
+                    userId,
+                    chargedShorts,
+                    refunded: false,
+                    engine,
+                    engineLabel,
+                    resolution,
+                    durationSec,
+                    compiledPrompt,
+                    status: 'processing',
+                    videoUrl: null,
+                    createdAt: Date.now(),
+                });
+            }
+
+            console.log(`[TEMPLATE-R2V] Submitted ${jobId} via ${engineLabel} (${durationSec}s ${resolution}, ${shorts} Shorts, NO input video)`);
+            return res.json({
+                success: true,
+                jobId,
+                status: 'processing',
+                engine,
+                engineLabel,
+                durationSec,
+                resolution,
+                chargedShorts,
+                compiledPrompt,
+            });
+        } catch (err) {
+            console.error('[TEMPLATE-R2V] Submit failed:', err.message);
+            if (chargedShorts > 0 && userId) {
+                await refundRemixCharge(userId, chargedShorts, `Refund failed Template R2V: ${err.message}`);
+            }
+            return res.status(err.status || 500).json({ error: sanitizeServerError(err.message) });
+        }
+    });
+
+    router.get('/templates/recreate-r2v/:jobId', authenticate, async (req, res) => {
+        try {
+            const job = r2vRecreateJobs.get(req.params.jobId);
+            if (!job) {
+                return res.status(404).json({ error: 'Recreate job not found or expired.' });
+            }
+            if (job.userId && req.utilityUser?.id && job.userId !== req.utilityUser.id) {
+                return res.status(403).json({ error: 'Not authorized to view this job.' });
+            }
+            if (job.status === 'completed' || job.status === 'failed') {
+                return res.json({
+                    jobId: job.jobId,
+                    status: job.status,
+                    videoUrl: job.videoUrl,
+                    error: job.error || null,
+                    engine: job.engine,
+                    engineLabel: job.engineLabel,
+                    compiledPrompt: job.compiledPrompt,
+                });
+            }
+
+            if (job.provider === 'vivix') {
+                const vivixKey = process.env.VIVIX_API_KEY?.trim();
+                const vivix = createVivixVideoService({ apiKey: vivixKey });
+                const data = await vivix.checkShot(job.providerJobId);
+                const state = String(data?.status || data?.state || '').toLowerCase();
+                const rawUrl = data?.video_url || data?.output?.video_url || data?.result?.video_url || data?.url || null;
+                if (rawUrl && ['completed', 'succeeded', 'success', 'done'].includes(state || 'completed')) {
+                    job.status = 'completed';
+                    job.videoUrl = vivixCdnUrl(rawUrl);
+                } else if (['failed', 'error', 'cancelled', 'canceled'].includes(state)) {
+                    job.status = 'failed';
+                    job.error = data?.error || data?.message || 'MAYA generation failed.';
+                    if (!job.refunded && job.chargedShorts > 0) {
+                        job.refunded = true;
+                        await refundRemixCharge(job.userId, job.chargedShorts, 'Refund failed MAYA Template R2V');
+                    }
+                }
+            } else {
+                const teinKey = process.env.TEIN_API_KEY?.trim();
+                const teinRes = await fetch(`https://api.tein.ai/v1/jobs/${encodeURIComponent(job.providerJobId)}`, {
+                    headers: { Authorization: `Bearer ${teinKey}` },
+                    signal: AbortSignal.timeout(25000),
+                });
+                const statusData = await teinRes.json().catch(() => null);
+                const state = String(statusData?.status || statusData?.state || statusData?.data?.status || '').toLowerCase();
+                const rawUrl =
+                    (Array.isArray(statusData?.data) && (statusData.data[0]?.url || statusData.data[0]?.video_url || (typeof statusData.data[0] === 'string' ? statusData.data[0] : null))) ||
+                    statusData?.data?.url ||
+                    statusData?.data?.video_url ||
+                    statusData?.output?.url ||
+                    statusData?.output?.video_url ||
+                    statusData?.result?.url ||
+                    statusData?.result?.video_url ||
+                    statusData?.videoUrl ||
+                    statusData?.video_url ||
+                    statusData?.url ||
+                    null;
+                if (rawUrl) {
+                    job.status = 'completed';
+                    job.videoUrl = rawUrl;
+                } else if (['failed', 'error', 'cancelled', 'canceled'].includes(state)) {
+                    job.status = 'failed';
+                    job.error = statusData?.error?.message || statusData?.error || statusData?.message || `${job.engineLabel} generation failed.`;
+                    if (!job.refunded && job.chargedShorts > 0) {
+                        job.refunded = true;
+                        await refundRemixCharge(job.userId, job.chargedShorts, `Refund failed ${job.engineLabel} Template R2V`);
+                    }
+                }
+            }
+
+            return res.json({
+                jobId: job.jobId,
+                status: job.status,
+                videoUrl: job.videoUrl,
+                error: job.error || null,
+                engine: job.engine,
+                engineLabel: job.engineLabel,
+                compiledPrompt: job.compiledPrompt,
+            });
+        } catch (err) {
+            return res.status(500).json({ error: err.message || 'Failed to poll recreate job.' });
         }
     });
 

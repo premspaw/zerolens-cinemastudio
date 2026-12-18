@@ -479,13 +479,15 @@ export function waitForExport(taskId, onProgress, signal) {
     let socket;
     let settled = false;
     let timeout;
-    let pollInterval;
+    let pollController = null;
     const onAbort = () => finish(reject, new DOMException('Generation stopped by user.', 'AbortError'));
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      if (pollInterval) clearInterval(pollInterval);
+      if (pollController) {
+        try { pollController.abort(); } catch { /* ignore */ }
+      }
       if (signal) signal.removeEventListener('abort', onAbort);
       if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
       fn(value);
@@ -499,26 +501,44 @@ export function waitForExport(taskId, onProgress, signal) {
     }
     timeout = setTimeout(() => finish(reject, new Error('Export timed out. Generated clips remain in the gallery.')), 10 * 60 * 1000);
 
-    // Parallel HTTP job-status polling so Cloud Run WS drops or fast renders never miss completion
-    const pollStatus = async () => {
-      if (settled) return;
-      try {
-        const resp = await fetch(getApiUrl(`/api/job-status/${encodeURIComponent(taskId)}`));
-        if (!resp.ok) return;
-        const job = await resp.json().catch(() => ({}));
-        const st = String(job?.status || job?.state || '').toLowerCase();
-        const url = job?.url || job?.data?.url || job?.result?.url;
-        if (st === 'completed' && url) {
-          finish(resolve, { url, filename: job?.filename || job?.data?.filename, voiceoverUrl: job?.voiceoverUrl || job?.data?.voiceoverUrl });
-        } else if (st === 'failed') {
-          finish(reject, new Error(job?.error || 'Export failed on server.'));
+    // Sequential HTTP long-polling (`?wait=1`) keeps Cloud Run CPU active during FFmpeg stitching
+    // and guarantees completion delivery even if the WebSocket drops.
+    let lastProgress = -1;
+    const pollLoop = async () => {
+      while (!settled) {
+        pollController = new AbortController();
+        try {
+          const qs = `?wait=1${lastProgress >= 0 ? `&lastProgress=${encodeURIComponent(lastProgress)}` : ''}`;
+          const resp = await fetch(getApiUrl(`/api/job-status/${encodeURIComponent(taskId)}${qs}`), {
+            cache: 'no-store',
+            signal: pollController.signal,
+          });
+          if (settled) return;
+          if (resp.ok) {
+            const job = await resp.json().catch(() => ({}));
+            const st = String(job?.status || job?.state || '').toLowerCase();
+            const curProgress = Number(job?.progress ?? job?.step ?? -1);
+            if (Number.isFinite(curProgress) && curProgress >= 0) lastProgress = curProgress;
+            if (job?.message) onProgress?.(job.message);
+            const url = job?.url || job?.data?.url || job?.result?.url;
+            if (st === 'completed' && url) {
+              finish(resolve, { url, filename: job?.filename || job?.data?.filename, voiceoverUrl: job?.voiceoverUrl || job?.data?.voiceoverUrl });
+              return;
+            }
+            if (st === 'failed' || st === 'error') {
+              finish(reject, new Error(job?.error || job?.message || 'Export failed on server.'));
+              return;
+            }
+          } else {
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+        } catch {
+          if (settled) return;
+          await new Promise((r) => setTimeout(r, 1500));
         }
-      } catch {
-        // ignore transient poll error
       }
     };
-    pollInterval = setInterval(pollStatus, 2500);
-    setTimeout(pollStatus, 1000);
+    void pollLoop();
 
     const connect = async () => {
       try {

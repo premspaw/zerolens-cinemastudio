@@ -4,7 +4,19 @@ import React from "react";
 import { Check, Play } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 
-export type MotionOverlayTemplateId = "minimal_edu" | "chalkboard_edu" | "illustrated_card";
+export type MotionOverlayTemplateId =
+  | "auto"
+  | "minimal_edu"
+  | "chalkboard_edu"
+  | "blackNeon"
+  | "minimal"
+  | "cutout"
+  | "anime"
+  | "glass"
+  | "clay3d"
+  | "paperCut"
+  | "stickman"
+  | "illustrated_card";
 
 export interface MotionTemplateItem {
   id: MotionOverlayTemplateId;
@@ -124,6 +136,169 @@ function TemplateLiveSample({ id }: { id: MotionOverlayTemplateId }) {
             <text x="148" y="20" textAnchor="middle" fill="#F7D046" fontSize="6.5" fontWeight="700">NODE</text>
           </svg>
         </div>
+      </div>
+    );
+  }
+
+  if (id === "auto") {
+    return (
+      <div className="relative w-full h-full bg-gradient-to-br from-[#171C2B] via-[#10131D] to-[#0B0D14] overflow-hidden flex items-center justify-center p-2.5">
+        <div className="grid grid-cols-3 gap-1.5 w-full max-w-[206px]">
+          <div className="rounded-lg bg-[#FFFEFB] p-1.5 border border-black/15 -rotate-1">
+            <div className="h-1.5 w-8 rounded bg-[#E4491B] mb-1" />
+            <div className="flex items-end gap-0.5 h-6">
+              <div className="w-2 h-2.5 rounded-sm bg-[#CBD5E1]" />
+              <div className="w-2 h-4 rounded-sm bg-[#2563EB]" />
+              <div className="w-2 h-6 rounded-sm bg-[#E4491B]" />
+            </div>
+          </div>
+          <div className="rounded-lg bg-[#FFE600] p-1.5 border-2 border-[#0D0D0D] shadow-[2px_2px_0_#0D0D0D] rotate-1 flex flex-col justify-between">
+            <span className="text-[7px] font-black text-[#0D0D0D]">POP!</span>
+            <div className="size-4 rounded-full bg-[#FF2A85] border border-[#0D0D0D] self-end animate-pulse" />
+          </div>
+          <div className="rounded-lg bg-[#1E152A] p-1.5 border border-[#FF7EB6]/40 flex items-center justify-center">
+            <div className="size-6 rounded-full bg-gradient-to-br from-[#FF9EC6] via-[#FF7EB6] to-[#B83280] shadow-inner" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (id === "cutout") {
+    return (
+      <div className="relative w-full h-full bg-[#FFE600] overflow-hidden flex items-center justify-center p-2.5">
+        <div
+          className="relative z-10 w-full max-w-[196px] rounded-xl bg-white border-2 border-[#0D0D0D] px-2.5 py-2 -rotate-1"
+          style={{ boxShadow: "4px 4px 0px #0D0D0D" }}
+        >
+          <div className="flex items-center justify-between mb-1">
+            <span className="rounded bg-[#FF2A85] px-1.5 py-0.5 text-[7px] font-black text-white border border-[#0D0D0D]">
+              POP CUTOUT
+            </span>
+            <span className="size-3.5 rounded-full bg-[#00E5FF] border border-[#0D0D0D] animate-bounce" />
+          </div>
+          <svg viewBox="0 0 160 36" className="w-full h-9 overflow-visible">
+            <polygon points="18,4 22,14 33,14 24,20 28,31 18,24 8,31 12,20 3,14 14,14" fill="#FF2A85" stroke="#0D0D0D" strokeWidth="2" />
+            <rect x="46" y="10" width="96" height="16" rx="4" fill="#00E5FF" stroke="#0D0D0D" strokeWidth="2" />
+            <path d="M56 18 L130 18" stroke="#0D0D0D" strokeWidth="3" strokeLinecap="round" strokeDasharray="40" className="zl-sample-draw" />
+          </svg>
+        </div>
+      </div>
+    );
+  }
+
+  if (id === "clay3d") {
+    return (
+      <div className="relative w-full h-full bg-gradient-to-b from-[#2B1F42] via-[#1E152A] to-[#171022] overflow-hidden flex items-center justify-center p-2.5">
+        <svg viewBox="0 0 180 80" className="w-full h-full max-w-[196px]">
+          <defs>
+            <radialGradient id="zl-clay-body" cx="35%" cy="28%" r="68%">
+              <stop offset="0%" stopColor="#FFB5D5" />
+              <stop offset="55%" stopColor="#FF7EB6" />
+              <stop offset="100%" stopColor="#B83280" />
+            </radialGradient>
+            <radialGradient id="zl-clay-orb" cx="35%" cy="28%" r="68%">
+              <stop offset="0%" stopColor="#B8F3FF" />
+              <stop offset="100%" stopColor="#2B9891" />
+            </radialGradient>
+          </defs>
+          <ellipse cx="90" cy="68" rx="44" ry="7" fill="rgba(0,0,0,0.35)" />
+          <circle cx="90" cy="40" r="24" fill="url(#zl-clay-body)" stroke="#3E2723" strokeWidth="3" />
+          <ellipse cx="81" cy="30" rx="6" ry="3.5" fill="rgba(255,255,255,0.55)" transform="rotate(-22 81 30)" />
+          <circle cx="83" cy="39" r="3" fill="#2A1815" />
+          <circle cx="97" cy="39" r="3" fill="#2A1815" />
+          <path d="M85 46 Q90 51 95 46" stroke="#2A1815" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+          <circle cx="136" cy="28" r="10" fill="url(#zl-clay-orb)" stroke="#3E2723" strokeWidth="2.4" className="animate-pulse" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (id === "stickman") {
+    return (
+      <div className="relative w-full h-full bg-[#E4DFD3] overflow-hidden flex items-center justify-center p-2">
+        <svg viewBox="0 0 180 82" className="w-full h-full max-w-[196px]">
+          <line x1="12" y1="68" x2="168" y2="68" stroke="#161614" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="62" cy="24" r="9" fill="#FFFFFF" stroke="#161614" strokeWidth="2.4" />
+          <line x1="62" y1="33" x2="62" y2="52" stroke="#161614" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M62 39 L48 47 M62 39 L78 33" stroke="#161614" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M62 52 L53 68 M62 52 L71 68" stroke="#161614" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M88 34 L132 20" stroke="#D93829" strokeWidth="2.6" strokeLinecap="round" strokeDasharray="40" className="zl-sample-draw" />
+          <rect x="134" y="12" width="28" height="22" rx="4" fill="#6E9942" fillOpacity="0.25" stroke="#161614" strokeWidth="2" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (id === "blackNeon") {
+    return (
+      <div className="relative w-full h-full bg-[#08090C] overflow-hidden flex items-center justify-center p-2.5">
+        <div className="relative z-10 w-full max-w-[196px] rounded-xl border border-[#00F0FF]/40 bg-[#11131A] px-2.5 py-2 shadow-[0_0_20px_rgba(0,240,255,0.2)]">
+          <svg viewBox="0 0 160 44" className="w-full h-11">
+            <path d="M8 34 L38 28 L66 12 L98 26 L128 8 L152 16" fill="none" stroke="#00F0FF" strokeWidth="2.4" strokeDasharray="190" className="zl-sample-curve" />
+            <circle cx="66" cy="12" r="3.5" fill="#A855F7" className="animate-pulse" />
+            <circle cx="128" cy="8" r="3.5" fill="#D5FF40" />
+          </svg>
+        </div>
+      </div>
+    );
+  }
+
+  if (id === "minimal") {
+    return (
+      <div className="relative w-full h-full bg-[#F4F4F5] overflow-hidden flex items-center justify-center p-2.5">
+        <div className="w-full max-w-[196px] rounded-2xl bg-white border border-black/10 p-2.5 shadow-sm flex items-center justify-between gap-2">
+          <div className="space-y-1">
+            <div className="h-2 w-14 rounded-full bg-[#09090B]" />
+            <div className="h-1.5 w-20 rounded-full bg-[#D4D4D8]" />
+          </div>
+          <svg viewBox="0 0 42 42" className="size-10 shrink-0">
+            <circle cx="21" cy="21" r="15" fill="none" stroke="#E4E4E7" strokeWidth="4" />
+            <circle cx="21" cy="21" r="15" fill="none" stroke="#2563EB" strokeWidth="4" strokeDasharray="72" strokeLinecap="round" className="zl-sample-draw" />
+          </svg>
+        </div>
+      </div>
+    );
+  }
+
+  if (id === "anime") {
+    return (
+      <div className="relative w-full h-full bg-[#0B0719] overflow-hidden flex items-center justify-center p-2">
+        <svg viewBox="0 0 180 80" className="w-full h-full">
+          <line x1="0" y1="10" x2="180" y2="24" stroke="#FF2E63" strokeWidth="1.2" opacity="0.45" />
+          <line x1="0" y1="70" x2="180" y2="52" stroke="#08D9D6" strokeWidth="1.2" opacity="0.45" />
+          <polygon points="24,58 148,16 156,30 32,72" fill="#FF2E63" fillOpacity="0.22" stroke="#FF2E63" strokeWidth="2" />
+          <path d="M36 52 L144 22" stroke="#08D9D6" strokeWidth="3" strokeLinecap="round" strokeDasharray="190" className="zl-sample-curve" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (id === "glass") {
+    return (
+      <div className="relative w-full h-full bg-gradient-to-br from-[#0F172A] via-[#1E1B4B] to-[#0F172A] overflow-hidden flex items-center justify-center p-2.5">
+        <div className="absolute -top-3 -left-3 size-14 rounded-full bg-[#38BDF8]/35 blur-lg" />
+        <div className="absolute -bottom-3 -right-3 size-14 rounded-full bg-[#F472B6]/35 blur-lg" />
+        <div className="relative z-10 w-full max-w-[194px] rounded-2xl border border-white/25 bg-white/10 backdrop-blur-md p-2.5 flex items-center justify-between">
+          <div className="space-y-1.5">
+            <div className="h-2 w-16 rounded-full bg-white/80" />
+            <div className="h-1.5 w-11 rounded-full bg-[#38BDF8]/80" />
+          </div>
+          <div className="size-7 rounded-full border border-white/40 bg-gradient-to-br from-[#38BDF8]/60 to-[#F472B6]/60 animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
+  if (id === "paperCut") {
+    return (
+      <div className="relative w-full h-full bg-[#F4EFE6] overflow-hidden flex items-center justify-center">
+        <svg viewBox="0 0 180 84" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
+          <line x1="132" y1="0" x2="132" y2="20" stroke="#6E747B" strokeWidth="1" />
+          <circle cx="132" cy="24" r="10" fill="#E05A47" />
+          <path d="M0 64 Q45 36 90 54 T180 44 L180 84 L0 84 Z" fill="#D9D0C1" />
+          <path d="M0 74 Q55 48 115 64 T180 56 L180 84 L0 84 Z" fill="#2A7B6F" />
+        </svg>
       </div>
     );
   }

@@ -211,7 +211,7 @@ export function buildBackdropAndOverlayFilters({
   }
 
   // Baked On-Screen Callout Cards (drawbox + drawtext enabled strictly on [startSec, endSec])
-  for (const anim of (Array.isArray(animations) ? animations : []).slice(0, 12)) {
+  for (const anim of (Array.isArray(animations) ? animations : [])) {
     const s = Math.max(0, Number(anim?.startSec) || 0).toFixed(2);
     const e = Math.max(Number(s) + 0.4, Number(anim?.endSec) || Number(s) + 3).toFixed(2);
     const headline = escapeDrawtext(String(anim?.headline || 'HIGHLIGHT').slice(0, 32));
@@ -246,7 +246,9 @@ export function buildBackdropAndOverlayFilters({
 
 /**
  * Builds 100% Free FFmpeg Camera Motion filter chain (smooth push-in, pull-out,
- * MrBeast punch-in, or horizontal pan) outputting exact outW x outH pixels.
+ * MrBeast punch-in, or horizontal pan) outputting exact outW x outH pixels
+ * via native FFmpeg `zoompan` (d=1, 30fps) for smooth sub-pixel motion without
+ * variable-frame-size crop jitter.
  */
 export function buildCameraMotionScaleCropFilter({
   outW,
@@ -256,34 +258,41 @@ export function buildCameraMotionScaleCropFilter({
   segEditDur = 3.0,
 }) {
   const z = Math.max(1.0, Math.min(1.4, Number(zoom) || 1.0));
-  const d = Math.max(0.25, Number(segEditDur) || 3.0).toFixed(3);
+  const totalFrames = Math.max(8, Math.round(Math.max(0.25, Number(segEditDur) || 3.0) * 30));
   const motion = String(cameraMotion || 'none');
 
   if (motion === 'pan_right' || motion === 'pan_left') {
-    const panW = Math.floor((outW * Math.max(z, 1.14)) / 2) * 2;
-    const panH = Math.floor((outH * Math.max(z, 1.14)) / 2) * 2;
+    const zFixed = Math.max(z, 1.16).toFixed(4);
     const xExpr =
       motion === 'pan_right'
-        ? `(iw-${outW})*min(1\\,t/${d})`
-        : `(iw-${outW})*(1-min(1\\,t/${d}))`;
+        ? `(iw-iw/zoom)*min(1\\,in/${totalFrames})`
+        : `(iw-iw/zoom)*(1-min(1\\,in/${totalFrames}))`;
     return (
-      `scale=${panW}:${panH}:force_original_aspect_ratio=increase,` +
-      `crop=${outW}:${outH}:x='${xExpr}':y='(ih-${outH})/2'`
+      `fps=30,scale=${outW}:${outH}:force_original_aspect_ratio=increase,` +
+      `crop=${outW}:${outH}:(iw-${outW})/2:(ih-${outH})/2,` +
+      `zoompan=z='${zFixed}':x='${xExpr}':y='ih/2-(ih/zoom/2)':d=1:s=${outW}x${outH}:fps=30`
     );
   }
 
   if (motion === 'zoom_in' || motion === 'zoom_out' || motion === 'beast_punch') {
-    const baseW = Math.floor((outW * 1.28) / 2) * 2;
-    const baseH = Math.floor((outH * 1.28) / 2) * 2;
-    const zStart = motion === 'zoom_out' ? Math.min(1.26, z + 0.14) : motion === 'beast_punch' ? Math.min(1.22, Math.max(1.12, z)) : z;
-    const zEnd = motion === 'zoom_out' ? z : motion === 'beast_punch' ? Math.min(1.28, zStart + 0.06) : Math.min(1.26, z + 0.14);
+    const zStart =
+      motion === 'zoom_out'
+        ? Math.min(1.3, z + 0.18)
+        : motion === 'beast_punch'
+        ? Math.min(1.24, Math.max(1.14, z))
+        : z;
+    const zEnd =
+      motion === 'zoom_out'
+        ? z
+        : motion === 'beast_punch'
+        ? Math.min(1.32, zStart + 0.08)
+        : Math.min(1.3, z + 0.18);
     const delta = (zEnd - zStart).toFixed(4);
-    const zExpr = `(${zStart.toFixed(4)}+(${delta})*min(1\\,t/${d}))`;
+    const zExpr = `${zStart.toFixed(4)}+(${delta})*min(1\\,in/${totalFrames})`;
     return (
-      `scale=${baseW}:${baseH}:force_original_aspect_ratio=increase,` +
-      `crop=${baseW}:${baseH}:(iw-${baseW})/2:(ih-${baseH})/2,` +
-      `scale=w='trunc(${outW}*${zExpr}/2)*2':h='trunc(${outH}*${zExpr}/2)*2':eval=frame,` +
-      `crop=${outW}:${outH}:(iw-${outW})/2:(ih-${outH})/2`
+      `fps=30,scale=${outW}:${outH}:force_original_aspect_ratio=increase,` +
+      `crop=${outW}:${outH}:(iw-${outW})/2:(ih-${outH})/2,` +
+      `zoompan=z='${zExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${outW}x${outH}:fps=30`
     );
   }
 

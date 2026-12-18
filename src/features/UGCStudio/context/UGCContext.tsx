@@ -85,7 +85,7 @@ export interface UGCContextType {
   setRefVideoDuration: (v: number) => void;
   isAnalyzingMotionRefVideo: boolean;
   analysisMotionRefProgress: string;
-  analyzeMotionReferenceVideo: () => Promise<void>;
+  analyzeMotionReferenceVideo: (mode?: 'same-motion' | 'new-concept') => Promise<void>;
 
   // ── Podcast assets ───────────────────────────────────────────────────────
   podcastHost1Img: { url: string; file: File } | null;
@@ -161,8 +161,8 @@ export interface UGCContextType {
   isExtractingPrompts?: boolean;
   generateScript?: () => Promise<void>;
   generateVoice?: () => Promise<void>;
-  videoGenMode: 'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'seedance-fast' | 'seedance-2.5' | 'montage';
-  setVideoGenMode: (v: 'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'seedance-fast' | 'seedance-2.5' | 'montage') => void;
+  videoGenMode: 'muse-video-2' | 'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'montage';
+  setVideoGenMode: (v: 'muse-video-2' | 'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'montage') => void;
   thAnimation: string;
   setThAnimation: (v: string) => void;
   isGeneratingVideo: boolean;
@@ -285,8 +285,8 @@ export interface UGCContextType {
   // ── Talking Head Tab States ───────────────────────────────────────────────
   thScript: string;
   setThScript: (v: string) => void;
-  thEngine: 'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'seedance-2.5';
-  setThEngine: (v: 'omni-flash-1.2' | 'omni-flash' | 'magi-2' | 'seedance-2.5') => void;
+  thEngine: 'muse-video-2' | 'omni-flash-1.2' | 'omni-flash' | 'magi-2';
+  setThEngine: (v: 'muse-video-2' | 'omni-flash-1.2' | 'omni-flash' | 'magi-2') => void;
   thAspectRatio: '9:16' | '16:9';
   setThAspectRatio: (v: '9:16' | '16:9') => void;
   thDuration: '4' | '6' | '8' | '10' | '15';

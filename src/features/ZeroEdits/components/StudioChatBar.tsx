@@ -281,9 +281,9 @@ export default function StudioChatBar({
 
           <div className="flex flex-col items-end gap-1">
             <span className="text-[9px] mono text-[#C0C2B8] font-medium">
-              {costInShorts} Shorts
+              {costInShorts} Coins
             </span>
-            <button
+            <button data-zl-action="generate"
               type="button"
               onClick={onSubmit}
               disabled={isLoading || !input.trim()}

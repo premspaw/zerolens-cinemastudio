@@ -3,9 +3,9 @@ name: Shorts Credit System Integration
 description: Standardized system for managing, deducting, and refunding 'Shorts' credits across AI tools.
 ---
 
-# Shorts Credit System
+# Coins Credit System (formerly Shorts)
 
-The AI Studio runs on "Shorts", a unified credit system. All features (Image Gen, Video, UGC, etc.) cost Shorts.
+The AI Studio runs on **Coins** (1 Coin = ₹2, exact 0.5× of legacy Shorts; DB column `profiles.shorts_balance` and hook `useShorts` kept for backward compatibility). All features (Image Gen, Video, UGC, etc.) cost Coins and display `<CoinIcon />` (`public/icons/coin.png`).
 
 ## Core Files
 

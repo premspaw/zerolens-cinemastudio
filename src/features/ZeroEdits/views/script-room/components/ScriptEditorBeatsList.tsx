@@ -163,7 +163,7 @@ export default function ScriptEditorBeatsList({
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      <button type="button" title="Hear this sound" onClick={() => onPlaySoundCue?.(cue)} className="grid h-6 w-6 place-items-center rounded-full bg-[#00FF87] text-black transition hover:bg-[#D5FF40]">
+                      <button data-zl-action="play" type="button" title="Hear this sound" onClick={() => onPlaySoundCue?.(cue)} className="grid h-6 w-6 place-items-center rounded-full bg-[#00FF87] text-black transition hover:bg-[#D5FF40]">
                         <Play size={11} />
                       </button>
                       <button type="button" title="Swap for a different sound" onClick={() => onSwapSoundCue?.(cue)} className="grid h-6 w-6 place-items-center rounded-full border border-[#2E3446] text-[#e1e1ed] transition hover:border-[#D5FF40] hover:text-[#D5FF40]">

@@ -7,6 +7,7 @@ import { TemplateCard } from '../templates/components/TemplateCard';
 import { TemplatePreviewModal } from '../templates/components/TemplatePreviewModal';
 import { TemplateAdminUploadModal } from '../templates/components/TemplateAdminUploadModal';
 import { HybridTemplateStudioModal } from '../templates/components/HybridTemplateStudioModal';
+import { R2VTemplateRecreateModal } from '../templates/components/R2VTemplateRecreateModal';
 
 export default function TemplatesPage() {
   const {
@@ -45,6 +46,8 @@ export default function TemplatesPage() {
     copyPromptText,
     activeHybridTemplate,
     setActiveHybridTemplate,
+    activeR2VTemplate,
+    setActiveR2VTemplate,
     showAdminUpload,
     setShowAdminUpload,
     openAdminUpload,
@@ -52,6 +55,14 @@ export default function TemplatesPage() {
     setUploadMediaType,
     uploadEngineMode,
     setUploadEngineMode,
+    uploadR2VSlotLabel,
+    setUploadR2VSlotLabel,
+    uploadR2VSlotType,
+    setUploadR2VSlotType,
+    uploadR2VEngine,
+    setUploadR2VEngine,
+    uploadR2VFaceLock,
+    setUploadR2VFaceLock,
     uploadEditPreset,
     setUploadEditPreset,
     uploadAudioUrl,
@@ -230,6 +241,14 @@ export default function TemplatesPage() {
         />
       )}
 
+      {/* 5b. R2V Variable-Only Single-Placeholder Recreate Modal (No Input Video — MAYA / HappyWan) */}
+      {activeR2VTemplate && (
+        <R2VTemplateRecreateModal
+          template={activeR2VTemplate}
+          onClose={() => setActiveR2VTemplate(null)}
+        />
+      )}
+
       {/* 6. Admin Upload Modal (Video & Image) */}
       <TemplateAdminUploadModal
         showAdminUpload={showAdminUpload}
@@ -239,6 +258,14 @@ export default function TemplatesPage() {
         setUploadMediaType={setUploadMediaType}
         uploadEngineMode={uploadEngineMode}
         setUploadEngineMode={setUploadEngineMode}
+        uploadR2VSlotLabel={uploadR2VSlotLabel}
+        setUploadR2VSlotLabel={setUploadR2VSlotLabel}
+        uploadR2VSlotType={uploadR2VSlotType}
+        setUploadR2VSlotType={setUploadR2VSlotType}
+        uploadR2VEngine={uploadR2VEngine}
+        setUploadR2VEngine={setUploadR2VEngine}
+        uploadR2VFaceLock={uploadR2VFaceLock}
+        setUploadR2VFaceLock={setUploadR2VFaceLock}
         uploadEditPreset={uploadEditPreset}
         setUploadEditPreset={setUploadEditPreset}
         uploadAudioUrl={uploadAudioUrl}

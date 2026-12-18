@@ -113,7 +113,7 @@ export default function StoryboardHeaderNav({
                 {beats.length} {beats.length === 1 ? "scene" : "scenes"}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="text-[#D5FF40] font-semibold">{cost.shorts} Shorts</span>
+              <span className="text-[#D5FF40] font-semibold">{cost.shorts} Coins</span>
             </div>
           </div>
           {concept && (

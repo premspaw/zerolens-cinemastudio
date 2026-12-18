@@ -5,7 +5,8 @@ import { useAppStore } from '../../../../store';
 import { resolveBlobToBase64 } from '../../SeedanceEngine';
 import { calculateEngineCredits } from '../../../../config/shortsConfig';
 import { filmCredits, isVivixVideoModel, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_BYTES, VIVIX_MAX_SEED, VIVIX_REFERENCE_LIMITS } from '../../../../config/vivixVideo';
-import { cinemaVideoEngineLabel, getCinemaReferenceClipLimits, getFilmSettings, getHappyWanSettings, HAPPYWAN_REFERENCE_LIMITS, isCinemaVideoEngine, isHappyWanVideoModel, MAGIC_VIDEO_MODEL } from '../../../../config/cinemaVideoEngines';
+import { cinemaVideoEngineLabel, getCinemaReferenceClipLimits, getFilmSettings, getHappyWanSettings, getMuseSettings, HAPPYWAN_REFERENCE_LIMITS, isCinemaVideoEngine, isHappyWanVideoModel, isMuseVideoModel, MAGIC_VIDEO_MODEL, MUSE_REFERENCE_LIMITS } from '../../../../config/cinemaVideoEngines';
+import { applyCinemaAudioPreferences } from '../../../../config/cinemaAudioPrompt';
 import { useHappyWanQuote } from './useHappyWanQuote';
 import {
   buildAiWriterRefContext,
@@ -69,6 +70,8 @@ export function useSidePanelState(props) {
     setResolution,
     generateAudio = false,
     setGenerateAudio,
+    generateMusic = false,
+    setGenerateMusic,
     omniTask = 'auto',
     setOmniTask,
     showRefBoard,
@@ -218,14 +221,14 @@ export function useSidePanelState(props) {
   const handleExtensionGenerate = propHandleExtensionGenerate;
   const handleOmniEditGenerate = propHandleOmniEditGenerate;
 
-  // Video Edit Engine State (MAYA / Seedance 2.5 / Omni Flash)
+  // Video Edit Engine State (Omni Flash only)
   const storeRemixEngine = useAppStore(state => state.remixEngine);
   const storeSetRemixEngine = useAppStore(state => state.setRemixEngine);
-  const [localRemixEngine, setLocalRemixEngine] = useState(VIVIX_AUTO_MODEL_ID);
-  const remixEngine = storeRemixEngine || localRemixEngine || VIVIX_AUTO_MODEL_ID;
-  const setRemixEngine = useCallback((val) => {
-    setLocalRemixEngine(val);
-    if (storeSetRemixEngine) storeSetRemixEngine(val);
+  const [localRemixEngine, setLocalRemixEngine] = useState('omni');
+  const remixEngine = 'omni';
+  const setRemixEngine = useCallback(() => {
+    setLocalRemixEngine('omni');
+    if (storeSetRemixEngine) storeSetRemixEngine('omni');
   }, [storeSetRemixEngine]);
 
   // ── MAGI-2 MULTIMODAL REFERENCE STATES (10 Images, 5 Videos 2-30s, 5 Audios 2-30s, Optional Seed) ──
@@ -250,6 +253,7 @@ export function useSidePanelState(props) {
   const setVivixAspectRatio = (aspectRatio) => setFilmSettings(settings => ({ ...settings, aspectRatio }));
   const usesVivix = isVivixVideoModel(cinemaEngine);
   const usesHappyWan = isHappyWanVideoModel(cinemaEngine);
+  const usesMuse = isMuseVideoModel(cinemaEngine);
 
   // HappyWan pricing is backend-quoted: provider rates, the fixed USD→INR rate and the duration
   // margin tiers live only on the server, so the browser must never multiply them itself. The
@@ -268,7 +272,9 @@ export function useSidePanelState(props) {
   });
   const cinemaReferenceLimits = usesVivix
     ? VIVIX_REFERENCE_LIMITS
-    : usesHappyWan ? HAPPYWAN_REFERENCE_LIMITS : MAGIC_REFERENCE_LIMITS;
+    : usesMuse
+      ? MUSE_REFERENCE_LIMITS
+      : usesHappyWan ? HAPPYWAN_REFERENCE_LIMITS : MAGIC_REFERENCE_LIMITS;
   // One source of truth for the reference clip window: the deck prints this label
   // and the upload handlers below enforce exactly these numbers.
   const {
@@ -434,8 +440,8 @@ export function useSidePanelState(props) {
   const [seedanceAddMenuOpen, setSeedanceAddMenuOpen] = useState(false);
   // Sub-tab state for the Transition main tab
   const [transitionSubTab, setTransitionSubTab] = useState('sequence'); // 'sequence' | 'omni-keyframe'
-  // Multi-Ref Engine State (MAYA / Seedance 2.5 / Omni Flash / Flash Pro)
-  const [multiRefEngine, setMultiRefEngine] = useState(VIVIX_AUTO_MODEL_ID);
+  // Drama (omni-multi) uses Omni Flash 1.2 exclusively
+  const [multiRefEngine, setMultiRefEngine] = useState('gemini-omni-1.2-flash');
 
   const handlePickSeedanceImage = (item, slotIdx) => {
     const next = [...seedanceImages];
@@ -1727,16 +1733,7 @@ export function useSidePanelState(props) {
     });
   }, [activeEngine, cinemaEngine, duration, resolution, generateAudio, activeTab, panelTab, transitionSubTab, remixEngine, motionEngine, motionMode, motionRefVideoDuration, motionSubjectImage, motionSubjectPreview, extensionSourceVideo, extensionDuration, seedanceSubModel, multiRefEngine, omniMultiImages, omniMultiVideos, seedanceImages, seedanceVideos, seedanceVideoDurations, magi2Videos, seedanceFirstFrame, seedanceLastFrame, firstFrameImage, lastFrameImage, omniFirstFrameImage, omniLastFrameImage, usesVivix, vivixResolution, vivixDuration, magi2Images.length, magi2Audios, happyWanQuote]);
 
-  // Auto-switch Video Edit to Seedance 2.5 when source clip is 16s–30s (above MAYA & Omni 15s limit)
-  useEffect(() => {
-    if (panelTab !== 'remix') return;
-    if (!motionRefVideoDuration || Number(motionRefVideoDuration) < 15.9) return;
-    if (remixEngine === 'seedance-2.5') return;
-    setRemixEngine('seedance-2.5');
-    setActiveEngine('seedance-2.5');
-    if (resolution === '4k' || resolution === '1440p' || resolution === '360p') setResolution('720p');
-    useAppStore.getState().showToast?.('MAYA & Omni Flash support up to 15s. Switched to Seedance 2.5 (up to 30s).', 'info');
-  }, [panelTab, motionRefVideoDuration, remixEngine, setRemixEngine, setActiveEngine, resolution, setResolution]);
+  // Video Edit uses Omni Flash exclusively (no auto-switch to other engines)
 
   const triggerGenerateVeo = async () => {
     if (isCooldown || isBusy) return;
@@ -1772,6 +1769,7 @@ export function useSidePanelState(props) {
       resolution,
       aspectRatio,
       generateAudio,
+      generateMusic,
       creditCost: calculatedCredits
     });
   };
@@ -1824,6 +1822,8 @@ export function useSidePanelState(props) {
         duration: mayaDur,
         resolution: mayaRes,
         aspectRatio: mayaAspect,
+        generateAudio,
+        generateMusic,
         creditCost: calculatedCredits,
       });
     }
@@ -1900,6 +1900,7 @@ export function useSidePanelState(props) {
       resolution,
       aspectRatio,
       generateAudio,
+      generateMusic,
       creditCost: calculatedCredits
     });
   };
@@ -1943,9 +1944,13 @@ export function useSidePanelState(props) {
     )).filter(Boolean);
 
     const seedanceNamedEntries = buildNamedRefEntries(seedanceImages, refMetaByUrl, { preserveSlotIndex: false });
-    const compiledSeedancePrompt = panelTab === 'transition'
+    const rawSeedancePrompt = panelTab === 'transition'
       ? compileKeyframeNamedPrompt(localPrompt, rawStart, rawEnd, refMetaByUrl)
       : compileNamedRefPrompt(localPrompt, seedanceNamedEntries, { mode: 'at_image' });
+    const compiledSeedancePrompt = applyCinemaAudioPreferences(rawSeedancePrompt, {
+      generateAudio,
+      generateMusic,
+    });
 
     const compiledContent = [];
     if (compiledSeedancePrompt?.trim()) {
@@ -2026,6 +2031,7 @@ export function useSidePanelState(props) {
       resolution: ((panelTab === 'seedance-2.5' || panelTab === 'transition') && resolution === '4k') ? '1080p' : resolution,
       aspectRatio: aspectRatio || '16:9',
       generateAudio,
+      generateMusic,
       output_format: 'mp4',
       web_search: false,
       nsfw_checker: true,
@@ -2059,6 +2065,8 @@ export function useSidePanelState(props) {
       duration: filmDur,
       resolution: filmRes,
       aspectRatio: filmAspect,
+      generateAudio,
+      generateMusic,
       creditCost: calculatedCredits,
     });
   };
@@ -2076,7 +2084,14 @@ export function useSidePanelState(props) {
       return;
     }
 
-    if (!usesVivix && magi2Audios.length > 0 && magi2Images.length === 0 && magi2Videos.length === 0) {
+    const store = useAppStore.getState();
+    if (store.userProfile?.id && calculatedCredits > 0 && userCredits < calculatedCredits) {
+      showToast?.(`Not enough Coins (need ${calculatedCredits}⚡, you have ${userCredits}⚡).`, 'warning');
+      store.setActiveTab?.('pricing');
+      return;
+    }
+
+    if (!usesVivix && !usesMuse && magi2Audios.length > 0 && magi2Images.length === 0 && magi2Videos.length === 0) {
       showToast?.(`${cinemaEngineName} reference audio must be paired with at least one image or video.`, 'error');
       return;
     }
@@ -2099,12 +2114,17 @@ export function useSidePanelState(props) {
       }
     }
 
+    const museSettings = usesMuse
+      ? getMuseSettings({ duration, aspectRatio })
+      : null;
     const happySettings = usesHappyWan
       ? getHappyWanSettings({ duration, resolution, aspectRatio })
       : null;
-    const resolvedRes = happySettings
-      ? happySettings.resolution
-      : usesVivix ? vivixResolution : resolution === '1080p' ? '1080p' : '720p';
+    const resolvedRes = museSettings
+      ? museSettings.resolution
+      : happySettings
+        ? happySettings.resolution
+        : usesVivix ? vivixResolution : resolution === '1080p' ? '1080p' : '720p';
     const maxDur = resolvedRes === '720p' ? 15 : 30;
     const totalRefVideoDuration = magi2Videos.reduce(
       (acc, v) => acc + (Number(typeof v === 'object' ? v.duration : 5) || 5),
@@ -2126,15 +2146,20 @@ export function useSidePanelState(props) {
       video_urls: magi2Videos,
       audio_urls: magi2Audios,
       inputVideoDuration: totalRefVideoDuration,
-      duration: happySettings
-        ? happySettings.duration
-        : usesVivix ? vivixDuration : Math.max(4, Math.min(maxDur, Number(duration) || 5)),
+      duration: museSettings
+        ? museSettings.duration
+        : happySettings
+          ? happySettings.duration
+          : usesVivix ? vivixDuration : Math.max(4, Math.min(maxDur, Number(duration) || 5)),
       resolution: resolvedRes,
-      aspectRatio: happySettings
-        ? happySettings.aspectRatio
-        : usesVivix ? vivixAspectRatio : aspectRatio || '16:9',
+      aspectRatio: museSettings
+        ? museSettings.aspectRatio
+        : happySettings
+          ? happySettings.aspectRatio
+          : usesVivix ? vivixAspectRatio : aspectRatio || '16:9',
       seed: usesVivix ? seed : undefined,
       generateAudio,
+      generateMusic,
       creditCost: calculatedCredits,
     });
   };
@@ -2185,6 +2210,7 @@ export function useSidePanelState(props) {
       duration: dur,
       aspectRatio,
       generateAudio,
+      generateMusic,
       creditCost: calculatedCredits
     });
   };
@@ -2237,6 +2263,8 @@ export function useSidePanelState(props) {
         duration: mayaDur,
         resolution: mayaRes,
         aspectRatio: mayaAspect,
+        generateAudio,
+        generateMusic,
         creditCost: calculatedCredits,
       });
     }
@@ -2265,6 +2293,7 @@ export function useSidePanelState(props) {
         resolution: editResolution,
         aspectRatio,
         generateAudio,
+        generateMusic,
         creditCost: calculatedCredits,
         creditReason: 'seedance_video_edit'
       });
@@ -2278,7 +2307,8 @@ export function useSidePanelState(props) {
         duration: motionRefVideoDuration ? Math.max(4, Math.min(15, Math.round(motionRefVideoDuration))) : 5,
         resolution: resolution === '4k' ? '1080p' : (resolution || '720p'),
         aspectRatio,
-        generateAudio
+        generateAudio,
+        generateMusic
       });
     }
 
@@ -2302,6 +2332,7 @@ export function useSidePanelState(props) {
       resolution: (resolution === '4k') ? '1080p' : (resolution || '720p'),
       aspectRatio,
       generateAudio,
+      generateMusic,
       creditReason: 'omni_video_edit'
     });
   };
@@ -2790,10 +2821,7 @@ export function useSidePanelState(props) {
   ], []);
 
   const multiRefEngineOptions = useMemo(() => [
-    { value: VIVIX_AUTO_MODEL_ID, label: 'MAYA', badge: 'Best & Budget', desc: 'Best value · Up to 15s · 720p / 1080p / 2K' },
-    { value: 'seedance-2.5', label: 'Seedance 2.5', badge: 'High Detail', desc: 'Premium realism · Higher cost · Up to 30s' },
-    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash', badge: 'Fast', desc: 'Fast multi-ref · Up to 15s · 720p / 1080p' },
-    { value: 'vortex-3.0', label: 'Flash Pro', desc: 'Up to 30s · Audio & Multi-Ref' }
+    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash', badge: 'Regional Drama', desc: 'Local regional language drama · Up to 15s · 720p / 1080p' },
   ], []);
 
   const seedanceDurationOptions = useMemo(() => [
@@ -3165,6 +3193,7 @@ export function useSidePanelState(props) {
     happyWanQuoteError,
     usesVivix,
     usesHappyWan,
+    usesMuse,
     cinemaReferenceLimits,
     cinemaReferenceVideoRange: referenceClipRangeLabel,
     vivixResolution,

@@ -16,7 +16,7 @@ const baseIconClass = (active, className) =>
     'shrink-0 select-none transition-all duration-300',
     active
       ? 'brightness-110 saturate-[1.18]'
-      : 'opacity-90 group-hover/navitem:opacity-100 group-hover/navitem:brightness-110 group-hover/navitem:saturate-[1.12]',
+      : 'opacity-90 saturate-[.55] group-hover/navitem:opacity-100 group-hover/navitem:brightness-110 group-hover/navitem:saturate-[1.12]',
     className
   );
 
@@ -731,31 +731,15 @@ export function Icon3DAdmin({ className, active = false }) {
   );
 }
 
-/* 18. Shorts Credits — Faceted #FFFFFF -> #D5FF40 Electric Lime energy bolt gem */
+/* 18. Coins — ZeroLens 3D Gold Coin PNG */
 export function Icon3DShorts({ className, active = false }) {
-  const uid = useId();
   return (
-    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={baseIconClass(active, className)}>
-      <defs>
-        <linearGradient id={`${uid}-l`} x1="12" y1="4" x2="26" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="35%" stopColor="#F4FF94" />
-          <stop offset="100%" stopColor="#D5FF40" />
-        </linearGradient>
-        <linearGradient id={`${uid}-r`} x1="22" y1="12" x2="36" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#D5FF40" />
-          <stop offset="55%" stopColor="#84CC16" />
-          <stop offset="100%" stopColor="#3F6212" />
-        </linearGradient>
-        <filter id={`${uid}-sh`} x="-20%" y="-20%" width="140%" height="145%">
-          <feDropShadow dx="0" dy="2.5" stdDeviation="2.2" floodColor="#D5FF40" floodOpacity="0.35" />
-        </filter>
-      </defs>
-      <g filter={`url(#${uid}-sh)`}>
-        <path d="M27.5 4.5L11.5 26H22.5L19 43.5L25.2 24H16.5L27.5 4.5Z" fill={`url(#${uid}-l)`} />
-        <path d="M27.5 4.5L25 20.5H36.5L19 43.5L25.2 24H16.5L27.5 4.5Z" fill={`url(#${uid}-r)`} />
-      </g>
-    </svg>
+    <img
+      src="/icons/coin.png"
+      alt="Coins"
+      draggable={false}
+      className={`${baseIconClass(active, className)} object-contain drop-shadow-[0_1px_4px_rgba(245,184,46,0.4)]`}
+    />
   );
 }
 
@@ -831,6 +815,24 @@ export function Icon3DRealEstate({ className, active = false }) {
         <path d="M14 35H18M14 36.8H16.5" stroke="#384313" strokeWidth="0.8" strokeLinecap="round" />
       </g>
       <path d="M38.5 4.5L40 8L43.5 9.5L40 11L38.5 14.5L37 11L33.5 9.5L37 8L38.5 4.5Z" fill="#D5FF40" />
+    </svg>
+  );
+}
+
+export function Icon3DLearn({ className, active = false }) {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 48 48" aria-hidden="true" className={baseIconClass(active, className)}>
+      <defs>
+        <linearGradient id={uid} x2="0" y2="1">
+          <stop stopColor="var(--zl-pearl)" />
+          <stop offset="1" stopColor="var(--zl-icon)" />
+        </linearGradient>
+      </defs>
+      <path fill="#374259" stroke="#67748A" d="M3 13Q14 9 24 15Q34 9 45 13V39Q34 36 24 41Q14 36 3 39Z" />
+      <path fill={`url(#${uid})`} d="M6 9Q15 6 23 12V36Q16 31 6 34ZM42 9Q33 6 25 12V36Q32 31 42 34Z" />
+      <path stroke="#525E74" strokeWidth="2" d="M10 16L19 18M10 21L19 23M10 26L16 27" />
+      <path fill="var(--zl-accent)" stroke="#75951B" d="M30 9L38 7V26L34 23L30 27Z" />
     </svg>
   );
 }

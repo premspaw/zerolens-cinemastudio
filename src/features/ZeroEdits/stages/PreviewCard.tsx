@@ -820,7 +820,7 @@ export default function PreviewCard({
 
         {/* Sleek Video Controls Bar */}
         <div className="mx-auto w-full flex items-center gap-2 rounded-xl border border-[#252A3A] bg-[#12151E] px-2.5 py-1.5">
-          <button
+          <button data-zl-action="play"
             type="button"
             onClick={() => {
               const v = finalizedVideoRef.current;

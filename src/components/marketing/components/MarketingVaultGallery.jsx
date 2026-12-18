@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Layers, Image as ImageIcon, Wand2, Sparkles, ArrowRight
+  Layers, Image as ImageIcon, Wand2, Sparkles, ArrowRight, Zap
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { cn } from '../../../lib/utils';
+import CoinIcon from '../../common/CoinIcon';
 import {
   LOADING_MESSAGES_DEFAULT,
   LOADING_MESSAGES_REALESTATE
@@ -27,6 +28,7 @@ export function MarketingVaultGallery({ studio }) {
     setShowGeneratorPanel,
     setShowTemplatePanel,
     workspaceMode,
+    userCredits,
     adsAspectRatio,
     upscalingItems = {},
     getAspectRatio,
@@ -94,30 +96,39 @@ export function MarketingVaultGallery({ studio }) {
                     (showTemplatePanel || showGeneratorPanel) ? "hidden md:flex" : "flex"
                 )}>
                     {/* Vault Header Bar */}
-                    <div className="h-12 border-b border-white/[0.08] px-3 sm:px-4 flex items-center justify-between shrink-0 bg-neutral-950/90 backdrop-blur-md">
-                        <div className="flex items-center gap-2">
+                    <div className={cn(
+                        "h-12 border-b border-white/[0.08] px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 bg-neutral-950/90 backdrop-blur-md",
+                        workspaceMode === 'marketing' && "md:h-[61px] marketing-vault-header"
+                    )}>
+                        <div className="flex items-center gap-2 shrink-0">
                             <button
                               type="button"
                               onClick={() => { setShowGeneratorPanel(true); setShowTemplatePanel(false); }}
-                              className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#c8f135] text-black active:scale-95 transition cursor-pointer shrink-0"
+                              className="md:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer shrink-0"
                             >
                               <span>← Studio</span>
                             </button>
-                            <Layers className="hidden sm:block size-4 text-neutral-400" />
-                            <h2 className="text-xs font-semibold tracking-tight text-neutral-100 text-balance">Asset Vault</h2>
+                            <Layers className="hidden md:block size-4 text-neutral-400" />
+                            <h2 className="hidden md:block text-xs font-semibold tracking-tight text-neutral-100 text-balance">Gallery</h2>
                             <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.07] text-neutral-400 tabular-nums">
-                                {generationHistory.length} Assets
+                                {generationHistory.length}
                             </span>
                         </div>
                         {selectedTemplate && (
-                            <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#c8f135]/10 border border-[#c8f135]/25 text-[#c8f135] truncate max-w-[180px]">
+                            <span className="ml-auto text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#c8f135]/10 border border-[#c8f135]/25 text-[#c8f135] truncate max-w-[180px]">
                                 {selectedTemplate.name}
+                            </span>
+                        )}
+                        {workspaceMode === 'marketing' && (
+                            <span title="Available Coins balance" className="hidden md:inline-flex items-center gap-1.5 shrink-0 rounded-xl border border-amber-400/25 bg-neutral-900 px-3 py-2 text-xs font-semibold tabular-nums text-amber-300">
+                                <CoinIcon size={15} />
+                                {userCredits} Coins
                             </span>
                         )}
                     </div>
 
                     {/* Vault Grid */}
-                    <div className="flex-1 overflow-y-auto bg-neutral-950 custom-scrollbar p-3 sm:p-4" style={{ minHeight: 0 }}>
+                    <div className="marketing-vault-grid flex-1 overflow-y-auto bg-neutral-950 custom-scrollbar p-3 sm:p-4" style={{ minHeight: 0 }}>
                                 {isGenerating && generationHistory.length === 0 ? (
                                     <div className="w-full h-full flex flex-col items-center justify-center gap-4 min-h-[300px]">
                                         <div className="relative size-14">

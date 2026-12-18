@@ -10,7 +10,13 @@ import { spliceSparkCodeBeats } from '../spark/spliceBeats.js';
 import { EDITS_PIPELINES } from '../pipelineRegistry.js';
 import { editsRenderQueue } from '../../../lib/editsQueue.js';
 import { getH264VideoEncodeArgs, detectGpuCapabilities } from '../../../lib/gpuAcceleration.js';
-import { isHyperframesAvailable } from '../../../lib/hyperframesRenderer.js';
+import {
+  isHyperframesAvailable,
+  isHyperframesCompositionHtml,
+  checkHyperframesProject,
+  renderHyperframesHtmlWithFallback,
+} from '../../../lib/hyperframesRenderer.js';
+import { resolveOverlayCaptureFps } from './editTableHtmlFrames.js';
 
 // Helper: HTTP 206 Partial Content streaming
 export const streamFileWithRange = (filePath, req, res, contentType = 'video/mp4') => {
@@ -101,10 +107,32 @@ export function createRenderExportRouter(ctx) {
         esbuildPretranspile: true,
         cdnCacheOverlayCompositor: true,
         ffmpegFpsModeCfr: true,
+        editTableOverlayFps: resolveOverlayCaptureFps(),
+        hyperframesPipelineAEnabled: true,
         hyperframes,
         gpu,
       },
     });
+  });
+
+  router.post('/render-video/hyperframes-check', async (req, res) => {
+    const html = typeof req.body?.html === 'string' ? req.body.html : '';
+    if (!isHyperframesCompositionHtml(html)) {
+      return res.status(400).json({
+        success: false,
+        error: 'HTML is not a HyperFrames composition (requires data-composition-id and timing attributes).',
+      });
+    }
+    const stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zl-hf-check-'));
+    try {
+      fs.writeFileSync(path.join(stagedDir, 'index.html'), html, 'utf8');
+      const result = await checkHyperframesProject(stagedDir);
+      return res.json({ success: Boolean(result.ok), ...result });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err?.message || 'HyperFrames check failed' });
+    } finally {
+      try { fs.rmSync(stagedDir, { recursive: true, force: true }); } catch {}
+    }
   });
 
   const resolvePipelineBAudioForRemux = (runIdParam, cleanUrlParam, sfxUrlParam = '') => {
@@ -945,8 +973,22 @@ export function createRenderExportRouter(ctx) {
               })()
             : Promise.resolve([]);
 
-          const [rendered, resolvedInputs] = await Promise.all([
-            renderClayReelToMp4({
+          const renderVideoTrack = async () => {
+            if (reelHtml && isHyperframesCompositionHtml(reelHtml)) {
+              notifyProgress(0.12);
+              const hfRes = await renderHyperframesHtmlWithFallback({
+                html: reelHtml,
+                fps,
+                quality: 'looks',
+                runCheck: true,
+              });
+              if (hfRes.rendered && hfRes.outputPath) {
+                notifyProgress(hasExternalAudio ? 0.9 : 0.96);
+                return { outMp4Path: hfRes.outputPath, engine: 'hyperframes' };
+              }
+              console.warn(`[/api/render-video] HyperFrames path skipped (${hfRes.reason}); falling back to standard renderer.`);
+            }
+            return renderClayReelToMp4({
               html: reelHtml || undefined,
               sparkCode: sparkCode || undefined,
               storyboard: effectiveStoryboard,
@@ -957,7 +999,11 @@ export function createRenderExportRouter(ctx) {
               duration: durNum,
               mobileFriendly,
               onProgress: (p) => notifyProgress(hasExternalAudio ? p * 0.92 : p),
-            }),
+            });
+          };
+
+          const [rendered, resolvedInputs] = await Promise.all([
+            renderVideoTrack(),
             prefetchedAudioPromise,
           ]);
 

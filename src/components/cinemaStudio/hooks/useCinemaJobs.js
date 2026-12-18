@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiUrl } from '../../../config/apiConfig';
-import { isCinemaVideoEngine } from '../../../config/cinemaVideoEngines';
+import { isCinemaVideoEngine, isMuseVideoModel } from '../../../config/cinemaVideoEngines';
 import { isVivixVideoModel } from '../../../config/vivixVideo';
 import { useAppStore } from '../../../store';
 
@@ -31,7 +31,7 @@ function pollDelay(elapsedMs) {
 }
 
 function watchCeilingMs(engineId) {
-  return isVivixVideoModel(engineId) ? VIVIX_MAX_WATCH_MS : TEIN_MAX_WATCH_MS;
+  return isVivixVideoModel(engineId) || isMuseVideoModel(engineId) ? VIVIX_MAX_WATCH_MS : TEIN_MAX_WATCH_MS;
 }
 
 function jobAgeMs(job) {
@@ -40,7 +40,9 @@ function jobAgeMs(job) {
 }
 
 function statusPathFor(engineId) {
-  return isVivixVideoModel(engineId) ? '/api/cinema/vivix/jobs' : '/api/magi2/status';
+  if (isVivixVideoModel(engineId)) return '/api/cinema/vivix/jobs';
+  if (isMuseVideoModel(engineId)) return '/api/muse-video/status';
+  return '/api/magi2/status';
 }
 
 function historyKey(ownerId) {

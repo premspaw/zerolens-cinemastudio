@@ -542,7 +542,7 @@ export default function EditsSettingsSheet({
                 </span>
                 <span className="text-[10.5px] font-medium text-slate-400">
                   {thinkingEffort === "low"
-                    ? "Lowest Shorts cost"
+                    ? "Lowest Coins cost"
                     : thinkingEffort === "medium"
                       ? "Balanced detail & cost"
                       : "Deepest reasoning · Higher cost"}

@@ -17,6 +17,7 @@ export function StudioLeftControls({ studio }) {
     aspectRatio, setAspectRatio,
     resolution, setResolution,
     generateAudio, setGenerateAudio,
+    generateMusic, setGenerateMusic,
     omniTask, setOmniTask,
     firstFrameImage, setFirstFrameImage,
     firstFramePreview, setFirstFramePreview,
@@ -146,6 +147,8 @@ export function StudioLeftControls({ studio }) {
             setResolution={setResolution}
             generateAudio={generateAudio}
             setGenerateAudio={setGenerateAudio}
+            generateMusic={generateMusic}
+            setGenerateMusic={setGenerateMusic}
             omniTask={omniTask}
             setOmniTask={setOmniTask}
             showRefBoard={showRefBoard}

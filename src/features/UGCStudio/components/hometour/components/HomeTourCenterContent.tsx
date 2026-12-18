@@ -372,7 +372,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                         {/* Action buttons */}
                         <div className="space-y-1.5">
                           {(activeRoom.images && activeRoom.images.length > 0) ? (
-                            <button
+                            <button data-zl-action="generate"
                               onClick={() => generateRoomVideo(activeRoom)}
                               disabled={!!generatingRoomId || isGeneratingVideo}
                               className={`w-full py-2 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${
@@ -410,7 +410,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                               )}
                             </button>
 
-                            <button
+                            <button data-zl-action="generate"
                               onClick={generateFullTour}
                               disabled={isGeneratingVideo || filledRoomCount === 0 || tourMode === 'individual'}
                               className={`py-2 rounded-xl text-[8px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
@@ -567,7 +567,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                                       <p className="text-[7.5px] font-black uppercase text-[#c8f135]/80">Segment {seg.segmentIndex + 1} (10s)</p>
                                     </div>
                                     <div className="flex items-center gap-1">
-                                      <button
+                                      <button data-zl-action="generate"
                                         type="button"
                                         onClick={() => generateContinuousVideo(seg.segmentIndex)}
                                         disabled={isGeneratingContinuousVideo}
@@ -717,7 +717,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                         {/* Action trigger */}
                         <div className="space-y-1.5">
                           {(sequenceShotCount >= 2 || !autoWriteMode || rooms.some((r: any) => r.images && r.images.length > 0)) ? (
-                            <button
+                            <button data-zl-action="generate"
                               onClick={() => generateContinuousVideo()}
                               disabled={isGeneratingContinuousVideo || continuousSegments.length === 0}
                               className={`w-full py-2.5 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${

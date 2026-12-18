@@ -93,26 +93,34 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
 
     try {
     const requestedDuration = parseUgcDurationSec(scriptDuration, 15);
-    const clipDurations = getUgcClipDurations(requestedDuration);
+    const clipDurations = getUgcClipDurations(requestedDuration, videoGenMode);
     const requestedSceneCount = clipDurations.length;
     let currentProductAnalysis = productAnalysis;
     let currentProductDetails = productDetails;
     let currentLocationDetails = locationDetails;
     if (locationImg && !currentLocationDetails) {
-      setVideoProgressMsg('Analyzing the uploaded location…');
-      currentLocationDetails = (await (locationAnalysisPromiseRef.current || analyzeLocation(locationImg.file))) || '';
+      try {
+        setVideoProgressMsg('Analyzing the uploaded location…');
+        currentLocationDetails = (await (locationAnalysisPromiseRef.current || analyzeLocation(locationImg.file))) || '';
+      } catch (locErr) {
+        console.warn('[UGC] Optional location scan skipped:', locErr);
+      }
     }
     if (productImg && !currentProductAnalysis) {
-      setVideoProgressMsg('Analyzing the uploaded product…');
-      currentProductAnalysis = await (productAnalysisPromiseRef.current || analyzeProduct({ url: productImg.url, file: productImg.file }));
-      if (currentProductAnalysis?.description) {
-        currentProductDetails = [
-          currentProductAnalysis.productName ? `PRODUCT: ${currentProductAnalysis.productName}` : '',
-          `DESCRIPTION: ${currentProductAnalysis.description}`,
-          currentProductAnalysis.keyBenefits?.length ? `KEY BENEFITS: ${currentProductAnalysis.keyBenefits.join(' | ')}` : '',
-          currentProductAnalysis.targetAudience ? `TARGET AUDIENCE: ${currentProductAnalysis.targetAudience}` : '',
-          currentProductAnalysis.useCases?.length ? `USE CASES: ${currentProductAnalysis.useCases.join(', ')}` : '',
-        ].filter(Boolean).join('\n');
+      try {
+        setVideoProgressMsg('Analyzing the uploaded product…');
+        currentProductAnalysis = await (productAnalysisPromiseRef.current || analyzeProduct({ url: productImg.url, file: productImg.file }));
+        if (currentProductAnalysis?.description) {
+          currentProductDetails = [
+            currentProductAnalysis.productName ? `PRODUCT: ${currentProductAnalysis.productName}` : '',
+            `DESCRIPTION: ${currentProductAnalysis.description}`,
+            currentProductAnalysis.keyBenefits?.length ? `KEY BENEFITS: ${currentProductAnalysis.keyBenefits.join(' | ')}` : '',
+            currentProductAnalysis.targetAudience ? `TARGET AUDIENCE: ${currentProductAnalysis.targetAudience}` : '',
+            currentProductAnalysis.useCases?.length ? `USE CASES: ${currentProductAnalysis.useCases.join(', ')}` : '',
+          ].filter(Boolean).join('\n');
+        }
+      } catch (prodErr) {
+        console.warn('[UGC] Optional product scan skipped:', prodErr);
       }
     }
     const stamp = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -253,7 +261,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
       0
     );
     if (!isAdmin && !isGlobalAdmin && !canAfford(adSpendReason as any, totalCost as any)) {
-      const message = `Need ${totalCost} Shorts for ${scenesForGeneration.length} shots.`;
+      const message = `Need ${totalCost} Coins for ${scenesForGeneration.length} shots.`;
       setVideoError(message);
       updateGalleryItem(runPlaceholderId, { loading: false, error: message });
       showToast(message, 'error');
@@ -802,7 +810,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
             3. A relevant Lucide icon name (e.g., "Sparkles", "Zap", "Fingerprint", "Droplets", "Wind", "Scissors").
             Return the result as a JSON array of objects with keys: id, title, prompt, icon.`;
     
-    const modelsToTry = ['gemini-3.8-flash', 'nano-banana-2.1'];
+    const modelsToTry = ['gemini-3.8-flash', 'gemini-nano-banana-3'];
     try {
       const imagePart = await fileToGenerativePart(file);
       let data: any = null;
@@ -864,7 +872,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
     if (!isAdmin && !isGlobalAdmin) {
       const spendRes = await spend('veo_fast', imgCost as any);
       if (!spendRes || !spendRes.success) {
-        showToast(`Insufficient Credits: You need ${imgCost} Shorts to generate this image.`, 'error');
+        showToast(`Insufficient Credits: You need ${imgCost} Coins to generate this image.`, 'error');
         useAppStore.getState().setActiveTab('pricing');
         return '';
       }
@@ -1067,7 +1075,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'nano-banana-2.1',
+            model: imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'gemini-nano-banana-3',
             prompt: contents.find(c => c.text)?.text || promptInstructions,
             aspect_ratio: aspectRatio,
             userId: currentUserId,

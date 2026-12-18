@@ -77,6 +77,7 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
           engineLabel={isUpscaleLoader ? '1080p HD Upscaler' : item.engine || 'Cinema Studio'}
           aspectLabel={rawAspect}
           durationSec={item.duration || 5}
+          startedAt={Number(item.startedAt || item.ts) || undefined}
           promptText={item.prompt || ''}
           progressMsg={isUpscaleLoader ? 'Refining to 1080p HD…' : pollMsg || ''}
           isWide={isWideAspect}
@@ -283,7 +284,7 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                           ? "text-fuchsia-400 animate-pulse bg-fuchsia-500/20"
                           : "text-fuchsia-400 hover:bg-fuchsia-500/25 hover:border-fuchsia-500/50"
                       )}
-                      title={`Upscale video to 1080p HD (${Math.max(1, Math.round(Number(item.duration) || 5)) * 5} Shorts)`}
+                      title={`Upscale video to 1080p HD (${Math.max(1, Math.round(Number(item.duration) || 5)) * 5} Coins)`}
                     >
                       {isUpscaling ? (
                         <>

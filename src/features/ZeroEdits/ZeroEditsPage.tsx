@@ -3,6 +3,7 @@
 import React from "react";
 import { MessageSquare, Film } from "lucide-react";
 import EditorModeSwitch from "./components/EditorModeSwitch";
+import AppleDockNav from "./components/AppleDockNav";
 import ZeeView from "./views/ZeeView";
 import YouView from "./views/YouView";
 import PostView from "./views/PostView";
@@ -43,6 +44,11 @@ export interface ZeroEditsPageProps {
 export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPageProps = {}) {
   const { recordPageActivity } = useZeeBrain();
   const studio = useZeroEditsStudio();
+  const wasVisible = React.useRef(isPageVisible);
+  React.useLayoutEffect(() => {
+    if (isPageVisible && !wasVisible.current) studio.setActiveHeaderTab("edit");
+    wasVisible.current = isPageVisible;
+  }, [isPageVisible, studio.setActiveHeaderTab]);
   const storeIsAdmin = useAppStore((s: any) => s.isAdmin);
   const storeIsMobileKeyboardOpen = useAppStore((s: any) => Boolean(s.isMobileKeyboardOpen));
   const userProfile = useAppStore((s: any) => s.userProfile);
@@ -581,6 +587,14 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
         isAdmin={isAdmin}
       />
 
+      <div className="lg:hidden">
+        <AppleDockNav
+          activeTab={studio.activeHeaderTab}
+          onTabChange={studio.setActiveHeaderTab}
+          isAdmin={isAdmin}
+        />
+      </div>
+
       {/* The floating Apple dock is intentionally hidden. Workspace navigation now
           lives in the centered Prompt → Animator → Editor switcher. */}
 
@@ -595,7 +609,7 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
           aria-hidden={studio.activeHeaderTab !== "edit"}
         >
           <EditTableView
-            isActive={studio.activeHeaderTab === "edit"}
+            isActive={isPageVisible && studio.activeHeaderTab === "edit"}
             recentPipelineBRunId={
               studio.activeMessage?.pipelineBRunId ||
               studio.activeMessage?.editPlan?.runId ||
@@ -808,26 +822,31 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
             }}
           />
 
-          <div className="relative mx-auto flex min-h-12 w-full max-w-[1600px] shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] bg-[#0B0C0E] px-2.5 sm:justify-center">
-            <EditorModeSwitch mode="animator" onChange={studio.setActiveHeaderTab} />
+          <div className="relative mx-auto hidden min-h-12 w-full max-w-[1600px] shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] bg-[#0B0C0E] px-2.5 sm:justify-center lg:flex">
+            <div className="hidden lg:block">
+              <EditorModeSwitch mode="animator" onChange={studio.setActiveHeaderTab} />
+            </div>
             {editTimelinePill && (
               <span className="absolute left-3 hidden max-w-[26%] truncate text-xs text-neutral-400 lg:block">
                 {editTimelinePill.recipeLabel ? `${editTimelinePill.recipeLabel} · ` : ""}
                 {editTimelinePill.cutCount} cuts · {editTimelinePill.clock}
               </span>
             )}
-            {mobileEditTab === "chat" && (
+          </div>
+          {mobileEditTab === "chat" && (
+            <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[var(--zl-nav)] px-3 pt-[env(safe-area-inset-top)] lg:hidden">
+              <span className="text-sm font-semibold text-[var(--zl-pearl)]">Reel Editor</span>
               <button
                 type="button"
                 onClick={() => setMobileEditTab("preview")}
                 aria-label="Open Preview and Gallery"
-                className="inline-flex h-8 items-center gap-1 rounded-xl border border-white/10 bg-[#14161D] px-2 text-xs font-bold text-white hover:bg-[#1C1F2B] focus-visible:ring-2 focus-visible:ring-[#D5FF40] sm:absolute sm:right-2.5 lg:hidden"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 my-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer"
               >
-                <Film size={13} />
-                <span>Preview</span>
+                <Film size={14} className="stroke-[2.4]" />
+                <span>Preview &amp; Gallery</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
           {/* Main Studio Viewport (Edit) */}
           <div className="mx-auto max-w-[1600px] w-full flex-1 min-h-0 h-full flex flex-col lg:flex-row overflow-hidden">
             {/* Left History Sidebar — mounted only on lg+ desktop viewports to avoid hidden mobile DOM/thumbnail overhead */}

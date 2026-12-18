@@ -67,6 +67,8 @@ export interface TimelineClip {
   enabled: boolean;
   cutReason?: string;
   aiVideoUrl?: string;
+  aiVideoSourceUrl?: string;
+  aiOffsetSec?: number;
   aiVideoLabel?: string;
 }
 
@@ -84,9 +86,12 @@ export interface TalkingPointAnimation {
   headline: string;
   metric?: string;
   subtext?: string;
-  placement: "above_head" | "below_chin" | "fullscreen";
+  placement: "above_head" | "below_chin" | "fullscreen" | "behind_hero";
   htmlOverlay?: string;
   imageUrl?: string;
+  behindSpeaker?: boolean;
+  offsetX?: number;
+  offsetY?: number;
 }
 
 export interface SamBackgroundSpan {
@@ -96,6 +101,7 @@ export interface SamBackgroundSpan {
   preset: SamBgPresetId;
   imageUrl?: string;
   customPrompt?: string;
+  label?: string;
   cutoutMode: "depth_behind_speaker" | "sam_cutout";
 }
 
@@ -162,6 +168,7 @@ export interface HydrogenOperation {
     | "add_animation"
     | "remove_animation"
     | "generate_motion_overlays"
+    | "enable_speaker_cutout"
     | "set_background_sam"
     | "update_captions"
     | "add_sfx"
@@ -172,7 +179,20 @@ export interface HydrogenOperation {
   mode?: "background" | "camera" | "multi_angle";
   durationSec?: number;
   cameraPreset?: CameraStylePresetId;
-  overlayTemplate?: "minimal_edu" | "chalkboard_edu" | "illustrated_card";
+  overlayTemplate?:
+    | "auto"
+    | "minimal_edu"
+    | "paperCard"
+    | "chalkboard_edu"
+    | "blackNeon"
+    | "minimal"
+    | "cutout"
+    | "anime"
+    | "glass"
+    | "clay3d"
+    | "paperCut"
+    | "stickman"
+    | "illustrated_card";
   overlayMode?: "full" | "beat";
   prompt?: string;
   startSec?: number;
@@ -187,8 +207,9 @@ export interface HydrogenOperation {
   headline?: string;
   metric?: string;
   subtext?: string;
-  placement?: "above_head" | "below_chin" | "fullscreen";
+  placement?: "above_head" | "below_chin" | "fullscreen" | "behind_hero";
   htmlOverlay?: string;
+  behindSpeaker?: boolean;
   animationId?: string;
   preset?: SamBgPresetId;
   customPrompt?: string;
@@ -205,6 +226,7 @@ export interface HydrogenOperation {
 }
 
 export interface HydrogenChatMessage {
+  responseSource?: string;
   id: string;
   role: "user" | "assistant";
   text: string;
@@ -261,7 +283,7 @@ export function computeTimelineLayout(clips: TimelineClip[]): {
   for (const clip of clips) {
     const rawDur = Math.max(0, clip.rawEnd - clip.rawStart);
     const speed = Math.max(0.5, Math.min(8.0, clip.playbackRate || 1.0));
-    if (!clip.enabled || rawDur < 0.04) {
+    if (!clip.enabled || Math.round(rawDur * 1000) < 40) {
       pruned += rawDur;
       computed.push({
         ...clip,
@@ -356,7 +378,7 @@ export function applyPinpointSplit(clips: TimelineClip[], editSec: number): Time
     const splitRaw = +(c.rawStart + localEdit * (c.playbackRate || 1.0)).toFixed(3);
     const { editStart: _es, editEnd: _ee, editDuration: _ed, ...plain } = c;
     out.push({ ...plain, id: nextTableId("clip"), rawEnd: splitRaw });
-    out.push({ ...plain, id: nextTableId("clip"), rawStart: splitRaw });
+    out.push({ ...plain, id: nextTableId("clip"), rawStart: splitRaw, ...(c.aiVideoUrl ? { aiOffsetSec: (c.aiOffsetSec || 0) + localEdit } : {}) });
   }
   return out;
 }
@@ -369,7 +391,7 @@ export function applySliceMutation(
   clips: TimelineClip[],
   startEditSec: number,
   endEditSec: number,
-  mutator: (slice: TimelineClip) => TimelineClip
+  mutator: (slice: TimelineClip, editStart: number) => TimelineClip
 ): TimelineClip[] {
   const s = Math.max(0, Math.min(startEditSec, endEditSec));
   const e = Math.max(s + 0.1, Math.max(startEditSec, endEditSec));
@@ -384,7 +406,7 @@ export function applySliceMutation(
     if (!c.enabled) return plain;
     const mid = (editStart + editEnd) / 2;
     if (mid >= s - 0.04 && mid <= e + 0.04) {
-      return mutator(plain);
+      return mutator(plain, editStart);
     }
     return plain;
   });
@@ -399,13 +421,27 @@ export function applyMayaVideoClip(
   startEditSec: number,
   endEditSec: number,
   aiVideoUrl: string,
-  aiVideoLabel: string
+  aiVideoLabel: string,
+  aiVideoSourceUrl?: string
 ): TimelineClip[] {
-  return applySliceMutation(clips, startEditSec, endEditSec, (slice) => ({
-    ...slice,
-    aiVideoUrl,
-    aiVideoLabel,
-  }));
+  // Use exact intersections. The general scissor tool's edge tolerance can
+  // include a very short adjacent shot that wasn't in the provider reference.
+  return computeTimelineLayout(clips).computed.flatMap(c => {
+    const { editStart, editEnd, editDuration, ...clip } = c;
+    const from = Math.max(startEditSec, editStart);
+    const to = Math.min(endEditSec, editEnd);
+    if (!c.enabled || !editDuration || to <= from) return [clip];
+    const speed = Math.max(0.5, Math.min(8, c.playbackRate || 1));
+    const rawStart = from === editStart ? c.rawStart : +(c.rawStart + (from - editStart) * speed).toFixed(3);
+    const rawEnd = to === editEnd ? c.rawEnd : Math.min(c.rawEnd, +(c.rawStart + (to - editStart) * speed).toFixed(3));
+    const parts: TimelineClip[] = [];
+    if (from > editStart) parts.push({ ...clip, id: nextTableId("clip"), rawEnd: rawStart });
+    parts.push({ ...clip, rawStart, rawEnd, aiOffsetSec: from - startEditSec,
+      aiVideoSourceUrl, aiVideoUrl, aiVideoLabel });
+    if (to < editEnd) parts.push({ ...clip, id: nextTableId("clip"), rawStart: rawEnd,
+      aiOffsetSec: c.aiVideoUrl ? (c.aiOffsetSec || 0) + to - editStart : undefined });
+    return parts;
+  });
 }
 
 /**
@@ -528,8 +564,9 @@ export function applyHydrogenOperations(
         break;
       }
       case "add_animation": {
-        const s = Math.max(0, Math.min(maxDur - 0.5, Number(op.startSec) || 0));
-        const e = Math.min(maxDur, Math.max(s + 1.2, Number(op.endSec) || s + 3.2));
+        const limit = op.htmlOverlay ? layout.totalEditDuration : maxDur;
+        const s = Math.max(0, Math.min(limit - 0.5, Number(op.startSec) || 0));
+        const e = Math.min(limit, Math.max(s + (op.htmlOverlay ? 0.5 : 1.2), Number(op.endSec) || s + 3.2));
         next.animations.push({
           id: nextTableId("anim"),
           startSec: +s.toFixed(2),
@@ -541,6 +578,7 @@ export function applyHydrogenOperations(
           placement: op.placement || "above_head",
           ...(op.htmlOverlay ? { htmlOverlay: op.htmlOverlay } : {}),
           ...(op.imageUrl ? { imageUrl: op.imageUrl } : {}),
+          ...(op.behindSpeaker ? { behindSpeaker: true } : {}),
         });
         break;
       }

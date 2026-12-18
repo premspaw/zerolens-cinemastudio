@@ -1,6 +1,7 @@
 import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { isVivixVideoModel } from '../../../config/vivixVideo';
-import { getFilmSettings, getHappyWanSettings, getMagicSettings, isCinemaVideoEngine, isHappyWanVideoModel } from '../../../config/cinemaVideoEngines';
+import { getFilmSettings, getHappyWanSettings, getMagicSettings, getMuseSettings, isCinemaVideoEngine, isHappyWanVideoModel, isMuseVideoModel } from '../../../config/cinemaVideoEngines';
+import { resolveEffectiveGenerateAudio } from '../../../config/cinemaAudioPrompt';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
@@ -25,7 +26,7 @@ import { generateCinemaEngine } from './cinemaEngineGenerate';
 export function createCinemaMainGenerator(ctxRef) {
   const handleGenerate = async (overridePrompt, overrideEngine, overrideOptions = {}) => {
     const {
-      userProfile, userShorts, userCredits, userId, refreshShorts, spendShorts, refundShorts, projects, setProjects, activeProjectId, setActiveProjectId, projectAssets, setRefBoard, refBoard, promptText, setPromptText, hasDraftText, setHasDraftText, firstFrameImage, setFirstFrameImage, firstFramePreview, setFirstFramePreview, lastFrameImage, setLastFrameImage, lastFramePreview, setLastFramePreview, omniRefImages, setOmniRefImages, omniRefPreviews, setOmniRefPreviews, omniMultiImages, setOmniMultiImages, omniMultiVideos, setOmniMultiVideos, omniPromptText, setOmniPromptText, omniFirstFrameImage, setOmniFirstFrameImage, omniFirstFramePreview, setOmniFirstFramePreview, omniLastFrameImage, setOmniLastFrameImage, omniLastFramePreview, setOmniLastFramePreview, omniRefVideoPreview, setOmniRefVideoPreview, omniRefVideoDuration, setOmniRefVideoDuration, motionSubjectImage, setMotionSubjectImage, motionSubjectPreview, setMotionSubjectPreview, motionRefVideo, setMotionRefVideo, motionRefVideoPreview, setMotionRefVideoPreview, motionRefVideoDuration, setMotionRefVideoDuration, motionMode, setMotionMode, characterOrientation, setCharacterOrientation, backgroundSource, setBackgroundSource, extensionSourceVideo, setExtensionSourceVideo, setLocalExtensionSourceVideo, extensionDuration, setExtensionDuration, extensionPrompt, setExtensionPrompt, uploadTarget, setUploadTarget, uploadTargetRef, isUploading, setIsUploading, isUploadingRef, activeTab, setActiveTab, imageStyle, setImageStyle, activeEngine, setActiveEngine, activeEngineRef, aspectRatio, setAspectRatio, resolution, setResolution, variationCount, setVariationCount, duration, setDuration, camera, setCamera, lens, setLens, angle, setAngle, lensModel, setLensModel, cameraMovement, setCameraMovement, showAnglesModal, setShowAnglesModal, isSubmitting, setIsSubmitting, isSubmittingRef, generateAudio, useCameraSettings, omniTask, setPanelTab, setShowSidePanel, panelTab, status, setStatus, pollMsg, setPollMsg, errorMsg, setErrorMsg, gallery, setGallery, galleryContainerRef, lightboxItem, setLightboxItem, setShowInpaint, upscalingItems, setUpscalingItems, videoRefBoard, setVideoRefBoard, stagedRefBoard, setStagedRefBoard, defaultRefBoard, setShowRefBoard, activeRefUploadCategory, setActiveRefUploadCategory, pendingRefUpload, setPendingRefUpload, setIsUploadingRef, mentionSearch, setMentionSearch, mentionField, setMentionField, mentionCursorPos, setMentionCursorPos, refUploadInputRef, fileInputRef, textareaRef, seedanceRefs, refBoardItems, allRefItems, activeJobsCount, maxConcurrent, isMaxConcurrentReached, setCopiedPrompt, setCopiedPayload, promptDebounceRef, isOmni, isConsumerCam, hasInput, activeFirstFramePreview, hasRefBoardMedia, requiredCredits, handleOmniEditGenerate, handleExtensionGenerate, getRequiredCredits, triggerRefund, addRefItem, removeRefItem, getTaggedRefItems, compressImage, pollSeedanceTask, pollKlingTask, getCompiledPrompt, getCompiledPayload,
+      userProfile, userShorts, userCredits, userId, refreshShorts, spendShorts, refundShorts, projects, setProjects, activeProjectId, setActiveProjectId, projectAssets, setRefBoard, refBoard, promptText, setPromptText, hasDraftText, setHasDraftText, firstFrameImage, setFirstFrameImage, firstFramePreview, setFirstFramePreview, lastFrameImage, setLastFrameImage, lastFramePreview, setLastFramePreview, omniRefImages, setOmniRefImages, omniRefPreviews, setOmniRefPreviews, omniMultiImages, setOmniMultiImages, omniMultiVideos, setOmniMultiVideos, omniPromptText, setOmniPromptText, omniFirstFrameImage, setOmniFirstFrameImage, omniFirstFramePreview, setOmniFirstFramePreview, omniLastFrameImage, setOmniLastFrameImage, omniLastFramePreview, setOmniLastFramePreview, omniRefVideoPreview, setOmniRefVideoPreview, omniRefVideoDuration, setOmniRefVideoDuration, motionSubjectImage, setMotionSubjectImage, motionSubjectPreview, setMotionSubjectPreview, motionRefVideo, setMotionRefVideo, motionRefVideoPreview, setMotionRefVideoPreview, motionRefVideoDuration, setMotionRefVideoDuration, motionMode, setMotionMode, characterOrientation, setCharacterOrientation, backgroundSource, setBackgroundSource, extensionSourceVideo, setExtensionSourceVideo, setLocalExtensionSourceVideo, extensionDuration, setExtensionDuration, extensionPrompt, setExtensionPrompt, uploadTarget, setUploadTarget, uploadTargetRef, isUploading, setIsUploading, isUploadingRef, activeTab, setActiveTab, imageStyle, setImageStyle, activeEngine, setActiveEngine, activeEngineRef, aspectRatio, setAspectRatio, resolution, setResolution, variationCount, setVariationCount, duration, setDuration, camera, setCamera, lens, setLens, angle, setAngle, lensModel, setLensModel, cameraMovement, setCameraMovement, showAnglesModal, setShowAnglesModal, isSubmitting, setIsSubmitting, isSubmittingRef, generateAudio, generateMusic, useCameraSettings, omniTask, setPanelTab, setShowSidePanel, panelTab, status, setStatus, pollMsg, setPollMsg, errorMsg, setErrorMsg, gallery, setGallery, galleryContainerRef, lightboxItem, setLightboxItem, setShowInpaint, upscalingItems, setUpscalingItems, videoRefBoard, setVideoRefBoard, stagedRefBoard, setStagedRefBoard, defaultRefBoard, setShowRefBoard, activeRefUploadCategory, setActiveRefUploadCategory, pendingRefUpload, setPendingRefUpload, setIsUploadingRef, mentionSearch, setMentionSearch, mentionField, setMentionField, mentionCursorPos, setMentionCursorPos, refUploadInputRef, fileInputRef, textareaRef, seedanceRefs, refBoardItems, allRefItems, activeJobsCount, maxConcurrent, isMaxConcurrentReached, setCopiedPrompt, setCopiedPayload, promptDebounceRef, isOmni, isConsumerCam, hasInput, activeFirstFramePreview, hasRefBoardMedia, requiredCredits, handleOmniEditGenerate, handleExtensionGenerate, getRequiredCredits, triggerRefund, addRefItem, removeRefItem, getTaggedRefItems, compressImage, pollSeedanceTask, pollKlingTask, getCompiledPrompt, getCompiledPayload,
     } = ctxRef.current;
     if (!ensureSignedInOrRedirect({ userProfile, returnTab: 'cinematic-studio' })) {
       return;
@@ -47,11 +48,15 @@ export function createCinemaMainGenerator(ctxRef) {
         resolution: overrideOptions.resolution ?? resolution,
         aspectRatio: overrideOptions.aspectRatio ?? aspectRatio,
       };
-      const settings = isVivixVideoModel(resolvedEngine)
-        ? getFilmSettings({ ...ctxRef.current.filmSettings, ...overrideOptions })
-        : isHappyWanVideoModel(resolvedEngine)
-          ? { ...getHappyWanSettings(requestedSettings), generateAudio }
-          : { ...getMagicSettings(requestedSettings), generateAudio };
+      const resolvedGenerateAudio = overrideOptions.generateAudio !== undefined ? Boolean(overrideOptions.generateAudio) : Boolean(generateAudio);
+      const resolvedGenerateMusic = overrideOptions.generateMusic !== undefined ? Boolean(overrideOptions.generateMusic) : Boolean(generateMusic);
+      const settings = isMuseVideoModel(resolvedEngine)
+        ? { ...getMuseSettings(requestedSettings), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic }
+        : isVivixVideoModel(resolvedEngine)
+          ? { ...getFilmSettings({ ...ctxRef.current.filmSettings, ...overrideOptions }), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic }
+          : isHappyWanVideoModel(resolvedEngine)
+            ? { ...getHappyWanSettings(requestedSettings), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic }
+            : { ...getMagicSettings(requestedSettings), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic };
       return generateCinemaEngine(ctxRef.current, resolvedEngine, prompt, {
         ...settings, creditCost: ctxRef.current.getRequiredCredits(resolvedEngine), ...overrideOptions,
       });
@@ -108,7 +113,7 @@ export function createCinemaMainGenerator(ctxRef) {
     }
 
     if (userCredits < requiredCredits) {
-      const errText = `Insufficient Shorts credits: Requires ${requiredCredits}⚡, but you currently have ${userCredits}⚡.`;
+      const errText = `Insufficient Coins credits: Requires ${requiredCredits}⚡, but you currently have ${userCredits}⚡.`;
       setErrorMsg(errText);
       const showToast = useAppStore.getState().showToast;
       if (showToast) {
@@ -427,7 +432,8 @@ export function createCinemaMainGenerator(ctxRef) {
                   task: (primaryImg && secondaryImg) ? 'reference_to_video' : ((resolvedMultiImageSlots.length > 0 || resolvedOmniImgs.length > 0 || resolvedOmniVids.length > 0) ? 'reference_to_video' : (omniTask || 'image_to_video')),
                   userId,
                   projectId: activeProjectId,
-                  generateAudio,
+                  generateAudio: resolveEffectiveGenerateAudio({ generateAudio, generateMusic }),
+                  generateMusic: Boolean(generateMusic),
                   creditCost: singleCost,
                   creditReason: 'cinematic_video_generation'
                 })
@@ -605,7 +611,8 @@ export function createCinemaMainGenerator(ctxRef) {
               resolution: reqResolution,
               userId,
               projectId: activeProjectId,
-              generateAudio,
+              generateAudio: resolveEffectiveGenerateAudio({ generateAudio, generateMusic }),
+              generateMusic: Boolean(generateMusic),
               provider: localStorage.getItem('cs_seedance_provider') || 'topview',
               isMultiRef: Boolean(overrideOptions?.isMultiRef || overrideOptions?.multiReferenceMode),
               creditCost: singleCost,
@@ -721,7 +728,8 @@ export function createCinemaMainGenerator(ctxRef) {
               duration: reqDuration,
               resolution: validRes,
               aspectRatio: reqAspectRatio,
-              generateAudio: !!generateAudio,
+              generateAudio: resolveEffectiveGenerateAudio({ generateAudio, generateMusic }),
+              generateMusic: Boolean(generateMusic),
               model: 'gemini-omni-1.2-flash',
               userId,
               projectId: activeProjectId,

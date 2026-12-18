@@ -696,6 +696,7 @@ if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000))
         }, { connection: imageWorkerConn, concurrency: CONCURRENCY });
 
         videoWorker = new Worker('video-generation', async (job) => {
+            if (job.name === MCP_VIDEO_JOB) return processMcpVideoJob(job, deps, renderMcpVideo);
             const { reqBody } = job.data;
             const { provider = 'veo' } = reqBody;
             console.log(`[WORKER] Starting video job ${job.id} | provider: ${provider}`);
@@ -1480,7 +1481,7 @@ async function handleVeoJob(reqBody) {
     return await uploadVideoToSupabase(videoBuffer, userId, validAspectRatio, 'generated', prompt || '', model || 'Veo 3.1');
 }
 
-async function handleSeedanceJob(reqBody) {
+async function handleSeedanceJob(reqBody, kieModel) {
     const {
         engine = 'seedance-fast', prompt, firstFrame, lastFrame,
         aspectRatio = '16:9', duration = 5, resolution = '720p',
@@ -1533,7 +1534,7 @@ async function handleSeedanceJob(reqBody) {
         if (resolvedFirst) input.first_frame_url = resolvedFirst;
         if (resolvedLast)  input.last_frame_url  = resolvedLast;
 
-        const model = reqBody.model || 'bytedance/seedance-2-fast';
+        const model = reqBody.model || kieModel || 'bytedance/seedance-2-fast';
         const createResp = await fetch('https://api.kie.ai/api/v1/jobs/createTask', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${kieApiKey}` },
@@ -1721,17 +1722,17 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
                 let validityDays = 90;
                 let unlimitedLiteDays = 0;
 
-                // Exact Match Checks (Plans & Top-Ups — synced with PricingPage.jsx & creditsRoutes.js)
+                // Exact Match Checks (Plans & Top-Ups — synced with PricingPage.jsx & creditsRoutes.js · 1 Coin = ₹2)
                 if (amount_in_rs === 9999 || amount_in_rs === 10000 || amount_in_rs === 7999) {
-                    creditsToAdd = 11500; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; validityDays = 365; unlimitedLiteDays = 7;
+                    creditsToAdd = 5750; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; validityDays = 365; unlimitedLiteDays = 7;
                 } else if (amount_in_rs === 4999 || amount_in_rs === 5000 || amount_in_rs === 3999) {
-                    creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Director'; validityDays = 365; unlimitedLiteDays = 7;
+                    creditsToAdd = 2750; targetTier = 'DIRECTOR'; planName = 'Director'; validityDays = 365; unlimitedLiteDays = 7;
                 } else if (amount_in_rs === 2499 || amount_in_rs === 2500 || amount_in_rs === 1999) {
-                    creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master'; validityDays = 365; unlimitedLiteDays = 3;
+                    creditsToAdd = 1300; targetTier = 'INFLUENCER'; planName = 'Studio Master'; validityDays = 365; unlimitedLiteDays = 3;
                 } else if (amount_in_rs === 999 || amount_in_rs === 1000) {
-                    creditsToAdd = 1300; targetTier = 'CREATOR'; planName = 'Creator Pro (1,000 + 300 Bonus)'; validityDays = 180;
+                    creditsToAdd = 650; targetTier = 'CREATOR'; planName = 'Creator Pro (500 + 150 Bonus Coins)'; validityDays = 180;
                 } else if (amount_in_rs === 299 || amount_in_rs === 300 || amount_in_rs === 399 || amount_in_rs === 319) {
-                    creditsToAdd = 300; targetTier = 'STARTER'; planName = 'Starter Fuel'; validityDays = 90;
+                    creditsToAdd = 150; targetTier = 'STARTER'; planName = 'Starter Fuel'; validityDays = 90;
                 } else {
                     console.warn(`[RAZORPAY_WEBHOOK] Unrecognized payment amount ₹${amount_in_rs} (tx=${transaction_id}) for user ${userId}. Skipping automatic credit grant.`);
                 }
@@ -1942,7 +1943,8 @@ const deps = {
     imageQueue,
     imageGenerationQueue,
     fetchAllowedProxyResource,
-    videoQueue,
+    get videoQueue() { return videoQueue; },
+    handleSeedanceJob,
     updateJobStatus,
     getJobStatus,
     upload,
@@ -1977,9 +1979,12 @@ const deps = {
 import createCreditsRouter from './server/routes/creditsRoutes.js';
 import createImageRouter from './server/routes/imageRoutes.js';
 import createVideoRouter from './server/routes/videoRoutes.js';
-import createOmniRouter from './server/routes/omniRoutes.js';
+import { createOmniService } from './server/routes/omniRoutes.js';
+import { MCP_VIDEO_JOB, processMcpVideoJob } from './server/mcp/videoJobs.js';
+import { renderMcpVideo } from './server/mcp/tools/videoTools.js';
 import createSeedanceRouter from './server/routes/seedanceRoutes.js';
 import createMagi2Router from './server/routes/magi2Routes.js';
+import createMuseVideoRouter from './server/routes/museVideoRoutes.js';
 import createVivixRouter from './server/routes/realEstateVivixRoutes.js';
 import { createEditTableMayaReference } from './server/routes/edits/subrouters/editTableMayaBridge.js';
 import createVivixMayaVoiceRouter from './server/routes/vivixMayaVoiceRoutes.js';
@@ -2017,6 +2022,8 @@ app.use('/api', protectedResourceChallengeMiddleware);
 app.use(createX402PaymentMiddleware());
 
 // ── MCP (Model Context Protocol & ChatGPT Actions Gateway) ───────────────────
+const omniService = createOmniService(deps);
+deps.generateMcpOmni = omniService.generateMcpOmni;
 const mcpRouterInstance = createMcpRouter(deps);
 app.use('/api/mcp', mcpRouterInstance);
 app.use('/mcp', mcpRouterInstance);
@@ -2140,8 +2147,8 @@ app.use('/api/veo', createVideoRouter(deps));
 app.use('/api', createVideoRouter(deps));
 
 // ── Gemini Omni / Omni Flash ────────────────────────────────────────────────
-app.use('/api/omni', createOmniRouter(deps));
-app.use('/api', createOmniRouter(deps));
+app.use('/api/omni', omniService.router);
+app.use('/api', omniService.router);
 
 // ── Seedance ─────────────────────────────────────────────────────────────────
 app.use('/api/seedance', createSeedanceRouter(deps)); // frontend: /api/seedance/*
@@ -2149,8 +2156,12 @@ app.use('/api', createSeedanceRouter(deps));          // legacy: /api/seedance-*
 
 // ── MAGI-2 (Higgsfield Reference-to-Video, BullMQ concurrency: 1) ────────────
 app.use('/api/magi2', createMagi2Router(deps));
+
+// ── Meta Muse Video 2 (muse-video-2.0 — 4–30s multi-ref + voice clone) ───────
+app.use('/api/muse-video', createMuseVideoRouter(deps));
 app.use('/api/real-estate/vivix', createVivixRouter(deps));
 app.use('/api/cinema/vivix', createVivixRouter(deps, { cinema: true }));
+app.use('/api/ugc/pipeline-c/maya', createVivixRouter(deps, { cinema: true, pipelineC: true }));
 app.use('/api/edit-table/vivix', createVivixRouter(deps, { cinema: true, prepareEditReference: createEditTableMayaReference() }));
 app.use('/api/maya-voice', createVivixMayaVoiceRouter(deps));
 

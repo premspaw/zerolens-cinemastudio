@@ -1,3 +1,4 @@
+import { videoTarget, videoSegments } from "./videoTarget";
 "use client";
 
 import React from "react";
@@ -6,7 +7,7 @@ import { cn } from "../../../../lib/utils";
 import { getApiUrl } from "../../../../config/apiConfig";
 import { EDIT_TABLE_MAYA_SHORTS_PER_SECOND, editTableMayaCredits } from "../../../../config/vivixVideo";
 import { useAppStore } from "../../../../store";
-import type { PinpointRange, SamBgPresetId } from "./editTableTypes";
+import type { ComputedTimelineClip, PinpointRange, SamBgPresetId } from "./editTableTypes";
 import "./editTableGlass.css";
 
 export interface MayaEditRequest {
@@ -26,8 +27,10 @@ export interface MayaJobState {
   error?: string | null;
 }
 
-export interface HappyEditRequest extends Omit<MayaEditRequest, "mode" | "startSec" | "endSec"> {
-  model: "happywan-prime" | "happywan-standard";
+export interface HappyEditRequest extends Omit<MayaEditRequest, "mode"> {
+  model: "magi-2" | "happywan-prime" | "happywan-standard";
+  sourceSegments: Array<{ startSec: number; endSec: number; playbackRate: number }>;
+  sourceDurationSec: number;
 }
 
 const BACKDROP_COLORS: Array<{ id: SamBgPresetId; label: string }> = [
@@ -60,6 +63,8 @@ interface EditTableMayaPanelProps {
   onRunHappyVideoEdit?: (req: HappyEditRequest) => void;
   happyJob?: MayaJobState | null;
   sourceVideoUrl?: string | null;
+  selectedClip?: ComputedTimelineClip | null;
+  timelineClips?: ComputedTimelineClip[];
   timelineDuration?: number;
   inputVideoDuration?: number;
   playheadSec: number;
@@ -75,6 +80,8 @@ export default function EditTableMayaPanel({
   onRunHappyVideoEdit,
   happyJob = null,
   sourceVideoUrl = null,
+  selectedClip = null,
+  timelineClips = [],
   inputVideoDuration = 0,
   timelineDuration = inputVideoDuration,
   playheadSec,
@@ -86,32 +93,31 @@ export default function EditTableMayaPanel({
   const isAdmin = useAppStore((s: any) => Boolean(s.isAdmin))
     || userProfile?.role === "admin"
     || userProfile?.email === "premspaw@gmail.com";
-  const [provider, setProvider] = React.useState<"maya" | "happywan-standard" | "happywan-prime">("maya");
-  const isHappyProvider = provider === "happywan-standard" || provider === "happywan-prime";
-  const happyModelLabel = provider === "happywan-standard" ? "HappyWan Standard" : "HappyWan Prime";
+  const [provider, setProvider] = React.useState<"maya" | "magi-2" | "happywan-standard" | "happywan-prime">("maya");
+  const isApiProvider = provider !== "maya";
+  const apiModelLabel = provider === "magi-2"
+    ? "Magic 2"
+    : provider === "happywan-standard" ? "HappyWan Standard" : "HappyWan Prime";
   const [mayaPrompt, setMayaPrompt] = React.useState("");
   const [mayaRes, setMayaRes] = React.useState<"720p" | "1080p">("720p");
   const [mayaDur, setMayaDur] = React.useState<number>(5);
   const [happyQuote, setHappyQuote] = React.useState<number | null>(null);
+  const [happyQuoteReferenceSeconds, setHappyQuoteReferenceSeconds] = React.useState(0);
   const [happyQuoteLoading, setHappyQuoteLoading] = React.useState(false);
   const [balanceLoading, setBalanceLoading] = React.useState(false);
 
-  const hasSelectedRange = Boolean(
-    selectedRange
-      && Number.isFinite(selectedRange.start)
-      && Number.isFinite(selectedRange.end)
-      && selectedRange.end > selectedRange.start
+  const hasSelectedRange = Boolean(selectedRange && selectedRange.end > selectedRange.start);
+  const target = videoTarget(selectedRange, selectedClip, playheadSec, timelineDuration, mayaDur);
+  const { start: rangeStart, end: rangeEnd, outputSeconds: effectiveMayaDuration } = target;
+  const effectiveHappyDuration = effectiveMayaDuration;
+  const happyReferenceSegments = React.useMemo(
+    () => videoSegments(timelineClips, rangeStart, rangeEnd),
+    [timelineClips, rangeStart, rangeEnd]
   );
-  const selectedRangeStart = hasSelectedRange ? Math.max(0, selectedRange!.start) : null;
-  const selectedRangeEnd = hasSelectedRange
-    ? Math.min(selectedRange!.end, selectedRangeStart! + 15)
-    : null;
-  const selectedRangeDuration = selectedRangeStart !== null && selectedRangeEnd !== null
-    ? Math.max(0, selectedRangeEnd - selectedRangeStart)
-    : 0;
-  const effectiveMayaDuration = hasSelectedRange
-    ? Math.max(5, Math.min(15, Math.ceil(selectedRangeDuration)))
-    : mayaDur;
+  const happyReferenceDuration = happyReferenceSegments.reduce(
+    (sum, segment) => sum + (segment.endSec - segment.startSec) / segment.playbackRate,
+    0
+  );
 
   React.useEffect(() => {
     if (!userProfile?.id || typeof fetchBalance !== "function") return;
@@ -124,10 +130,13 @@ export default function EditTableMayaPanel({
   }, [userProfile?.id, fetchBalance]);
 
   React.useEffect(() => {
-    if (!isHappyProvider || !sourceVideoUrl || !hasMedia) {
+    if (!isApiProvider || !sourceVideoUrl || !hasMedia || happyReferenceSegments.length === 0) {
       setHappyQuote(null);
+      setHappyQuoteReferenceSeconds(0);
       return;
     }
+    setHappyQuote(null);
+    setHappyQuoteReferenceSeconds(0);
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setHappyQuoteLoading(true);
@@ -138,18 +147,27 @@ export default function EditTableMayaPanel({
           signal: controller.signal,
           body: JSON.stringify({
             model: provider,
-            duration: mayaDur,
+            duration: effectiveHappyDuration,
             resolution: mayaRes,
-            videos: [sourceVideoUrl],
-            inputVideoDuration: Math.max(inputVideoDuration, mayaDur),
+            videos: [{ url: sourceVideoUrl, duration: happyReferenceDuration }],
+            inputVideoDuration: happyReferenceDuration,
             purpose: "edit_table",
           }),
         });
         const data = await response.json().catch(() => ({}));
-        if (response.ok) setHappyQuote(Number(data?.quote?.credits) || null);
-        else setHappyQuote(null);
+        if (controller.signal.aborted) return;
+        if (response.ok) {
+          setHappyQuote(Number(data?.quote?.credits) || null);
+          setHappyQuoteReferenceSeconds(Number(data?.quote?.referenceSeconds) || 0);
+        } else {
+          setHappyQuote(null);
+          setHappyQuoteReferenceSeconds(0);
+        }
       } catch {
-        if (!controller.signal.aborted) setHappyQuote(null);
+        if (!controller.signal.aborted) {
+          setHappyQuote(null);
+          setHappyQuoteReferenceSeconds(0);
+        }
       } finally {
         if (!controller.signal.aborted) setHappyQuoteLoading(false);
       }
@@ -158,13 +176,9 @@ export default function EditTableMayaPanel({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [provider, isHappyProvider, sourceVideoUrl, hasMedia, mayaDur, mayaRes, inputVideoDuration]);
+  }, [provider, isApiProvider, sourceVideoUrl, hasMedia, effectiveHappyDuration, mayaRes, happyReferenceSegments, happyReferenceDuration]);
 
-  const activeJob = isHappyProvider ? happyJob : mayaJob;
-  const rangeStart = provider === "maya" && hasSelectedRange ? selectedRangeStart! : playheadSec;
-  const rangeEnd = provider === "maya" && hasSelectedRange
-    ? selectedRangeEnd!
-    : Math.min(timelineDuration, playheadSec + mayaDur);
+  const activeJob = isApiProvider ? happyJob : mayaJob;
   const mayaRate = EDIT_TABLE_MAYA_SHORTS_PER_SECOND[mayaRes];
   const mayaQuote = editTableMayaCredits(mayaRes, effectiveMayaDuration);
   const currentQuote = provider === "maya" ? mayaQuote : happyQuote;
@@ -190,10 +204,11 @@ export default function EditTableMayaPanel({
           <label htmlFor="edit-ai-provider" className="text-[10px] font-semibold text-[#C0C2B8]">Video Model</label>
           <div className="relative">
             <select id="edit-ai-provider" value={provider}
-              onChange={(event) => setProvider(event.target.value as "maya" | "happywan-standard" | "happywan-prime")}
+              onChange={(event) => setProvider(event.target.value as "maya" | "magi-2" | "happywan-standard" | "happywan-prime")}
               disabled={Boolean(mayaJob?.active || happyJob?.active)}
               className="edit-glass-select w-full appearance-none rounded-xl px-3 py-2.5 pr-9 text-xs font-semibold text-white disabled:opacity-50">
               <option value="maya">Maya AI</option>
+              <option value="magi-2">Magic 2</option>
               <option value="happywan-standard">HappyWan Standard</option>
               <option value="happywan-prime">HappyWan Prime</option>
             </select>
@@ -201,20 +216,16 @@ export default function EditTableMayaPanel({
           </div>
         </div>
         <p className="text-[10.5px] text-[#9EA3B5] leading-snug">
-          {isHappyProvider ? `${happyModelLabel} re-creates the video slice with cinematic motion while preserving the source performance.` : "Describe a scene change for the selected range. Use the timeline for camera motion."}
+          {isApiProvider ? `${apiModelLabel} re-creates the selected video slice from your prompt.` : "Describe a scene change for the selected range. Use the timeline for camera motion."}
         </p>
 
         {hasMedia && (
           <div className="rounded-lg border border-[#D5FF40]/20 bg-[#D5FF40]/[0.06] px-2.5 py-2 text-[10px] leading-snug text-[#BEC4D3]">
-            {provider === "maya" && hasSelectedRange ? "Selected timeline range:" : "Generation range:"} <strong className="text-[#D5FF40]">{rangeStart.toFixed(1)}s–{rangeEnd.toFixed(1)}s</strong> ({Math.max(0, rangeEnd - rangeStart).toFixed(1)}s).
-            {provider === "maya" && hasSelectedRange && selectedRangeDuration >= 5 && selectedRangeDuration <= 15
-              ? " Maya uses the selected range to set the shot duration."
-              : null}
-            {provider === "maya" && hasSelectedRange && selectedRange!.end - selectedRange!.start > 15
-              ? " Maya processes up to 15 seconds per generation."
-              : provider === "maya" && hasSelectedRange && selectedRangeDuration < 5
-                ? " Maya generates a 5-second source pass, then applies it to this selection."
-                : null}
+            <strong className="block truncate text-white">{hasSelectedRange ? "Selected range" : selectedClip?.label || "From playhead"}</strong>
+            Replace <strong className="text-[#D5FF40]">{rangeStart.toFixed(2)}s to {rangeEnd.toFixed(2)}s</strong> only. Original audio stays in sync.
+            {target.truncated && " Only the first 15 seconds fit. Mark a range for a different section."}
+            {rangeEnd - rangeStart < 5 && " The 5-second minimum applies to generation only."}
+            {isApiProvider && happyReferenceDuration < 2 && " Select at least 2 seconds for this model."}
           </div>
         )}
 
@@ -239,7 +250,7 @@ export default function EditTableMayaPanel({
 
             <div className="inline-flex items-center gap-1">
               <span className="rounded-md border border-[#D5FF40]/40 bg-[#D5FF40]/15 px-1.5 py-0.5 mono tabular-nums text-[9.5px] font-extrabold text-[#D5FF40]">
-                {provider === "maya" && hasSelectedRange ? effectiveMayaDuration : mayaDur}s
+                {effectiveMayaDuration}s
               </span>
             </div>
           </div>
@@ -250,8 +261,8 @@ export default function EditTableMayaPanel({
             max={15}
             step={1}
             aria-label="AI video duration in seconds"
-            value={provider === "maya" && hasSelectedRange ? effectiveMayaDuration : mayaDur}
-            disabled={provider === "maya" && hasSelectedRange}
+            value={effectiveMayaDuration}
+            disabled={hasSelectedRange || Boolean(selectedClip)}
             onChange={(e) => setMayaDur(Number(e.target.value))}
             className="w-full accent-[#D5FF40] cursor-pointer"
           />
@@ -261,7 +272,7 @@ export default function EditTableMayaPanel({
 
         <div className="rounded-xl border border-[#D5FF40]/20 bg-[#D5FF40]/[0.05] px-2.5 py-2 space-y-1">
           <div className="flex items-center justify-between gap-2 text-[10px]">
-            <span className="font-bold uppercase tracking-wide text-[#AEB4C3]">Main Shorts balance</span>
+            <span className="font-bold uppercase tracking-wide text-[#AEB4C3]">Main Coins balance</span>
             <span className="mono tabular-nums font-extrabold text-[#D5FF40]">
               {balanceLoading ? "Refreshing..." : `${formatShorts(shotsBalance)} ⚡`}
             </span>
@@ -285,10 +296,10 @@ export default function EditTableMayaPanel({
           ) : (
             <div className="text-[9.5px] text-[#BEC4D3]">
               {happyQuoteLoading
-                ? `Calculating ${happyModelLabel} shot cost...`
+                ? `Calculating ${apiModelLabel} shot cost...`
                 : happyQuote !== null
-                  ? `${happyModelLabel} estimate: ${happyQuote} ⚡ · after this shot: ${formatShorts(Math.max(0, shotsBalance - happyQuote))} ⚡`
-                  : `Sign in and upload media to calculate the ${happyModelLabel} shot cost.`}
+                  ? `${apiModelLabel} estimate: ${happyQuote} ⚡ · after this shot: ${formatShorts(Math.max(0, shotsBalance - happyQuote))} ⚡`
+                  : `Sign in and upload media to calculate the ${apiModelLabel} shot cost.`}
             </div>
           )}
         </div>
@@ -304,15 +315,18 @@ export default function EditTableMayaPanel({
           />
           <button data-zl-action="generate"
             type="button"
-            disabled={!hasMedia || !mayaPrompt.trim() || Boolean(activeJob?.active) || (isHappyProvider ? !onRunHappyVideoEdit : !onRunMayaVideoEdit || balanceLoading || insufficientMayaBalance)}
+            disabled={!hasMedia || !happyReferenceSegments.length || (isApiProvider && happyReferenceDuration < 2) || !mayaPrompt.trim() || Boolean(activeJob?.active) || (isApiProvider ? (!onRunHappyVideoEdit || happyReferenceSegments.length === 0) : !onRunMayaVideoEdit || balanceLoading || insufficientMayaBalance)}
             onClick={() => {
-              if (isHappyProvider) {
+              if (isApiProvider) {
                 onRunHappyVideoEdit?.({
                   model: provider,
                   prompt: mayaPrompt.trim(),
                   label: mayaPrompt.trim().slice(0, 20),
                   resolution: mayaRes,
-                  durationSec: mayaDur,
+                  durationSec: effectiveHappyDuration,
+                  startSec: rangeStart, endSec: rangeEnd,
+                  sourceSegments: happyReferenceSegments,
+                  sourceDurationSec: happyReferenceDuration,
                 });
                 return;
               }
@@ -322,7 +336,7 @@ export default function EditTableMayaPanel({
                 mode: "background",
                 resolution: mayaRes,
                 durationSec: effectiveMayaDuration,
-                ...(hasSelectedRange ? { startSec: selectedRangeStart!, endSec: selectedRangeEnd! } : {}),
+                startSec: rangeStart, endSec: rangeEnd,
               });
             }}
             className="w-full py-2 rounded-xl border border-[#F0FF9E]/75 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#597505] hover:brightness-105 disabled:opacity-40 cursor-pointer"
@@ -335,19 +349,28 @@ export default function EditTableMayaPanel({
             ) : (
               <>
                 <Sparkles className="size-3.5" />
-                <span>Generate with {isHappyProvider ? happyModelLabel : "Maya AI"} ({provider === "maya" ? effectiveMayaDuration : mayaDur}s){currentQuote !== null && ` · ${currentQuote} credits`}</span>
+                <span>Generate with {isApiProvider ? apiModelLabel : "Maya AI"} ({effectiveMayaDuration}s){currentQuote !== null && ` · ${currentQuote} credits`}</span>
               </>
             )}
           </button>
           <p className="text-[9.5px] text-[#777D8E] text-center">
-            {isHappyProvider
+            {isApiProvider
               ? happyQuoteLoading
-                ? `Calculating ${happyModelLabel} credits for this source…`
+                ? `Calculating ${apiModelLabel} credits for this source…`
                 : happyQuote
-                ? `${happyModelLabel} estimate: ${happyQuote} credits · charged when generation starts`
-                : `Sign in and upload media to calculate ${happyModelLabel} credits`
+                ? `${apiModelLabel} estimate: ${happyQuote} credits · charged when generation starts`
+                : `Sign in and upload media to calculate ${apiModelLabel} credits`
               : `Maya ${mayaRes} is ${mayaRate} ⚡ per second · ${mayaQuote} ⚡ total · charged from the main balance when generation starts`}
           </p>
+          {isApiProvider && happyQuote !== null && (
+            <p className="text-[9px] text-[#858B9C] text-center">
+              {provider === "magi-2"
+                ? mayaRes === "720p"
+                  ? `Magic 2 720p: ${effectiveHappyDuration}s output + ${happyQuoteReferenceSeconds}s source (5/3 output minimum); +5% included.`
+                  : `Magic 2 1080p: ${effectiveHappyDuration}s output only; +5% included.`
+                : `Cinema rate x ${effectiveHappyDuration}s output, plus 5% EditTable increase.`}
+            </p>
+          )}
         </div>
 
         {activeJob?.error && (

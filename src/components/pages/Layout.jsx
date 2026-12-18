@@ -303,12 +303,11 @@ export function Layout({ children, activeTab, setActiveTab }) {
             {/* Desktop Sidebar (lazy-loaded & mounted only on md+ viewports so mobile never downloads Sidebar/Phosphor/motion) */}
             {isDesktopViewport && (
                 <div className="hidden md:block">
-                    <Suspense fallback={<div className={isCollapsed ? 'w-[68px] shrink-0 bg-[#08090C]' : 'w-[208px] shrink-0 bg-[#08090C]'} />}>
+                    <Suspense fallback={<div className={isCollapsed ? 'w-[84px] shrink-0 bg-[#08090C]' : 'w-[224px] shrink-0 bg-[#08090C]'} />}>
                         <Sidebar
                             activeTab={activeTab}
                             setActiveTab={setActiveTab}
                             isCollapsed={isCollapsed}
-                            setIsCollapsed={setIsCollapsed}
                             toggleCollapse={() => setIsCollapsed(prev => !prev)}
                         />
                     </Suspense>
@@ -328,12 +327,10 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 </div>
             </main>
 
-            {/* Mobile Navigation (hidden while typing/keyboard open so it never covers the chat bar) */}
-            {!hideMobileNav && (
-                <div className="md:hidden">
-                    <MobileNav activeTab={activeTab} setActiveTab={setActiveTab} />
-                </div>
-            )}
+            {/* Mobile Navigation (kept mounted & hidden via CSS while typing so scroll position never resets or re-animates) */}
+            <div className={hideMobileNav ? "hidden" : "md:hidden"}>
+                <MobileNav activeTab={activeTab} setActiveTab={setActiveTab} />
+            </div>
 
             {/* Admin Security Portal (lazy-mounted only when opened) */}
             {showAdminLogin && (

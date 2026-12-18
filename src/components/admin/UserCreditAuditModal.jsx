@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import CoinIcon from '../common/CoinIcon';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Shield, User, Coins, RefreshCw, X, Search, Check, AlertCircle,
@@ -137,7 +138,7 @@ export function UserCreditAuditModal({ isOpen, onClose }) {
       }
 
       if (showToast) {
-        showToast(`Successfully ${type === 'grant' ? 'credited' : 'deducted'} ${numericAmount} Shorts for ${selectedUser.email || selectedUser.id}!`, 'success');
+        showToast(`Successfully ${type === 'grant' ? 'credited' : 'deducted'} ${numericAmount} Coins for ${selectedUser.email || selectedUser.id}!`, 'success');
       }
 
       setSelectedUser(prev => prev ? { ...prev, shorts_balance: data.newBalance } : null);
@@ -184,7 +185,7 @@ export function UserCreditAuditModal({ isOpen, onClose }) {
       }
 
       if (showToast) {
-        showToast(`Successfully set balance to ${data.newBalance} Shorts for ${selectedUser.email || selectedUser.id}!`, 'success');
+        showToast(`Successfully set balance to ${data.newBalance} Coins for ${selectedUser.email || selectedUser.id}!`, 'success');
       }
 
       setSelectedUser(prev => prev ? { ...prev, shorts_balance: data.newBalance } : null);
@@ -402,10 +403,10 @@ export function UserCreditAuditModal({ isOpen, onClose }) {
                   </div>
 
                   <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/60 border border-[#c8f135]/30 shadow-[0_0_15px_rgba(200,241,53,0.15)]">
-                      <Coins className="w-4 h-4 text-[#c8f135]" />
-                      <span className="text-base font-black text-[#c8f135]">{selectedUser.shorts_balance?.toLocaleString() ?? 0}</span>
-                      <span className="text-[10px] text-zinc-400 font-mono uppercase">Shorts</span>
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/60 border border-amber-400/35 shadow-[0_0_15px_rgba(245,184,46,0.15)]">
+                      <CoinIcon size={18} />
+                      <span className="text-base font-black text-amber-300">{selectedUser.shorts_balance?.toLocaleString() ?? 0}</span>
+                      <span className="text-[10px] text-zinc-400 font-mono uppercase">Coins</span>
                     </div>
 
                     <button
@@ -609,7 +610,7 @@ export function UserCreditAuditModal({ isOpen, onClose }) {
                       )}
                     >
                       <History className="w-3.5 h-3.5" />
-                      <span>Shorts Ledger ({auditData.transactions.length})</span>
+                      <span>Coins Ledger ({auditData.transactions.length})</span>
                     </button>
                     <button
                       type="button"
@@ -735,7 +736,7 @@ export function UserCreditAuditModal({ isOpen, onClose }) {
                                   <td className="py-3 font-sans font-bold text-white text-xs">
                                     <div className="flex items-center gap-2">
                                       <span className={cn("w-2 h-2 rounded-full shrink-0", isSuccess ? "bg-emerald-400" : "bg-red-400")} />
-                                      <span>{bill.plan_name || 'Shorts Top-Up'}</span>
+                                      <span>{bill.plan_name || 'Coins Top-Up'}</span>
                                     </div>
                                   </td>
                                   <td className="py-3 text-[11px] font-mono text-zinc-300">

@@ -29,7 +29,6 @@ import { getApiUrl } from '../../config/apiConfig';
 const CATEGORIES = [
   { id: 'all', label: 'All', icon: Layers },
   { id: 'character', label: 'Characters', icon: User },
-  { id: 'character_sheet', label: 'Character Sheets', icon: Users },
   { id: 'location', label: 'Locations', icon: MapPin },
   { id: 'prop', label: 'Props', icon: Package },
   { id: 'wardrobe', label: 'Wardrobe', icon: Shirt },
@@ -74,7 +73,9 @@ export function ProjectVaultModal() {
   const [showGalleryPicker, setShowGalleryPicker] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
   const [addedIds, setAddedIds] = useState([]);
+  const [centerAttachedNotice, setCenterAttachedNotice] = useState(null);
   const [previewItem, setPreviewItem] = useState(null);
+  const noticeTimerRef = useRef(null);
 
   const fileInputRef = useRef(null);
 
@@ -104,6 +105,7 @@ export function ProjectVaultModal() {
     setActiveCategory(initialCategory && CATEGORIES.some((c) => c.id === initialCategory) ? initialCategory : 'all');
     setShowGalleryPicker(false);
     setAddedIds([]);
+    setCenterAttachedNotice(null);
     void loadProjects();
   }, [isOpen, initialCategory, loadProjects]);
 
@@ -294,7 +296,9 @@ export function ProjectVaultModal() {
     if (typeof selectCallback === 'function') {
       selectCallback(item);
       setAddedIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
-      showToast?.(`Attached "${item.name}"! Keep picking or click Done.`, 'success');
+      setCenterAttachedNotice(item.name || 'Image');
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = setTimeout(() => setCenterAttachedNotice(null), 5000);
       return;
     }
     window.dispatchEvent(
@@ -308,7 +312,9 @@ export function ProjectVaultModal() {
       })
     );
     setAddedIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
-    showToast?.(`Attached "${item.name}" to Studio references!`, 'success');
+    setCenterAttachedNotice(item.name || 'Image');
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setCenterAttachedNotice(null), 5000);
   };
 
   const handleCopyUrl = (item) => {
@@ -356,23 +362,15 @@ export function ProjectVaultModal() {
           />
 
           {/* Top Bar */}
-          <div className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-white/[0.09] bg-[#0C0F18]/90 shrink-0">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="size-11 rounded-2xl bg-gradient-to-br from-[#E9FF8A]/35 via-[#D5FF40]/20 to-emerald-950/50 border border-[#D5FF40]/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.4),0_8px_22px_rgba(213,255,64,0.24)] flex items-center justify-center shrink-0">
-                <Clapperboard className="size-5 text-[#D5FF40]" />
+          <div className="relative z-10 flex items-center justify-between gap-2 px-3.5 sm:px-5 py-3 border-b border-white/[0.1] bg-[#0C0F18]/95 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="size-9 rounded-xl bg-gradient-to-br from-[#E9FF8A]/35 via-[#D5FF40]/20 to-emerald-950/50 border border-[#D5FF40]/50 flex items-center justify-center shrink-0">
+                <Clapperboard className="size-4 text-[#D5FF40]" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white leading-none">
-                    Project Box
-                  </h2>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#D5FF40]/15 border border-[#D5FF40]/40 text-[10px] font-extrabold uppercase tracking-wider text-[#D5FF40]">
-                    Reference Images Only
-                  </span>
-                </div>
-                <p className="mt-1 text-xs font-medium text-neutral-300 truncate hidden sm:block">
-                  Your movie vault for characters, character sheets, locations & props — synced to cloud storage.
-                </p>
+                <h2 className="text-base sm:text-lg font-black uppercase tracking-tight text-white leading-none truncate">
+                  Project Box
+                </h2>
               </div>
             </div>
 
@@ -381,9 +379,9 @@ export function ProjectVaultModal() {
                 <button
                   type="button"
                   onClick={closeVault}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-xs font-black cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-xs font-black shadow-[0_0_16px_rgba(213,255,64,0.35)] cursor-pointer"
                 >
-                  <Check className="size-3.5 stroke-[3]" />
+                  <Check className="size-4 stroke-[3]" />
                   <span>Done ({addedIds.length})</span>
                 </button>
               )}
@@ -391,17 +389,17 @@ export function ProjectVaultModal() {
                 type="button"
                 onClick={closeVault}
                 aria-label="Close Project Box"
-                className="size-9 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.12] flex items-center justify-center text-neutral-200 hover:text-white transition-colors cursor-pointer shrink-0"
+                className="size-11 rounded-xl bg-white/20 hover:bg-white/30 border border-white/35 flex items-center justify-center text-white shadow-lg transition-colors cursor-pointer shrink-0"
               >
-                <X className="size-4 stroke-[2.5]" />
+                <X className="size-5 stroke-[3]" />
               </button>
             </div>
           </div>
 
           {/* Body: Sidebar (Projects) + Main Canvas (Categories & Reference Grid) */}
           <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-            {/* Projects Column — compact width so 16:9 reference images get maximum room */}
-            <aside className="w-full md:w-44 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#0D1018] p-2.5 flex flex-col gap-2 shrink-0 max-h-[180px] md:max-h-none overflow-y-auto custom-scrollbar">
+            {/* Projects Column — ultra-compact on mobile so images take the screen */}
+            <aside className="w-full md:w-44 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#0D1018] px-2.5 py-2 flex flex-col gap-1.5 shrink-0 max-h-[104px] md:max-h-none overflow-y-auto custom-scrollbar">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] font-black uppercase tracking-wider text-neutral-300 truncate">
                   Projects ({projects.length})
@@ -728,7 +726,12 @@ export function ProjectVaultModal() {
                         {filteredItems.map((item) => (
                           <div
                             key={item.id}
-                            className="group rounded-2xl overflow-hidden border border-white/[0.1] hover:border-[#D5FF40]/70 bg-[#121622] flex flex-col transition-all duration-200 hover:-translate-y-0.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+                            className={cn(
+                              'group rounded-2xl overflow-hidden border bg-[#121622] flex flex-col transition-all duration-200 hover:-translate-y-0.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)]',
+                              addedIds.includes(item.id)
+                                ? 'border-[#D5FF40] ring-2 ring-[#D5FF40]/45'
+                                : 'border-white/[0.1] hover:border-[#D5FF40]/70'
+                            )}
                           >
                             {/* Pure, unobstructed 16:9 image preview — full image visible, zero overlays */}
                             <div
@@ -822,6 +825,62 @@ export function ProjectVaultModal() {
                 </>
               )}
             </div>
+          </div>
+
+          {/* Centered Attached Toast with Direct Done Action */}
+          <AnimatePresence>
+            {centerAttachedNotice && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.92, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.92, y: 10 }}
+                className="pointer-events-auto absolute inset-x-4 top-1/2 -translate-y-1/2 z-50 mx-auto max-w-sm rounded-2xl border border-[#D5FF40]/60 bg-[#0E131D]/95 backdrop-blur-xl px-4 py-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)] flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="size-8 rounded-full bg-[#D5FF40]/20 border border-[#D5FF40]/50 flex items-center justify-center shrink-0">
+                    <Check className="size-4 text-[#D5FF40] stroke-[3]" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-white truncate">Attached “{centerAttachedNotice}”</p>
+                    <p className="text-[11px] text-neutral-300">{addedIds.length} selected · tap Done to go back</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeVault}
+                  className="shrink-0 px-3.5 py-2 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-xs font-black shadow-md cursor-pointer"
+                >
+                  Done
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Sticky Bottom Action Bar (Clear Cancel & Done for Mobile & Desktop) */}
+          <div className="relative z-20 flex items-center justify-between gap-3 px-4 py-3 border-t border-white/[0.12] bg-[#0B0E17]/95 backdrop-blur-md shrink-0">
+            <button
+              type="button"
+              onClick={closeVault}
+              className="px-4 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <span className="text-xs font-semibold text-neutral-300 truncate">
+              {addedIds.length > 0 ? `${addedIds.length} attached` : 'Tap Use on an image'}
+            </span>
+            <button
+              type="button"
+              onClick={closeVault}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer',
+                addedIds.length > 0
+                  ? 'bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] shadow-[0_0_20px_rgba(213,255,64,0.35)]'
+                  : 'bg-white/15 hover:bg-white/25 text-white border border-white/20'
+              )}
+            >
+              <Check className="size-4 stroke-[3]" />
+              <span>{addedIds.length > 0 ? `Done (${addedIds.length})` : 'Done'}</span>
+            </button>
           </div>
         </motion.div>
 

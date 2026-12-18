@@ -98,6 +98,7 @@ export function MarketingModals({ studio }) {
     <>
         {/* Unified Image Result Lightbox */}
         <ImageResultLightbox
+            preferNano3={studio.mobileCampaign}
             open={Boolean(zoomedImage)}
             items={lightboxItems}
             currentUrl={zoomedImage}
@@ -207,6 +208,7 @@ export function MarketingModals({ studio }) {
         {/* Brush Inpaint Editor */}
         {inpaintOpen && generatedImage && (
             <InpaintEditor
+                preferNano3={studio.mobileCampaign}
                 imageUrl={generatedImage}
                 userId={currentUserId}
                 onClose={() => setInpaintOpen(false)}

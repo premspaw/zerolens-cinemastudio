@@ -28,6 +28,7 @@ import {
   buildMapStoryFallbackCode,
   buildKineticTypeFallbackCode,
 } from './motionBank/motionBankFallbacks.js';
+import { registerExplainerVideoManifests } from './explainerVideoManifests.js';
 
 const CUSTOM_MANIFESTS = new Map();
 
@@ -814,5 +815,8 @@ registerTemplateManifest({
   ],
   fallbackBuilder: buildKineticTypeFallbackCode,
 });
+
+// Register all 12 flagship doorlessai/explainer-video styles
+registerExplainerVideoManifests(registerTemplateManifest);
 
 

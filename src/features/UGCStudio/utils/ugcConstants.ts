@@ -21,8 +21,14 @@ export function parseUgcDurationSec(scriptDuration: string | number | undefined,
   return Math.min(UGC_MAX_DURATION_SEC, Math.max(UGC_MIN_DURATION_SEC, parsed));
 }
 
-export function getUgcClipDurations(totalDurationSec: number): number[] {
+export function getUgcClipDurations(totalDurationSec: number, engine?: string): number[] {
   const clamped = parseUgcDurationSec(totalDurationSec);
+  // Meta Muse Video 2 supports a single continuous clip from 4s to 30s!
+  if (engine === 'muse-video-2') {
+    if (clamped <= 30) return [clamped];
+    const extra = clamped - 30;
+    return [30, Math.max(4, extra)];
+  }
   const presetMap: Record<number, number[]> = {
     10: [10],
     15: [15],
@@ -37,6 +43,75 @@ export function getUgcClipDurations(totalDurationSec: number): number[] {
   const base = Math.floor(clamped / clipCount);
   const rem = clamped - base * clipCount;
   return Array.from({ length: clipCount }, (_, i) => base + (i < rem ? 1 : 0));
+}
+
+/**
+ * Natural UGC speaking pace with physical product handling, gestures, and breaths:
+ * ~2.2 words/sec target (max comfortable ~2.5 words/sec).
+ */
+export const UGC_TARGET_WORDS_PER_SEC = 2.2;
+export const UGC_MAX_WORDS_PER_SEC = 2.5;
+
+export interface UgcScriptWordBudget {
+  wordCount: number;
+  targetWords: number;
+  maxWords: number;
+  estimatedSec: number;
+  isOverBudget: boolean;
+  overflowWords: number;
+  recommendedDurationSec: number;
+  needsExtraBatch: boolean;
+  extraBatchSec: number;
+  fittingText: string;
+  overflowText: string;
+}
+
+export function analyzeUgcScriptWordBudget(script: string, durationSec: number): UgcScriptWordBudget {
+  const safeDur = parseUgcDurationSec(durationSec, 15);
+  const targetWords = Math.round(safeDur * UGC_TARGET_WORDS_PER_SEC);
+  const maxWords = Math.round(safeDur * UGC_MAX_WORDS_PER_SEC);
+
+  const raw = String(script || '');
+  // Strip timestamps [0:00 - 0:15] and structural labels when counting spoken words
+  const spokenOnly = raw
+    .replace(/\[\d+:\d+\s*[-–]\s*\d+:\d+\]/g, ' ')
+    .replace(/\b(HOOK|PAYOFF|CTA|SCENE\s*\d*|INTRO|OUTRO|BODY)\s*:/gi, ' ')
+    .trim();
+
+  const words = spokenOnly ? spokenOnly.split(/\s+/).filter(Boolean) : [];
+  const wordCount = words.length;
+  const estimatedSec = wordCount > 0 ? Math.ceil(wordCount / UGC_TARGET_WORDS_PER_SEC) : 0;
+  const isOverBudget = wordCount > maxWords;
+  const overflowWords = Math.max(0, wordCount - maxWords);
+
+  // Recommend next 5s step (up to 40s) that fits naturally
+  const neededSec = Math.ceil(wordCount / UGC_TARGET_WORDS_PER_SEC);
+  const snappedRecommended = Math.min(
+    UGC_MAX_DURATION_SEC,
+    Math.max(safeDur, Math.ceil(neededSec / 5) * 5)
+  );
+  const needsExtraBatch = isOverBudget && safeDur >= 30;
+  const extraBatchSec = isOverBudget
+    ? Math.max(10, Math.ceil((overflowWords / UGC_TARGET_WORDS_PER_SEC) / 5) * 5)
+    : 0;
+
+  // Split spoken words into fitting vs overflow for red highlight preview
+  const fittingText = isOverBudget ? words.slice(0, maxWords).join(' ') : spokenOnly;
+  const overflowText = isOverBudget ? words.slice(maxWords).join(' ') : '';
+
+  return {
+    wordCount,
+    targetWords,
+    maxWords,
+    estimatedSec,
+    isOverBudget,
+    overflowWords,
+    recommendedDurationSec: snappedRecommended,
+    needsExtraBatch,
+    extraBatchSec,
+    fittingText,
+    overflowText,
+  };
 }
 
 export const VOICES = [

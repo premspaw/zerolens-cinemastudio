@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CheckCircle,
@@ -10,6 +10,7 @@ import {
 import { cn } from '../../../lib/utils';
 
 const RATIOS = ['16:9', '1:1', '9:16'];
+const NANO3_SIZES = ['1K', '2K', '4K'];
 
 export function AvatarEngineBar({
   isAdmin,
@@ -23,6 +24,8 @@ export function AvatarEngineBar({
   activeEngineObj,
   aspectRatio = '16:9',
   setAspectRatio,
+  imageSize = '2K',
+  setImageSize,
   activeMode,
   handleGenerateCharacter,
   handleGenerateLocation,
@@ -31,9 +34,28 @@ export function AvatarEngineBar({
   isUploading,
   requiredCredits,
 }) {
+  const [openMenu, setOpenMenu] = useState(null); // 'ratio' | 'size' | null
+  const controlsMenuRef = useRef(null);
+  const isNano3 = selectedEngine === 'gemini-nano-banana-3' || selectedEngine === 'banana2';
+
+  useEffect(() => {
+    if (!openMenu) return undefined;
+    const onOutside = (e) => {
+      if (controlsMenuRef.current && !controlsMenuRef.current.contains(e.target)) {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+    };
+  }, [openMenu]);
+
   return (
     <div className="px-3 pt-2.5 pb-2 md:p-3.5 border-t border-white/[0.08] bg-[#0C0E14] space-y-2.5 font-sans">
-      {!isAdmin && freeImagesRemaining > 0 && selectedEngine === 'banana2' && (
+      {!isAdmin && freeImagesRemaining > 0 && (selectedEngine === 'gemini-nano-banana-3' || selectedEngine === 'banana2') && (
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs">
           <span className="flex items-center gap-1.5 text-emerald-300 font-medium truncate">
             <Gift weight="duotone" className="size-4 shrink-0 text-emerald-400" />
@@ -45,8 +67,8 @@ export function AvatarEngineBar({
         </div>
       )}
 
-      {/* Model Selector + Aspect Ratio Row */}
-      <div className="flex items-center gap-2">
+      {/* Model Selector + Aspect Ratio Dropdown + Resolution Dropdown (Single Clean Row on Mobile & Desktop) */}
+      <div className="flex items-center gap-1.5" ref={controlsMenuRef}>
         <div className="relative flex-1 min-w-0" ref={engineMenuRef}>
           <AnimatePresence>
             {isEngineMenuOpen && (
@@ -139,35 +161,127 @@ export function AvatarEngineBar({
           </button>
         </div>
 
-        {/* Aspect Ratio Selector */}
-        <div
-          role="group"
-          aria-label="Aspect Ratio"
-          className="flex items-center p-1 rounded-xl bg-[#08090D] border border-white/[0.08] shrink-0"
-        >
-          {RATIOS.map((ratio) => {
-            const active = aspectRatio === ratio;
-            return (
-              <button
-                key={ratio}
-                type="button"
-                onClick={() => setAspectRatio?.(ratio)}
-                className={cn(
-                  'px-2 py-1 rounded-lg text-[11px] font-bold tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
-                  active
-                    ? 'bg-[#1C202D] text-[#D5FF40]'
-                    : 'text-[#7E828E] hover:text-white'
-                )}
+        {/* Aspect Ratio Dropdown (default 16:9) */}
+        <div className="relative shrink-0">
+          <AnimatePresence>
+            {openMenu === 'ratio' && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 6 }}
+                transition={{ duration: 0.14, ease: 'easeOut' }}
+                className="absolute bottom-full right-0 mb-2 w-24 p-1 rounded-xl bg-[#12151E] border border-white/[0.12] shadow-2xl z-50 space-y-0.5"
               >
-                {ratio}
-              </button>
-            );
-          })}
+                {RATIOS.map((ratio) => {
+                  const active = aspectRatio === ratio;
+                  return (
+                    <button
+                      key={ratio}
+                      type="button"
+                      onClick={() => {
+                        setAspectRatio?.(ratio);
+                        setOpenMenu(null);
+                      }}
+                      className={cn(
+                        'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-bold tabular-nums transition-colors cursor-pointer',
+                        active
+                          ? 'bg-[#1C202D] text-[#D5FF40]'
+                          : 'text-[#9CA3AF] hover:bg-white/[0.06] hover:text-white'
+                      )}
+                    >
+                      <span>{ratio}</span>
+                      {active && <CheckCircle weight="fill" className="size-3.5 text-[#D5FF40]" />}
+                    </button>
+                  );
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <button
+            type="button"
+            aria-label="Aspect Ratio"
+            onClick={() => {
+              setIsEngineMenuOpen(false);
+              setOpenMenu((prev) => (prev === 'ratio' ? null : 'ratio'));
+            }}
+            className={cn(
+              'flex items-center gap-1 px-2.5 py-2 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer',
+              openMenu === 'ratio'
+                ? 'bg-[#181C27] border-[#D5FF40]/60 text-[#D5FF40]'
+                : 'bg-[#141720] hover:bg-[#191D28] border-white/[0.09] text-white'
+            )}
+          >
+            <span>{aspectRatio}</span>
+            <CaretDown
+              weight="bold"
+              className={cn('size-3 text-[#9CA3AF] transition-transform', openMenu === 'ratio' && 'rotate-180 text-[#D5FF40]')}
+            />
+          </button>
         </div>
+
+        {/* Nano Banana 3 Resolution Dropdown (1K / 2K / 4K, default 2K) */}
+        {isNano3 && (
+          <div className="relative shrink-0">
+            <AnimatePresence>
+              {openMenu === 'size' && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.14, ease: 'easeOut' }}
+                  className="absolute bottom-full right-0 mb-2 w-24 p-1 rounded-xl bg-[#12151E] border border-white/[0.12] shadow-2xl z-50 space-y-0.5"
+                >
+                  {NANO3_SIZES.map((sz) => {
+                    const active = imageSize === sz;
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => {
+                          setImageSize?.(sz);
+                          setOpenMenu(null);
+                        }}
+                        className={cn(
+                          'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-bold tabular-nums transition-colors cursor-pointer',
+                          active
+                            ? 'bg-[#1C202D] text-[#D5FF40]'
+                            : 'text-[#9CA3AF] hover:bg-white/[0.06] hover:text-white'
+                        )}
+                      >
+                        <span>{sz}</span>
+                        {active && <CheckCircle weight="fill" className="size-3.5 text-[#D5FF40]" />}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <button
+              type="button"
+              aria-label="Output Resolution"
+              onClick={() => {
+                setIsEngineMenuOpen(false);
+                setOpenMenu((prev) => (prev === 'size' ? null : 'size'));
+              }}
+              className={cn(
+                'flex items-center gap-1 px-2.5 py-2 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer',
+                openMenu === 'size'
+                  ? 'bg-[#181C27] border-[#D5FF40]/60 text-[#D5FF40]'
+                  : 'bg-[#141720] hover:bg-[#191D28] border-white/[0.09] text-[#D5FF40]'
+              )}
+            >
+              <span>{imageSize}</span>
+              <CaretDown
+                weight="bold"
+                className={cn('size-3 text-[#9CA3AF] transition-transform', openMenu === 'size' && 'rotate-180 text-[#D5FF40]')}
+              />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Primary Generate Button */}
-      <button
+      <button data-zl-action="generate"
         type="button"
         onClick={
           activeMode === 'character'
@@ -187,7 +301,7 @@ export function AvatarEngineBar({
         {studio.generating ? (
           <>
             <SpinnerGap weight="bold" className="size-4 animate-spin" />
-            <span>Generating 2K Image</span>
+            <span>Generating {imageSize} Image</span>
           </>
         ) : isUploading ? (
           <>

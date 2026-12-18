@@ -172,7 +172,7 @@ export default function StoryboardBottomActions({
           <p className="text-[11px] text-[#9CA3AF]">
             {isSample ? "Turn this sample into a video." : "Ready to watch."}
           </p>
-          <button
+          <button data-zl-action="generate"
             type="button"
             onClick={onPlay}
             disabled={disabled}

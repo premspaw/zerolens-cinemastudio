@@ -1,3 +1,10 @@
+function hasMotionProvider(engine) {
+  return Boolean(process.env.TEIN_API_KEY?.trim() || (engine === 'happywan_standard' && (
+    process.env.TOPVIEW_API_PLATFORM_KEY?.trim() || process.env.TOPVIEW_API_KEY?.trim() || process.env.PLATFORM_API_KEY?.trim()
+  )));
+}
+
+import { isMotionApi, usesFullMotionClip } from '../config/motionTransferModels.js';
 /**
  * ZeroLens Motion Transfer Studio — Express Router (/api/motion-transfer/*)
  */
@@ -25,7 +32,7 @@ import {
   getMotionTransferOutputDuration,
   estimateMotionTransferShorts,
 } from '../config/motionTransferModels.js';
-import { createMotionTransferWorker, probeVideoFile } from '../services/motionTransferWorker.js';
+import { createMotionTransferWorker, probeVideoFile, scanMotionFrames } from '../services/motionTransferWorker.js';
 import { detectVideoShots, computeFileSha256 } from '../services/motionShotDecompiler.js';
 
 const UPLOAD_STAGE_DIR = path.join(os.tmpdir(), 'zerolens-motion-transfer', '_incoming');
@@ -130,6 +137,48 @@ export default function createMotionTransferRouter(deps = {}) {
   const worker = deps.worker || createMotionTransferWorker(deps);
   const { consumeCredits, refundCredits } = deps;
 
+  router.post('/quote', authenticateMultipart, (req, res, next) => {
+    uploadFields(req, res, (err) => {
+      if (err) return res.status(400).json({ ok: false, error: err.message || 'Invalid video upload.' });
+      req.file = req.files?.source_video?.[0] || null;
+      next();
+    });
+  }, async (req, res) => {
+    const file = req.file;
+    let downloadedPath = '';
+    try {
+      if (!file?.path && !req.body.source_video_url) return res.status(400).json({ ok: false, error: 'Source video is required for a quote.' });
+      const engine = String(req.body.engine || 'happywan_standard');
+      const spec = MOTION_TRANSFER_ENGINES[engine];
+      if (!spec) return res.status(400).json({ ok: false, error: 'Unknown Motion Transfer engine.' });
+      let probePath = file?.path;
+      if (!probePath) {
+        downloadedPath = path.join(UPLOAD_STAGE_DIR, `quote_${Date.now()}_${randomUUID().slice(0, 8)}.mp4`);
+        const response = await fetchAllowedProxyResponse(req.body.source_video_url, {
+          maxBytes: MOTION_TRANSFER_LIMITS.MAX_VIDEO_BYTES,
+          timeoutMs: 120000,
+        });
+        const contentType = (response.headers.get('content-type') || '').split(';')[0].trim();
+        if (!response.body || (contentType && !contentType.startsWith('video/') && contentType !== 'application/octet-stream')) {
+          response.body?.destroy();
+          return res.status(400).json({ ok: false, error: 'Source URL did not return a video.' });
+        }
+        await pipeline(response.body, createProxyByteLimit(MOTION_TRANSFER_LIMITS.MAX_VIDEO_BYTES), fs.createWriteStream(downloadedPath));
+        probePath = downloadedPath;
+      }
+      const meta = await probeVideoFile(probePath);
+      const resolution = spec.supportedResolutions.includes(req.body.resolution) ? req.body.resolution : spec.defaultResolution;
+      const outputDuration = getMotionTransferOutputDuration(engine, meta.duration);
+      const quote = { credits: estimateMotionTransferShorts({ engine, durationSec: outputDuration, resolution, motionSeconds: meta.duration }) };
+      return res.json({ ok: true, credits: quote.credits, driverSeconds: meta.duration, outputSeconds: outputDuration, resolution });
+    } catch (err) {
+      return res.status(400).json({ ok: false, error: err?.message || 'Could not calculate Motion Transfer quote.' });
+    } finally {
+      try { if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch (_) {}
+      try { if (downloadedPath && fs.existsSync(downloadedPath)) fs.unlinkSync(downloadedPath); } catch (_) {}
+    }
+  });
+
   /**
    * POST /api/motion-transfer/scan-video
    * Fast pre-scan (~3-5s) to auto-detect Character 1, Character 2 (max 2), Location & Motion.
@@ -158,29 +207,26 @@ export default function createMotionTransferRouter(deps = {}) {
       try { if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch (_) {}
       return res.status(tierAccess.status || 403).json({ ok: false, error: tierAccess.error, requiredPlan: tierAccess.requiredPlan });
     }
+    const previewPath = file.path + '.vision.mp4';
     try {
-      const videoBuffer = fs.readFileSync(file.path);
+      const meta = await probeVideoFile(file.path);
+      if (meta.duration >= MOTION_TRANSFER_LIMITS.MAX_DURATION_SEC + 0.9) {
+        return res.status(400).json({ ok: false, error: 'Choose a video up to 45 seconds long.' });
+      }
+      const frameScan = await scanMotionFrames(file.path, previewPath, meta.hasAudio);
+      const videoBuffer = await fs.promises.readFile(previewPath);
       const { createMotionTransferAdapter } = await import('../services/motionTransferAdapter.js');
       const adapter = createMotionTransferAdapter(deps);
       const scan = await adapter.quickScanSourceVideo({
         videoBuffer,
-        mimeType: file.mimetype || 'video/mp4',
+        mimeType: 'video/mp4',
       });
-      return res.json({ ok: true, scan });
+      return res.json({ ok: true, scan: { ...scan, frameCount: frameScan.frameCount } });
     } catch (err) {
       console.warn('[MOTION-TRANSFER] /scan-video skipped (non-fatal):', err?.message || err);
-      return res.json({
-        ok: true,
-        skipped: true,
-        scan: {
-          character_count: 1,
-          characters: [{ slot: 1, label: 'Character 1', description: 'Primary performer in video' }],
-          location_summary: '',
-          featured_object: '',
-          motion_summary: '',
-        },
-      });
+      return res.json({ ok: true, scan: { skipped: true } });
     } finally {
+      await fs.promises.unlink(previewPath).catch(() => {});
       try { if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch (_) {}
     }
   });
@@ -234,6 +280,11 @@ export default function createMotionTransferRouter(deps = {}) {
     }
   });
 
+  // Per-user server-side cooldown + in-flight lock to prevent accidental double/triple costly submissions
+  const MOTION_SUBMIT_COOLDOWN_MS = 35_000;
+  const recentMotionSubmitByUser = new Map();
+  const inFlightMotionSubmitUsers = new Set();
+
   /**
    * POST /api/motion-transfer/jobs
    * Creates and starts a new 4-30s Motion Transfer / Object Swap / Location Swap job.
@@ -249,6 +300,22 @@ export default function createMotionTransferRouter(deps = {}) {
     const reqUser = getReqUser(req);
     const userId = reqUser?.id || 'local_user';
     const userEmail = reqUser?.email || null;
+
+    const lastSubmitAt = recentMotionSubmitByUser.get(userId) || 0;
+    const elapsedSinceLast = Date.now() - lastSubmitAt;
+    if (inFlightMotionSubmitUsers.has(userId) || elapsedSinceLast < MOTION_SUBMIT_COOLDOWN_MS) {
+      cleanupUploadedDiskFiles(req.files);
+      const waitSec = inFlightMotionSubmitUsers.has(userId)
+        ? Math.ceil(MOTION_SUBMIT_COOLDOWN_MS / 1000)
+        : Math.max(1, Math.ceil((MOTION_SUBMIT_COOLDOWN_MS - elapsedSinceLast) / 1000));
+      return res.status(429).json({
+        ok: false,
+        error: `A Motion Control render was just started. Please wait ${waitSec}s before starting another.`,
+      });
+    }
+    inFlightMotionSubmitUsers.add(userId);
+    res.once('finish', () => inFlightMotionSubmitUsers.delete(userId));
+    res.once('close', () => inFlightMotionSubmitUsers.delete(userId));
 
     const tierAccess = await assertFeatureTierAccess({
       supabaseClient: deps.supabaseAdmin || deps.supabase,
@@ -304,7 +371,7 @@ export default function createMotionTransferRouter(deps = {}) {
       ? 'location_swap'
       : (MOTION_TRANSFER_MODES.includes(req.body.mode) ? req.body.mode : 'motion_transfer');
 
-    const defaultEngine = process.env.VIVIX_API_KEY?.trim() ? 'vivix_film' : 'seedance_pro';
+    const defaultEngine = 'happywan_standard';
     const engine = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : defaultEngine;
     const engineSpec = MOTION_TRANSFER_ENGINES[engine];
     if (engineSpec.retired) {
@@ -312,6 +379,10 @@ export default function createMotionTransferRouter(deps = {}) {
       return res.status(400).json({ ok: false, error: 'Seedance Fast is no longer available in Remix. Choose another model.' });
     }
     const isFilm = engine === 'vivix_film';
+    if (isMotionApi(engine) && !hasMotionProvider(engine)) {
+      cleanupUploadedDiskFiles(req.files);
+      return res.status(503).json({ ok: false, error: 'This model is currently unavailable. Please try again later.' });
+    }
     if (isFilm && !process.env.VIVIX_API_KEY?.trim()) {
       cleanupUploadedDiskFiles(req.files);
       return res.status(503).json({ ok: false, error: 'MAYA is unavailable because Vivix is not configured.' });
@@ -401,7 +472,9 @@ export default function createMotionTransferRouter(deps = {}) {
 
       const minDuration = getMotionTransferMinDuration(engine);
       const maxDuration = getMotionTransferMaxDuration(engine);
-      const outputDuration = getMotionTransferOutputDuration(engine, Number(req.body.duration) || meta.duration);
+      const outputDuration = usesFullMotionClip(engine)
+        ? getMotionTransferOutputDuration(engine, meta.duration)
+        : getMotionTransferOutputDuration(engine, Number(req.body.duration) || meta.duration);
 
       if (meta.duration < minDuration - 0.1 || meta.duration >= maxDuration + 0.9) {
         cleanupUploadedDiskFiles(req.files);
@@ -413,19 +486,22 @@ export default function createMotionTransferRouter(deps = {}) {
       }
 
       // Detect shot cuts BEFORE billing so multi-shot 4s provider minimums are metered accurately
-      const detectedShots = await detectVideoShots(sourcePath, meta.duration);
+      const detectedShots = usesFullMotionClip(engine)
+        ? [{ start: 0, end: meta.duration, duration: meta.duration }]
+        : await detectVideoShots(sourcePath, meta.duration);
       const billableDurationSec =
-        !isFilm && detectedShots.length > 1
+        !isFilm && !usesFullMotionClip(engine) && detectedShots.length > 1
           ? detectedShots.reduce((sum, s) => sum + Math.max(4, Math.ceil(s.duration)), 0)
           : outputDuration;
 
       const estimatedShorts = estimateMotionTransferShorts({
-        engine,
-        durationSec: billableDurationSec,
-        resolution,
-        motionSeconds: meta.duration,
-      });
+            engine,
+            durationSec: billableDurationSec,
+            resolution,
+            motionSeconds: meta.duration,
+          });
 
+      recentMotionSubmitByUser.set(userId, Date.now());
       if (typeof consumeCredits === 'function') {
         await consumeCredits(userId, estimatedShorts, `motion_transfer_${mode}_${engine}`, { email: userEmail });
         chargedShorts = estimatedShorts;
@@ -481,8 +557,9 @@ export default function createMotionTransferRouter(deps = {}) {
       }
 
       const hydratedCharacterFiles = hydratedChars.length > 0
-        ? [...hydratedChars, ...hydratedChar2, ...hydratedObjs]
+        ? [...hydratedChars, ...hydratedObjs]
         : hydratedObjs;
+      const hydratedCharacter2Files = hydratedChar2;
 
       const models = getMotionTransferModelMap();
       const job = {
@@ -538,6 +615,7 @@ export default function createMotionTransferRouter(deps = {}) {
         job,
         sourcePath,
         characterFiles: hydratedCharacterFiles,
+        character2Files: hydratedCharacter2Files,
         locationFiles: hydratedLocationFiles,
         locationBrief,
         isCharacterSheet,
@@ -624,6 +702,9 @@ export default function createMotionTransferRouter(deps = {}) {
       if (engineOverride === 'vivix_film' && !process.env.VIVIX_API_KEY?.trim()) {
         return res.status(503).json({ ok: false, error: 'MAYA is unavailable because Vivix is not configured.' });
       }
+      if (isMotionApi(engineOverride) && !hasMotionProvider(engineOverride)) {
+        return res.status(503).json({ ok: false, error: 'This model is currently unavailable. Please try again later.' });
+      }
       const resolutionOverride = spec.supportedResolutions.includes(req.body.resolution)
         ? req.body.resolution
         : spec.defaultResolution;
@@ -645,7 +726,7 @@ export default function createMotionTransferRouter(deps = {}) {
           durationSec: job.duration_sec,
           resolution: resolutionOverride,
           motionSeconds: sourceDuration,
-        }) - MOTION_TRANSFER_PREP_FEE
+        }) - (isMotionApi(engineOverride) ? 0 : MOTION_TRANSFER_PREP_FEE)
       );
 
       if (typeof consumeCredits === 'function') {
@@ -684,11 +765,14 @@ export default function createMotionTransferRouter(deps = {}) {
       if (job.final_export_url && job.status === 'completed') {
         return res.json({ ok: true, job });
       }
-      if (!['vivix_film', 'seedance_pro', 'seedance_lite'].includes(job.engine)) {
+      if (!['vivix_film', 'seedance_pro', 'seedance_lite', 'happywan_standard', 'happywan_prime'].includes(job.engine)) {
         return res.status(400).json({ ok: false, error: 'This model does not support recovering an existing render task.' });
       }
       if (job.engine === 'vivix_film' && !process.env.VIVIX_API_KEY?.trim()) {
         return res.status(503).json({ ok: false, error: 'MAYA is unavailable because Vivix is not configured.' });
+      }
+      if (isMotionApi(job.engine) && !hasMotionProvider(job.engine)) {
+        return res.status(503).json({ ok: false, error: 'This model is currently unavailable. Please try again later.' });
       }
       const taskIdOverride = typeof req.body?.renderTaskId === 'string' ? req.body.renderTaskId.trim() : '';
       if (taskIdOverride) {
@@ -710,7 +794,7 @@ export default function createMotionTransferRouter(deps = {}) {
               durationSec: job.duration_sec,
               resolution: job.resolution,
               motionSeconds: sourceDuration,
-            }) - MOTION_TRANSFER_PREP_FEE
+            }) - (isMotionApi(job.engine) ? 0 : MOTION_TRANSFER_PREP_FEE)
           )
         : 0;
 
@@ -841,8 +925,8 @@ export default function createMotionTransferRouter(deps = {}) {
       }
 
       const engineOverride = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : job.engine;
-      if (job.engine === 'vivix_film' || engineOverride === 'vivix_film') {
-        return res.status(400).json({ ok: false, error: 'MAYA renders the full reference clip. Use Re-Render to revise the result.' });
+      if (usesFullMotionClip(job.engine) || usesFullMotionClip(engineOverride) || job.engine === 'vivix_film' || engineOverride === 'vivix_film') {
+        return res.status(400).json({ ok: false, error: 'This model renders the full reference clip. Use Re-Render to revise the result.' });
       }
       const spec = MOTION_TRANSFER_ENGINES[engineOverride];
       if (spec.retired) {
@@ -859,7 +943,12 @@ export default function createMotionTransferRouter(deps = {}) {
       }
       const shotShorts = Math.max(
         1,
-        estimateMotionTransferShorts({ engine: engineOverride, durationSec: shotDur, resolution: resolutionOverride }) - MOTION_TRANSFER_PREP_FEE
+        estimateMotionTransferShorts({
+          engine: engineOverride,
+          durationSec: shotDur,
+          resolution: resolutionOverride,
+          motionSeconds: shots[shotIndex].duration || shotDur,
+        }) - (isMotionApi(engineOverride) ? 0 : MOTION_TRANSFER_PREP_FEE)
       );
 
       if (typeof consumeCredits === 'function') {

@@ -106,7 +106,7 @@ export const IMAGE_ENGINES = [
   { id: 'gpt-image-2.5-sunburst', label: 'GPT 2.5 Sunburst', icon: '☀️', desc: 'OpenAI 2.5 — Editing precision & highest quality — 2.5⚡ flat rate', cost: 2.5 },
   { id: 'gpt-image-2.5-flare',    label: 'GPT 2.5 Flare',    icon: '✨', desc: 'OpenAI 2.5 — Ultra-fast everyday image gen — 1.5⚡ flat rate',       cost: 1.5 },
   { id: 'nano-banana-2-lite',     label: 'NB2 Lite',         icon: '⚡', desc: 'Google ultra-fast lite engine — 0.5⚡ flat rate',                    cost: 0.5 },
-  { id: 'nano-banana-2',          label: 'NB2',              icon: '🎨', desc: 'Google highest-fidelity photo gen — 1⚡ flat rate',                  cost: 1 },
+  { id: 'gemini-nano-banana-3',   label: 'NB3',              icon: '🎨', desc: 'Google Nano Banana 3 — 1K/2K/3K/4K (1.5–2.5⚡)',                    cost: 1.5 },
   { id: 'nano-banana-pro',        label: 'NB2 Pro',          icon: '💎', desc: 'Google maximum fidelity image engine — 3⚡ flat rate',               cost: 3 },
   { id: 'gpt-image-2',            label: 'GPT Image Pro',    icon: '🤖', desc: 'OpenAI layout & text design — 2⚡ flat rate',                         cost: 2 },
 ];

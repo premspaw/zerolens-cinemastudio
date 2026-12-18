@@ -179,10 +179,22 @@ function resolveElevenLabsVoiceId(voiceInput = '') {
   return byName ? byName.voice_id : raw;
 }
 
-async function refundCreditsSafe(user, amount, reason, deps) {
+// Once uploaded, audio remains usable even if the optional gallery index is down.
+async function recordAudioAsset(deps, asset) {
+  const dbClient = deps.supabaseAdmin || deps.supabase;
+  if (!dbClient) return;
+  try {
+    const { error } = await dbClient.from('assets').insert([asset]);
+    if (error) throw error;
+  } catch (error) {
+    console.warn('[MCP Voice] Could not index audio asset:', error.message);
+  }
+}
+
+async function refundCreditsSafe(user, amount, reason, deps, jobId) {
   try {
     if (typeof deps.refundCredits === 'function') {
-      await deps.refundCredits(user.id, amount, reason);
+      await deps.refundCredits(user.id, amount, reason, { jobId });
     }
   } catch (err) {
     console.warn(`[MCP Voice] Refund warning (${reason}):`, err?.message || err);
@@ -331,9 +343,8 @@ export async function executeGenerateVoiceover(args, user, deps = {}) {
   const safeEngine = engine === 'elevenlabs' ? 'elevenlabs' : 'google';
   const cost = safeEngine === 'elevenlabs' ? ELEVENLABS_TTS_COST : GOOGLE_TTS_COST;
 
-  if (typeof deps.consumeCredits === 'function') {
-    await deps.consumeCredits(user.id, cost, `MCP Voiceover (${safeEngine}, ${language})`);
-  }
+  const jobId = `mcp_audio_${uuidv4()}`;
+  await deps.consumeCredits(user.id, cost, `MCP Voiceover (${safeEngine}, ${language})`, { jobId });
 
   try {
     let audioBuffer;
@@ -370,16 +381,14 @@ export async function executeGenerateVoiceover(args, user, deps = {}) {
     const fileName = `users/${user.id}/generated-voices/mcp_${uuidv4()}.${ext}`;
     const audioUrl = await deps.storageService.uploadToGCS(audioBuffer, fileName, contentType);
 
-    const dbClient = deps.supabaseAdmin || deps.supabase;
-    if (dbClient) {
-      await dbClient.from('assets').insert([{
-        user_id: user.id,
-        url: audioUrl,
-        name: `voiceover_${language}.${ext}`,
-        type: 'audio',
-        metadata: { engine: safeEngine, language, voice: voiceUsed, projectId: project_id, source: 'mcp_voiceover' }
-      }]).catch(() => {});
-    }
+    if (!audioUrl) throw new Error('Audio storage did not return a URL.');
+    await recordAudioAsset(deps, {
+      user_id: user.id,
+      url: audioUrl,
+      name: `voiceover_${language}.${ext}`,
+      type: 'audio',
+      metadata: { engine: safeEngine, language, voice: voiceUsed, projectId: project_id, source: 'mcp_voiceover' }
+    });
 
     return {
       status: 'completed',
@@ -392,7 +401,7 @@ export async function executeGenerateVoiceover(args, user, deps = {}) {
       next_step: `Pass "${audioUrl}" as audio_url into render_motion_video or stitch_movie_clips.`
     };
   } catch (err) {
-    await refundCreditsSafe(user, cost, `MCP Voiceover failed refund (${safeEngine})`, deps);
+    await refundCreditsSafe(user, cost, `MCP Voiceover failed refund (${safeEngine})`, deps, jobId);
     throw err;
   }
 }
@@ -408,9 +417,8 @@ export async function executeGenerateSfx(args, user, deps = {}) {
 
   const safeDuration = Math.max(0.5, Math.min(22, Number(duration_seconds) || 4));
 
-  if (typeof deps.consumeCredits === 'function') {
-    await deps.consumeCredits(user.id, SFX_COST, `MCP SFX (${safeDuration}s)`);
-  }
+  const jobId = `mcp_audio_${uuidv4()}`;
+  await deps.consumeCredits(user.id, SFX_COST, `MCP SFX (${safeDuration}s)`, { jobId });
 
   try {
     const sfxFn = deps.elevenLabsGenerateSoundEffect || elevenLabsGenerateSoundEffect;
@@ -426,16 +434,14 @@ export async function executeGenerateSfx(args, user, deps = {}) {
     const fileName = `users/${user.id}/generated-sfx/mcp_${uuidv4()}.${ext}`;
     const audioUrl = await deps.storageService.uploadToGCS(audioBuffer, fileName, contentType);
 
-    const dbClient = deps.supabaseAdmin || deps.supabase;
-    if (dbClient) {
-      await dbClient.from('assets').insert([{
-        user_id: user.id,
-        url: audioUrl,
-        name: `sfx_${Date.now()}.${ext}`,
-        type: 'audio',
-        metadata: { engine: 'elevenlabs-sfx', prompt: cleanPrompt, duration: safeDuration, projectId: project_id, source: 'mcp_sfx' }
-      }]).catch(() => {});
-    }
+    if (!audioUrl) throw new Error('Audio storage did not return a URL.');
+    await recordAudioAsset(deps, {
+      user_id: user.id,
+      url: audioUrl,
+      name: `sfx_${Date.now()}.${ext}`,
+      type: 'audio',
+      metadata: { engine: 'elevenlabs-sfx', prompt: cleanPrompt, duration: safeDuration, projectId: project_id, source: 'mcp_sfx' }
+    });
 
     return {
       status: 'completed',
@@ -446,7 +452,7 @@ export async function executeGenerateSfx(args, user, deps = {}) {
       next_step: `Pass "${audioUrl}" as audio_url into render_motion_video or stitch_movie_clips.`
     };
   } catch (err) {
-    await refundCreditsSafe(user, SFX_COST, 'MCP SFX failed refund', deps);
+    await refundCreditsSafe(user, SFX_COST, 'MCP SFX failed refund', deps, jobId);
     throw err;
   }
 }

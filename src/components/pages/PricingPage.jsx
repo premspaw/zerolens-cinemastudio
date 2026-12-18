@@ -14,9 +14,9 @@ import {
   Sparkles,
   UserCheck,
   X,
-  Zap,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import CoinIcon from '../common/CoinIcon';
 import { useAppStore } from '../../store';
 import { useShorts } from '../../hooks/useShorts';
 import { openRazorpayCheckout } from '../../utils/paymentCheckout';
@@ -97,11 +97,11 @@ const CORE_PACKS = [
     priceUsd: 4,
     originalPriceUsd: 7,
     discount: '40% Off',
-    credits: 300,
+    credits: 150,
     bonus: null,
     validity: '3 Months Validity',
     popular: false,
-    cta: 'Get 300 Shorts',
+    cta: 'Get 300 Coins',
     link: 'https://rzp.io/rzp/57B8aajk',
     metrics: [
       { value: '30+', label: 'Reel Edits' },
@@ -131,11 +131,11 @@ const CORE_PACKS = [
     priceUsd: 11,
     originalPriceUsd: 17,
     discount: '33% Off',
-    credits: 1300,
-    bonus: '+300 Bonus Shorts',
+    credits: 650,
+    bonus: '+150 Bonus Coins',
     validity: '6 Months Validity',
     popular: false,
-    cta: 'Get 1,300 Shorts',
+    cta: 'Get 2,600 Coins',
     link: 'https://rzp.io/rzp/7QeXsmHJ',
     metrics: [
       { value: '~14', label: 'UGC Ads' },
@@ -165,11 +165,11 @@ const CORE_PACKS = [
     priceUsd: 27,
     originalPriceUsd: 38,
     discount: '29% Off',
-    credits: 2600,
-    bonus: '+100 Bonus Shorts',
+    credits: 1300,
+    bonus: '+50 Bonus Coins',
     validity: '1 Year Validity',
     popular: true,
-    cta: 'Get 2,600 Shorts',
+    cta: 'Get 1,300 Coins',
     link: 'https://rzp.io/rzp/hqAHDjU',
     metrics: [
       { value: '~37', label: 'UGC Ads' },
@@ -196,17 +196,17 @@ const SCALE_PACKS = [
   {
     id: 'pack_director',
     name: 'Director',
-    badge: '₹5K Tier Unlock · +500 Bonus',
+    badge: '₹5K Tier Unlock · +250 Bonus',
     tagline: 'Unlocks Instant Voice Cloning, Multilingual AI Voice Dubbing, 4K Cinema & MCP.',
     priceInr: 4999,
     originalPriceInr: 6999,
     priceUsd: 55,
     originalPriceUsd: 76,
     discount: '29% Off',
-    credits: 5500,
-    bonus: '+500 Bonus Shorts',
+    credits: 2750,
+    bonus: '+250 Bonus Coins',
     validity: '1 Year Validity',
-    cta: 'Get 5,500 Shorts',
+    cta: 'Get 5,500 Coins',
     link: 'https://rzp.io/rzp/VdFqcpT',
     metrics: [
       { value: '~78', label: 'UGC Ads' },
@@ -230,17 +230,17 @@ const SCALE_PACKS = [
   {
     id: 'pack_agency',
     name: 'Agency Max',
-    badge: 'Max Volume · +1,500 Extra Shorts',
-    tagline: 'Pay ₹9,999 and get 1,500 extra Shorts free (11,500 total) with VIP GPU lanes.',
+    badge: 'Max Volume · +750 Extra Coins',
+    tagline: 'Pay ₹9,999 and get 750 extra Coins free (5,750 total) with VIP GPU lanes.',
     priceInr: 9999,
     originalPriceInr: 14999,
     priceUsd: 109,
     originalPriceUsd: 165,
     discount: '33% Off',
-    credits: 11500,
-    bonus: '+1,500 Bonus Shorts',
+    credits: 5750,
+    bonus: '+750 Bonus Coins',
     validity: '1 Year Validity',
-    cta: 'Get 11,500 Shorts',
+    cta: 'Get 11,500 Coins',
     link: 'https://rzp.io/rzp/Kei6USE',
     metrics: [
       { value: '~164', label: 'UGC Ads' },
@@ -248,7 +248,7 @@ const SCALE_PACKS = [
       { value: '11,500+', label: 'AI Photos' },
     ],
     highlights: [
-      '10,000 + 1,500 Extra Bonus = 11,500 Total Shorts',
+      '5,000 + 750 Extra Bonus = 5,750 Total Coins',
       'Full Voice Cloning, AI Voice Dubbing & Vocal Isolator',
       'Motion Transfer, Object Swap, 4K Cinema & MCP Automation',
       '8 concurrent studio jobs (Dedicated VIP Agency Lane)',
@@ -256,7 +256,7 @@ const SCALE_PACKS = [
     allFeatures: [
       '7 Days Unlimited Nano Banana Lite AI photo generation',
       'Multi-brand Brand Voice kits, carousels & bulk UGC turnarounds',
-      'Lowest effective per-Short rate across the entire platform',
+      'Lowest effective per-Coin rate across the entire platform',
       'Full commercial production rights across client campaigns',
       'Dedicated 24/7 VIP agency support',
     ],
@@ -276,12 +276,12 @@ const FEATURE_COMPARISON_GROUPS = [
     category: 'Credits, Extra Bonuses & Validity',
     rows: [
       {
-        name: 'Total Shorts Credits Included',
-        tiers: ['300', '1,300', '2,600', '5,500', '11,500'],
+        name: 'Total Coins Included',
+        tiers: ['150', '650', '1,300', '2,750', '5,750'],
       },
       {
-        name: 'Extra Free Bonus Shorts',
-        tiers: [false, '+300 Bonus', '+100 Bonus', '+500 Bonus', '+1,500 Bonus'],
+        name: 'Extra Free Bonus Coins',
+        tiers: [false, '+150 Bonus', '+50 Bonus', '+250 Bonus', '+750 Bonus'],
       },
       {
         name: 'Unlimited Nano Banana Lite AI Photos',
@@ -429,16 +429,16 @@ const COMPETITOR_COMPARISON_ROWS = [
   },
   {
     feature: 'Creator / Studio Entry Cost',
-    zerolensInr: '₹2,499 One-Time (2,600 Shorts · Valid 12 Months)',
-    zerolensUsd: '$27 One-Time (2,600 Shorts · Valid 12 Months)',
+    zerolensInr: '₹2,499 One-Time (1,300 Coins · Valid 12 Months)',
+    zerolensUsd: '$27 One-Time (1,300 Coins · Valid 12 Months)',
     competitorInr: '~₹3,360–₹5,660 Every Month (~₹40,000–₹68,000/yr)',
     competitorUsd: '$35–$59 Every Month ($420–$708/yr)',
     zlWins: true,
   },
   {
     feature: 'Agency / High-Volume Production',
-    zerolensInr: '₹9,999 One-Time · 11,500 Shorts (+1,500 Free Bonus)',
-    zerolensUsd: '$109 One-Time · 11,500 Shorts (+1,500 Free Bonus)',
+    zerolensInr: '₹9,999 One-Time · 5,750 Coins (+750 Free Bonus)',
+    zerolensUsd: '$109 One-Time · 5,750 Coins (+750 Free Bonus)',
     competitorInr: '~₹10,080–₹23,900 Every Month (~₹1.2L–₹2.8L/yr)',
     competitorUsd: '$105–$249 Every Month ($1,260–$2,988/yr)',
     zlWins: true,
@@ -469,8 +469,8 @@ const COMPETITOR_COMPARISON_ROWS = [
   },
   {
     feature: '360° Product Commercials, UGC Stitch & Carousels',
-    zerolensInr: 'Unified in One Shorts Wallet (UGC + 360° Ads + Carousels)',
-    zerolensUsd: 'Unified in One Shorts Wallet (UGC + 360° Ads + Carousels)',
+    zerolensInr: 'Unified in One Coins Wallet (UGC + 360° Ads + Carousels)',
+    zerolensUsd: 'Unified in One Coins Wallet (UGC + 360° Ads + Carousels)',
     competitorInr: 'Primarily Raw Video/Image Clips (No Carousel or Teleprompter)',
     competitorUsd: 'Primarily Raw Video/Image Clips (No Carousel or Teleprompter)',
     zlWins: true,
@@ -487,8 +487,8 @@ const COMPETITOR_COMPARISON_ROWS = [
 
 const TRUST_PILLARS = [
   { label: 'One-Time Payment', detail: 'Zero auto-renewals or hidden monthly charges' },
-  { label: 'Universal Wallet', detail: 'One Shorts balance works across every studio' },
-  { label: 'Instant Tier Unlock', detail: 'Credits and pro studios unlock right after checkout' },
+  { label: 'Universal Coin Wallet', detail: 'One Coins balance works across every studio' },
+  { label: 'Instant Tier Unlock', detail: 'Coins and pro studios unlock right after checkout' },
   { label: 'UPI & Global Cards', detail: 'Protected Razorpay checkout in INR & USD' },
 ];
 
@@ -506,12 +506,12 @@ const PRICING_FAQS = [
     a: 'Director (₹4,999 / $55) and Agency Max (₹9,999 / $109) unlock Instant Voice Cloning, Multilingual AI Voice Dubbing (Speech-to-Speech across 29+ languages), Studio Vocal Isolator, 4K Ultra-HD Cinema, Magi-2 Reference Video, ChatGPT/Claude MCP Automation, and 7 days of Unlimited Nano Banana Lite images.',
   },
   {
-    q: 'How many extra bonus Shorts do I get on Agency Max (₹9,999)?',
-    a: 'Agency Max gives you 1,500 extra bonus Shorts on top of 10,000 Shorts — 11,500 total Shorts valid for 1 full year, plus 8 concurrent jobs on our Dedicated VIP Agency GPU lane.',
+    q: 'How many extra bonus Coins do I get on Agency Max (₹9,999)?',
+    a: 'Agency Max gives you 750 extra bonus Coins on top of 5,000 Coins — 5,750 total Coins valid for 1 full year, plus 8 concurrent jobs on our Dedicated VIP Agency GPU lane.',
   },
   {
     q: 'Will my card or UPI ever be charged automatically again?',
-    a: 'Never. Every pack on ZeroLens is a one-time purchase with zero recurring billing. You only top up when you want more Shorts.',
+    a: 'Never. Every pack on ZeroLens is a one-time purchase with zero recurring billing. You only top up when you want more Coins.',
   },
 ];
 
@@ -600,8 +600,8 @@ export default function PricingPage() {
               <span className="font-extrabold text-[#D5FF40]">3-Day Launch Offer</span>
               <span className="text-[#C7CDD9]">
                 {isUsd
-                  ? ' · Agency Max +1,500 Free Bonus Shorts (11,500 Total) · Zero Monthly Fees'
-                  : ' · Agency Max +1,500 Free Bonus Shorts (11,500 Total) · Starter at ₹299'}
+                  ? ' · Agency Max +750 Free Bonus Coins (5,750 Total) · Zero Monthly Fees'
+                  : ' · Agency Max +750 Free Bonus Coins (5,750 Total) · Starter at ₹299'}
               </span>
             </span>
           </div>
@@ -627,14 +627,14 @@ export default function PricingPage() {
         {/* Page Header */}
         <header className="flex flex-col gap-4 border-b border-white/[0.08] pb-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/25 bg-gradient-to-r from-[#182111] to-[#10181A] px-3 py-1">
-              <Zap className="size-3.5 fill-current text-[#D5FF40]" />
-              <span className="font-mono text-[11px] font-semibold text-[#D5FF40]">
-                One-Time Packs · Zero Monthly Subscription
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-gradient-to-r from-[#231B0E] to-[#10181A] px-3 py-1">
+              <CoinIcon size={15} />
+              <span className="font-mono text-[11px] font-semibold text-amber-300">
+                One-Time Coin Packs · Zero Monthly Subscription
               </span>
             </div>
             <h1 className="mt-3 text-2xl font-extrabold text-white text-balance sm:text-4xl">
-              Pay-As-You-Go Shorts Packs. Never Lose Unused Credits.
+              Pay-As-You-Go Coin Packs. Never Lose Unused Coins.
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[#A7ADBC] text-pretty sm:text-base">
               Buy once and spend across AI Reel Editor, Motion Control, Motion Transfer, UGC Ads, 4K Cinema, Voice Cloning, and AI Dubbing.
@@ -677,8 +677,9 @@ export default function PricingPage() {
                 <span className="rounded bg-[#D5FF40]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#D5FF40]">
                   {activeTierLabel}
                 </span>
-                <span className="font-mono text-sm font-bold text-[#D5FF40] tabular-nums">
-                  {formattedShorts} Shorts
+                <span className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-amber-300 tabular-nums">
+                  <CoinIcon size={16} />
+                  {formattedShorts} Coins
                 </span>
               </div>
             ) : (
@@ -751,9 +752,9 @@ export default function PricingPage() {
                       </div>
 
                       <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-[#D5FF40] tabular-nums">
-                          <Zap className="size-3.5 fill-current" />
-                          {pack.credits.toLocaleString('en-IN')} Shorts
+                        <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-amber-300 tabular-nums">
+                          <CoinIcon size={15} />
+                          {pack.credits.toLocaleString('en-IN')} Coins
                         </span>
                         <span className="text-xs text-[#8E94A6]">· {pack.validity}</span>
                         {pack.bonus && (
@@ -847,7 +848,7 @@ export default function PricingPage() {
                 ₹4,999+ Power Tiers · Voice Clone, AI Dubbing &amp; Agency Volume
               </p>
               <h2 className="mt-1 text-xl font-bold text-white sm:text-2xl">
-                Director &amp; Agency Max (+1,500 Extra Bonus Shorts)
+                Director &amp; Agency Max (+750 Extra Bonus Coins)
               </h2>
             </div>
             <span className="text-xs text-[#8E94A6]">
@@ -907,9 +908,9 @@ export default function PricingPage() {
                           </span>
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
-                          <span className="inline-flex items-center gap-1 font-mono font-bold text-[#D5FF40] tabular-nums">
-                            <Zap className="size-3.5 fill-current" />
-                            {pack.credits.toLocaleString('en-IN')} Shorts
+                          <span className="inline-flex items-center gap-1.5 font-mono font-bold text-amber-300 tabular-nums">
+                            <CoinIcon size={15} />
+                            {pack.credits.toLocaleString('en-IN')} Coins
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-md bg-[#00FF87]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#00FF87]">
                             <Gift className="size-3" />

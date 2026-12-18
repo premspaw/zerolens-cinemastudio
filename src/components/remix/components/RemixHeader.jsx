@@ -1,4 +1,5 @@
 import React from 'react';
+import CoinIcon from '../../common/CoinIcon';
 import {
   Coins,
   SlidersHorizontal,
@@ -62,15 +63,15 @@ export function RemixHeader({ studio }) {
         </button>
       </div>
 
-      {/* Right Corner: Only Total Credits Pill */}
+      {/* Right Corner: Only Total Coins Pill */}
       <div className="ml-auto flex items-center shrink-0">
         <div
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-zinc-300 tabular-nums"
-          title="Total Shorts Credits"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-amber-400/20 text-xs text-zinc-300 tabular-nums"
+          title="Total Coins Balance"
         >
-          <Coins size={14} className="text-[#D4FF00] shrink-0" />
-          <span className="hidden sm:inline text-zinc-400">Credits:</span>
-          <span className="font-bold text-white">{shorts ?? 0}</span>
+          <CoinIcon size={15} />
+          <span className="hidden sm:inline text-zinc-400">Coins:</span>
+          <span className="font-bold text-amber-200">{shorts ?? 0}</span>
         </div>
       </div>
     </div>

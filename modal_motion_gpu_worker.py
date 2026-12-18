@@ -122,6 +122,7 @@ image = (
         "fastapi[standard]>=0.115.0",
     )
     .run_function(_download_depth_weights, timeout=1800)
+    .pip_install("safetensors>=0.4.3")
     .add_local_dir("./vendor/depth_anything_v2", remote_path="/app/depth_anything_v2")
 )
 
@@ -154,7 +155,13 @@ class MotionGpuService:
         weights_path = os.path.join(WEIGHTS_DIR, f"depth_anything_v2_{self.encoder}.pth")
 
         model = DepthAnythingV2(**MODEL_CONFIGS[self.encoder])
-        state_dict = torch.load(weights_path, map_location="cpu", weights_only=True)
+        with open(weights_path, "rb") as fh:
+            magic = fh.read(10)
+        if magic[:2] != b"PK" and magic[8:10] == b'{"':
+            from safetensors.torch import load_file as load_safetensors  # type: ignore[import-not-found]
+            state_dict = load_safetensors(weights_path, device="cpu")
+        else:
+            state_dict = torch.load(weights_path, map_location="cpu", weights_only=True)
         model.load_state_dict(state_dict)
         if self.device == "cuda":
             model = model.half()

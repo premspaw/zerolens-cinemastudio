@@ -64,8 +64,8 @@ export const DOCK_TABS: DockTabItem[] = [
       <Icon3DZee
         className={`shrink-0 transition-transform duration-200 ${
           isActive
-            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(213,255,64,0.45)]"
-            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+            ? "size-5 drop-shadow-[0_2px_4px_rgba(213,255,64,0.24)]"
+            : "size-5 opacity-90 saturate-[.55] group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -79,8 +79,8 @@ export const DOCK_TABS: DockTabItem[] = [
       <Icon3DUser
         className={`shrink-0 transition-transform duration-200 ${
           isActive
-            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(56,189,248,0.45)]"
-            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+            ? "size-5 drop-shadow-[0_2px_4px_rgba(213,255,64,0.24)]"
+            : "size-5 opacity-90 saturate-[.55] group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -94,8 +94,8 @@ export const DOCK_TABS: DockTabItem[] = [
       <Icon3DBook
         className={`shrink-0 transition-transform duration-200 ${
           isActive
-            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(56,189,248,0.45)]"
-            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+            ? "size-5 drop-shadow-[0_2px_4px_rgba(213,255,64,0.24)]"
+            : "size-5 opacity-90 saturate-[.55] group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -103,14 +103,14 @@ export const DOCK_TABS: DockTabItem[] = [
   },
   {
     id: "director",
-    label: "Prompter",
-    sublabel: "Teleprompter & Shoot",
+    label: "Teleprompter",
+    sublabel: "Teleprompter",
     icon: (isActive) => (
       <Icon3DClapper
         className={`shrink-0 transition-transform duration-200 ${
           isActive
-            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(213,255,64,0.45)]"
-            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+            ? "size-5 drop-shadow-[0_2px_4px_rgba(213,255,64,0.24)]"
+            : "size-5 opacity-90 saturate-[.55] group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -118,14 +118,14 @@ export const DOCK_TABS: DockTabItem[] = [
   },
   {
     id: "animator",
-    label: "Animator",
-    sublabel: "Z Animator",
+    label: "Motion",
+    sublabel: "Generate Motion",
     icon: (isActive) => (
       <Icon3DEditStudio
         className={`shrink-0 transition-transform duration-200 ${
           isActive
-            ? "size-[19px] scale-110 drop-shadow-[0_2px_8px_rgba(213,255,64,0.45)]"
-            : "size-[16px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+            ? "size-5 drop-shadow-[0_2px_4px_rgba(213,255,64,0.24)]"
+            : "size-5 opacity-90 saturate-[.55] group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -134,13 +134,13 @@ export const DOCK_TABS: DockTabItem[] = [
   {
     id: "edit",
     label: "Edit",
-    sublabel: "Pinpoint AI Edit Table",
+    sublabel: "Edit Your Footage",
     icon: (isActive) => (
       <Icon3DScissors
         className={`shrink-0 transition-transform duration-200 ${
           isActive
-            ? "size-[18px] scale-110 drop-shadow-[0_2px_8px_rgba(213,255,64,0.5)]"
-            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+            ? "size-5 drop-shadow-[0_2px_4px_rgba(213,255,64,0.24)]"
+            : "size-5 opacity-90 saturate-[.55] group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -154,8 +154,8 @@ export const DOCK_TABS: DockTabItem[] = [
       <Icon3DLayers
         className={`shrink-0 transition-transform duration-200 ${
           isActive
-            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(16,185,129,0.5)]"
-            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+            ? "size-5 drop-shadow-[0_2px_4px_rgba(213,255,64,0.24)]"
+            : "size-5 opacity-90 saturate-[.55] group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -197,7 +197,7 @@ function DockItem({
     return val - bounds.x - bounds.width / 2;
   });
 
-  const iconScaleSync = useTransform(distance, [-110, -55, 0, 55, 110], [1.0, 1.1, 1.24, 1.1, 1.0]);
+  const iconScaleSync = useTransform(distance, [-110, -55, 0, 55, 110], [1, 1.03, 1.08, 1.03, 1]);
   const iconScale = useSpring(iconScaleSync, { mass: 0.08, stiffness: 280, damping: 18 });
 
   const offset = index - activeIndex;
@@ -209,9 +209,11 @@ function DockItem({
     ? 0
     : (index - (totalCount - 1) / 2) * 38;
 
-  const isInteractive = isMobileFloating ? isOpen || isActive : true;
-  // On mobile when collapsed, completely hide all non-active tabs so zero text bleeds behind the selected icon
-  const isHiddenMobileItem = isMobileFloating && !isOpen && !isActive;
+  // The collapsed mobile control is always Zee, then expands into the full dock.
+  const isCollapsedMobileOrb = isMobileFloating && !isOpen && item.id === "z";
+  const displayActive = isCollapsedMobileOrb || isActive;
+  const isInteractive = isMobileFloating ? isOpen || isCollapsedMobileOrb : true;
+  const isHiddenMobileItem = isMobileFloating && !isOpen && !isCollapsedMobileOrb;
 
   return (
     <motion.button
@@ -229,7 +231,7 @@ function DockItem({
         scale: isOpen
           ? 1
           : isMobileFloating
-          ? isActive
+          ? displayActive
             ? 1
             : 0.6
           : isActive
@@ -238,7 +240,7 @@ function DockItem({
         opacity: isOpen
           ? 1
           : isMobileFloating
-          ? isActive
+          ? displayActive
             ? 1
             : 0
           : isActive
@@ -265,7 +267,7 @@ function DockItem({
       style={{
         width: isMobileFloating ? (isOpen ? 46 : 46) : 44,
         height: isMobileFloating ? 46 : 46,
-        zIndex: isActive ? 30 : 20 - dist,
+        zIndex: displayActive ? 30 : 20 - dist,
         pointerEvents: isInteractive ? "auto" : "none",
         visibility: isHiddenMobileItem ? "hidden" : "visible",
       }}
@@ -275,60 +277,36 @@ function DockItem({
       aria-label={`Open ${item.label} page`}
       title={`Open ${item.label}`}
       tabIndex={isInteractive ? 0 : -1}
-      className={`touch-manipulation absolute ${
+      className={`group touch-manipulation absolute ${
         isMobileFloating
           ? isOpen
             ? "left-[6px] top-[3px] rounded-full gap-0.5"
             : "left-[3px] top-[3px] rounded-full gap-0.5"
           : "left-1/2 inset-y-0 my-auto -ml-[22px] rounded-[12px] gap-1"
       } flex flex-col items-center justify-center cursor-pointer select-none transition-colors duration-200 ${
-        isActive
-          ? "text-[#D5FF40]"
-          : "text-[#C0C2B8] hover:text-white hover:bg-white/10"
+        displayActive
+          ? "text-[var(--zl-accent)]"
+          : "text-[var(--zl-label)] hover:text-white hover:bg-white/5"
       }`}
     >
-      {/* Active radial glow & underline */}
-      {isActive && (
-        <>
-          <motion.div
-            aria-hidden="true"
-            animate={
-              reducedMotion
-                ? undefined
-                : {
-                    opacity: [0.55, 0.95, 0.55],
-                    scale: [0.9, 1.15, 0.9],
-                  }
-            }
-            transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
-            className={`pointer-events-none absolute inset-x-0 ${
-              isMobileFloating ? "top-[2px] size-6" : "top-[4px] size-8"
-            } mx-auto rounded-full blur-[7px]`}
-            style={{
-              background:
-                "radial-gradient(circle, rgba(213,255,64,0.42) 0%, rgba(213,255,64,0.14) 55%, transparent 80%)",
-            }}
-          />
-          {(!isMobileFloating || isOpen) && (
-            <motion.div
-              layoutId="activeDockGlassCapsule"
-              className="pointer-events-none absolute inset-x-0 bottom-[1px] mx-auto h-[2px] w-3.5 rounded-full bg-[#D5FF40]"
-              style={{ boxShadow: "0 0 8px rgba(213,255,64,0.85)" }}
-              transition={{ type: "spring", stiffness: 380, damping: 28 }}
-            />
-          )}
-        </>
+      {displayActive && (!isMobileFloating || isOpen) && (
+        <motion.span
+          aria-hidden="true"
+          layoutId="activeDockGlassCapsule"
+          className="pointer-events-none absolute inset-x-0 bottom-px mx-auto h-[3px] w-[18px] rounded-full bg-[var(--zl-accent)]"
+          transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 380, damping: 28 }}
+        />
       )}
 
       {/* Scaled Icon */}
       <motion.div
-        style={{ scale: isOpen && !isMobileFloating ? iconScale : 1 }}
+        style={{ scale: isOpen && !isMobileFloating && !reducedMotion ? iconScale : 1 }}
         className="relative z-10 flex items-center justify-center shrink-0"
       >
         <span
           className="inline-flex items-center justify-center transition-transform duration-200 motion-reduce:transition-none"
           style={{
-            transform: isActive
+            transform: displayActive
               ? isMobileFloating
                 ? "scale(1)"
                 : "scale(1.1)"
@@ -337,18 +315,14 @@ function DockItem({
               : "scale(1)",
           }}
         >
-          {item.icon(isActive)}
+          {item.icon(displayActive)}
         </span>
       </motion.div>
-      <span
-        className={`relative z-10 ${
-          isMobileFloating ? "text-[8.5px]" : "text-[9px]"
-        } font-bold leading-none ${
-          isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
-        }`}
-      >
-        {item.label}
-      </span>
+      {(!isMobileFloating || isOpen) && (
+        <span className="relative z-10 text-[10px] font-semibold tracking-tight leading-none">
+          {item.id === "director" ? "Cue" : item.label}
+        </span>
+      )}
       {isComingSoon && isOpen && (
         <span className="pointer-events-none absolute -top-1 right-0 z-20 rounded-full bg-[#D5FF40]/20 border border-[#D5FF40]/45 px-1 py-[1px] text-[6.5px] font-bold uppercase tracking-wider text-[#D5FF40] leading-none">
           Soon
@@ -423,8 +397,8 @@ export default function AppleDockNav({
           } catch {}
           // Default unobtrusive right-middle floating spot (well clear of right edge, top tabs & bottom chat bar)
           return {
-            x: Math.round((w - MOBILE_COLLAPSED_W) / 2),
-            y: clamp(h - MOBILE_COLLAPSED_H - 92, 72, h - MOBILE_COLLAPSED_H - MOBILE_EDGE_PAD),
+            x: w - MOBILE_COLLAPSED_W - MOBILE_EDGE_PAD,
+            y: clamp(Math.round(h * 0.64), 72, h - MOBILE_COLLAPSED_H - 208),
           };
         });
       }
@@ -499,8 +473,8 @@ export default function AppleDockNav({
   // Compute safe mobile floating coordinates (expanded pill stays 100% inside viewport)
   const mobileExpandedW = visibleTabs.length * MOBILE_ITEM_STEP + 12;
   const resolvedPos = floatingPos ?? {
-    x: Math.round((viewport.w - MOBILE_COLLAPSED_W) / 2),
-    y: clamp(viewport.h - MOBILE_COLLAPSED_H - 92, 72, viewport.h - MOBILE_COLLAPSED_H - MOBILE_EDGE_PAD),
+    x: viewport.w - MOBILE_COLLAPSED_W - MOBILE_EDGE_PAD,
+    y: clamp(Math.round(viewport.h * 0.64), 72, viewport.h - MOBILE_COLLAPSED_H - 208),
   };
   const mobileLeft = open
     ? clamp(
@@ -648,12 +622,12 @@ export default function AppleDockNav({
           : "relative border-x border-b"
       } ${
         open || isDragging ? "border-[#D5FF40]/80" : "border-[#D5FF40]/65"
-      } bg-[#10130E]/95 backdrop-blur-2xl ${className}`}
+      } bg-[var(--zl-nav)] backdrop-blur-2xl ${className}`}
       style={{
         boxShadow: isMobileFloating
           ? open
-            ? "0 12px 32px rgba(0,0,0,0.68), 0 0 24px rgba(213,255,64,0.32), inset 0 0 10px rgba(213,255,64,0.1)"
-            : "0 8px 24px rgba(0,0,0,0.62), 0 0 22px rgba(213,255,64,0.42), 0 0 8px rgba(213,255,64,0.28), inset 0 0 12px rgba(213,255,64,0.16)"
+            ? "0 12px 32px rgba(0,0,0,0.68), 0 0 24px rgba(213,255,64,0.18), inset 0 0 10px rgba(213,255,64,0.1)"
+            : "0 8px 24px rgba(0,0,0,0.62), 0 0 22px rgba(213,255,64,0.20), 0 0 8px rgba(213,255,64,0.12), inset 0 0 12px rgba(213,255,64,0.16)"
           : open
           ? "0 12px 32px rgba(0,0,0,0.65), 0 0 18px rgba(213,255,64,0.16)"
           : "0 8px 24px rgba(0,0,0,0.55), 0 0 16px rgba(213,255,64,0.18)",
@@ -668,7 +642,7 @@ export default function AppleDockNav({
           className="pointer-events-none absolute -inset-[5px] rounded-full blur-[8px]"
           style={{
             background:
-              "radial-gradient(circle, rgba(213,255,64,0.38) 0%, rgba(213,255,64,0.12) 58%, transparent 78%)",
+              "radial-gradient(circle, rgba(213,255,64,0.18) 0%, rgba(213,255,64,0.12) 58%, transparent 78%)",
           }}
         />
       )}

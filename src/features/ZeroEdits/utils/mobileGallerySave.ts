@@ -388,6 +388,12 @@ export async function saveMediaToGallery({
     }
 
     if (url) {
+      // On desktop, stream remote videos directly via the attachment download endpoint
+      // instead of buffering 50-200 MB into JS RAM first (which looks frozen and can fail).
+      if (!isMobile && kind === "video" && /^https?:\/\//i.test(url)) {
+        triggerDirectFileDownload(buildProxyDownloadUrl(url, safeName), safeName);
+        return { status: "downloaded", message: "Download started." };
+      }
       const file = fileToShare || (await prepareMediaFileForShare(url, safeName, kind));
       triggerBlobDownload(file, file.name);
       return { status: "downloaded", file, message: "Saved to device." };

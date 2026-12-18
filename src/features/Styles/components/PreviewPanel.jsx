@@ -354,7 +354,7 @@ export default function PreviewPanel({
                     {settings.durationSec || 10}s
                   </p>
                   <p className="mt-3 max-w-[220px] text-[12px] leading-relaxed text-slate-400">
-                    Your video, shot clips, and keyframes preview here in full {settings.ratio || '9:16'} frame.
+                    Your shots and finished video will appear here.
                   </p>
                 </div>
               )}
@@ -404,6 +404,7 @@ export default function PreviewPanel({
                   src={playableVideoUrl}
                   playsInline
                   preload="metadata"
+                  loop
                   muted={muted}
                   onClick={togglePlay}
                   onPlay={() => {
@@ -428,7 +429,7 @@ export default function PreviewPanel({
                   className="h-full w-full cursor-pointer object-cover"
                 />
                 {!isPlaying && !playbackError && (
-                  <button
+                  <button data-zl-action="play"
                     type="button"
                     onClick={togglePlay}
                     aria-label="Play preview video"
@@ -500,7 +501,7 @@ export default function PreviewPanel({
 
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  <button
+                  <button data-zl-action="play"
                     type="button"
                     onClick={togglePlay}
                     aria-label={isPlaying ? 'Pause' : 'Play'}

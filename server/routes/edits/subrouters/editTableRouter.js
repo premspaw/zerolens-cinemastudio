@@ -25,7 +25,7 @@ import {
 import { buildInitialEdlClips } from './editTableHydrogenBrain.js';
 import { detectEditorialWordCuts, probeIsHdrSource } from './editTableVideoUseSkills.js';
 import { selectBestTakesAcrossClips } from './editTablePowerFeatures.js';
-import { cacheCompletedMayaVideo } from './editTableMayaBridge.js';
+import { cacheCompletedMayaVideo, prepareGeneratedClips } from './editTableMayaBridge.js';
 import { mountEditTableAiRoutes } from './editTableAiRoutes.js';
 import { mountEditTableJobRoute, startEditTableAsyncJob } from './editTableJobs.js';
 import { startEditTableProgressHeartbeat } from './editTableProgress.js';
@@ -489,7 +489,7 @@ export function createEditTableRouter(ctx) {
           runFolder,
           rawVideoPath,
           outputPath,
-          clips,
+          clips: await prepareGeneratedClips(clips, runsRoot, safeRunId),
           aspectRatio,
           hasAudio: hasAudio !== false,
           grade,

@@ -7,6 +7,7 @@ import { useEffect, useRef, useLayoutEffect } from 'react'
 import { useAppStore } from '../../store'
 import { supabase } from '../../lib/supabase'
 import { useShorts } from '../../hooks/useShorts'
+import CoinIcon from '../common/CoinIcon'
 import { isSignedInUser, redirectToAuthForGeneration } from '../../utils/authRedirect'
 import ProfileAvatar from '../common/ProfileAvatar'
 
@@ -121,10 +122,10 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse }
                         <button
                             type="button"
                             onClick={() => setActiveTab('pricing')}
-                            className="w-9 h-9 rounded-xl bg-[var(--zl-accent)]/10 hover:bg-[var(--zl-accent)]/20 border border-[#D5FF40]/25 text-[var(--zl-accent)] flex items-center justify-center transition-all cursor-pointer hover:scale-105"
-                            title={`${formattedShorts} Shorts — Top Up`}
+                            className="w-9 h-9 rounded-xl bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 text-amber-300 flex items-center justify-center transition-all cursor-pointer hover:scale-105"
+                            title={`${formattedShorts} Coins — Top Up`}
                         >
-                            <StudioIcon name="credits" active className="w-5 h-5" />
+                            <CoinIcon size={20} />
                         </button>
 
                         <button
@@ -165,12 +166,12 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse }
                     </div>
                 ) : (
                     <>
-                        {/* Clean Shorts Balance Row */}
-                        <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+                        {/* Clean Coins Balance Row */}
+                        <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-amber-400/15">
                             <div className="flex items-center gap-1.5 min-w-0">
-                                <StudioIcon name="credits" active className="w-[18px] h-[18px] shrink-0" />
-                                <span className="text-[11px] font-extrabold text-white tabular-nums">{formattedShorts}</span>
-                                <span className="text-[9px] text-[var(--zl-label)] font-semibold uppercase tracking-wider">Shorts</span>
+                                <CoinIcon size={18} className="shrink-0" />
+                                <span className="text-[11px] font-extrabold text-amber-200 tabular-nums">{formattedShorts}</span>
+                                <span className="text-[9px] text-[var(--zl-label)] font-semibold uppercase tracking-wider">Coins</span>
                             </div>
                             <button
                                 type="button"
@@ -190,9 +191,12 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse }
                                 type="button"
                                 onClick={() => redirectToAuthForGeneration({ returnTab: activeTab, silentToast: true })}
                                 className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[var(--zl-accent)] hover:bg-[#e2ff66] text-black font-extrabold text-[11px] transition-all cursor-pointer shadow-[0_0_16px_rgba(213,255,64,0.22)]"
-                                title="Sign in or sign up to claim 60 Free Shorts"
+                                title="Sign in or sign up to claim 30 Free Coins"
                             >
-                                <span className="truncate">Sign In · 60⚡ Free</span>
+                                <span className="inline-flex items-center gap-1.5 truncate">
+                                    <CoinIcon size={14} />
+                                    <span>Sign In · 30 Free</span>
+                                </span>
                                 <span className="text-[10px] font-black shrink-0">→</span>
                             </button>
                         ) : (

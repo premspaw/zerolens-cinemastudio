@@ -90,7 +90,7 @@ export const HostCard = ({ host, idx, onChange, onGenerateImg, isGenerating }) =
           onChange={(v) => onChange({ voice: v })}
           icon={Mic}
         />
-        <button
+        <button data-zl-action="generate"
           type="button"
           onClick={() => onGenerateImg(idx)}
           disabled={!host.imgFile || isGenerating}

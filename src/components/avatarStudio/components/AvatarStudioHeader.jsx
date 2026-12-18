@@ -10,6 +10,7 @@ import {
   Check,
 } from '@phosphor-icons/react';
 import { cn } from '../../../lib/utils';
+import CoinIcon from '../../common/CoinIcon';
 
 export function AvatarStudioHeader({
   activeMode,
@@ -162,10 +163,10 @@ export function AvatarStudioHeader({
         </span>
       </button>
 
-      <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/40 border border-white/[0.06]">
-        <Lightning weight="fill" className="size-3.5 text-[#D5FF40] shrink-0" />
-        <span className="text-[11px] font-bold text-white tabular-nums">{userCredits}</span>
-        <span className="text-[10.5px] text-[#8E95A8] hidden sm:inline">Shorts</span>
+      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/40 border border-amber-400/20">
+        <CoinIcon size={15} />
+        <span className="text-[11px] font-bold text-amber-200 tabular-nums">{userCredits}</span>
+        <span className="text-[10.5px] text-[#8E95A8] hidden sm:inline">Coins</span>
       </div>
     </div>
   );

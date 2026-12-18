@@ -66,6 +66,11 @@ const ANIMATION_RELEVANT_SKILL_IDS = new Set([
   'hyperframes-creative',
   'hyperframes-media',
   'hyperframes-registry',
+  'media-use',
+  'style-sampling',
+  'reverse-any-video',
+  'talking-head-recut',
+  'explainer-video',
   'clay-reel-director',
   'universal-reel-skill',
   'vox-editorial-motion',
@@ -553,6 +558,8 @@ export function buildZAnimatorPromptContext({
   hasReferenceImage = false,
   hasAudio = false,
   engine = '',
+  overlayOnly = false,
+  talkingHead = false,
 } = {}) {
   const skills = scanAllZAnimatorSkills();
   const memory = loadZAnimatorMemory();
@@ -720,6 +727,28 @@ export function buildZAnimatorPromptContext({
       return { skill, score };
     })
     .sort((a, b) => b.score - a.score);
+
+  // Fragments have a host-owned clock. Avoid unrelated TSX kits and project memory.
+  if (overlayOnly && isHyperframesEngine) {
+    const ranked = scoredSkills.map(({ skill }) => skill);
+    const pinned = ['hyperframes', 'hyperframes-animation'].map(id => ranked.find(s => s.id === id));
+    // Recut is deliberately excluded from standalone generation. Load it only
+    // when the host editor owns existing footage and a timed transcript.
+    if (talkingHead) {
+      const recut = SKILL_ROOT_DIRS.map(root => path.join(root, 'talking-head-recut', 'SKILL.md')).find(file => fs.existsSync(file));
+      if (recut) pinned.push(parseSkillMarkdown(recut, 'talking-head-recut'));
+      pinned.push(ranked.find(s => s.id === 'beat-sync-editing'));
+    }
+    const directors = ranked.filter(s => !s.id.startsWith('hyperframes') && !s.id.includes('remotion'));
+    const selected = [...new Set([...pinned, ...directors.slice(0, 2)].filter(Boolean))];
+    return {
+      activeSkillNames: selected.map(s => s.name),
+      promptBlock: selected.map(s => {
+        const start = s.id === 'hyperframes' ? Math.max(0, s.summary.indexOf('## Contract')) : 0;
+        return '[' + s.id + ']\n' + s.summary.slice(start, start + 2200);
+      }).join('\n\n'),
+    };
+  }
 
   const activeSkills = scoredSkills.slice(0, 5).map((s) => s.skill);
   const templateMasteryNote =

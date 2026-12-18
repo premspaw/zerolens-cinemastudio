@@ -19,7 +19,7 @@ import {
   formatTimecode,
 } from "./editTableTypes";
 
-export type AssistantEngineId = "neon" | "codex" | "claude";
+export type AssistantEngineId = "hydrogen" | "neon" | "codex" | "claude";
 export type AssistantEffortId = "low" | "medium" | "high";
 
 export interface EditTableBillingSummary {
@@ -48,6 +48,7 @@ const ENGINE_OPTIONS: Array<{
   dot: string;
   disabled?: boolean;
 }> = [
+  { id: "hydrogen", label: "Hydrogen", desc: "Gemini editing assistant", dot: "bg-sky-400" },
   { id: "neon", label: "Neon", desc: "Fast edit brain", dot: "bg-[#D5FF40]" },
   { id: "codex", label: "OpenAI", desc: "GPT-6.3 Astra", dot: "bg-[#00FF87]" },
   { id: "claude", label: "Claude", desc: "Creative storytelling", dot: "bg-[#FFB067]" },
@@ -58,6 +59,9 @@ export interface EditTableAssistantContext {
   hasAnimations?: boolean;
   hasSfx?: boolean;
   hasTranscript?: boolean;
+  hasFramingAnalysis?: boolean;
+  framingPlacement?: string;
+  framingSummary?: string;
   clipCount?: number;
   totalDurationSec?: number;
   activeTab?: string;
@@ -110,7 +114,7 @@ function buildContextualSuggestions({
   if (mode === "ask") {
     return [
       { label: "Review my 3s hook", prompt: "Review the first 3 seconds of my video and tell me how to make the hook stronger." },
-      { label: "Where to add visuals?", prompt: "Which timestamps in this video need motion graphics or B-roll?" },
+      { label: "Best graphic placement?", prompt: "Based on my framing and script, where should animations or a speaker cutout go without covering my face?" },
       { label: "What slows pacing?", prompt: "Which parts or pauses are slowing down the pacing of this video?" },
       { label: "Best caption style?", prompt: "What caption style and size would fit this video best?" },
     ];
@@ -194,7 +198,7 @@ interface EditTableHydrogenChatProps {
   selectedRange: PinpointRange | null;
   onClearSelectedRange: () => void;
   onSeekTo: (sec: number) => void;
-  onSendMessage: (text: string, mode: "ask" | "edit") => void;
+  onSendMessage: (text: string, mode: "ask" | "edit") => void | Promise<boolean | void>;
   onOpenVideo: () => void;
   canUndo: boolean;
   onUndo: () => void;
@@ -271,7 +275,7 @@ export default function EditTableHydrogenChat({
   onOpenVideo,
   canUndo,
   onUndo,
-  engine = "neon",
+  engine = "hydrogen",
   onChangeEngine,
   effort = "low",
   onChangeEffort,
@@ -309,11 +313,11 @@ export default function EditTableHydrogenChat({
   }, [messages, isThinking]);
 
 
-  const submit = () => {
+  const submit = async () => {
     const clean = draft.trim();
     if (!clean || isThinking || !hasMedia) return;
     setDraft("");
-    onSendMessage(clean, mode);
+    if (await onSendMessage(clean, mode) === false) setDraft(current => current || clean);
   };
 
   return (
@@ -338,7 +342,7 @@ export default function EditTableHydrogenChat({
               </h3>
               <p className="mt-0.5 text-[11.5px] font-medium text-white/90 tabular-nums drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] truncate">
                 {hasMedia
-                  ? `Playhead ${formatTimecode(playheadSec)} · Describe any edit`
+                  ? `Playhead ${formatTimecode(playheadSec)} · ${editorContext?.hasFramingAnalysis ? "Frame-aware" : "Describe any edit"}`
                   : "Cut, caption & polish in seconds"}
               </p>
             </div>
@@ -410,6 +414,7 @@ export default function EditTableHydrogenChat({
                 )}
               >
                 <ChatMessageBody text={msg.text} isUser={isUser} />
+                {!isUser && msg.responseSource && <div className="mt-1 text-[10px] text-[#C0C2B8]">{msg.responseSource}</div>}
 
                 {!isUser && msg.operations && msg.operations.length > 0 && (
                   <div className="mt-2 pt-2 border-t border-white/[0.08] flex flex-wrap gap-1.5">

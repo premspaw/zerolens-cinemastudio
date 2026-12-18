@@ -136,6 +136,7 @@ function DropUpSelect({
     };
     const handleEscape = (event) => {
       if (event.key === 'Escape') {
+        if (triggerRef.current?.closest('dialog.campaign-sheet')) event.preventDefault();
         setIsOpen(false);
         triggerRef.current?.focus({ preventScroll: true });
       }
@@ -345,7 +346,7 @@ function DropUpSelect({
             </div>
           </div>
         </>,
-        document.body
+        triggerRef.current?.closest("dialog.campaign-sheet") || document.body
       )}
     </div>
   );

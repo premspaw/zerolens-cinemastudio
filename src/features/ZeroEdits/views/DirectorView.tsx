@@ -12,11 +12,15 @@ import {
   Trash2,
   X,
   Bluetooth,
+  Headphones,
+  RefreshCw,
   Volume2,
 } from "lucide-react";
 import Pip from "../components/Pip";
 import EditorModeSwitch from "../components/EditorModeSwitch";
 import PrompterCartoonStage from "./director/PrompterCartoonStage";
+import DirectorArt, { type DirectorArtKind } from "./director/DirectorArt";
+import "./edit-table/editTableGlass.css";
 import {
   Icon3DBeats,
   Icon3DBook,
@@ -266,13 +270,25 @@ export default function DirectorView({
   const [showQrModal, setShowQrModal] = useState(false);
 
   const [simActiveIndex, setSimActiveIndex] = useState(0);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [readingPrompt, setReadingPrompt] = useState(false);
+  const [audioError, setAudioError] = useState("");
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const [isSimPlaying, setIsSimPlaying] = useState(false);
   const [scriptFeedback, setScriptFeedback] = useState<"" | "cleared" | "pasted" | "manual">("");
+
+  const [earpieceEnabled, setEarpieceEnabled] = useState(false);
+
+
+  const [activeOutputLabel, setActiveOutputLabel] = useState<string>("");
+  const [detectingOutput, setDetectingOutput] = useState(false);
+  const hasExplicitAudioToggleRef = useRef(false);
 
   const handledTakeRef = useRef(false);
   const cloneUrlInputRef = useRef<HTMLInputElement | null>(null);
   const scriptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scriptFeedbackTimerRef = useRef<number | null>(null);
+
 
   const flashScriptFeedback = (kind: "cleared" | "pasted" | "manual", ms = 1800) => {
     setScriptFeedback(kind);
@@ -415,12 +431,12 @@ export default function DirectorView({
       return;
     }
     if (!canAfford("director_reference_clone")) {
-      setStatusError("Insufficient Shorts credits (2⚡ required for Reference Style Clone).");
+      setStatusError("Insufficient Coins credits (2⚡ required for Reference Style Clone).");
       return;
     }
     const spendRes = await spend("director_reference_clone");
     if (!spendRes?.success) {
-      setStatusError("Could not deduct Shorts credits. Please sign in or top up.");
+      setStatusError("Could not deduct Coins. Please sign in or top up.");
       return;
     }
     setAnalyzingRef(true);
@@ -459,7 +475,7 @@ export default function DirectorView({
     setLaunching(true);
     try {
       const id = await ensureSessionSaved();
-      window.location.assign(phoneLink(id, { sameDevice: true }));
+      window.location.assign(phoneLink(id, { sameDevice: true, scriptAudio: earpieceEnabled }));
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : "Could not open teleprompter.");
       setLaunching(false);
@@ -483,7 +499,7 @@ export default function DirectorView({
   async function handleCopyPhoneLink() {
     setStatusError("");
     try {
-      const url = phoneLink(sessionId);
+      const url = phoneLink(sessionId, { scriptAudio: earpieceEnabled });
       await navigator.clipboard.writeText(url);
       setCopiedPhoneLink(true);
       setWaitingForPhone(true);
@@ -566,13 +582,13 @@ export default function DirectorView({
     onCompleteRecordingToStudio,
   ]);
 
-  const qrUrl = useMemo(() => phoneLink(sessionId), [sessionId]);
+  const qrUrl = useMemo(() => phoneLink(sessionId, { scriptAudio: earpieceEnabled }), [sessionId, earpieceEnabled]);
   const qrSvgDataUri = useMemo(() => showQrModal ? qrImage(qrUrl) : "", [qrUrl, showQrModal]);
 
   async function handleSharePhoneLink() {
     setStatusError("");
     try {
-      const url = phoneLink(sessionId);
+      const url = phoneLink(sessionId, { scriptAudio: earpieceEnabled });
       if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
         await navigator.share({
           title: title.trim() || activeTemplate.demoTitle || "ZeroLens Mobile Teleprompter",
@@ -666,10 +682,77 @@ export default function DirectorView({
 
   const activeBeat = beats[simActiveIndex] || beats[0];
   const activeLearnedCue = learnedCues[simActiveIndex];
-  const [audioOpen, setAudioOpen] = useState(false);
-  const [readingPrompt, setReadingPrompt] = useState(false);
-  const [audioError, setAudioError] = useState("");
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
+  const refreshAudioOutputs = React.useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const outputs = devices.filter((d) => d.kind === "audiooutput");
+      const preferred =
+        outputs.find((d) => d.deviceId === "default" && d.label) ||
+        outputs.find((d) => d.label) ||
+        null;
+      if (preferred?.label) {
+        setActiveOutputLabel(preferred.label.replace(/^Default\s*-\s*/i, "").trim());
+      }
+    } catch {
+      // Ignore device enumeration errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!audioOpen) return;
+    refreshAudioOutputs();
+    const mediaDevices = typeof navigator !== "undefined" ? navigator.mediaDevices : null;
+    if (!mediaDevices?.addEventListener) return;
+    mediaDevices.addEventListener("devicechange", refreshAudioOutputs);
+    return () => {
+      mediaDevices.removeEventListener("devicechange", refreshAudioOutputs);
+    };
+  }, [audioOpen, refreshAudioOutputs]);
+
+  const isBluetoothOutput = Boolean(
+    activeOutputLabel &&
+      /bluetooth|airpods|buds|earbud|headset|headphone|wh-|wf-|bose|beats|jabra|sony|anker|soundcore|oneplus|nothing ear|pixel buds/i.test(
+        activeOutputLabel
+      )
+  );
+
+  const canSelectAudioOutput =
+    typeof navigator !== "undefined" &&
+    typeof (navigator.mediaDevices as any)?.selectAudioOutput === "function";
+
+  const handleSelectOrDetectOutput = async () => {
+    setAudioError("");
+    if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+      setAudioError("Audio output switching is unavailable in this browser. Pair earbuds in OS Bluetooth settings.");
+      return;
+    }
+    setDetectingOutput(true);
+    try {
+      if (typeof (navigator.mediaDevices as any).selectAudioOutput === "function") {
+        const picked = await (navigator.mediaDevices as any).selectAudioOutput();
+        if (picked?.label) {
+          setActiveOutputLabel(picked.label.replace(/^Default\s*-\s*/i, "").trim());
+        } else {
+          await refreshAudioOutputs();
+        }
+        return;
+      }
+      // Fallback: briefly request audio permission to reveal real Bluetooth output labels
+      if (navigator.mediaDevices.getUserMedia) {
+        const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        tempStream.getTracks().forEach((t) => t.stop());
+      }
+      await refreshAudioOutputs();
+    } catch (err: any) {
+      if (err?.name !== "AbortError" && err?.name !== "NotAllowedError") {
+        setAudioError("Could not read audio devices. Pair Bluetooth earbuds in your device settings.");
+      }
+    } finally {
+      setDetectingOutput(false);
+    }
+  };
 
   useEffect(() => () => {
     if (!utteranceRef.current) return;
@@ -684,33 +767,101 @@ export default function DirectorView({
       setReadingPrompt(false);
       return;
     }
-    if (!activeBeat?.spokenLine) return;
+    if (!beats.length) return;
     if (!("speechSynthesis" in window)) {
       setAudioError("Read Aloud is unavailable in this browser.");
       return;
     }
     setAudioError("");
-    const utterance = new SpeechSynthesisUtterance(activeBeat.spokenLine);
-    utterance.rate = 0.92;
-    const finish = () => {
-      if (utteranceRef.current !== utterance) return;
-      utteranceRef.current = null;
-      setReadingPrompt(false);
+    window.speechSynthesis.cancel();
+
+    const speakBeatAt = (beatIdx: number) => {
+      if (beatIdx >= beats.length) {
+        utteranceRef.current = null;
+        setReadingPrompt(false);
+        return;
+      }
+      const line = beats[beatIdx]?.spokenLine?.trim();
+      if (!line) {
+        speakBeatAt(beatIdx + 1);
+        return;
+      }
+      setSimActiveIndex(beatIdx);
+      const utterance = new SpeechSynthesisUtterance(line);
+      utterance.rate = 0.94;
+      utterance.onend = () => {
+        if (utteranceRef.current !== utterance) return;
+        speakBeatAt(beatIdx + 1);
+      };
+      utterance.onerror = () => {
+        if (utteranceRef.current === utterance) {
+          setAudioError("Could not play audio. Check your Bluetooth output.");
+          utteranceRef.current = null;
+          setReadingPrompt(false);
+        }
+      };
+      utteranceRef.current = utterance;
+      setReadingPrompt(true);
+      window.speechSynthesis.speak(utterance);
     };
-    utterance.onend = finish;
-    utterance.onerror = () => {
-      if (utteranceRef.current === utterance) setAudioError("Could not play audio. Check your device output.");
-      finish();
-    };
-    utteranceRef.current = utterance;
-    setReadingPrompt(true);
-    window.speechSynthesis.speak(utterance);
+
+    speakBeatAt(Math.max(0, Math.min(simActiveIndex, beats.length - 1)));
+  };
+
+  const STYLE_TONES: Record<DirectorTemplateId, { tone: string; microHint: string }> = {
+    talking_head: { tone: "#d5ff52", microHint: "Voice-synced lines" },
+    reference_clone: { tone: "#5ce1e6", microHint: "Match any clip" },
+    transition_reel: { tone: "#ffd074", microHint: "Snap match cuts" },
+    travel_vlog: { tone: "#ff7a90", microHint: "Scenic POV" },
   };
 
   return (
-    <div className="oks-dotted-stage flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#080A0F] text-white">
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2 px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-3">
-        <div className="flex min-h-12 shrink-0 items-center justify-center">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#0A0B0E] text-white">
+      {/* Top Bar: Clean Single Row (Desktop Mode Switch + Actions / Mobile Pane Switch + Actions) */}
+      <header className="relative flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#11141E]/95 px-3 backdrop-blur-md sm:px-5">
+        {/* Left: Shoot Title on Desktop / Script-Guide Toggle on Mobile */}
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="inline-flex items-center rounded-xl border border-white/[0.1] bg-[#0B0D14] p-0.5 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setMobilePane("script")}
+              aria-pressed={mobilePane === "script"}
+              className={cn(
+                "h-8 rounded-lg px-3 text-xs font-bold transition cursor-pointer",
+                mobilePane === "script"
+                  ? "bg-[#22283A] text-white"
+                  : "text-[#8E93A4] hover:text-white"
+              )}
+            >
+              Script
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane("preview")}
+              aria-pressed={mobilePane === "preview"}
+              className={cn(
+                "h-8 rounded-lg px-3 text-xs font-bold transition cursor-pointer",
+                mobilePane === "preview"
+                  ? "bg-[#22283A] text-white"
+                  : "text-[#8E93A4] hover:text-white"
+              )}
+            >
+              Guide
+            </button>
+          </div>
+
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            aria-label="Shoot title"
+            placeholder="Untitled Shoot"
+            className="hidden h-9 w-52 rounded-xl border border-white/[0.09] bg-[#0B0D14] px-3 text-xs font-semibold text-white placeholder-[#7E828E] outline-none transition focus:border-[#D5FF40]/60 lg:block xl:w-64"
+          />
+        </div>
+
+        {/* Center: 3-Mode Workspace Switch (Desktop) */}
+        <div className="hidden lg:block">
           <EditorModeSwitch
             mode="director"
             onChange={(next) => {
@@ -718,121 +869,187 @@ export default function DirectorView({
             }}
           />
         </div>
-        <div className="grid shrink-0 grid-cols-[minmax(0,1.6fr)_1fr_1fr] gap-1.5 sm:flex sm:gap-2">
+
+        {/* Right: Uniform Aligned Action Buttons (Audio, Phone QR, Record) */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             aria-expanded={audioOpen}
             aria-controls="prompter-audio"
-            onClick={() => setAudioOpen((open) => !open)}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#D5FF40]/40 bg-[#D5FF40]/10 px-2 font-bold text-[#D5FF40] text-xs hover:bg-[#D5FF40]/15 focus-visible:ring-2 focus-visible:ring-[#D5FF40] sm:px-4 sm:text-sm"
+            onClick={() => {
+              setAudioOpen((open) => {
+                const next = !open;
+                if (next && !hasExplicitAudioToggleRef.current) {
+                  setEarpieceEnabled(true);
+                }
+                return next;
+              });
+            }}
+            title="Bluetooth Earpiece & Read Aloud"
+            className={cn(
+              "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-extrabold transition focus-visible:ring-2 focus-visible:ring-sky-300 cursor-pointer sm:px-3.5",
+              earpieceEnabled
+                ? "border-sky-300 bg-sky-500 text-white shadow-[0_0_16px_rgba(14,165,233,0.45)]"
+                : audioOpen
+                ? "border-sky-300/70 bg-sky-500/20 text-sky-200"
+                : "border-sky-400/55 bg-gradient-to-b from-sky-500/90 to-blue-600/90 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_10px_rgba(14,165,233,0.28)] hover:brightness-110"
+            )}
           >
-            <Bluetooth className="size-4 shrink-0" aria-hidden="true" />
-            Connect Audio
+            <Bluetooth className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">{earpieceEnabled ? "Earpiece ON" : "Audio"}</span>
+            {earpieceEnabled && (
+              <span className="size-1.5 rounded-full bg-[#D5FF40] shadow-[0_0_8px_#D5FF40]" aria-hidden="true" />
+            )}
           </button>
+
           <button
             type="button"
             onClick={handleOpenQrModal}
             disabled={preparingPhoneLink || launching || !beats.length}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#14161D] px-2 text-xs font-bold text-white hover:bg-[#1C1F2B] focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 sm:px-4"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#161A26] px-2.5 text-xs font-bold text-white transition hover:border-[#D5FF40]/50 focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 cursor-pointer sm:px-3"
           >
-            {preparingPhoneLink ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <QrCode className="size-4" aria-hidden="true" />}
-            Phone QR
+            {preparingPhoneLink ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <QrCode className="size-3.5 text-[#B39DFF]" aria-hidden="true" />
+            )}
+            <span>Phone QR</span>
           </button>
+
           <button
             type="button"
             onClick={handleLaunchTeleprompter}
             disabled={launching || preparingPhoneLink || !beats.length}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#D5FF40] px-2 text-xs font-extrabold text-[#0A0B0E] hover:bg-[#C0EC2B] focus-visible:ring-2 focus-visible:ring-white disabled:opacity-40 sm:ml-auto sm:px-5 sm:text-sm"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E8FF7A] via-[#D5FF40] to-[#98BE14] px-3.5 text-xs font-extrabold text-[#0A0B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_10px_rgba(213,255,64,0.22)] transition hover:brightness-105 active:translate-y-[1px] focus-visible:ring-2 focus-visible:ring-white disabled:opacity-40 cursor-pointer sm:px-4"
           >
-            {launching ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Icon3DCamera className="size-4" />}
-            Record
+            {launching ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <span className="size-2 rounded-full bg-[#FF3B5C]" aria-hidden="true" />
+            )}
+            <span>Record</span>
           </button>
         </div>
-        <div
-          id="prompter-audio"
-          hidden={!audioOpen}
-          className="shrink-0 rounded-xl border border-white/10 bg-[#14161D] px-3 py-2"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-[#C0C2B8]">Pair your headphones in your device’s Bluetooth settings.</p>
-            <button
-              type="button"
-              onClick={readCurrentPrompt}
-              disabled={!activeBeat?.spokenLine}
-              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-2 text-xs font-bold text-white focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40"
-            >
-              <Volume2 className="size-4" aria-hidden="true" />
-              {readingPrompt ? "Stop" : "Read Aloud"}
-            </button>
-          </div>
-          {audioError && <p role="status" className="text-xs text-[#FF8DA0]">{audioError}</p>}
-        </div>
-        <div className="flex shrink-0 lg:hidden">
-          <div className="grid h-10 flex-1 grid-cols-2 gap-1 rounded-xl border border-white/[0.1] bg-[#0B0D14] p-1">
-            <button
-              type="button"
-              onClick={() => setMobilePane("script")}
-              aria-pressed={mobilePane === "script"}
-              className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-bold transition-all cursor-pointer border",
-                mobilePane === "script"
-                  ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_12px_rgba(200,241,53,0.16)]"
-                  : "border-transparent text-neutral-400 hover:text-white"
-              )}
-            >
-              <Icon3DScript className="size-3.5" />
-              <span>Script</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobilePane("preview")}
-              aria-pressed={mobilePane === "preview"}
-              className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-bold transition-all cursor-pointer border",
-                mobilePane === "preview"
-                  ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_12px_rgba(200,241,53,0.16)]"
-                  : "border-transparent text-neutral-400 hover:text-white"
-              )}
-            >
-              <Icon3DSparkles className="size-3.5" />
-              <span>AI Guide</span>
-            </button>
-          </div>
-        </div>
+      </header>
 
-        {/* STATUS ALERTS (ONLY WHEN ACTIVE) */}
-        {(statusError || waitingForPhone) && (
+      {/* Main Content Container */}
+      <div className="mx-auto flex min-h-0 w-full max-w-[1380px] flex-1 flex-col gap-3 overflow-hidden px-3 py-3 sm:px-5">
+        {/* Optional Audio Drawer */}
+        {audioOpen && (
+          <div
+            id="prompter-audio"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#5CE1E6]/30 bg-[#121622] px-3.5 py-2.5"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <DirectorArt kind="audio" className="w-10 h-7 shrink-0 text-[#5CE1E6]" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-[#1A2030] px-2 py-0.5 text-[11px] font-bold text-white">
+                    {isBluetoothOutput ? (
+                      <Bluetooth className="size-3 text-sky-400" aria-hidden="true" />
+                    ) : (
+                      <Headphones className="size-3 text-[#5CE1E6]" aria-hidden="true" />
+                    )}
+                    <span className="max-w-[220px] truncate">
+                      {activeOutputLabel ? `Output: ${activeOutputLabel}` : "Output: System Default"}
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide",
+                      earpieceEnabled
+                        ? "bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/35"
+                        : "bg-white/[0.06] text-[#9EA296] border border-white/[0.08]"
+                    )}
+                  >
+                    {earpieceEnabled ? "Phone Earpiece ON" : "Phone Earpiece OFF"}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#9EA296] truncate">
+                  Connect Bluetooth earbuds in your device&apos;s Bluetooth settings — browser audio routes automatically.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={earpieceEnabled}
+                onClick={() => {
+                  hasExplicitAudioToggleRef.current = true;
+                  setEarpieceEnabled((v) => !v);
+                }}
+                className={cn(
+                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition cursor-pointer",
+                  earpieceEnabled
+                    ? "border-[#D5FF40]/60 bg-[#D5FF40]/15 text-[#D5FF40] hover:bg-[#D5FF40]/25"
+                    : "border-white/[0.12] bg-[#1A2030] text-[#C0C2B8] hover:text-white"
+                )}
+              >
+                <Bluetooth className="size-3.5" aria-hidden="true" />
+                <span>{earpieceEnabled ? "Earpiece: ON" : "Earpiece: OFF"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSelectOrDetectOutput}
+                disabled={detectingOutput}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#1A2030] px-2.5 text-xs font-bold text-[#C0C2B8] hover:border-[#5CE1E6]/50 hover:text-white disabled:opacity-40 cursor-pointer"
+                title={canSelectAudioOutput ? "Pick audio output device" : "Detect active audio output"}
+              >
+                <RefreshCw className={cn("size-3.5 text-[#5CE1E6]", detectingOutput && "animate-spin")} aria-hidden="true" />
+                <span>{canSelectAudioOutput ? "Switch Output" : "Detect Output"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={readCurrentPrompt}
+                disabled={!activeBeat?.spokenLine}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#1A2030] px-3 text-xs font-bold text-white hover:border-[#5CE1E6]/50 focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 cursor-pointer"
+              >
+                <Volume2 className="size-3.5 text-[#5CE1E6]" aria-hidden="true" />
+                <span>{readingPrompt ? "Stop" : "Read Aloud"}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Status Alerts */}
+        {(statusError || audioError || waitingForPhone) && (
           <div className="shrink-0 space-y-1.5">
-            {statusError && (
+            {(statusError || audioError) && (
               <div
                 role="alert"
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#FF3B5C]/40 bg-[#FF3B5C]/10 px-3 py-1.5 text-xs text-white"
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#FF3B5C]/40 bg-[#FF3B5C]/10 px-3 py-2 text-xs text-white"
               >
-                <span>{statusError}</span>
+                <span>{statusError || audioError}</span>
                 <button
                   type="button"
-                  onClick={() => setStatusError("")}
-                  aria-label="Dismiss error"
-                  className="text-[#FF3B5C] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  onClick={() => {
+                    setStatusError("");
+                    setAudioError("");
+                  }}
+                  aria-label="Dismiss alert"
+                  className="text-[#FF3B5C] hover:text-white cursor-pointer"
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               </div>
             )}
 
             {waitingForPhone && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#00FF87]/35 bg-[#00FF87]/10 px-3 py-1.5 text-xs text-white">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#00FF87]/35 bg-[#00FF87]/10 px-3 py-2 text-xs text-white">
                 <span className="flex items-center gap-2 truncate">
                   <Loader2 size={13} className="shrink-0 animate-spin text-[#00FF87]" />
                   <span className="truncate">
-                    <strong className="text-[#00FF87]">Listening for Phone Take</strong>. Tap{" "}
-                    <strong>Send</strong> on mobile to open straight in Edit.
+                    <strong className="text-[#00FF87]">Waiting for Phone Take.</strong> Tap Send on mobile to open in Editor.
                   </span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setWaitingForPhone(false)}
-                  className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-[#C0C2B8] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  className="shrink-0 font-mono text-[10px] uppercase text-[#C0C2B8] hover:text-white cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -841,248 +1058,164 @@ export default function DirectorView({
           </div>
         )}
 
-        {/* FULL-HEIGHT 12-COLUMN SPLIT COCKPIT FROM TOP EDGE */}
-        <section className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-hidden lg:grid-cols-12 sm:gap-3">
-          {/* LEFT PANEL (7 cols): TITLE, UNIFIED 3D STYLE BAR & SCRIPT EDITOR */}
+        {/* Row 1: 4 Interactive SVG Style Cards (Voice / Remix Card System) */}
+        <nav
+          aria-label="Shoot Format"
+          className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-2.5"
+        >
+          {DIRECTOR_TEMPLATES.map((tpl) => {
+            const active = tpl.id === templateId;
+            const meta = STYLE_TONES[tpl.id];
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                aria-pressed={active}
+                style={{ "--tone": meta.tone } as React.CSSProperties}
+                onClick={() => {
+                  handleSelectTemplate(tpl);
+                  if (tpl.id === "reference_clone") {
+                    if (window.innerWidth < 1024) {
+                      setMobilePane("preview");
+                    } else {
+                      setTimeout(() => cloneUrlInputRef.current?.focus(), 60);
+                    }
+                  }
+                }}
+                className="et-art-btn flex items-center gap-2.5 rounded-2xl px-3 py-2 text-left cursor-pointer sm:gap-3 sm:px-3.5 sm:py-2.5"
+              >
+                <DirectorArt
+                  kind={tpl.id as DirectorArtKind}
+                  className="w-12 h-8 shrink-0 sm:w-14 sm:h-9"
+                />
+                <div className="min-w-0">
+                  <div
+                    className={cn(
+                      "truncate text-xs font-extrabold tracking-tight sm:text-[13px]",
+                      active ? "text-[var(--tone)]" : "text-white"
+                    )}
+                  >
+                    {tpl.shortLabel}
+                  </div>
+                  <div className="truncate text-[10.5px] text-[#9EA3B5]">
+                    {meta.microHint}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Row 2: Clean 2-Column Split Workspace */}
+        <section className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-12">
+          {/* LEFT COLUMN (7 cols): SCRIPT & BEATS WORKSPACE */}
           <div
             className={cn(
-              "min-h-0 flex-col rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#161A25] via-[#11141E] to-[#0B0D14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_16px_40px_rgba(0,0,0,0.6)] p-2.5 sm:p-3.5 lg:col-span-7 lg:flex",
+              "min-h-0 flex-col rounded-2xl border border-white/[0.09] bg-[#12151F] p-3.5 lg:col-span-7 lg:flex",
               mobilePane === "script" ? "flex flex-1" : "hidden"
             )}
           >
-            {/* Row A: Shoot Title + Script Room Link */}
-            <div className="flex shrink-0 items-center justify-between gap-2 pb-2.5">
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <div className="hidden shrink-0 sm:block">
-                  <Pip
-                    mood={analyzingRef ? "reading" : waitingForPhone ? "listening" : "happy"}
-                    size={28}
-                    interactive
-                    showDialogue={false}
-                  />
+            {/* Clean Script Header Row */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#0A0C12] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setScriptViewMode("text")}
+                    aria-pressed={scriptViewMode === "text"}
+                    className={cn(
+                      "rounded-lg px-3 py-1 text-xs font-bold transition cursor-pointer",
+                      scriptViewMode === "text"
+                        ? "bg-[#22283A] text-[#D5FF40]"
+                        : "text-[#8E93A4] hover:text-white"
+                    )}
+                  >
+                    Script
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScriptViewMode("cards")}
+                    aria-pressed={scriptViewMode === "cards"}
+                    className={cn(
+                      "rounded-lg px-3 py-1 text-xs font-bold transition cursor-pointer",
+                      scriptViewMode === "cards"
+                        ? "bg-[#22283A] text-[#D5FF40]"
+                        : "text-[#8E93A4] hover:text-white"
+                    )}
+                  >
+                    Beats ({beats.length})
+                  </button>
                 </div>
 
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  aria-label="Shoot title"
-                  placeholder="Untitled Shoot"
-                  className="h-8.5 min-w-0 flex-1 max-w-[340px] rounded-xl border border-white/[0.1] bg-[#090B11] px-3 font-serif text-base md:text-sm text-white placeholder-[#7E828E] shadow-[inset_0_2px_6px_rgba(0,0,0,0.6)] outline-none transition-colors focus:border-[#c8f135]/60"
-                />
-              </div>
-
-              {onSwitchToTab && (
-                <button
-                  type="button"
-                  onClick={() => onSwitchToTab("script")}
-                  title="Open Script Room"
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.12] bg-gradient-to-b from-[#1D212E] to-[#11141D] px-2.5 text-[11px] font-bold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_4px_10px_rgba(0,0,0,0.4)] transition hover:border-[#c8f135]/55 hover:text-[#e6ff70] active:scale-95 cursor-pointer"
-                >
-                  <Icon3DBook className="size-3.5" />
-                  <span className="hidden sm:inline">Script Room</span>
-                </button>
-              )}
-            </div>
-
-            {/* Row B: Recessed 3D Shoot Styles (Single Scrollable Row on Mobile) */}
-            <div className="flex shrink-0 items-center border-t border-white/[0.07] pt-2.5 pb-2">
-              <div className="flex w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-white/[0.09] bg-[#090B11] p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)] sm:inline-flex sm:w-auto">
-                {DIRECTOR_TEMPLATES.map((tpl) => {
-                  const active = tpl.id === templateId;
-                  // The Edit Table style this format hands off to once the take lands.
-                  const editRecipe = recipeForPrompterTemplate(tpl.id);
-                  const editRecipeLabel = editRecipe ? STYLE_RECIPES[editRecipe] : null;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => {
-                        handleSelectTemplate(tpl);
-                        if (tpl.id === "reference_clone") {
-                          if (window.innerWidth < 1024) {
-                            setMobilePane("preview");
-                          } else {
-                            setTimeout(() => cloneUrlInputRef.current?.focus(), 60);
-                          }
-                        }
-                      }}
-                      aria-pressed={active}
-                      title={editRecipeLabel ? `${tpl.hint} · Edits into ${editRecipeLabel}` : tpl.hint}
-                      className={cn(
-                        cn(
-                          "items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-center text-[11px] font-bold transition-all active:scale-[0.96] sm:flex-none sm:py-1 cursor-pointer border",
-                          tpl.id === "talking_head" ? "inline-flex flex-1" : "hidden sm:inline-flex"
-                        ),
-                        active
-                          ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_10px_rgba(200,241,53,0.16)]"
-                          : "border-transparent text-neutral-400 hover:text-white hover:bg-white/[0.04]"
-                      )}
-                    >
-                      <SketchStyleIcon styleId={tpl.id} className="size-3.5 shrink-0" />
-                      <span>{tpl.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {(() => {
-                const activeRecipe = recipeForPrompterTemplate(templateId);
-                if (!activeRecipe) return null;
-                return (
-                  <span className="ml-2 hidden shrink-0 items-center gap-1 rounded-lg border border-white/[0.09] bg-[#0B0E14] px-2 py-1 text-[10px] font-bold text-neutral-400 sm:inline-flex">
-                    Edits into <span className="text-[#c8f135]">{STYLE_RECIPES[activeRecipe]}</span>
-                  </span>
-                );
-              })()}
-            </div>
-
-            {/* Row C: Script / Beats Tab + Single-Line 3D Polish Chips */}
-            <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] pb-2">
-              <div className="inline-flex shrink-0 gap-1 rounded-xl border border-white/[0.09] bg-[#090B11] p-0.5 shadow-[inset_0_2px_6px_rgba(0,0,0,0.7)]">
-                <button
-                  type="button"
-                  onClick={() => setScriptViewMode("text")}
-                  aria-pressed={scriptViewMode === "text"}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer border",
-                    scriptViewMode === "text"
-                      ? "bg-gradient-to-b from-[#2A3318] to-[#141A0C] text-[#e6ff70] border-[#c8f135]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
-                      : "border-transparent text-neutral-400 hover:text-white"
+                <span className="hidden font-mono text-[10.5px] tabular-nums text-[#8E93A4] sm:inline">
+                  {scriptFeedback === "pasted" ? (
+                    <span className="text-[#00FF87]">Pasted</span>
+                  ) : scriptFeedback === "cleared" ? (
+                    <span className="text-[#D5FF40]">Cleared</span>
+                  ) : (
+                    `${totalWords} words · ${totalSec}s`
                   )}
-                >
-                  <Icon3DScript className="size-3.5" />
-                  <span>Script</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScriptViewMode("cards")}
-                  aria-pressed={scriptViewMode === "cards"}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer border",
-                    scriptViewMode === "cards"
-                      ? "bg-gradient-to-b from-[#2A3318] to-[#141A0C] text-[#e6ff70] border-[#c8f135]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
-                      : "border-transparent text-neutral-400 hover:text-white"
-                  )}
-                >
-                  <Icon3DBeats className="size-3.5" />
-                  <span>Beats</span>
-                </button>
+                </span>
               </div>
 
-              <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 overflow-x-auto no-scrollbar">
+              {/* Minimal Utility Controls */}
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => handleApplyScriptPreset("punchy")}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.1] bg-gradient-to-b from-[#1C202D] to-[#11141D] px-2 text-[11px] font-semibold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition hover:border-[#c8f135]/50 hover:text-[#e6ff70] active:scale-95 cursor-pointer"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.09] bg-[#181C28] px-2.5 text-[11px] font-semibold text-[#D2D6E2] transition hover:border-[#D5FF40]/50 hover:text-[#D5FF40] cursor-pointer"
                 >
-                  <Icon3DFlame className="size-3.5" />
                   <span>Punchier</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleApplyScriptPreset("eyeline")}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.1] bg-gradient-to-b from-[#1C202D] to-[#11141D] px-2 text-[11px] font-semibold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition hover:border-[#c8f135]/50 hover:text-[#e6ff70] active:scale-95 cursor-pointer"
+                  onClick={() => void handlePasteScript()}
+                  aria-label="Paste script"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#D5FF40]/35 bg-[#D5FF40]/10 px-2.5 text-[11px] font-semibold text-[#D5FF40] transition hover:bg-[#D5FF40] hover:text-[#0A0B0E] cursor-pointer"
                 >
-                  <Icon3DEye className="size-3.5" />
-                  <span>Eye Cues</span>
+                  <ClipboardPaste size={12} />
+                  <span>Paste</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleApplyScriptPreset("shorten")}
-                  className="hidden sm:inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.1] bg-gradient-to-b from-[#1C202D] to-[#11141D] px-2 text-[11px] font-semibold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition hover:border-[#c8f135]/50 hover:text-[#e6ff70] active:scale-95 cursor-pointer"
+                  onClick={handleClearScript}
+                  disabled={!scriptText.trim()}
+                  aria-label="Clear script"
+                  className="inline-flex h-7 items-center justify-center rounded-lg border border-white/[0.09] bg-[#181C28] px-2 text-[#9EA3B5] transition hover:border-[#FF3B5C]/50 hover:text-[#FF3B5C] disabled:opacity-35 cursor-pointer"
                 >
-                  <Icon3DClock className="size-3.5" />
-                  <span>Trim 3</span>
+                  <Trash2 size={12} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTitle(activeTemplate.demoTitle);
-                    setScriptText(activeTemplate.demoScript);
-                    setCustomCues({});
-                    setSimActiveIndex(0);
-                  }}
-                  aria-label="Reset sample script"
-                  title="Reset Sample"
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.1] bg-gradient-to-b from-[#1C202D] to-[#11141D] px-2 font-mono text-[10px] font-semibold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition hover:border-[#c8f135]/50 hover:text-white active:scale-95 cursor-pointer"
-                >
-                  <RotateCcw size={10} />
-                  <span className="hidden sm:inline">Reset</span>
-                </button>
-                {scriptViewMode === "cards" && (
+                {onSwitchToTab && (
                   <button
                     type="button"
-                    onClick={handleAddBeat}
-                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-b from-[#dcff57] to-[#b2db1d] px-2.5 text-[11px] font-bold text-[#090B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.4)] transition active:scale-95 cursor-pointer"
+                    onClick={() => onSwitchToTab("script")}
+                    title="Open Story Bank"
+                    className="hidden h-7 items-center gap-1 rounded-lg border border-white/[0.09] bg-[#181C28] px-2.5 text-[11px] font-semibold text-[#D2D6E2] transition hover:border-white/25 hover:text-white sm:inline-flex cursor-pointer"
                   >
-                    <Plus size={12} />
-                    <span>Add</span>
+                    <span>Story Bank</span>
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Script or Beats View (Internal Scroll Only, Zero Outer Height Growth) */}
+            {/* Script Textarea OR Beats Cards */}
             {scriptViewMode === "text" ? (
-              <div className="flex min-h-0 flex-1 flex-col gap-1.5 pt-2">
-                {/* Quick Script Actions Bar: Always visible on mobile & desktop for 1-tap Paste & Clear */}
-                <div className="flex shrink-0 items-center justify-between gap-2">
-                  <span className="truncate font-mono text-[10px] text-[#7E828E]">
-                    {scriptFeedback === "pasted" ? (
-                      <span className="font-semibold text-[#00FF87]">Script pasted</span>
-                    ) : scriptFeedback === "cleared" ? (
-                      <span className="font-semibold text-[#D5FF40]">Cleared · ready to paste</span>
-                    ) : scriptFeedback === "manual" ? (
-                      <span className="font-semibold text-[#D5FF40]">Tap inside box &amp; paste</span>
-                    ) : (
-                      `${totalWords} words · ~${totalSec}s`
-                    )}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void handlePasteScript()}
-                      aria-label="Paste script from clipboard"
-                      title="Paste copied script"
-                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#D5FF40]/35 bg-[#D5FF40]/10 px-2.5 text-[11px] font-semibold text-[#D5FF40] transition-colors hover:bg-[#D5FF40] hover:text-[#0A0B0E] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
-                    >
-                      <ClipboardPaste size={12} />
-                      <span>Paste</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClearScript}
-                      disabled={!scriptText.trim()}
-                      aria-label="Clear script"
-                      title="Clear script"
-                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 text-[11px] font-semibold text-[#C0C2B8] transition-colors hover:border-[#FF3B5C]/60 hover:bg-[#FF3B5C]/10 hover:text-[#FF3B5C] active:scale-[0.96] disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
-                    >
-                      <Trash2 size={12} />
-                      <span>Clear</span>
-                    </button>
-                  </div>
-                </div>
+              <div className="flex min-h-0 flex-1 flex-col pt-3">
                 <textarea
                   ref={scriptTextareaRef}
                   value={scriptText}
                   onChange={(e) => setScriptText(e.target.value)}
-                  placeholder="Write or paste your script here. Start a new line for each sentence or camera cue."
+                  placeholder="Write or paste your script here. Start a new line for each beat."
                   aria-label="Full spoken script"
                   enterKeyHint="enter"
-                  className="min-h-0 w-full flex-1 resize-none rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-3.5 text-base leading-relaxed text-white placeholder-[#7E828E] outline-none focus:border-[#D5FF40] md:text-[15px]"
+                  className="min-h-0 w-full flex-1 resize-none rounded-xl border border-white/[0.08] bg-[#0A0C12] p-4 text-[15px] leading-relaxed text-white placeholder-[#6D7385] outline-none transition focus:border-[#D5FF40]/60"
                 />
-                <p className="shrink-0 font-mono text-[10px] text-[#7E828E]">
-                  Write or paste naturally. Every line flows into your teleprompter automatically.
-                </p>
               </div>
             ) : (
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-2 pr-1">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3 pr-1">
                 {beats.length === 0 ? (
-                  <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-[#2A2E3D] bg-[#0A0B0E] p-6 text-center">
-                    <p className="text-sm font-semibold text-white">No Beats Yet</p>
-                    <p className="mt-1 max-w-xs text-xs text-[#C0C2B8]">
-                      Add a beat or switch to Script to write your lines.
-                    </p>
+                  <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.1] bg-[#0A0C12] p-6 text-center">
+                    <p className="text-sm font-bold text-white">No Beats Yet</p>
                     <button
                       type="button"
                       onClick={handleAddBeat}
@@ -1102,39 +1235,32 @@ export default function DirectorView({
                           key={idx}
                           onClick={() => setSimActiveIndex(idx)}
                           className={cn(
-                            "rounded-xl border p-2.5 transition-[border-color,background-color] cursor-pointer",
+                            "rounded-xl border p-3 transition cursor-pointer",
                             isSelected
-                              ? "border-[#D5FF40] bg-[#181C26]"
-                              : "border-[#2A2E3D] bg-[#0A0B0E] hover:border-[#D5FF40]/50"
+                              ? "border-[#D5FF40]/70 bg-[#171B28]"
+                              : "border-white/[0.08] bg-[#0B0D14] hover:border-white/20"
                           )}
                         >
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex items-center gap-2">
                             <span
                               className={cn(
-                                "shrink-0 rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase",
+                                "shrink-0 rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase tabular-nums",
                                 isSelected
                                   ? "bg-[#D5FF40] text-[#0A0B0E]"
-                                  : "border border-[#2A2E3D] bg-[#14161D] text-[#D5FF40]"
+                                  : "bg-white/[0.07] text-[#D5FF40]"
                               )}
                             >
                               {idx + 1} · {b.phase}
                             </span>
-
-                            <div className="flex min-w-[140px] flex-1 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 py-0.5">
-                              <span className="shrink-0 font-mono text-[9.5px] uppercase text-[#7E828E]">
-                                Cue
-                              </span>
-                              <input
-                                type="text"
-                                value={customCues[idx] ?? (learned?.instruction || b.deliveryCue)}
-                                onClick={(e) => e.stopPropagation()}
-                                onFocus={() => setSimActiveIndex(idx)}
-                                onChange={(e) => handleUpdateBeatCue(idx, e.target.value)}
-                                aria-label={`Beat ${idx + 1} delivery cue`}
-                                className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-[#D5FF40] outline-none"
-                              />
-                            </div>
-
+                            <input
+                              type="text"
+                              value={customCues[idx] ?? (learned?.instruction || b.deliveryCue)}
+                              onClick={(e) => e.stopPropagation()}
+                              onFocus={() => setSimActiveIndex(idx)}
+                              onChange={(e) => handleUpdateBeatCue(idx, e.target.value)}
+                              aria-label={`Beat ${idx + 1} delivery cue`}
+                              className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-[#B8BECE] outline-none focus:text-[#D5FF40]"
+                            />
                             {beats.length > 1 && (
                               <button
                                 type="button"
@@ -1143,14 +1269,12 @@ export default function DirectorView({
                                   handleRemoveBeat(idx);
                                 }}
                                 aria-label={`Remove beat ${idx + 1}`}
-                                title="Remove Beat"
-                                className="grid size-6 shrink-0 place-items-center rounded-md text-[#7E828E] transition-colors hover:bg-[#FF3B5C]/15 hover:text-[#FF3B5C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                                className="grid size-6 shrink-0 place-items-center rounded-md text-[#7E828E] hover:bg-[#FF3B5C]/15 hover:text-[#FF3B5C] cursor-pointer"
                               >
                                 <Trash2 size={12} />
                               </button>
                             )}
                           </div>
-
                           <textarea
                             value={b.spokenLine}
                             onClick={(e) => e.stopPropagation()}
@@ -1158,225 +1282,137 @@ export default function DirectorView({
                             onChange={(e) => handleUpdateBeatLine(idx, e.target.value)}
                             rows={2}
                             aria-label={`Beat ${idx + 1} spoken line`}
-                            className="mt-1.5 w-full resize-none rounded-lg border border-[#2A2E3D]/70 bg-[#14161D]/80 px-2.5 py-1.5 text-xs leading-snug text-white outline-none transition-colors focus:border-[#D5FF40] sm:text-[13px]"
+                            className="mt-2 w-full resize-none rounded-lg border border-white/[0.07] bg-[#121622] px-2.5 py-1.5 text-xs leading-snug text-white outline-none focus:border-[#D5FF40]/60 sm:text-[13px]"
                           />
                         </div>
                       );
                     })}
+                    <button
+                      type="button"
+                      onClick={handleAddBeat}
+                      className="w-full rounded-xl border border-dashed border-white/[0.12] py-2 text-xs font-bold text-[#9EA3B5] hover:border-[#D5FF40]/50 hover:text-[#D5FF40] transition cursor-pointer"
+                    >
+                      + Add Beat
+                    </button>
                   </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* RIGHT PANEL (5 cols): 3D PHONE QR / WEB LAUNCH + AI REEL CHOREOGRAPHER SKILL */}
+          {/* RIGHT COLUMN (5 cols): LIVE FRAMING PREVIEW + CLONE + QUICK CUES */}
           <div
             className={cn(
-              "min-h-0 flex-col gap-2.5 rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#161A25] via-[#11141E] to-[#0B0D14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_16px_40px_rgba(0,0,0,0.6)] p-2.5 sm:p-3.5 lg:col-span-5 lg:flex",
+              "min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.09] bg-[#12151F] p-3.5 lg:col-span-5 lg:flex",
               mobilePane === "preview" ? "flex flex-1" : "hidden"
             )}
           >
+            {/* Live Framing Preview */}
+            <PrompterCartoonStage
+              templateId={templateId}
+              activeLine={activeBeat?.spokenLine}
+              activeCue={customCues[simActiveIndex] ?? activeLearnedCue?.instruction ?? activeBeat?.deliveryCue}
+              waitingForPhone={waitingForPhone}
+              analyzingRef={analyzingRef}
+            />
 
-            {/* AI Reel Choreographer & Guiding Skill Panel */}
-            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.09] bg-[#090B11] p-3 shadow-[inset_0_2px_8px_rgba(0,0,0,0.65)]">
-              <div className="flex shrink-0 items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Icon3DSparkles className="size-4" />
-                  <span className="text-xs font-bold text-white">
-                    {styleBlueprint ? "Cloned Reel Guiding Skill" : "AI Reel Choreographer"}
-                  </span>
-                </div>
-                <span
-                  className={cn(
-                    "rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold",
-                    styleBlueprint
-                      ? "border-[#00FF87]/40 bg-[#00FF87]/10 text-[#00FF87]"
-                      : "border-[#D5FF40]/35 bg-[#D5FF40]/10 text-[#D5FF40]"
-                  )}
-                >
-                  {styleBlueprint
-                    ? `Reel Cloned · ${learnedCues.length || beats.length} beats`
-                    : `${activeTemplate.label} Skill`}
-                </span>
-              </div>
-
-              {/* Single Clone Reel Bar: Paste Instagram/TikTok Link OR Upload MP4 (Mobile-Stacked cleanly) */}
-              <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row sm:items-center">
-                <div className="relative min-w-0 flex-1">
-                  <Link2
-                    size={12}
-                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#7E828E]"
-                  />
-                  <input
-                    ref={cloneUrlInputRef}
-                    type="url"
-                    value={referenceUrl}
-                    onChange={(e) => setReferenceUrl(e.target.value)}
-                    placeholder="Paste Instagram / TikTok reel link or .mp4"
-                    aria-label="Instagram or TikTok reel link"
-                    className="h-8 w-full rounded-lg border border-[#2A2E3D] bg-[#14161D] pl-7 pr-2.5 text-[11px] text-white placeholder-[#7E828E] outline-none focus:border-[#D5FF40]"
-                  />
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <label
-                    title="Upload MP4/MOV if link is private"
-                    className="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-dashed border-[#2A2E3D] bg-[#14161D] px-2.5 text-[11px] font-medium text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-white sm:flex-none"
-                  >
-                    <Icon3DUpload className="size-3.5" />
-                    <span className="max-w-[90px] truncate">
-                      {referenceFile ? referenceFile.name : "Upload"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="video/*"
-                      className="hidden"
-                      onChange={(e) => setReferenceFile(e.target.files?.[0] || null)}
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={handleAnalyzeReference}
-                    disabled={analyzingRef || (!referenceFile && !referenceUrl.trim())}
-                    className="inline-flex h-8 flex-1 shrink-0 items-center justify-center gap-1 rounded-lg bg-[#D5FF40] px-2.5 text-[11px] font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] disabled:opacity-40 sm:flex-none cursor-pointer"
-                  >
-                    {analyzingRef ? (
-                      <Loader2 size={11} className="animate-spin" />
-                    ) : (
-                      <Icon3DSparkles className="size-3.5" />
-                    )}
-                    <span>{analyzingRef ? "Analyzing" : "Clone Skill"}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Live 2D Cartoon Character Stage showing framing, eye-line & active beat */}
-              <PrompterCartoonStage
-                templateId={templateId}
-                activeLine={activeBeat?.spokenLine}
-                activeCue={customCues[simActiveIndex] ?? activeLearnedCue?.instruction ?? activeBeat?.deliveryCue}
-                waitingForPhone={waitingForPhone}
-                analyzingRef={analyzingRef}
+            {/* Compact Clone Reference Row */}
+            <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0A0C12] p-1.5">
+              <Link2 size={13} className="ml-1.5 shrink-0 text-[#7E828E]" />
+              <input
+                ref={cloneUrlInputRef}
+                type="url"
+                value={referenceUrl}
+                onChange={(e) => setReferenceUrl(e.target.value)}
+                placeholder="Paste reel link to clone style"
+                aria-label="Reference reel link"
+                className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-[#6D7385] outline-none"
               />
+              <label
+                title="Upload reference MP4"
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-white/[0.1] bg-[#161A26] px-2 text-[11px] font-semibold text-[#C0C2B8] hover:text-white"
+              >
+                <span className="max-w-[68px] truncate">{referenceFile ? referenceFile.name : "File"}</span>
+                <input
+                  type="file"
+                  accept="video/*"
+                  className="hidden"
+                  onChange={(e) => setReferenceFile(e.target.files?.[0] || null)}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleAnalyzeReference}
+                disabled={analyzingRef || (!referenceFile && !referenceUrl.trim())}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-[#D5FF40] px-2.5 text-[11px] font-bold text-[#0A0B0E] hover:bg-[#C0EC2B] disabled:opacity-40 cursor-pointer"
+              >
+                {analyzingRef ? <Loader2 size={11} className="animate-spin" /> : null}
+                <span>{analyzingRef ? "Working" : "Clone"}</span>
+              </button>
+            </div>
 
-              {/* Extracted or Default Guiding Skill Matrix with 3D Beveled Cards */}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[9px] font-bold uppercase text-[#c8f135]">
-                      Camera &amp; Angle
-                    </p>
-                    <p className="mt-0.5 text-[11px] font-semibold text-white">
-                      {styleBlueprint?.camera?.shotSize ||
-                        (templateId === "travel_vlog"
-                          ? "Wide POV / Dynamic"
-                          : templateId === "transition_reel"
-                            ? "Medium Tight (Chest Up)"
-                            : "Medium Close-Up (Eye Level)")}
-                    </p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
-                      {styleBlueprint?.camera?.angle
-                        ? `${styleBlueprint.camera.angle} · ${styleBlueprint.camera.distanceHint || "4-6 ft"}`
-                        : templateId === "travel_vlog"
-                          ? "Keep horizon level · wide 0.5x/1x"
-                          : "Lens at eye height · 1x/2x portrait"}
-                    </p>
+            {/* Minimal 2x2 Interactive SVG Shoot Cue Cards */}
+            <div className="grid shrink-0 grid-cols-2 gap-2">
+              <div
+                style={{ "--tone": "#d5ff52" } as React.CSSProperties}
+                className="et-art-card flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono text-[9px] font-bold uppercase text-[#D5FF40]">Camera</div>
+                  <div className="mt-0.5 truncate text-xs font-bold text-white">
+                    {styleBlueprint?.camera?.shotSize ||
+                      (templateId === "travel_vlog"
+                        ? "Wide POV"
+                        : templateId === "transition_reel"
+                        ? "Medium Tight"
+                        : "Eye-Level Shot")}
                   </div>
-                  <SketchCameraAngle className="h-11 w-14 shrink-0" />
                 </div>
-
-                <div className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[9px] font-bold uppercase text-emerald-400">
-                      Lighting &amp; Depth
-                    </p>
-                    <p className="mt-0.5 text-[11px] font-semibold text-white">
-                      {styleBlueprint?.lighting?.keyDirection || "45° Soft Key Light"}
-                    </p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
-                      {styleBlueprint?.lighting?.backgroundDepth ||
-                        "Face window/key light · 3+ ft off wall"}
-                    </p>
-                  </div>
-                  <SketchLightingDepth className="h-11 w-14 shrink-0" />
-                </div>
-
-                <div className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[9px] font-bold uppercase text-[#c8f135]">
-                      0-2s Hook Action
-                    </p>
-                    <p className="mt-0.5 text-[11px] font-semibold text-white">
-                      {styleBlueprint?.hookAction?.type ||
-                        (templateId === "transition_reel"
-                          ? "Snap-In + Pattern Interrupt"
-                          : templateId === "travel_vlog"
-                            ? "Motion Reveal + Walk-In"
-                            : "Lean-In + Eye Lock")}
-                    </p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
-                      {styleBlueprint?.hookAction?.executionCue ||
-                        "Start mid-motion on beat 1 with expressive hands"}
-                    </p>
-                  </div>
-                  <SketchHookMotion className="h-11 w-14 shrink-0" />
-                </div>
-
-                <div className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[9px] font-bold uppercase text-emerald-400">
-                      Blocking &amp; Energy
-                    </p>
-                    <p className="mt-0.5 text-[11px] font-semibold text-white">
-                      {styleBlueprint?.blocking?.primaryZone || "Upper-Third Eye Line"}
-                    </p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
-                      {styleBlueprint?.gestureProfile?.dominantGestures?.length
-                        ? styleBlueprint.gestureProfile.dominantGestures.slice(0, 2).join(" · ")
-                        : "Keep hands in chest box · 10% headroom"}
-                    </p>
-                  </div>
-                  <SketchBlockingFrame className="h-11 w-14 shrink-0" />
-                </div>
+                <DirectorArt kind="cue_camera" className="w-12 h-8 shrink-0" />
               </div>
 
-              {/* Phase 1 Live Director Coaching & Hands-Free Voice Commands */}
-              <div className="rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[9px] font-bold uppercase text-neutral-300">
-                    Live AI Teleprompter
-                  </span>
-                  <span className="font-mono text-[9px] text-emerald-400">
-                    Hands-Free Voice Ready
-                  </span>
+              <div
+                style={{ "--tone": "#00ff87" } as React.CSSProperties}
+                className="et-art-card flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono text-[9px] font-bold uppercase text-[#00FF87]">Light</div>
+                  <div className="mt-0.5 truncate text-xs font-bold text-white">
+                    {styleBlueprint?.lighting?.keyDirection || "45° Soft Key"}
+                  </div>
                 </div>
+                <DirectorArt kind="cue_light" className="w-12 h-8 shrink-0" />
+              </div>
 
-                {styleBlueprint?.phase1SetupSteps?.length ? (
-                  <ul className="mt-1 space-y-0.5 text-[10.5px] leading-snug text-[#C0C2B8]">
-                    {styleBlueprint.phase1SetupSteps.slice(0, 3).map((step: string, i: number) => (
-                      <li key={i} className="flex items-start gap-1.5">
-                        <span className="font-mono text-[9.5px] font-bold text-[#D5FF40]">
-                          0{i + 1}
-                        </span>
-                        <span className="line-clamp-1">{step}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-1 text-[10.5px] leading-snug text-[#C0C2B8]">
-                    Checks lighting, angle, headroom, and hook pose live. Tap Skip anytime to jump straight to the teleprompter.
-                  </p>
-                )}
-
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-[#2A2E3D] pt-1.5 font-mono text-[9.5px]">
-                  <span className="rounded bg-[#0A0B0E] px-1.5 py-0.5 text-[#D5FF40]">
-                    Say &quot;Okay shoot&quot; → 3-2-1 Record
-                  </span>
-                  <span className="rounded bg-[#0A0B0E] px-1.5 py-0.5 text-[#00FF87]">
-                    Say &quot;Skip framing&quot; → Teleprompter
-                  </span>
+              <div
+                style={{ "--tone": "#5ce1e6" } as React.CSSProperties}
+                className="et-art-card flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono text-[9px] font-bold uppercase text-[#5CE1E6]">Hook</div>
+                  <div className="mt-0.5 truncate text-xs font-bold text-white">
+                    {styleBlueprint?.hookAction?.type ||
+                      (templateId === "transition_reel"
+                        ? "Palm Snap Cut"
+                        : templateId === "travel_vlog"
+                        ? "Walk-In Reveal"
+                        : "Eye Lock")}
+                  </div>
                 </div>
+                <DirectorArt kind="cue_hook" className="w-12 h-8 shrink-0" />
+              </div>
+
+              <div
+                style={{ "--tone": "#ffd074" } as React.CSSProperties}
+                className="et-art-card flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono text-[9px] font-bold uppercase text-[#FFD074]">Framing</div>
+                  <div className="mt-0.5 truncate text-xs font-bold text-white">
+                    {styleBlueprint?.blocking?.primaryZone || "Two Eye Lines"}
+                  </div>
+                </div>
+                <DirectorArt kind="cue_framing" className="w-12 h-8 shrink-0" />
               </div>
             </div>
           </div>
@@ -1412,6 +1448,26 @@ export default function DirectorView({
             <h3 className="mt-2.5 font-serif text-xl text-white text-balance">
               Shoot on Your Phone
             </h3>
+            <button
+              type="button"
+              onClick={() => {
+                hasExplicitAudioToggleRef.current = true;
+                setEarpieceEnabled((v) => !v);
+              }}
+              className={cn(
+                "mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer",
+                earpieceEnabled
+                  ? "border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"
+                  : "border-white/10 bg-white/[0.04] text-[#9EA296] hover:text-white"
+              )}
+            >
+              <Bluetooth size={12} className={earpieceEnabled ? "text-sky-400" : "text-[#9EA296]"} />
+              <span>
+                {earpieceEnabled
+                  ? "Bluetooth Earpiece Prompter: ON"
+                  : "Bluetooth Earpiece Prompter: OFF"}
+              </span>
+            </button>
             <div className="mt-3 inline-block rounded-2xl border border-[#2A2E3D] bg-white p-4 shadow-lg outline outline-1 outline-white/10">
               <img
                 src={qrSvgDataUri}

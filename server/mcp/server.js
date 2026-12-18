@@ -13,13 +13,11 @@ import {
   ReadResourceRequestSchema
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { getImageResultHtml } from './ui/imageResultHtml.js';
-import { getVideoResultHtml } from './ui/videoResultHtml.js';
-import { renderWidgetHtml } from './ui/widgetRenderer.js';
+import { MEDIA_MIME, mediaResource, imagePreview } from './ui/mediaResult.js';
 import { emitMcpJobEvent } from './mcpLiveBus.js';
 
 import { getImageToolDefinitions, executeGenerateImage } from './tools/imageTools.js';
-import { getVideoToolDefinitions, executeGenerateVideo } from './tools/videoTools.js';
+import { OMNI_DESCRIPTION, getVideoToolDefinitions, executeGenerateVideo } from './tools/videoTools.js';
 import { getStatusToolDefinitions, executeCheckGeneration } from './tools/statusTools.js';
 import { getProjectToolDefinitions, executeListProjects, executeGetProject } from './tools/projectTools.js';
 import { getUsageToolDefinitions, executeGetUsage } from './tools/usageTools.js';
@@ -56,7 +54,7 @@ import {
 } from './directorGuides.js';
 
 // Legacy tools for backward compatibility with Claude / Cursor
-import { registerCinemaTools, handleCinemaToolCall } from './tools/cinemaTools.js';
+import { handleCinemaToolCall } from './tools/cinemaTools.js';
 import { registerUGCTools, handleUGCToolCall } from './tools/ugcTools.js';
 import { registerMarketingTools, handleMarketingToolCall } from './tools/marketingTools.js';
 
@@ -85,6 +83,8 @@ const TOOL_ANNOTATION_DEFAULTS = {
   ffmpeg_edit_video: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
 };
 const TOOL_REQUIRED_SCOPES = {
+  cinema_generate_video: 'generate_video', cinema_generate_image: 'generate_image',
+  cinema_get_task_status: 'check_generation', cinema_list_user_assets: 'search',
   search: 'search', fetch: 'fetch', generate_image: 'generate_image', generate_video: 'generate_video',
   check_generation: 'check_generation', list_projects: 'list_projects', get_project: 'get_project', get_usage: 'get_usage',
   render_motion_video: 'generate_video', stitch_movie_clips: 'generate_video', decompose_video: 'search',
@@ -127,6 +127,8 @@ export function getAllMcpTools() {
       ...tool,
       _meta: {
         ...tool._meta,
+        ...(tool._meta?.ui?.resourceUri ? { 'openai/outputTemplate': tool._meta.ui.resourceUri } : {}),
+        ...(tool.name === 'check_generation' ? { ui: { visibility: ['app', 'model'] }, 'openai/widgetAccessible': true } : {}),
         securitySchemes: [{ type: 'oauth2', scopes: ['generate_image', 'generate_video', 'check_generation', 'list_projects', 'get_project', 'get_usage', 'search', 'fetch'] }]
       },
       annotations: resolvedAnnotations,
@@ -209,7 +211,7 @@ async function executeMcpToolInternal(name, args, user, deps) {
     default:
       // Fallback for legacy names
       if (name.startsWith('cinema_')) {
-        return await handleCinemaToolCall(name, args);
+        return await handleCinemaToolCall(name, args, user, deps);
       } else if (name.startsWith('ugc_')) {
         return await handleUGCToolCall(name, args);
       } else if (name.startsWith('marketing_')) {
@@ -301,13 +303,13 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
           uri: 'ui://zerolens/image-result.html',
           name: 'ZeroLens Image Preview Widget',
           description: 'Interactive high-resolution image preview widget with ZeroLens Studio actions',
-          mimeType: 'text/html'
+          mimeType: MEDIA_MIME
         },
         {
           uri: 'ui://zerolens/video-result.html',
           name: 'ZeroLens Video Player Widget',
           description: 'Interactive high-definition video player widget with ZeroLens Studio controls',
-          mimeType: 'text/html'
+          mimeType: MEDIA_MIME
         },
         ...ZEROLENS_GUIDE_RESOURCES
       ]
@@ -342,27 +344,8 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
         ]
       };
     }
-    if (uri === 'ui://zerolens/image-result.html') {
-      return {
-        contents: [
-          {
-            uri,
-            mimeType: 'text/html',
-            text: getImageResultHtml({})
-          }
-        ]
-      };
-    }
-    if (uri === 'ui://zerolens/video-result.html') {
-      return {
-        contents: [
-          {
-            uri,
-            mimeType: 'text/html',
-            text: getVideoResultHtml({})
-          }
-        ]
-      };
+    if (uri === 'ui://zerolens/image-result.html' || uri === 'ui://zerolens/video-result.html') {
+      return { contents: [mediaResource(uri)] };
     }
     throw new Error(`Resource not found: ${uri}`);
   });
@@ -381,7 +364,7 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
         ...PRODUCTION_PROMPT_DEFINITIONS,
         {
           name: 'create_video',
-          description: 'Interactive AI Video Creator. Asks for model (Seedance 2.5 vs Omni Flash 1.1), aspect ratio (16:9 Landscape vs 9:16 Vertical Reel vs 1:1), and resolution (720p vs 480p) before generating.',
+          description: `Confirm engine, aspect ratio, duration and price before rendering. ${OMNI_DESCRIPTION}`,
           arguments: [
             {
               name: 'prompt',
@@ -463,11 +446,11 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
               text: `I want to generate a video for: "${promptText}". 
 DO NOT generate immediately. Please ask me to confirm:
 1. Video Engine:
-   - "Omni Flash 1.1" (Google Gemini Omni Flash 1.1 — Default Google model, 5⚡/s, 6⚡/s audio, 720p)
+   - ${OMNI_DESCRIPTION}
    - "Seedance 2.5" (ByteDance Seedance 2.5 — Cinematic fidelity, 8⚡/s at 480p, 10⚡/s at 720p)
    - "Seedance Fast" (ByteDance Seedance Fast — Ultra-fast 720p rendering, 5⚡/s)
-2. Aspect Ratio: "16:9" (Landscape/YouTube), "9:16" (Vertical/Instagram Reels/TikTok), or "1:1" (Square)?
-3. Resolution: "720p" (default for Omni Flash & Seedance Fast) or "480p" (default for Seedance 2.5)?
+2. Aspect Ratio: "16:9" (Landscape/YouTube), "9:16" (Vertical/Instagram Reels/TikTok), or "1:1" (Square, Seedance only)?
+3. Choose a resolution supported by the selected engine.
 4. Duration: Default is 10 seconds (or 5s).
 Once I confirm, call the ZeroLens generate_video tool with my chosen parameters and provide the generation ID.`
             }
@@ -549,19 +532,17 @@ Then plan the title, slide content, and invoke ZeroLens generate_image for each 
     const activeUser = userContext;
 
     try {
-      const result = await dispatchMcpToolCall(name, args || {}, activeUser, deps);
-      const responseText = formatToolCallResponseText(name, result);
-
-      const content = [
-        {
-          type: 'text',
-          text: responseText
-        }
-      ];
-
+      const previews = [];
+      const toolDeps = name === 'generate_image' || name === 'cinema_generate_image'
+        ? { ...deps, onMcpImage: async bytes => previews.push(await imagePreview(bytes)) }
+        : deps;
+      const result = await dispatchMcpToolCall(name, args || {}, activeUser, toolDeps);
+      // Raw website widget markup wastes model context. MCP Apps fetch a
+      // standalone resource and receive the structured fields separately.
+      const { preview_html, ...structuredContent } = result;
       const response = {
-        structuredContent: result,
-        content
+        structuredContent,
+        content: [{ type: 'text', text: formatToolCallResponseText(name, structuredContent) }, ...previews]
       };
 
       // Attach UI resource metadata according to OpenAI MCP Apps standard
@@ -682,8 +663,8 @@ export function formatToolCallResponseText(name, result) {
   }
 
   if (name === 'check_generation') {
-    if (result.status === 'completed' && (result.video_url || result.output_url)) {
-      const mediaUrl = result.video_url || result.output_url;
+    const mediaUrl = result.result_url || result.video_url || result.output_url;
+    if (result.status === 'completed' && mediaUrl) {
       return [
         `### ✨ ZeroLens Studio: Media Ready!`,
         ``,
@@ -695,6 +676,8 @@ export function formatToolCallResponseText(name, result) {
         `*Created with [ZeroLens Studio](https://zerolens.in)*`
       ].join('\n');
     }
+    return JSON.stringify({ generation_id: result.generation_id, status: result.status,
+      progress: result.progress, error: result.error, refunded: result.refunded });
   }
 
   if (name === 'get_usage') {

@@ -114,8 +114,8 @@ export default function createRouter(deps) {
             // and the assets table. Always take it from the authenticated session, never the request body.
             req.body.userId = targetUserId;
 
-            // Deduct credits based on the model
-            let requiredCredits = 1; // Default (Nano Banana 2)
+            // Deduct credits based on the model (1 Coin = ₹2)
+            let requiredCredits = 0.5; // Default (Nano Banana 2)
             const modelLower = (model || '').toLowerCase();
             const q = (req.body.quality || 'medium').toLowerCase();
             const referenceImages = Array.isArray(req.body.referenceImages) ? req.body.referenceImages : [];
@@ -127,50 +127,50 @@ export default function createRouter(deps) {
                 ...referenceImages,
             ].filter(Boolean)).size;
             // The first subject/template image is included in the base model price.
-            // Each additional distinct user-provided image adds 0.5 Shorts (up to 9 total).
+            // Each additional distinct user-provided image adds 0.25 Coins (up to 9 total).
             const extraReferenceImageCredits = isSunburstOrFlare
-                ? Math.max(0, Math.min(9, suppliedImageCount) - 1) * 0.5
+                ? Math.max(0, Math.min(9, suppliedImageCount) - 1) * 0.25
                 : 0;
 
             if (modelLower.includes('sunburst') || modelLower === 'gpt-image-2.5-sunburst' || modelLower === 'gpt-image-2.6-sunburst') {
-                if (q === 'low') requiredCredits = 2;
-                else if (q === 'xhigh' || q === 'extra' || q === 'max') requiredCredits = 3.5;
-                else if (q === 'high') requiredCredits = 3;
-                else requiredCredits = 2.5; // medium / auto
+                if (q === 'low') requiredCredits = 1;
+                else if (q === 'xhigh' || q === 'extra' || q === 'max') requiredCredits = 1.75;
+                else if (q === 'high') requiredCredits = 1.5;
+                else requiredCredits = 1.25; // medium / auto
             } else if (modelLower.includes('flare') || modelLower === 'gpt-image-2.5-flare' || modelLower === 'gpt-image-2.6-flare') {
-                if (q === 'low') requiredCredits = 1;
-                else if (q === 'xhigh' || q === 'extra' || q === 'max') requiredCredits = 2.5;
-                else if (q === 'high') requiredCredits = 2;
-                else requiredCredits = 1.5; // medium / auto
+                if (q === 'low') requiredCredits = 0.5;
+                else if (q === 'xhigh' || q === 'extra' || q === 'max') requiredCredits = 1.25;
+                else if (q === 'high') requiredCredits = 1;
+                else requiredCredits = 0.75; // medium / auto
             } else if (modelLower === 'gpt-image-2' || modelLower === 'gpt-image-pro') {
-                if (q === 'low') requiredCredits = 1;
-                else if (q === 'high' || q === 'xhigh') requiredCredits = 3;
-                else requiredCredits = 2; // medium / auto
+                if (q === 'low') requiredCredits = 0.5;
+                else if (q === 'high' || q === 'xhigh') requiredCredits = 1.5;
+                else requiredCredits = 1; // medium / auto
             } else if (modelLower.includes('gpt') || modelLower.includes('openai') || modelLower.includes('dall')) {
-                requiredCredits = 3; // OpenAI DALL-E costs 3 credits
+                requiredCredits = 1.5;
             } else if (modelLower.includes('pro')) {
-                requiredCredits = 3;
+                requiredCredits = 1.5;
             } else if (modelLower === 'nano-banana-2-lite' || modelLower === 'nb2-lite' || modelLower === 'gemini-3.1-flash-lite' || modelLower === 'gemini-3.1-flash-lite-image') {
-                requiredCredits = 0.5;
+                requiredCredits = 0.25;
             } else if (modelLower === NANO_3 || modelLower === 'nano-banana-3' || modelLower === 'nb3' || modelLower === 'banana3') {
                 requiredCredits = NANO3_SHORTS[nano3Resolution(req.body)];
             } else if (modelLower === 'nano-banana-2' || modelLower === 'nano-banana-2.1' || modelLower === 'nb2') {
                 const nbSize = String(req.body.imageSize || req.body.resolution || '').toUpperCase();
-                if (q === 'high' || q === 'xhigh' || q === 'max' || nbSize.includes('4K')) requiredCredits = 2.5;
-                else if (q === 'medium' || nbSize.includes('2K')) requiredCredits = 1.5;
-                else requiredCredits = 1; // low / 1K default
+                if (q === 'high' || q === 'xhigh' || q === 'max' || nbSize.includes('4K')) requiredCredits = 1.25;
+                else if (q === 'medium' || nbSize.includes('2K')) requiredCredits = 0.75;
+                else requiredCredits = 0.5; // low / 1K default
             } else if (modelLower === 'nano-banana-2-open' || modelLower === 'nb2-open' || modelLower === 'gemini-3.1-flash-image') {
-                requiredCredits = 1; // Legacy alias -> NB3
+                requiredCredits = 0.5; // Legacy alias -> NB3
             } else if (modelLower === 'nano-banana' || modelLower === 'banana') {
-                requiredCredits = 1;
+                requiredCredits = 0.5;
             }
 
             requiredCredits += extraReferenceImageCredits;
 
-            // Lightbox Upscale (NB2 2.1 at native 2K / 4K): flat 2⚡ / 5⚡, never below the base model price
+            // Lightbox Upscale (NB2 2.1 at native 2K / 4K): flat 1 / 2.5 Coins, never below the base model price
             if (req.body.upscale === true) {
                 const upscaleSize = String(req.body.imageSize || req.body.resolution || req.body.quality || '').toUpperCase();
-                requiredCredits = Math.max(requiredCredits, upscaleSize.includes('4K') ? 5 : 2);
+                requiredCredits = Math.max(requiredCredits, upscaleSize.includes('4K') ? 2.5 : 1);
             }
 
             const client = deps.supabaseAdmin || deps.supabase;
@@ -411,7 +411,7 @@ export default function createRouter(deps) {
             targetUserId = user.id;
             const { default: fetch } = await import('node-fetch');
 
-            // 1. Deduct credits: aligned 100% with NANO3_SHORTS (1K=1.5, 2K=2, 3K=3, 4K=2.5) and GPT 2.6 rates
+            // 1. Deduct credits: aligned 100% with NANO3_SHORTS (1K=0.75, 2K=1, 3K=1.5, 4K=1.25) and GPT 2.6 rates (1 Coin = ₹2)
             let requiredCredits = NANO3_SHORTS['2K'];
             const mLower = (model || '').toLowerCase();
             if (mLower === NANO_3 || isNanoBanana3Model(mLower) || mLower === 'gemini') {
@@ -420,15 +420,15 @@ export default function createRouter(deps) {
                     : '2K';
                 requiredCredits = NANO3_SHORTS[resKey] || NANO3_SHORTS['2K'];
             } else if (mLower.includes('sunburst') || mLower === 'gpt-image-2.5-sunburst') {
-                requiredCredits = 3.5;
+                requiredCredits = 1.75;
             } else if (mLower.includes('flare') || mLower === 'gpt-image-2.5-flare') {
-                requiredCredits = 2.5;
+                requiredCredits = 1.25;
             } else if (mLower === 'gpt' || mLower === 'gpt-image-2') {
-                requiredCredits = 3;
+                requiredCredits = 1.5;
             } else if (mLower === 'gemini-3-pro-image-preview' || mLower === 'nano-banana-pro' || mLower === 'pro') {
-                requiredCredits = 5;
+                requiredCredits = 2.5;
             } else if (mLower === 'nano-banana-2-lite' || mLower === 'nb2-lite' || mLower === 'gemini-3.1-flash-lite' || mLower === 'gemini-3.1-flash-lite-image') {
-                requiredCredits = 0.5;
+                requiredCredits = 0.25;
             }
 
             const suppliedImageCount = new Set([
@@ -438,7 +438,7 @@ export default function createRouter(deps) {
             ].filter(Boolean)).size;
             const isSunburstOrFlare = mLower.includes('sunburst') || mLower.includes('flare');
             if (isSunburstOrFlare) {
-                requiredCredits += Math.max(0, Math.min(9, suppliedImageCount) - 1) * 0.5;
+                requiredCredits += Math.max(0, Math.min(9, suppliedImageCount) - 1) * 0.25;
             }
 
             // Free-tier plan guard on masked edit / inpaint: Nano Banana 3 & Lite + 1 free GPT 2.6 trial
@@ -485,16 +485,23 @@ export default function createRouter(deps) {
 
             const toBuffer = async (str) => {
                 if (!str) return null;
-                if (str.startsWith('http://') || str.startsWith('https://')) {
+                const trimmed = String(str).trim();
+                if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
                     if (typeof fetchAllowedProxyResource === 'function') {
-                        const { buffer: safeBuf } = await fetchAllowedProxyResource(str, {
-                            maxBytes: 25 * 1024 * 1024,
-                        });
-                        return safeBuf;
+                        try {
+                            const { buffer: safeBuf } = await fetchAllowedProxyResource(trimmed, {
+                                maxBytes: 25 * 1024 * 1024,
+                            });
+                            return safeBuf;
+                        } catch (proxyErr) {
+                            console.warn('[Inpaint] fetchAllowedProxyResource rejected URL, trying direct fetch:', proxyErr?.message);
+                        }
                     }
-                    const response = await fetch(str, { signal: editController.signal });
+                    const response = await fetch(trimmed, { signal: editController.signal });
                     if (!response.ok) {
-                        throw new Error(`Failed to fetch remote image from URL: ${str}`);
+                        const err = new Error(`Failed to fetch remote image from URL (HTTP ${response.status}).`);
+                        err.status = 400;
+                        throw err;
                     }
                     if (typeof response.buffer === 'function') {
                         return await response.buffer();
@@ -502,10 +509,11 @@ export default function createRouter(deps) {
                     const arrayBuf = await response.arrayBuffer();
                     return Buffer.from(arrayBuf);
                 }
-                if (str.startsWith('data:')) {
-                    return Buffer.from(str.split(',')[1], 'base64');
+                if (trimmed.startsWith('data:')) {
+                    const commaIdx = trimmed.indexOf(',');
+                    return commaIdx >= 0 ? Buffer.from(trimmed.slice(commaIdx + 1), 'base64') : null;
                 }
-                return Buffer.from(str, 'base64');
+                return Buffer.from(trimmed, 'base64');
             };
 
             const detectImageMime = (buf) => {
@@ -577,7 +585,7 @@ export default function createRouter(deps) {
                         }
 
                         parts.push({
-                            text: `You are an expert image editor. Look at the base image and the mask image. Modify only the region of the base image that is highlighted in white in the mask image, according to this instruction: "${prompt}".${referenceImage ? ' Use the third provided reference image as a strong visual style, detail, and likeness guide for what to draw inside the edited area.' : ''} Keep all other parts of the image exactly the same.`
+                            text: `You are an expert precision image editor. Image 1 is the BASE_IMAGE and Image 2 is the binary MASK (white = area to edit, black = area to keep 100% unchanged). Edit ONLY the white-masked region of the base image following this exact instruction: "${prompt}". If the instruction asks to remove or erase an object/head/part inside the white mask, completely remove it and seamlessly infill with the surrounding clean background texture and lighting. Preserve every pixel outside the white mask (black region) identically — exact framing, aspect ratio, colors, faces, and details.${referenceImage ? ' Use the third provided reference image as a strong visual style, detail, and likeness guide for what to draw inside the edited area.' : ''}`
                         });
 
                         const safetySettings = [
@@ -607,7 +615,7 @@ export default function createRouter(deps) {
                                     const vertexUrl = endpoint?.url ?? `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vModel}:generateContent`;
                                     console.log(`[Inpaint] [Vertex AI PRIMARY] Calling ${vertexUrl} with active model: ${vModel}`);
 
-                                    const vResp = await fetch(vertexUrl, {
+                                    let vResp = await fetch(vertexUrl, {
                                         method: 'POST',
                                         headers: endpoint?.headers ?? {
                                             'Content-Type': 'application/json',
@@ -617,7 +625,27 @@ export default function createRouter(deps) {
                                         signal: editController.signal,
                                     });
 
-                                    const vData = await vResp.json().catch(() => ({}));
+                                    let vData = await vResp.json().catch(() => ({}));
+                                    // If the v1 express endpoint rejects imageMetadata on mask parts, retry cleanly without imageMetadata
+                                    if (!vResp.ok && vResp.status === 400 && nano3 && /imageMetadata|referenceType/i.test(JSON.stringify(vData))) {
+                                        const strippedBody = {
+                                            ...requestBody,
+                                            contents: [{
+                                                role: 'user',
+                                                parts: parts.map(({ imageMetadata: _ignored, ...rest }) => rest),
+                                            }],
+                                        };
+                                        vResp = await fetch(vertexUrl, {
+                                            method: 'POST',
+                                            headers: endpoint?.headers ?? {
+                                                'Content-Type': 'application/json',
+                                                'Authorization': `Bearer ${token}`
+                                            },
+                                            body: JSON.stringify(strippedBody),
+                                            signal: editController.signal,
+                                        });
+                                        vData = await vResp.json().catch(() => ({}));
+                                    }
                                     if (vResp.ok) {
                                         const candidate = vData.candidates?.[0];
                                         if (candidate && candidate.finishReason === 'SAFETY') {

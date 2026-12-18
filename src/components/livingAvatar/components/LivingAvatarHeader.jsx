@@ -1,5 +1,6 @@
 import React from 'react';
-import { Waveform, Lightning } from '@phosphor-icons/react';
+import { Waveform } from '@phosphor-icons/react';
+import CoinIcon from '../../common/CoinIcon';
 
 export function LivingAvatarHeader({ userShorts }) {
   return (
@@ -18,11 +19,11 @@ export function LivingAvatarHeader({ userShorts }) {
         </div>
       </div>
 
-      {/* Credit Tracker */}
-      <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#12141C] border border-[#242836] shrink-0">
-        <Lightning weight="fill" className="size-4 text-[#D5FF40]" />
-        <span className="text-xs font-medium text-[#9CA3AF] hidden sm:inline">Shorts</span>
-        <span className="text-xs font-bold text-[#D5FF40] tabular-nums">{userShorts}</span>
+      {/* Coin Tracker */}
+      <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#12141C] border border-amber-400/25 shrink-0">
+        <CoinIcon size={16} />
+        <span className="text-xs font-medium text-[#9CA3AF] hidden sm:inline">Coins</span>
+        <span className="text-xs font-bold text-amber-300 tabular-nums">{userShorts}</span>
       </div>
     </header>
   );

@@ -316,11 +316,11 @@ test('Motion Control prices at the flat motionControlMarginPct instead of the du
   const motion5 = quote({ model: HAPPYWAN_PRIME_MODEL, resolution: '480p', outputDuration: 5, purpose: HAPPYWAN_MOTION_CONTROL_PURPOSE });
 
   assert.equal(cinema5.marginPct, 40);
-  assert.equal(motion5.marginPct, 30);
+  assert.equal(motion5.marginPct, 53.35);
   assert.equal(motion5.pricingProfile, 'motion_control');
   assert.equal(cinema5.pricingProfile, 'duration_tier');
-  // Cheaper than the tier price for the same shot, and still a real charge.
-  assert.ok(motion5.credits < cinema5.credits);
+  // Flat 53.35% Motion Control margin is higher than the 40% Cinema 5s tier.
+  assert.ok(motion5.credits > cinema5.credits);
   assert.ok(motion5.credits > 0);
 
   // Every duration prices at the one flat margin — the ladder never applies, so the price
@@ -328,7 +328,7 @@ test('Motion Control prices at the flat motionControlMarginPct instead of the du
   for (const seconds of [1, 2, 10, 11, 20, 21, 29, 30, 45]) {
     assert.equal(
       quote({ model: HAPPYWAN_PRIME_MODEL, resolution: '720p', outputDuration: seconds, purpose: HAPPYWAN_MOTION_CONTROL_PURPOSE }).marginPct,
-      30,
+      53.35,
       `${seconds}s should stay at the flat Motion Control margin`,
     );
   }
@@ -340,13 +340,13 @@ test('the price floor never restores the tier price for a Motion Control shot', 
   assert.equal(cinema21.floorApplied, true);
   assert.equal(cinema21.marginPct, 30);
 
-  // With the override applied to the floor as well, 21s is simply 21s at 30% — no dip to repair.
+  // With the override applied to the floor as well, 21s is simply 21s at 53.35% — no dip to repair.
   const motion21 = quote({ model: HAPPYWAN_PRIME_MODEL, resolution: '480p', outputDuration: 21, purpose: HAPPYWAN_MOTION_CONTROL_PURPOSE });
   assert.equal(motion21.floorApplied, false);
-  assert.equal(motion21.marginPct, 30);
-  assert.ok(motion21.sellingPriceInr < cinema21.sellingPriceInr);
-  // 54.264 INR of provider cost at 30% gross margin → price = cost / (1 − 0.30).
-  assert.equal(motion21.sellingPriceInr, Number((54.264 / 0.7).toFixed(6)));
+  assert.equal(motion21.marginPct, 53.35);
+  assert.ok(motion21.sellingPriceInr > cinema21.sellingPriceInr);
+  // 54.264 INR of provider cost at 53.35% gross margin → price = ceil(cost / (1 − 0.5335)) in µ-INR.
+  assert.equal(motion21.sellingPriceInr, Math.ceil((54.264 * 1e6) / (1 - 0.5335)) / 1e6);
 });
 
 test('a Motion Control sweep stays monotonic even with reference seconds attached', () => {
@@ -384,8 +384,8 @@ test('a Cinema quote is untouched by motionControlMarginPct', () => {
 
 test('motionControlMarginPct is clamped and repaired like every other admin field', () => {
   const clamp = (value) => sanitizeHappyWanPricingConfig({ ...DEFAULT_HAPPYWAN_PRICING, motionControlMarginPct: value }).motionControlMarginPct;
-  assert.equal(DEFAULT_HAPPYWAN_PRICING.motionControlMarginPct, 30);
-  assert.equal(clamp('abc'), 30);
+  assert.equal(DEFAULT_HAPPYWAN_PRICING.motionControlMarginPct, 53.35);
+  assert.equal(clamp('abc'), 53.35);
   assert.equal(clamp(-5), 0);
   assert.equal(clamp(400), 95);
   assert.equal(clamp(25), 25);

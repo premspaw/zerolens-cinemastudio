@@ -161,7 +161,7 @@ export default function InpaintEditor({
             maskBase64,
             prompt: instruction + (refImage ? ' Reference image provided for style guidance.' : ''),
             referenceImage: refImage || undefined,
-            model: 'nano-banana-2.1',
+            model: 'gemini-nano-banana-3',
             userId
           })
         });

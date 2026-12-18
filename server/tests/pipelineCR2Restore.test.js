@@ -154,7 +154,7 @@ test('Chat-first Studio checkpoint roundtrips messages, beatVersions, videoVersi
           activeVideoVersion: 2,
           queuedEdits: [{ id: 'q1', beatId: 4, instruction: 'make beat 4 warmer' }],
           assets: [
-            { id: 'a1', storyId: 'chat-coffee-1', kind: 'Videos', url: 'https://cdn.zerolens.in/v2.mp4', finalCut: true, versionNumber: 2, creditsCharged: 120 },
+            { id: 'a1', storyId: 'chat-coffee-1', kind: 'Videos', url: 'https://cdn.zerolens.in/v2.mp4', finalCut: true, versionNumber: 2, creditsCharged: 120, videoEngine: 'magi-2', resolution: '1080p', renderId: 'coffee-2' },
           ],
         },
       }),
@@ -172,6 +172,9 @@ test('Chat-first Studio checkpoint roundtrips messages, beatVersions, videoVersi
     assert.equal(project.videoVersions.length, 2);
     assert.equal(project.activeVideoVersion, 2);
     assert.equal(project.queuedEdits.length, 1);
+    assert.equal(project.assets[0].videoEngine, 'magi-2');
+    assert.equal(project.assets[0].resolution, '1080p');
+    assert.equal(project.assets[0].renderId, 'coffee-2');
 
     // 2. Understood-as /classify endpoint
     const classifyVoiceRes = await fetch(`${origin}/api/ugc/pipeline-c/classify`, {

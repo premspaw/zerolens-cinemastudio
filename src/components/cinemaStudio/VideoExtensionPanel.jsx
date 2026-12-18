@@ -133,7 +133,7 @@ export const VideoExtensionPanel = ({
       <div className="space-y-1.5 pt-1">
         <label className="text-[9.5px] font-black uppercase tracking-wider text-zinc-300 flex items-center justify-between">
           <span>Extension Length</span>
-          <span className="text-[8.5px] font-mono text-[#c8f135]">{requiredCredits}⚡ Shorts</span>
+          <span className="text-[8.5px] font-mono text-[#c8f135]">{requiredCredits}⚡ Coins</span>
         </label>
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -268,7 +268,7 @@ export const VideoExtensionPanel = ({
 
       {/* Execute Extension Button */}
       <div className="pt-2">
-        <button
+        <button data-zl-action="generate"
           type="button"
           onClick={onGenerate}
           disabled={isGenerating || !videoUrl}

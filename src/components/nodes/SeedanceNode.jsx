@@ -431,7 +431,7 @@ export const SeedanceNode = memo(({ id, data }) => {
                     </div>
 
                     {/* ── Generate button ── */}
-                    <button onClick={generate}
+                    <button data-zl-action="generate" onClick={generate}
                         disabled={isBusy || !prompt.trim()}
                         className={cn(
                             'w-full py-2 rounded-lg font-black text-[10px] uppercase tracking-widest',

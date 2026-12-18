@@ -167,7 +167,7 @@ export const ClayDirectorDeck: React.FC<ClayDirectorDeckProps> = ({
               />
 
               <div className="flex items-center gap-2">
-                <button
+                <button data-zl-action="generate"
                   onClick={() => {
                     if (!customTopic.trim()) return;
                     setIsDirectingCustom(true);

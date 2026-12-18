@@ -105,6 +105,12 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
       mockTransactions.push({ user_id: userId, amount: -cost, reason, created_at: new Date().toISOString() });
       return true;
     },
+    refundCredits: async (userId, amount, reason) => {
+      mockShortsBalance += amount;
+      mockTransactions.push({ user_id: userId, amount, reason, created_at: new Date().toISOString() });
+      return { refunded: true };
+    },
+    handleSeedanceJob: async () => 'https://cdn.zerolens.in/test/seedance.mp4',
     updateJobStatus: async (jobId, state, data, error) => {
       mockJobStatuses.set(jobId, { state, ...data, error });
     },
@@ -673,7 +679,7 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
     }
 
     mockShortsBalance = 500;
-    const queuedDeps = { ...mockDeps, videoQueue: { add: async () => ({ id: 'queued' }) } };
+    const queuedDeps = { ...mockDeps, videoQueue: { client: { status: 'ready' }, add: async () => ({ id: 'queued' }) } };
 
     const mayaRes = await dispatchMcpToolCall('generate_video', {
       prompt: 'Morning sunlight over Bangalore skyline',
@@ -681,7 +687,7 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
       resolution: '1080p',
       duration: 5
     }, mockUser, queuedDeps);
-    assert.equal(mayaRes.credits_used, 20, 'Maya 1080p 5s should cost 4*5 = 20 credits');
+    assert.equal(mayaRes.credits_used, 10, 'Maya 1080p 5s should cost 2*5 = 10 coins');
 
     const hwRes = await dispatchMcpToolCall('generate_video', {
       prompt: 'Slow anamorphic dolly shot through neon rain',

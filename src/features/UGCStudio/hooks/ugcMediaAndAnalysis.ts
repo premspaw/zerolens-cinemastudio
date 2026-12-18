@@ -189,18 +189,34 @@ export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<
     setAnalysisProgress('');
   };
 
-  const analyzeMotionReferenceVideo = async () => {
+  const analyzeMotionReferenceVideo = async (mode: 'same-motion' | 'new-concept' = 'same-motion') => {
     const {
-      getApiKey, refVideoFile, refVideoDuration, setIsAnalyzingMotionRefVideo, setAnalysisMotionRefProgress, setUserPrompt, script, setScript, scriptDuration, scriptModel, setVideoPrompt, scenes, showToast, handleApiError, setSpokenDialog, setSplitScenes, setActiveSplitTab, setChatTab,
+      getApiKey, refVideoFile, refVideoDuration, setRefVideoFile, setRefVideoUrl, setIsAnalyzingMotionRefVideo, setAnalysisMotionRefProgress, setUserPrompt, script, setScript, scriptDuration, setScriptDuration, scriptModel, setVideoPrompt, productDetails, scenes, showToast, handleApiError, setSpokenDialog, setSplitScenes, setActiveSplitTab, setChatTab,
     } = ctxRef.current;
     if (!refVideoFile) return;
     setIsAnalyzingMotionRefVideo(true);
-    setAnalysisMotionRefProgress('Reading Video File...');
+    setAnalysisMotionRefProgress(
+      mode === 'new-concept'
+        ? 'Extracting Script & Designing New Concept...'
+        : 'Reading Video File...'
+    );
     try {
       const base64Video = await fileToBase64(refVideoFile);
       
-      setAnalysisMotionRefProgress('Extracting Dialogue & Actions...');
+      setAnalysisMotionRefProgress(
+        mode === 'new-concept'
+          ? 'Writing Fresh Visual Concept for Same Script...'
+          : 'Extracting Dialogue & Actions...'
+      );
       const apiKey = getApiKey();
+      const analysisInstruction = mode === 'new-concept'
+        ? `Analyze this reference Reel.
+1) Transcribe the EXACT audible spoken script word-for-word into "script" (keep the same spoken script and hooks).
+2) Design a COMPLETELY DIFFERENT, original UGC visual concept, setting, camera flow, and natural hand/product actions in "characterActions" tailored for this product: "${productDetails || 'the uploaded product'}". Do NOT copy the visual shots, background, or camera blocking of the uploaded Reel — invent a fresh, scroll-stopping visual concept that delivers the exact same script naturally for Meta Muse Pro (positive visual description only, no production jargon).
+3) Summarize the delivery energy in "toneSummary".
+Return JSON with characterActions, script, and toneSummary.`
+        : 'Analyze this short UGC motion reference. Transcribe the exact audible dialogue. Describe sequential, time-coded body and hand movements, facial expressions, camera framing and movement, and visible product interaction. Do not describe the person’s identity or appearance; the uploaded creator, product, and location references replace those assets. Summarize the tone and pacing. Return JSON with characterActions, script, and toneSummary.';
+
       const body: any = {
         parts: [
           { 
@@ -209,7 +225,7 @@ export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<
               data: base64Video 
             } 
           },
-          { text: 'Analyze this short UGC motion reference. Transcribe the exact audible dialogue. Describe sequential, time-coded body and hand movements, facial expressions, camera framing and movement, and visible product interaction. Do not describe the person’s identity or appearance; the uploaded creator, product, and location references replace those assets. Summarize the tone and pacing. Return JSON with characterActions, script, and toneSummary.' }
+          { text: analysisInstruction }
         ],
         model: 'gemini-4-hydrogen',
         generationConfig: {
@@ -317,12 +333,22 @@ export function createUGCMediaAndAnalysisActions(ctxRef: React.MutableRefObject<
           }
         }
 
-        if (parsed.length > 0) {
+        if (mode === 'new-concept') {
+          const snappedDur = Math.min(30, Math.max(10, Math.round((totalDurSec || 15) / 5) * 5));
+          setScriptDuration?.(`${snappedDur} seconds`);
+          setSplitScenes([]);
+          setVideoPrompt(result.characterActions || '');
+          // Detach driving video so Muse Pro generates a completely new video & concept with the same script
+          setRefVideoFile?.(null);
+          setRefVideoUrl?.(null);
+          setChatTab('video');
+          showToast('Same script extracted with a brand-new UGC concept! Tap Generate when ready.', 'success');
+        } else if (parsed.length > 0) {
           setSplitScenes(parsed);
           setActiveSplitTab(0);
           setVideoPrompt(parsed[0].prompt || '');
           setChatTab('video');
-          showToast('Dialogue & visual cues extracted and split successfully!', 'success');
+          showToast('Dialogue & motion blueprint extracted! Tap Generate to transfer motion.', 'success');
         } else {
           showToast('Dialogue extracted but could not split automatically.', 'info');
         }

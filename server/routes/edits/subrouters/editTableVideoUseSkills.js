@@ -122,7 +122,7 @@ export function snapCutRangeToWordBoundaries(
   };
 }
 
-const FILLER_WORD_RE = /^(u+h+m*|u+m+|a+h+|e+r+m*|h+m+|m+h+m+|e+h+)$/i;
+const FILLER_WORD_RE = /^(u+h+m*|u+h+u+h+|u+m+|a+h+|e+r+m*|h+m+|m+h+m+|e+h+)$/i;
 
 function normWord(raw) {
   return String(raw || '').toLowerCase().replace(/[^a-z0-9']/g, '');
@@ -155,14 +155,8 @@ export function detectEditorialWordCuts(words = [], silences = [], totalDuration
   const TAIL_PAD = 0.08; // 80ms tail after previous kept word
 
   if (cleanWords.length > 0) {
-    // 1. Leading silence before first spoken word
     if (cleanWords[0].start >= 0.42) {
-      rawCuts.push({
-        start: 0,
-        end: Math.max(0.08, +(cleanWords[0].start - LEAD_PAD).toFixed(3)),
-        type: 'silence',
-        reason: 'Leading Pause',
-      });
+      rawCuts.push({ start: 0, end: Math.max(0.08, +(cleanWords[0].start - LEAD_PAD).toFixed(3)), type: 'silence', reason: 'Leading Pause' });
     }
 
     const consumed = new Set();
@@ -177,44 +171,44 @@ export function detectEditorialWordCuts(words = [], silences = [], totalDuration
       if (isProtectedAudioEvent(cur.word)) continue;
 
       // 2. Filler words ("uh", "uhh", "um", "umm", "ah", "er", "erm", "hmm")
+      // Trim the full filler span cleanly right up to adjacent word boundaries so zero "uh" audio leaks.
       if (FILLER_WORD_RE.test(curNorm)) {
-        const cutStart = i > 0 ? Math.max(cleanWords[i - 1].end + 0.03, cur.start - 0.02) : Math.max(0, cur.start - 0.02);
-        const cutEnd = next ? Math.min(next.start - LEAD_PAD, cur.end + 0.04) : cur.end + 0.02;
-        if (cutEnd - cutStart >= 0.08) {
-          rawCuts.push({
-            start: +cutStart.toFixed(3),
-            end: +cutEnd.toFixed(3),
-            type: 'filler',
-            reason: `Filler "${cur.word}"`,
-          });
+        const prevEnd = i > 0 ? cleanWords[i - 1].end : 0;
+        const cutStart = i > 0 ? Math.max(prevEnd, cur.start - 0.02) : Math.max(0, cur.start - 0.02);
+        const cutEnd = next ? Math.min(next.start, Math.max(cur.end, cur.start + 0.06) + 0.02) : cur.end + 0.03;
+        if (cutEnd - cutStart >= 0.04) {
+          rawCuts.push({ start: +cutStart.toFixed(3), end: +cutEnd.toFixed(3), type: 'filler', reason: `Filler "${cur.word}"` });
           consumed.add(i);
           continue;
         }
       }
 
-      // 3. Double words / accidental stutters ("sugar sugar", "the the", "I I")
-      if (next && curNorm && curNorm === normWord(next.word) && next.start - cur.end <= 2.4) {
+      // 3. Double words / stutters ("two two", "house house", or "house uh house")
+      const nextNorm = next ? normWord(next.word) : '';
+      const afterNext = cleanWords[i + 2];
+      const bridgedRepeat =
+        next && afterNext && FILLER_WORD_RE.test(nextNorm) && curNorm && curNorm === normWord(afterNext.word) && afterNext.start - cur.end <= 2.8;
+      if (bridgedRepeat || (next && curNorm && curNorm === nextNorm && next.start - cur.end <= 2.4)) {
+        const targetNext = bridgedRepeat ? afterNext : next;
         const cutStart = Math.max(0, cur.start - 0.02);
-        const cutEnd = Math.max(cur.end, next.start - LEAD_PAD);
-        if (cutEnd - cutStart >= 0.1) {
-          rawCuts.push({
-            start: +cutStart.toFixed(3),
-            end: +cutEnd.toFixed(3),
-            type: 'double_word',
-            reason: `Double Word "${cur.word.replace(/[.,!?]+$/, '')}"`,
-          });
+        const cutEnd = Math.max(cur.end, targetNext.start - LEAD_PAD);
+        if (cutEnd - cutStart >= 0.05) {
+          rawCuts.push({ start: +cutStart.toFixed(3), end: +cutEnd.toFixed(3), type: 'double_word', reason: `Double Word "${cur.word.replace(/[.,!?]+$/, '')}"` });
           consumed.add(i);
+          if (bridgedRepeat) consumed.add(i + 1);
           continue;
         }
       }
 
-      // 4. False-start / phrase retake (2-word stem repeat within 2..5 words, or truncated "word..." restart)
+      // 4. False-start / phrase retake (2-word stem repeat within 2..6 words, or truncated "word..." restart)
       let matchedRetakeEndIdx = -1;
       const curStem = stemWord(cur.word);
       const nextStem = next ? stemWord(next.word) : '';
 
-      if (curStem.length >= 2 && nextStem.length >= 2) {
+      if ((curStem.length >= 1 && nextStem.length >= 2) || (curStem.length >= 2 && nextStem.length >= 1)) {
         for (let j = i + 2; j <= Math.min(cleanWords.length - 2, i + 6); j++) {
+          const midWord = cleanWords[j - 1]?.word || '';
+          if (/[.?!]$/.test(midWord) || /^(and|but|so|because)$/i.test(normWord(midWord))) break;
           if (stemWord(cleanWords[j].word) === curStem && stemWord(cleanWords[j + 1].word) === nextStem) {
             matchedRetakeEndIdx = j;
             break;
@@ -268,26 +262,25 @@ export function detectEditorialWordCuts(words = [], silences = [], totalDuration
           const cutStart = +(cur.end + TAIL_PAD).toFixed(3);
           const cutEnd = +(next.start - LEAD_PAD).toFixed(3);
           if (cutEnd - cutStart >= 0.22) {
-            rawCuts.push({
-              start: cutStart,
-              end: cutEnd,
-              type: 'silence',
-              reason: 'Dead Pause',
-            });
+            rawCuts.push({ start: cutStart, end: cutEnd, type: 'silence', reason: 'Dead Pause' });
           }
         }
       }
     }
 
-    // 6. Trailing silence after last spoken word
     const lastW = cleanWords[cleanWords.length - 1];
     if (totalDuration > 0 && totalDuration - lastW.end >= 0.5) {
-      rawCuts.push({
-        start: +(lastW.end + TAIL_PAD).toFixed(3),
-        end: +totalDuration.toFixed(3),
-        type: 'silence',
-        reason: 'Trailing Pause',
-      });
+      rawCuts.push({ start: +(lastW.end + TAIL_PAD).toFixed(3), end: +totalDuration.toFixed(3), type: 'silence', reason: 'Trailing Pause' });
+    }
+    // 7. Cross-reference FFmpeg audio silences (catches dead pauses ASR stretched word ends across)
+    for (const s of silences || []) {
+      if (Number(s?.duration) >= 0.48) {
+        const cs = +(Number(s.start) + 0.06).toFixed(3);
+        const ce = +(Number(s.end) - 0.05).toFixed(3);
+        if (ce - cs < 0.24) continue;
+        const hitsSpeech = cleanWords.some((w) => w.end - 0.06 > cs && w.start + 0.06 < ce);
+        if (!hitsSpeech) rawCuts.push({ start: cs, end: ce, type: 'silence', reason: 'Dead Pause' });
+      }
     }
   } else {
     // Fallback to FFmpeg audio silences if no speech transcript was returned
@@ -303,9 +296,9 @@ export function detectEditorialWordCuts(words = [], silences = [], totalDuration
     }
   }
 
-  // Merge overlapping or adjacent (< 80ms apart) cuts cleanly
+  // Merge overlapping or adjacent (< 80ms apart) cuts cleanly (preserve fast >= 40ms filler/double-word cuts)
   const sorted = rawCuts
-    .filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end - c.start >= 0.08)
+    .filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end - c.start >= (c.type === 'filler' || c.type === 'double_word' ? 0.04 : 0.08))
     .sort((a, b) => a.start - b.start);
 
   const merged = [];

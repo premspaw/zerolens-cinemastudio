@@ -368,6 +368,7 @@ export default function EditTableTimeline({
   ) => {
     e.preventDefault();
     e.stopPropagation();
+    setSelectedRange(null);
     setSelectedClipId(clipId);
     const startX = e.clientX;
     let lastDelta = 0;
@@ -1031,21 +1032,26 @@ export default function EditTableTimeline({
 
             {/* Track 3: Video A-Roll Clips + Trim Handles + CapsuleMotion Ribbon */}
             <div className="h-14 border-b border-[#2A2E3D]/55 relative bg-[#0F121A]">
-              {activeClips.map((clip) => {
+              {activeClips.map((clip, index) => {
                 const left = clip.editStart * pxPerSec;
-                const width = Math.max(20, clip.editDuration * pxPerSec - 2);
+                const width = Math.max(1, clip.editDuration * pxPerSec);
                 const isSelected = clip.id === selectedClipId;
+                const joinedLeft = index > 0 && Math.abs(activeClips[index - 1].editEnd - clip.editStart) < 0.01;
+                const joinedRight = index < activeClips.length - 1 && Math.abs(clip.editEnd - activeClips[index + 1].editStart) < 0.01;
 
                 return (
                   <div
                     key={clip.id}
                     onClick={(e) => {
                       const clickSec = clientXToSec(e.clientX);
+                      setSelectedRange(null);
                       setSelectedClipId(clip.id);
                       setPlayheadSec(clickSec);
                     }}
                     className={cn(
-                      "absolute top-1 bottom-1 rounded-xl border overflow-hidden flex flex-col justify-between px-2.5 py-1 transition-colors cursor-pointer",
+                      "absolute top-1 bottom-1 border overflow-hidden flex flex-col justify-between px-2.5 py-1 transition-colors cursor-pointer",
+                      joinedLeft ? "rounded-l-none" : "rounded-l-xl",
+                      joinedRight ? "rounded-r-none" : "rounded-r-xl",
                       isSelected
                         ? "border-[#D5FF40] bg-[#1C2230] shadow-[0_0_0_1px_#D5FF40]"
                         : clip.aiVideoUrl
@@ -1054,24 +1060,27 @@ export default function EditTableTimeline({
                     )}
                     style={{ left: `${left}px`, width: `${width}px` }}
                   >
-                    {/* Left Trim Handle */}
-                    <div
-                      title="Drag to trim clip start"
-                      onClick={(e) => e.stopPropagation()}
-                      onPointerDown={(e) => startTrimDrag(e, clip.id, "left")}
-                      className="absolute left-0 top-0 bottom-0 w-2.5 touch-none bg-[#D5FF40]/35 hover:bg-[#D5FF40] cursor-ew-resize z-10 flex items-center justify-center transition-colors"
-                    >
-                      <span className="h-4 w-[2px] rounded-full bg-[#0A0B0E]/70" />
-                    </div>
-                    {/* Right Trim Handle */}
-                    <div
-                      title="Drag to trim clip end"
-                      onClick={(e) => e.stopPropagation()}
-                      onPointerDown={(e) => startTrimDrag(e, clip.id, "right")}
-                      className="absolute right-0 top-0 bottom-0 w-2.5 touch-none bg-[#D5FF40]/35 hover:bg-[#D5FF40] cursor-ew-resize z-10 flex items-center justify-center transition-colors"
-                    >
-                      <span className="h-4 w-[2px] rounded-full bg-[#0A0B0E]/70" />
-                    </div>
+                    {isSelected && (
+                      <>
+                        {/* Trim controls appear only while this clip is selected. */}
+                        <div
+                          title="Drag to trim clip start"
+                          onClick={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => startTrimDrag(e, clip.id, "left")}
+                          className="absolute left-0 top-0 bottom-0 w-2.5 touch-none bg-[#D5FF40]/35 hover:bg-[#D5FF40] cursor-ew-resize z-10 flex items-center justify-center transition-colors"
+                        >
+                          <span className="h-4 w-[2px] rounded-full bg-[#0A0B0E]/70" />
+                        </div>
+                        <div
+                          title="Drag to trim clip end"
+                          onClick={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => startTrimDrag(e, clip.id, "right")}
+                          className="absolute right-0 top-0 bottom-0 w-2.5 touch-none bg-[#D5FF40]/35 hover:bg-[#D5FF40] cursor-ew-resize z-10 flex items-center justify-center transition-colors"
+                        >
+                          <span className="h-4 w-[2px] rounded-full bg-[#0A0B0E]/70" />
+                        </div>
+                      </>
+                    )}
 
                     <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-white truncate">
                       <span className="inline-flex items-center gap-1 min-w-0 truncate">

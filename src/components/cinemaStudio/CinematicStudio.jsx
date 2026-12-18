@@ -116,6 +116,8 @@ export default function CinematicStudio() {
           setDuration={filmActive ? (duration) => studio.setFilmSettings(prev => ({ ...prev, duration })) : studio.setDuration}
           generateAudio={studio.generateAudio}
           setGenerateAudio={studio.setGenerateAudio}
+          generateMusic={studio.generateMusic}
+          setGenerateMusic={studio.setGenerateMusic}
           useCameraSettings={studio.useCameraSettings}
           setUseCameraSettings={studio.setUseCameraSettings}
           omniTask={studio.omniTask}
@@ -269,6 +271,8 @@ export default function CinematicStudio() {
         setResolution={studio.setResolution}
         generateAudio={studio.generateAudio}
         setGenerateAudio={studio.setGenerateAudio}
+        generateMusic={studio.generateMusic}
+        setGenerateMusic={studio.setGenerateMusic}
         omniTask={studio.omniTask}
         setOmniTask={studio.setOmniTask}
         showRefBoard={studio.showRefBoard}

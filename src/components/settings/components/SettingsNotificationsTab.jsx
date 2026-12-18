@@ -28,7 +28,7 @@ export default function SettingsNotificationsTab({
         <div className="flex items-center justify-between gap-4 rounded-xl border border-white/[0.07] bg-[#0B0D12] p-3.5">
           <div>
             <p className="text-xs font-semibold text-white">Low Shorts Warning</p>
-            <p className="mt-0.5 text-[11px] text-[#8E94A6]">Alert below 20 Shorts</p>
+            <p className="mt-0.5 text-[11px] text-[#8E94A6]">Alert below 20 Coins</p>
           </div>
           <input
             type="checkbox"

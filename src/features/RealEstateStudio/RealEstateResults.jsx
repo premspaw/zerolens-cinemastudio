@@ -390,7 +390,7 @@ export default function RealEstateResults({
                           })}
                         />
                       )}
-                      {workflow.status === 'completed' && shot.url && !shot.still && <button type="button" disabled={uploadsBusy} onClick={() => onRegenerateScene(index)} className={actionStyle} aria-label={`Regenerate ${name}`}><Film className="size-3.5" aria-hidden="true" />Regenerate</button>}
+                      {workflow.status === 'completed' && shot.url && !shot.still && <button data-zl-action="generate" type="button" disabled={uploadsBusy} onClick={() => onRegenerateScene(index)} className={actionStyle} aria-label={`Regenerate ${name}`}><Film className="size-3.5" aria-hidden="true" />Regenerate</button>}
                     </li>
                   );
                 })}

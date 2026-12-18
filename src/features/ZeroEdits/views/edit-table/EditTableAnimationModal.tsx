@@ -30,24 +30,87 @@ const TEMPLATES: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   {
+    id: "auto",
+    title: "Auto (AI Picks Best Style)",
+    badge: "RECOMMENDED",
+    desc: "AI understands what you say, chooses the matching animation style, and creates custom visuals for key moments.",
+    icon: Icon3DMotionCube,
+  },
+  {
     id: "minimal_edu",
-    title: "Minimal Educational",
-    badge: "SVG DIAGRAM",
-    desc: "AI reads your script and draws clean animated SVG diagrams, concept flows & steps directly over each teaching beat.",
+    title: "Paper Editorial",
+    badge: "EDITORIAL",
+    desc: "Warm cream editorial cards with animated diagrams, charts, and visual callouts.",
     icon: Icon3DMotionCube,
   },
   {
     id: "chalkboard_edu",
-    title: "Chalkboard Diagram",
-    badge: "CHALK / VOX",
-    desc: "Dark translucent slate overlay with animated chalk vectors, arrows, formulas, and highlighter reveals synced to speech.",
+    title: "Chalkboard Explainer",
+    badge: "EXPLAINER",
+    desc: "Dark chalkboard animations with glowing curves, arrows, and animated concept diagrams.",
     icon: Icon3DLayers,
   },
   {
+    id: "blackNeon",
+    title: "Cyber Neon",
+    badge: "TECH / AI",
+    desc: "Dark glowing neon graphics, circuit animations, live meters, and tech visuals.",
+    icon: Icon3DMotionCube,
+  },
+  {
+    id: "minimal",
+    title: "Clean Minimal",
+    badge: "KEYNOTE",
+    desc: "Sleek Apple-style minimal bento graphics, clean icons, and smooth animations.",
+    icon: Icon3DLayers,
+  },
+  {
+    id: "cutout",
+    title: "Pop Cutout",
+    badge: "VIRAL",
+    desc: "Bold street-collage stickers, high-energy pop cutouts, and punchy visual hits.",
+    icon: Icon3DMotionCube,
+  },
+  {
+    id: "anime",
+    title: "Anime Blitz",
+    badge: "ACTION",
+    desc: "High-impact manga panels, speed lines, and energetic crimson/teal animations.",
+    icon: Icon3DLayers,
+  },
+  {
+    id: "glass",
+    title: "Spatial Glass",
+    badge: "PREMIUM",
+    desc: "Frosted translucent glass cards with smooth aurora glow and floating depth.",
+    icon: Icon3DMotionCube,
+  },
+  {
+    id: "clay3d",
+    title: "Clay 3D",
+    badge: "PLAYFUL",
+    desc: "Tactile claymation-inspired rounded visuals with bouncy stop-motion charm.",
+    icon: Icon3DLayers,
+  },
+  {
+    id: "paperCut",
+    title: "Paper-Cut Diorama",
+    badge: "CRAFT",
+    desc: "Layered paper-cut shadowbox visuals with warm depth and craft textures.",
+    icon: Icon3DLayers,
+  },
+  {
+    id: "stickman",
+    title: "Stickman Story",
+    badge: "STORY",
+    desc: "Minimalist stick-figure animations and contrast comparisons on warm parchment.",
+    icon: Icon3DMotionCube,
+  },
+  {
     id: "illustrated_card",
-    title: "AI Illustrated Visual",
-    badge: "AI IMAGE CARD",
-    desc: "Generates bespoke educational illustrations matching what you explain, framed in a smooth animated overlay card.",
+    title: "AI B-Roll Cutaway",
+    badge: "ILLUSTRATED",
+    desc: "Generates bespoke cinematic illustrations matching what you explain with smooth camera motion.",
     icon: Icon3DBackdrop,
   },
 ];
@@ -59,7 +122,7 @@ export default function EditTableAnimationModal({
   isGenerating = false,
   onGenerateOverlays,
 }: EditTableAnimationModalProps) {
-  const [selected, setSelected] = useState<HtmlOverlayTemplateId>("minimal_edu");
+  const [selected, setSelected] = useState<HtmlOverlayTemplateId>("auto");
   const [note, setNote] = useState("");
 
   if (!isOpen) return null;
@@ -92,10 +155,10 @@ export default function EditTableAnimationModal({
             </div>
             <div>
               <h2 className="text-sm font-extrabold tracking-tight text-white">
-                AI Beat-Matched HTML Overlays
+                AI Video Animations
               </h2>
               <p className="text-[11px] text-[#8E93A4]">
-                Reads your spoken script and renders transparent animated overlays synced to each beat.
+                Listens to what you explain and adds matching animations on key moments.
               </p>
             </div>
           </div>
@@ -110,8 +173,8 @@ export default function EditTableAnimationModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
-          <div className="space-y-2">
+        <div className="p-5 space-y-4 overflow-y-auto max-h-[75vh]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {TEMPLATES.map((tpl) => {
               const Icon = tpl.icon;
               const isSel = selected === tpl.id;
@@ -161,7 +224,7 @@ export default function EditTableAnimationModal({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            <button
+            <button data-zl-action="generate"
               type="button"
               disabled={isGenerating}
               onClick={() => trigger("full")}
@@ -175,7 +238,7 @@ export default function EditTableAnimationModal({
               <span>Auto-Generate Across Video</span>
             </button>
 
-            <button
+            <button data-zl-action="generate"
               type="button"
               disabled={isGenerating}
               onClick={() => trigger("beat")}

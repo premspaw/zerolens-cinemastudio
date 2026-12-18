@@ -218,11 +218,11 @@ test('creditService prevents double-charging via claimOrCreateSpend and blocks e
     (err) => err?.status === 402
   );
 
-  // Refunding the image credit restores free_image_credits as well
+  // Refunding the image credit restores free_image_credits (capped at 5 Coins on free tier)
   await svc.refundCredits(userId, 5, 'cinematic_image_generation_refund');
   const afterRefund = await svc.getUserCreditSummary(userId);
   assert.equal(afterRefund.balance, 60);
-  assert.equal(afterRefund.freeImageCredits, 10);
+  assert.equal(afterRefund.freeImageCredits, 5);
 
   // Expired credits show 0 and block spending
   const expiredSummary = await svc.getUserCreditSummary(expiredUserId);
@@ -373,7 +373,7 @@ test('seedanceRoutes refunds automatically on sync and async generation failure'
       assert.equal(startResp.status, 200);
       const startJson = await startResp.json();
       assert.equal(startJson.requestId, 'kie-fail-999');
-      assert.equal((await svc.getUserCreditSummary(userId)).balance, 80); // 200 - 120
+      assert.equal((await svc.getUserCreditSummary(userId)).balance, 140); // 200 - 60 (1 Coin = ₹2)
 
       const poll1 = await (await oldFetch(`${baseUrl}/api/seedance/status/kie-fail-999?engine=seedace`)).json();
       assert.equal(poll1.status, 'failed');

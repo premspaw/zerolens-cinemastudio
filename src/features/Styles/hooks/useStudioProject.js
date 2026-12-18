@@ -91,9 +91,7 @@ export function buildInitialUnderstoodSummary({
   const parsedSettingSec = parseInt(durationLabel, 10) || 10;
   const resolvedDurationSec = hasVoiceAudio && voiceDurationSec > 0
     ? Math.min(60, Math.max(4, Math.round(voiceDurationSec)))
-    : (contentKind === 'script' && estScriptSec > 0)
-      ? Math.max(estScriptSec, Math.min(60, parsedSettingSec))
-      : parsedSettingSec;
+    : parsedSettingSec;
 
   const detectedItems = [];
   if (contentKind === 'storyboard') {
@@ -115,7 +113,7 @@ export function buildInitialUnderstoodSummary({
     detectedItems.push({ icon: 'image', label: `${uploadedRefCount} ref image${uploadedRefCount > 1 ? 's' : ''}` });
   }
 
-  const templateObj = TEMPLATES.find((t) => t.id === templateId) || TEMPLATES[0];
+  const templateObj = TEMPLATES.find((t) => t.id === templateId);
   const estimatedShorts = estimateProjectShortsCost({
     durationSec: resolvedDurationSec,
     mode: studioMode,
@@ -124,7 +122,7 @@ export function buildInitialUnderstoodSummary({
     templateId,
   });
 
-  const ambiguous = detectedItems.length === 0;
+  const ambiguous = !templateId && detectedItems.length === 0;
 
   return {
     contentKind,
@@ -355,16 +353,31 @@ export function useStudioProject({
     const beatVersionsMap = workspace?.beatVersions || {};
     const stage = String(workspace?.pipelineStage || workspace?.status || '').toLowerCase();
 
+    const segmentVideoAssets = storyAssets
+      .filter((a) => a.kind === 'Videos' && !a.finalCut && Boolean(a.url))
+      .sort((a, b) => (Number(a.clipIndex) || 0) - (Number(b.clipIndex) || 0));
+
     return rawBeats.map((beat, idx) => {
       const beatId = beat.id ?? beat.beatId ?? idx + 1;
       const key = String(beatId);
       const versions = Array.isArray(beatVersionsMap[key]) ? beatVersionsMap[key] : [];
-      const matchingClip = storyAssets.find(
+      let matchingClip = storyAssets.find(
         (a) =>
           a.kind === 'Videos' &&
           !a.finalCut &&
-          (String(a.beatId) === key || (Array.isArray(a.beatIds) && a.beatIds.map(String).includes(key)) || a.clipIndex === idx + 1)
+          (String(a.beatId) === key || (Array.isArray(a.beatIds) && a.beatIds.map(String).includes(key)))
       );
+      if (!matchingClip && segmentVideoAssets.length > 0 && (stage === 'voice' || workspace?.status === 'complete')) {
+        const mappedClipIdx = Math.min(
+          segmentVideoAssets.length - 1,
+          Math.floor((idx / Math.max(1, rawBeats.length)) * segmentVideoAssets.length),
+        );
+        matchingClip = segmentVideoAssets[mappedClipIdx] || null;
+      } else if (!matchingClip) {
+        matchingClip = storyAssets.find(
+          (a) => a.kind === 'Videos' && !a.finalCut && a.clipIndex === idx + 1
+        ) || null;
+      }
       const matchingKeyframe = storyAssets.find(
         (a) => a.kind === 'Images' && a.assetRole === 'keyframe' && String(a.beatId) === key
       ) || storyAssets.find(

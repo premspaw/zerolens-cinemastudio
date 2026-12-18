@@ -16,6 +16,15 @@ export default function BottomSheet({
     }
   }, [mobileKeyboardOpen, snap, onChangeSnap]);
 
+  useEffect(() => {
+    if (snap === 'closed') return undefined;
+    const close = event => {
+      if (event.key === 'Escape' && !document.querySelector('[aria-modal="true"], .studio-settings')) onChangeSnap?.('closed');
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [snap, onChangeSnap]);
+
   if (snap === 'closed') return null;
 
   const baseHeightVh = snap === 'full' ? 92 : 52;
@@ -51,7 +60,7 @@ export default function BottomSheet({
   };
 
   return (
-    <div className="lg:hidden fixed inset-0 z-[85] pointer-events-none">
+    <div className="lg:hidden fixed inset-0 z-[102] pointer-events-none">
       {/* Dimmed backdrop */}
       <div
         onClick={() => onChangeSnap?.('closed')}

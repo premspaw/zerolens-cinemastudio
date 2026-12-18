@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './studio-controls.css'
 import App from './App.jsx'
 import { useAppStore } from './store.js'
 import { registerWebMcpTools } from './utils/webMcp.js'

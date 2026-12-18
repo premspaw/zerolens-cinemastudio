@@ -1,16 +1,12 @@
+import { resolveRedisUrl } from '../lib/redisConfig.js';
 import crypto from 'crypto';
 
-const CONCURRENCY = Math.max(1, parseInt(process.env.HYBRID_TEMPLATE_CONCURRENCY || '2', 10));
+const CONCURRENCY = Math.max(1, parseInt(process.env.HYBRID_TEMPLATE_CONCURRENCY || '1', 10));
 const MAX_QUEUE_SIZE = Math.max(10, parseInt(process.env.HYBRID_TEMPLATE_MAX_QUEUE || '60', 10));
 const MAX_JOBS_PER_USER = Math.max(1, parseInt(process.env.HYBRID_TEMPLATE_MAX_PER_USER || '2', 10));
 const JOB_TTL_MS = 30 * 60 * 1000; // Keep job results for 30 minutes
 
-/**
- * Production-grade Render Job Queue for Free & Hybrid Editing Templates.
- * - Uses Redis + BullMQ automatically when REDIS_URL is configured (multi-worker ready for 100k followers).
- * - Falls back seamlessly to a bounded in-memory concurrency queue when Redis is absent locally.
- * - Enforces per-user fairness limits so free users never starve each other or crash CPU/RAM.
- */
+// Local execution with optional shared status. Durable execution lives in templateDispatch.js.
 class HybridTemplateJobQueue {
     constructor() {
         this.jobs = new Map(); // jobId -> jobRecord
@@ -18,7 +14,7 @@ class HybridTemplateJobQueue {
         this.activeCount = 0;
         this.backendMode = 'memory';
         this.redisClient = null;
-        this._initRedisOptional();
+        if (process.env.HYBRID_TEMPLATE_QUEUE !== 'bullmq') void this._initRedisOptional();
 
         // Periodic cleanup of expired job records
         const timer = setInterval(() => this._cleanupExpired(), 5 * 60 * 1000);
@@ -26,26 +22,30 @@ class HybridTemplateJobQueue {
     }
 
     async _initRedisOptional() {
-        const redisUrl = process.env.REDIS_URL || process.env.UPSTASH_REDIS_URL || '';
+        const redisUrl = resolveRedisUrl() || process.env.UPSTASH_REDIS_URL?.trim();
         if (!redisUrl) {
             this.backendMode = 'memory';
             return;
         }
+        let client;
         try {
             const { default: IORedis } = await import('ioredis');
-            const client = new IORedis(redisUrl, {
+            client = new IORedis(redisUrl, {
                 maxRetriesPerRequest: 2,
                 connectTimeout: 4000,
                 lazyConnect: true,
             });
+            client.on('error', () => { this.backendMode = 'memory'; });
+            client.on('ready', () => {
+                this.redisClient = client;
+                this.backendMode = 'redis-status';
+                for (const job of this.jobs.values()) void this._persistJobToRedis(job);
+            });
             await client.connect();
-            await client.ping();
-            this.redisClient = client;
-            this.backendMode = 'redis';
-            console.log('[HybridTemplateQueue] ✅ Connected to Redis for distributed job state & rate fairness.');
         } catch (err) {
             this.backendMode = 'memory';
-            console.log('[HybridTemplateQueue] ℹ️ Redis unavailable — using bounded in-memory concurrency queue.');
+            console.warn('[HybridTemplateQueue] Redis status unavailable', err.code || err.name);
+            // ioredis retries transient disconnects and emits ready on recovery.
         }
     }
 
@@ -59,7 +59,7 @@ class HybridTemplateJobQueue {
     }
 
     async _persistJobToRedis(job) {
-        if (!this.redisClient || !job?.jobId) return;
+        if (this.redisClient?.status !== 'ready' || !job?.jobId) return;
         try {
             await this.redisClient.set(
                 `zl:hybrid_job:${job.jobId}`,
@@ -74,7 +74,7 @@ class HybridTemplateJobQueue {
         if (!jobId) return null;
         const local = this.jobs.get(jobId);
         if (local) return local;
-        if (this.redisClient) {
+        if (this.redisClient?.status === 'ready') {
             try {
                 const raw = await this.redisClient.get(`zl:hybrid_job:${jobId}`);
                 if (raw) return JSON.parse(raw);
@@ -86,6 +86,8 @@ class HybridTemplateJobQueue {
     getStats() {
         return {
             backendMode: this.backendMode,
+            durable: false,
+            maxPerUser: MAX_JOBS_PER_USER,
             concurrency: CONCURRENCY,
             activeCount: this.activeCount,
             waitingCount: this.waiting.length,
@@ -137,7 +139,7 @@ class HybridTemplateJobQueue {
             throw err;
         }
 
-        const jobId = `ht_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        const jobId = `ht_${Date.now()}_${crypto.randomBytes(16).toString('hex')}`;
         const job = {
             jobId,
             userKey,
@@ -146,7 +148,7 @@ class HybridTemplateJobQueue {
             status: 'queued',
             progress: 0,
             queuePosition: this.activeCount < CONCURRENCY ? 0 : this.waiting.length + 1,
-            stageLabel: this.activeCount < CONCURRENCY ? 'Starting After Effects motion engine...' : 'Waiting in render queue...',
+            stageLabel: this.activeCount < CONCURRENCY ? 'Starting render...' : 'Waiting in render queue...',
             result: null,
             error: null,
             createdAt: Date.now(),

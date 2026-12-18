@@ -1,0 +1,180 @@
+/* Shared studio navigation and raised actions. See docs/studio-controls.md. */
+:root {
+  --zl-nav: #0a0b0e;
+  --zl-icon: #94a3b8;
+  --zl-label: #a1a1aa;
+  --zl-accent: #d5ff40;
+  --zl-pearl: #e2e8f0;
+  --zl-selected: color-mix(in srgb, var(--zl-accent) 8%, transparent);
+}
+
+button.zl-nav-item {
+  color: var(--zl-label);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.zl-nav-item svg { color: var(--zl-icon); }
+.zl-nav-item:is([aria-current], [data-selected=true]) svg { color: inherit; }
+@media (hover: hover) {
+  button.zl-nav-item:hover { color: var(--zl-pearl); background: #ffffff09; }
+}
+button.zl-nav-item:is([aria-current], [data-selected=true]) {
+  color: var(--zl-accent);
+  background: var(--zl-selected);
+  border-color: #d5ff4029;
+  box-shadow: 0 0 12px #d5ff4024;
+}
+/* Draw the glyph on a dark lower edge, with a light bevel above. */
+.zl-glyph {
+  flex: none;
+  filter: drop-shadow(0 1px 0 #465066) drop-shadow(0 2px 2px #0008);
+  transition: filter .16s, transform .16s;
+}
+.zl-glyph .lit { fill: none; stroke: var(--glyph-face); }
+.zl-glyph .cut { fill: var(--zl-nav); }
+.zl-glyph .engrave { fill: none; stroke: var(--zl-nav); }
+.zl-glyph .facet { fill: #0a0b0e38; }
+.zl-nav-item:is([aria-current], [data-selected=true]) .zl-glyph {
+  filter: drop-shadow(0 1px 0 #658600) drop-shadow(0 2px 5px #d5ff4026);
+}
+.zl-destinations {
+  padding: 0 10px 10px;
+  scroll-padding-block: 6px;
+}
+.zl-destinations .zl-destination {
+  width: 100%;
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: 13px;
+  min-height: 44px;
+  padding-inline: 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -.015em;
+  white-space: nowrap;
+  transition: background-color .16s, color .16s;
+}
+.zl-destinations .zl-destination[aria-current] {
+  background: linear-gradient(105deg, #d5ff401f, var(--zl-selected));
+  box-shadow: inset 0 1px #ffffff08;
+  font-weight: 650;
+}
+.zl-destination[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 20px;
+  width: 3px;
+  background: var(--zl-accent);
+  border-radius: 0 4px 4px 0;
+}
+[data-compact=true] .zl-destinations { padding-inline: 5px; }
+[data-compact=true] .zl-destination {
+  flex-direction: column;
+  justify-content: center;
+  min-height: 60px;
+  gap: 4px;
+  padding-inline: 0;
+  font-size: 11.5px;
+  line-height: 1.15;
+  font-weight: 600;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .zl-destination:hover .zl-glyph { transform: translateY(-1px); }
+}
+.zl-mobile {
+  background: var(--zl-nav);
+  border-top: 1px solid #ffffff17;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.zl-mobile .zl-nav-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 57px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -.025em;
+}
+.zl-mobile > div { padding-inline: 3px; }
+.zl-mobile > div .zl-nav-item:is([aria-current], [data-selected=true])::after {
+  content: "";
+  position: absolute;
+  bottom: 1px;
+  width: 18px;
+  height: 3px;
+  background: var(--zl-accent);
+  border-radius: 3px;
+}
+.zl-mobile dialog {
+  margin: auto auto 0;
+  width: min(100%, 480px);
+  max-width: 100%;
+  max-height: 85dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 22px 22px 0 0;
+  border: 1px solid #ffffff20;
+  background: var(--zl-nav);
+  color: var(--zl-pearl);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.zl-mobile dialog::backdrop { background: #000a; }
+.zl-mobile dialog .zl-nav-item { min-height: 72px; font-size: 12px; padding: 5px; }
+
+/* Keep layout and hit areas local to each composer and player. */
+[data-zl-action] {
+  --depth: 3px;
+  --halo: #d5ff4033;
+  background: linear-gradient(180deg, #f1ffae 0%, #e4ff74 12%, var(--zl-accent) 46%, #c9f435 55%, #a6d519 100%) !important;
+  color: var(--zl-nav) !important;
+  border: 1px solid #f0ff9ec7 !important;
+  box-shadow: inset 0 1px 0 #ffffffed, inset 0 0 0 1px #f4ffa466, inset 0 -2px 2px #71910855,
+    0 var(--depth) 0 #5d7d05, 0 6px 16px var(--halo) !important;
+  text-shadow: 0 1px #ffffff40;
+  transition: box-shadow .12s ease, filter .14s ease, translate .12s ease;
+}
+[data-zl-action="generate"] {
+  --depth: 4px;
+  --halo: rgba(213, 255, 64, 0.34);
+  background: linear-gradient(180deg, #f3ffb4 0%, #e6ff78 14%, var(--zl-accent) 48%, #bce826 78%, #98c90e 100%) !important;
+  color: #08090c !important;
+  border: 1px solid rgba(240, 255, 158, 0.82) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -2px 3px rgba(88, 120, 4, 0.35),
+    0 var(--depth) 0 #5d7d05,
+    0 10px 24px var(--halo) !important;
+}
+[data-zl-action="play"] { --depth: 2px; }
+button[data-zl-action]:enabled:hover { filter: brightness(1.06); translate: 0 -0.5px; }
+button[data-zl-action]:enabled:active { --depth: 1px; translate: 0 2px; filter: brightness(.97); }
+button[data-zl-action="generate"]:enabled:active { --depth: 1px; translate: 0 3px; filter: brightness(.97); }
+button[data-zl-action]:is(:disabled, [aria-disabled=true]) {
+  --depth: 1px;
+  --halo: transparent;
+  opacity: .55;
+  filter: saturate(.35) brightness(.9);
+  cursor: not-allowed;
+}
+button:is(.zl-nav-item, [data-zl-action]):focus-visible {
+  outline: 2px solid var(--zl-pearl);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  button[data-zl-action], button.zl-nav-item, .zl-nav-item * { transition: none; }
+  button[data-zl-action]:enabled:active { translate: none; }
+}
+
+.zl-mobile .zl-nav-item:focus-visible { outline-offset: -2px; }
+@media (max-width: 374px) {
+  .zl-mobile > div .zl-nav-item { font-size: 11px; }
+  .zl-mobile > div { grid-template-columns: 1fr 1fr 1fr 1fr 1.35fr 1fr; }
+}

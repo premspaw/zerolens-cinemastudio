@@ -386,7 +386,14 @@ export function createSfxAudioRouter(ctx) {
         }
       } catch (_) {}
     }
-    if (!fs.existsSync(sfxPath)) return res.status(404).end();
+    if (!fs.existsSync(sfxPath)) {
+      // SFX files live on ephemeral app disks. Keep this endpoint resilient
+      // across restarts/instances by redirecting to the durable public object.
+      if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+        return res.redirect(302, storage.getPublicUrl(`sfx/${safeName}`));
+      }
+      return res.status(404).end();
+    }
     return streamFileWithRange(sfxPath, req, res, ct);
   });
 

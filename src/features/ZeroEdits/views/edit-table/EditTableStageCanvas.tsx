@@ -500,7 +500,7 @@ export default function EditTableStageCanvas({
     // playhead ticks every frame; chasing it with currentTime seeks stalls the
     // decoder and makes the Maya preview appear frozen.
     if (aiVid && aiUrl && (aiClipChanged || !isPlaying)) {
-      const localOffset = Math.max(0, playheadSec - (activeAiClip?.editStart || 0));
+      const localOffset = (activeAiClip?.aiOffsetSec || 0) + Math.max(0, playheadSec - (activeAiClip?.editStart || 0));
       const aiDur = Number.isFinite(aiVid.duration) && aiVid.duration > 0.2 ? aiVid.duration : null;
       const targetAiTime = aiDur ? Math.min(localOffset % aiDur, Math.max(0, aiDur - 0.05)) : localOffset;
       const aiDrift = Math.abs(aiVid.currentTime - targetAiTime);
@@ -552,9 +552,9 @@ export default function EditTableStageCanvas({
           const speed = Math.max(0.5, Math.min(8, c.playbackRate || 1));
           if (vid.currentTime >= c.rawEnd - 0.015) {
             // Immediately jump video element over the cut slice in the same frame so short "uh" cuts are never heard
-            nextEdit = c.editEnd + 0.008;
+            nextEdit = c.editEnd;
             const nextMap = editTimeToRawTime(nextEdit, activeClips);
-            if (nextMap.clip && !nextMap.clip.aiVideoUrl && Math.abs(vid.currentTime - nextMap.rawSec) > 0.04) {
+            if (nextMap.clip && !nextMap.clip.aiVideoUrl && Math.abs(c.rawEnd - nextMap.rawSec) > 0.001) {
               try { vid.currentTime = nextMap.rawSec; } catch {}
               lastSyncedClipIdRef.current = nextMap.clip.id;
             }
@@ -920,7 +920,7 @@ export default function EditTableStageCanvas({
                   onLoadedMetadata={(e) => {
                     const aiVid = e.currentTarget;
                     const pending = pendingAiSeekRef.current;
-                    const localOffset = Math.max(0, playheadRef.current - activeAiClip.editStart);
+                    const localOffset = (activeAiClip.aiOffsetSec || 0) + Math.max(0, playheadRef.current - activeAiClip.editStart);
                     const requestedTime = isPlaying ? localOffset : (pending ?? localOffset);
                     const safeTime = Number.isFinite(aiVid.duration) && aiVid.duration > 0
                       ? Math.min(requestedTime % aiVid.duration, Math.max(0, aiVid.duration - 0.05))

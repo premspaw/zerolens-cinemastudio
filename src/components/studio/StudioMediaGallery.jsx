@@ -67,18 +67,73 @@ export function StudioMediaGallery({ studio }) {
         "min-w-0 flex flex-col h-full overflow-hidden bg-neutral-950 relative",
         isMobile ? (mobileTab === 'gallery' ? "flex flex-1 w-full h-full min-h-0" : "hidden") : "flex-1"
       )}>
-        {/* Gallery Top Navigation / Header */}
-        <div className="px-3 sm:px-5 py-2 sm:py-2.5 border-b border-white/[0.07] bg-neutral-900/90 md:backdrop-blur-xl flex flex-col gap-2 z-30 shrink-0 relative">
-          <div className="flex items-center justify-between gap-2.5 relative z-40">
+        {/* Gallery Top Navigation / Header (Single compact bar on mobile, 2-row full toolbar on md+) */}
+        <div className="px-2.5 sm:px-5 py-2 sm:py-2.5 border-b border-white/[0.07] bg-neutral-900/95 md:backdrop-blur-xl flex flex-col gap-2 z-30 shrink-0 relative">
+          {/* Mobile Single Compact Header */}
+          <div className="flex md:hidden items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileTab('controls')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer shrink-0"
+            >
+              <span>← Studio</span>
+            </button>
+
+            <div className="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto no-scrollbar">
+              <div className="flex items-center bg-neutral-950/80 p-0.5 rounded-lg border border-white/[0.08] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setGalleryFilter('all')}
+                  className={cn(
+                    "px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer tabular-nums whitespace-nowrap",
+                    galleryFilter === 'all' ? "bg-white/20 text-white font-black" : "text-neutral-400"
+                  )}
+                >
+                  All {galleryCounts.all}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGalleryFilter('video')}
+                  className={cn(
+                    "px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer tabular-nums whitespace-nowrap",
+                    galleryFilter === 'video' ? "bg-white/20 text-white font-black" : "text-neutral-400"
+                  )}
+                >
+                  Vid {galleryCounts.video}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGalleryFilter('image')}
+                  className={cn(
+                    "px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer tabular-nums whitespace-nowrap",
+                    galleryFilter === 'image' ? "bg-white/20 text-white font-black" : "text-neutral-400"
+                  )}
+                >
+                  Img {galleryCounts.image}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => fetchAssets()}
+              disabled={isGalleryLoading}
+              aria-label="Refresh Gallery"
+              className="p-1.5 hover:bg-white/10 rounded-lg text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer shrink-0"
+            >
+              <RefreshCw className={cn("size-3.5", isGalleryLoading && "animate-spin text-[#c8f135]")} />
+            </button>
+
+            <div className="flex items-center gap-1 px-2 py-1 bg-[#c8f135]/10 border border-[#c8f135]/30 rounded-xl shrink-0">
+              <Sparkles className="size-3 text-[#c8f135]" />
+              <span className="text-[11px] font-black text-[#c8f135] tabular-nums">{userCredits}</span>
+            </div>
+          </div>
+
+          {/* Desktop Header Top Row */}
+          <div className="hidden md:flex items-center justify-between gap-2.5 relative z-40">
             {/* Left: Clean Studio Gallery Title, Count & Refresh */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileTab('controls')}
-                className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#c8f135] text-black active:scale-95 transition cursor-pointer shrink-0"
-              >
-                <span>← Studio</span>
-              </button>
               <div className="hidden sm:flex size-7 rounded-lg bg-[#c8f135]/10 border border-[#c8f135]/30 items-center justify-center text-[#c8f135] shrink-0">
                 <Film className="size-3.5" />
               </div>
@@ -198,7 +253,7 @@ export function StudioMediaGallery({ studio }) {
               <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 bg-[#c8f135]/10 border border-[#c8f135]/30 rounded-xl">
                 <Sparkles className="size-3 sm:size-3.5 text-[#c8f135]" />
                 <span className="text-[11px] sm:text-xs font-black text-[#c8f135] tabular-nums">{userCredits}</span>
-                <span className="text-[8px] sm:text-[9px] font-mono text-neutral-400 uppercase hidden sm:inline">Shorts</span>
+                <span className="text-[8px] sm:text-[9px] font-mono text-neutral-400 uppercase hidden sm:inline">Coins</span>
               </div>
 
               {gallery.length > 0 && (
@@ -216,15 +271,15 @@ export function StudioMediaGallery({ studio }) {
             </div>
           </div>
 
-          {/* Bottom Row: Media Filter Pills & Aspect Controls */}
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.05] overflow-x-auto custom-scrollbar relative z-10">
+          {/* Desktop Bottom Row: Media Filter Pills & Visible Aspect Ratio Pills */}
+          <div className="hidden md:flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.05] relative z-10 overflow-x-auto no-scrollbar">
             {/* Media Type (All / Video / Image) */}
-            <div className="flex items-center bg-neutral-950/70 p-0.5 rounded-lg border border-white/[0.07]">
+            <div className="flex items-center bg-neutral-950/70 p-0.5 rounded-lg border border-white/[0.07] shrink-0">
               <button
                 type="button"
                 onClick={() => setGalleryFilter('all')}
                 className={cn(
-                  "px-2.5 py-1 rounded-md text-[8.5px] sm:text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer tabular-nums",
+                  "px-2 sm:px-2.5 py-1 rounded-md text-[8.5px] sm:text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0",
                   galleryFilter === 'all' ? "bg-white/20 text-white font-black" : "text-neutral-400 hover:text-neutral-200"
                 )}
               >
@@ -234,7 +289,7 @@ export function StudioMediaGallery({ studio }) {
                 type="button"
                 onClick={() => setGalleryFilter('video')}
                 className={cn(
-                  "px-2.5 py-1 rounded-md text-[8.5px] sm:text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1 tabular-nums",
+                  "px-2 sm:px-2.5 py-1 rounded-md text-[8.5px] sm:text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0",
                   galleryFilter === 'video' ? "bg-white/20 text-white font-black" : "text-neutral-400 hover:text-neutral-200"
                 )}
               >
@@ -244,7 +299,7 @@ export function StudioMediaGallery({ studio }) {
                 type="button"
                 onClick={() => setGalleryFilter('image')}
                 className={cn(
-                  "px-2.5 py-1 rounded-md text-[8.5px] sm:text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1 tabular-nums",
+                  "px-2 sm:px-2.5 py-1 rounded-md text-[8.5px] sm:text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0",
                   galleryFilter === 'image' ? "bg-white/20 text-white font-black" : "text-neutral-400 hover:text-neutral-200"
                 )}
               >
@@ -252,25 +307,38 @@ export function StudioMediaGallery({ studio }) {
               </button>
             </div>
 
-            {/* Right: Aspect Ratio Filter */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <select
-                value={aspectFilter}
-                onChange={(e) => setAspectFilter(e.target.value)}
-                aria-label="Filter by Aspect Ratio"
-                className="bg-neutral-950/70 text-neutral-300 border border-white/[0.07] rounded-lg text-[8.5px] font-mono font-bold px-2 py-1 outline-none cursor-pointer hover:border-white/20 focus-visible:ring-2 focus-visible:ring-[#c8f135]/60"
-              >
-                <option value="all">All Ratios</option>
-                <option value="16:9">16:9 Wide</option>
-                <option value="9:16">9:16 Reel</option>
-                <option value="1:1">1:1 Square</option>
-              </select>
+            {/* Right: Visible Aspect Ratio Filter Pills (All / 16:9 / 9:16 / 1:1) */}
+            <div
+              role="group"
+              aria-label="Filter by Aspect Ratio"
+              className="flex items-center bg-neutral-950/70 p-0.5 rounded-lg border border-white/[0.07] shrink-0"
+            >
+              {[
+                { id: 'all', label: 'All' },
+                { id: '16:9', label: '16:9' },
+                { id: '9:16', label: '9:16' },
+                { id: '1:1', label: '1:1' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAspectFilter(opt.id)}
+                  className={cn(
+                    "px-2 sm:px-2.5 py-1 rounded-md text-[9px] sm:text-[9.5px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0",
+                    aspectFilter === opt.id
+                      ? "bg-[#c8f135] text-black font-black shadow-sm"
+                      : "text-neutral-400 hover:text-neutral-100"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
         </div>
 
-        {/* Gallery Grid Area — Dynamic Tight-Gap Masonry Flow */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-1 sm:p-2 bg-[#0B0C0E]" style={{ minHeight: 0 }}>
+        {/* Gallery Grid Area — 2-col natural-aspect grid on mobile, tight-gap bento on sm+ */}
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-2.5 pb-24 sm:p-2 sm:pb-4 bg-[#0B0C0E]" style={{ minHeight: 0 }}>
           {isEmpty ? (
             <div className="h-full min-h-[300px] sm:min-h-[420px] flex flex-col items-center justify-center text-center px-4 sm:px-6 py-10 bg-[#0B0C0E]">
               <div className="flex w-full max-w-2xl flex-col items-center">
@@ -331,19 +399,19 @@ export function StudioMediaGallery({ studio }) {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 auto-rows-[20px] sm:auto-rows-[26px] lg:auto-rows-[28px] grid-flow-row-dense gap-1.5 sm:gap-2 w-full">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 auto-rows-auto sm:auto-rows-[26px] lg:auto-rows-[28px] grid-flow-row-dense gap-2.5 sm:gap-2 w-full">
               {displayGalleryItems.map((item) => {
                 const rawRatio = String(item.aspectRatio || item.aspect || '16:9').trim();
                 const spanClass =
                   rawRatio === '9:16'
-                    ? 'col-span-1 row-span-8 sm:row-span-9'
+                    ? 'col-span-1 sm:row-span-9'
                     : rawRatio === '1:1'
-                    ? 'col-span-1 row-span-4 sm:row-span-5'
+                    ? 'col-span-1 sm:row-span-5'
                     : rawRatio === '4:3'
-                    ? 'col-span-2 row-span-6 sm:row-span-8'
-                    : 'col-span-2 row-span-5 sm:row-span-6';
+                    ? 'col-span-2 sm:row-span-8'
+                    : 'col-span-2 sm:row-span-6';
                 return (
-                  <div key={item.id} className={cn("min-w-0 h-full", spanClass)}>
+                  <div key={item.id} className={cn("min-w-0 sm:h-full", spanClass)}>
                     <StudioGalleryCard
                       item={item}
                       layout="bento"

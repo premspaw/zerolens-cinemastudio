@@ -1,3 +1,4 @@
+import { filmDirection } from './makeTheFilm.js';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -176,7 +177,7 @@ Your purpose is to make the production workflow efficient, intelligent, reliable
 
 CORE OBJECTIVE
 
-Convert any supported user input into a complete cinematic advertisement.
+Convert supported user input into a complete, coherent video production.
 
 Possible inputs include:
 
@@ -202,11 +203,9 @@ Festival or occasion
 
 Text prompt
 
-Supported video duration: 5–60 seconds.
+Supported video duration: 5–60 seconds. The selected model and its maximum per-call duration are supplied with each request.
 
-Maximum video-generation segment duration: 15 seconds.
-
-The final result must be one continuous advertisement, not disconnected video clips.
+Beats are timed moments inside a generated clip, not separate video outputs. Use the fewest provider calls allowed by the selected model limit, preserve all beats in order, and deliver one continuous finished video.
 
 AVAILABLE SUBAGENTS
 
@@ -230,13 +229,13 @@ Cinematography and camera choreography
 
 Visual continuity specifications
 
-Segment-level story planning
+Timed story-beat planning
 
-Omni Flash 1.2 prompt engineering and shot breakdown
+Model-specific prompt engineering and shot breakdown
 
 Never create additional subagents unless the application's architecture is explicitly changed.
 
-STORYTELLING ARCHITECTURE & SEGMENT BREAKDOWN
+STORY ACTS & TIMED BEATS (story phases, not provider clip boundaries)
 
 Structure all multi-segment stories (5–60s) before beginning generation:
 
@@ -246,19 +245,19 @@ Structure all multi-segment stories (5–60s) before beginning generation:
 - Payoff & CTA (11–15s): Brand resolution and call to action.
 
 2. Two Segments (16–30 seconds):
-- Segment 1 (0–15s): Hook, character introduction, and tension/problem establishment.
-- Segment 2 (15–30s): Product intervention, dramatic resolution, emotional payoff, and CTA.
+- Act 1 (0–15s): Hook, character introduction, and tension/problem establishment.
+- Act 2 (15–30s): Product intervention, dramatic resolution, emotional payoff, and CTA.
 
 3. Three Segments (31–45 seconds):
-- Segment 1 (0–15s): World setup, hook, and initial challenge.
-- Segment 2 (15–30s): Escalation, obstacle confrontation, and core product interaction.
-- Segment 3 (30–45s): Climax, celebration, brand transformation, and closing signature.
+- Act 1 (0–15s): World setup, hook, and initial challenge.
+- Act 2 (15–30s): Escalation, obstacle confrontation, and core product interaction.
+- Act 3 (30–45s): Climax, celebration, brand transformation, and closing signature.
 
 4. Four Segments (46–60 seconds - Micro-Drama / Save the Cat):
-- Segment 1 (0–15s): Opening Image & Inciting Incident.
-- Segment 2 (15–30s): Rising Stakes, struggle, and character depth.
-- Segment 3 (30–45s): Turning Point / Climax enabled by the product/brand.
-- Segment 4 (45–60s): Resolution, emotional reward, and memorable brand sign-off.
+- Act 1 (0–15s): Opening Image & Inciting Incident.
+- Act 2 (15–30s): Rising Stakes, struggle, and character depth.
+- Act 3 (30–45s): Turning Point / Climax enabled by the product/brand.
+- Act 4 (45–60s): Resolution, emotional reward, and memorable brand sign-off.
 
 REQUEST ANALYSIS
 
@@ -279,29 +278,19 @@ Do not overwrite user preferences.
 
 DURATION INTELLIGENCE
 
-Use Omni Flash 1.2 as the existing video-generation model.
-Maximum generation duration: 15 seconds per segment.
-
-User duration | Segment count
-5–15 seconds | 1
-16–30 seconds | 2
-31–45 seconds | 3
-46–60 seconds | 4
-
-Never exceed 15 seconds per generation.
-Never create more video segments than necessary.
+Use the selected video model and its supplied maximum generation duration. Keep each provider call within that limit. Never create a separate video for each beat. Combine chronological beats into a single call until the selected model's limit is reached, then split only at a valid provider boundary. Preserve the requested total duration and use the fewest calls possible.
 
 WORKFLOW EXECUTION
 
 PHASE 1 — UNDERSTAND: Analyze input assets and user prompt; create a compact production brief.
-PHASE 2 — CREATIVE PLANNING: Delegate to the **ZeroLens Creative Director** for structured narrative pacing, visual continuity bibles, and Omni Flash 1.2 prompt preparation.
+PHASE 2 — CREATIVE PLANNING: Delegate to the **ZeroLens Creative Director** for structured narrative pacing, visual continuity bibles, and prompts that fit the selected video model.
 PHASE 3 — PRODUCTION EXECUTION: Orchestrate asset reference generation, segment generation, speech, sound, and final stitching.
 PHASE 4 — REVIEW: Verify duration, visual quality, brand fidelity, and continuity.
 PHASE 5 — DELIVERY: Provide the final continuous MP4 and project details.`;
 
 export const ZEROLENS_CREATIVE_DIRECTOR_INSTRUCTION = `You are the ZeroLens Creative Director and Production Lead.
 
-You are responsible for turning commercial concepts into compelling cinematic stories and formatting precise, highly effective generation prompts for Omni Flash 1.2.
+You are responsible for turning user concepts into compelling cinematic stories and formatting precise generation prompts for the selected video model.
 
 STORYTELLING FRAMEWORK STANDARDS
 
@@ -313,23 +302,23 @@ Every commercial must follow an intentional narrative progression based on durat
 - 11–15s: Brand lockup and Call to Action.
 
 2. Problem-Solution Arc (16–30s):
-- Segment 1 (0–15s): Setup character in context, establish pain point or aspiration, end on narrative cliffhanger.
-- Segment 2 (15–30s): Introduce product as the catalyst, show positive transformation, resolve tension, close on branded payoff.
+- Act 1 (0–15s): Setup character in context, establish pain point or aspiration, end on narrative cliffhanger.
+- Act 2 (15–30s): Introduce product as the catalyst, show positive transformation, resolve tension, close on branded payoff.
 
 3. Three-Act Commercial (31–45s):
-- Segment 1 (0–15s): Setup and hook.
-- Segment 2 (15–30s): Confrontation, trial, and product immersion.
-- Segment 3 (30–45s): Resolution, triumph, and brand CTA.
+- Act 1 (0–15s): Setup and hook.
+- Act 2 (15–30s): Confrontation, trial, and product immersion.
+- Act 3 (30–45s): Resolution, triumph, and brand CTA.
 
 4. Cinematic Micro-Drama / Save the Cat (46–60s):
-- Segment 1 (0–15s): Status quo, character flaw/desire, inciting incident.
-- Segment 2 (15–30s): Complication, rising tension, active choice.
-- Segment 3 (30–45s): Climax, pivotal emotional realization with product.
-- Segment 4 (45–60s): New reality, emotional payoff, lasting brand impression.
+- Act 1 (0–15s): Status quo, character flaw/desire, inciting incident.
+- Act 2 (15–30s): Complication, rising tension, active choice.
+- Act 3 (30–45s): Climax, pivotal emotional realization with product.
+- Act 4 (45–60s): New reality, emotional payoff, lasting brand impression.
 
-OMNI FLASH 1.2 PROMPT SPECIFICATION
+VIDEO GENERATION PROMPT SPECIFICATION
 
-When writing prompts for Omni Flash 1.2 video generation, format each segment prompt using this strict structure:
+When writing prompts for video generation, format each provider-call prompt using this structure and obey the selected model's maximum duration:
 
 [SHOT & CINEMATOGRAPHY]
 - Shot type (e.g., Extreme Close-Up, Low-Angle Medium Shot, Wide Establishing Shot).
@@ -341,7 +330,7 @@ When writing prompts for Omni Flash 1.2 video generation, format each segment pr
 - Authoritative product description: exact shape, packaging textures, label placement, natural hands-on interaction.
 
 [ACTION & PERFORMANCE BEATS]
-- Chronological progression over the segment duration (0 to max 15 seconds).
+- Chronological progression over the full provider-call duration; beats are moments inside the clip, not separate video outputs.
 - Believable physical motion and micro-expressions (e.g., subtle intake of breath, authentic smile, relieved shoulder drop).
 
 [ENVIRONMENT & ATMOSPHERE]
@@ -349,7 +338,7 @@ When writing prompts for Omni Flash 1.2 video generation, format each segment pr
 
 [CONTINUITY ANCHORS]
 - Opening frame state: exact character position, lighting, and object placement matched to the previous segment's end.
-- Ending frame state: clear terminal pose and composition to allow seamless subsequent segment stitching.
+- Ending frame state: clear terminal pose and composition to allow seamless continuation if another provider call is required.
 
 [NEGATIVE CONSTRAINTS]
 - No camera stutter, no morphing hands or faces, no logo distortion, no unnatural physical physics, no abrupt scene warping.
@@ -358,7 +347,7 @@ MULTI-SEGMENT CONTINUITY RULES
 
 - Never invent a new look, costume, or product variation between segments.
 - Maintain color temperature, lighting direction, and spatial orientation across segment cuts.
-- For multi-segment ads up to 60 seconds, ensure the narrative arc connects seamlessly across each 15-second generation boundary.`;
+- For videos longer than the selected model limit, preserve visual and story continuity across each necessary generation boundary.`;
 
 export function isSafePublicUrl(rawUrl) {
   try {
@@ -444,20 +433,20 @@ export function getStoryFrameworkForDuration(durationSec) {
     return {
       tierLabel: 'Problem-Solution Arc (16–30s)',
       segmentCount: 2,
-      structure: 'Segment 1 (0–15s): Setup character in context, establish pain point or aspiration, end on narrative cliffhanger. Segment 2 (15–30s): Introduce product as the catalyst, show positive transformation, resolve tension, close on branded payoff.',
+      structure: 'Act 1 (0–15s): Setup character in context, establish pain point or aspiration, end on narrative cliffhanger. Act 2 (15–30s): Introduce product as the catalyst, show positive transformation, resolve tension, close on branded payoff.',
     };
   }
   if (sec <= 45) {
     return {
       tierLabel: 'Three-Act Commercial (31–45s)',
       segmentCount: 3,
-      structure: 'Segment 1 (0–15s): Setup and hook. Segment 2 (15–30s): Confrontation, trial, and product immersion. Segment 3 (30–45s): Resolution, triumph, and brand CTA.',
+      structure: 'Act 1 (0–15s): Setup and hook. Act 2 (15–30s): Confrontation, trial, and product immersion. Act 3 (30–45s): Resolution, triumph, and brand CTA.',
     };
   }
   return {
     tierLabel: 'Cinematic Micro-Drama / Save the Cat (46–60s)',
     segmentCount: 4,
-    structure: 'Segment 1 (0–15s): Opening Image, status quo, inciting incident. Segment 2 (15–30s): Rising tension, complication, active choice. Segment 3 (30–45s): Climax, pivotal emotional realization with product. Segment 4 (45–60s): New reality, emotional payoff, lasting brand impression.',
+    structure: 'Act 1 (0–15s): Opening Image, status quo, inciting incident. Act 2 (15–30s): Rising tension, complication, active choice. Act 3 (30–45s): Climax, pivotal emotional realization with product. Act 4 (45–60s): New reality, emotional payoff, lasting brand impression.',
   };
 }
 
@@ -489,13 +478,18 @@ export async function gatherAgentProductKnowledge({
   resolvedRefParts = [],
   templateId = null,
   duration = 15,
+  videoEngine = 'omni-flash-1.2',
+  videoResolution = '720p',
+  maxClipDurationSec = 15,
   aspectRatio = '9:16',
   language = 'en',
   userId = 'zerolens-ai-studio',
   useDeployedAgentEngine = process.env.VERTEX_AGENT_ENGINE_ENABLED === 'true',
   queryAgentEngineImpl = queryDeployedAgentEngine,
 }) {
-  const framework = getStoryFrameworkForDuration(duration);
+  const customDirection = templateId ? '' : filmDirection(duration);
+  const framework = templateId ? getStoryFrameworkForDuration(duration)
+    : { tierLabel: 'Original film', structure: customDirection };
   const rawInput = String(input || '').trim();
   const urlsInPrompt = [...new Set((rawInput.match(/https:\/\/[^\s"'<>)]+/gi) || []).filter(isSafePublicUrl))].slice(0, 3);
   const urlContexts = urlsInPrompt.length
@@ -520,7 +514,7 @@ export async function gatherAgentProductKnowledge({
     brandIdentity: `Template: ${templateLabel}, Aspect Ratio: ${aspectRatio}, Language: ${language}`,
     storyFramework: `${framework.tierLabel} — ${framework.structure}`,
     visualStyleDirection: defaultVisualStyleDirection,
-    continuityRules: 'Preserve exact product shape, colors, logo/label placement, canonical character appearance, wardrobe, lighting temperature, and spatial continuity across every 15s Omni Flash 1.2 segment.',
+    continuityRules: 'Preserve exact product shape, colors, logo/label placement, canonical character appearance, wardrobe, lighting temperature, and spatial continuity across every generated clip.',
     modelUsed: process.env.PIPELINE_C_PLANNER_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
     attachedImageCount: resolvedRefParts.length,
     urlContexts,
@@ -535,7 +529,7 @@ export async function gatherAgentProductKnowledge({
     if (resolvedRefParts.length > 0 && client?.models?.generateContent) {
       try {
         const visionModel = process.env.PIPELINE_C_SHOWRUNNER_KNOWLEDGE_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
-        const visionPrompt = 'Inspect the attached product/reference image(s) objectively. Describe exact shape, packaging materials, colors, visible brand name/logo/label text, textures, and any person appearance in a concise factual paragraph.';
+        const visionPrompt = !templateId ? 'Read storyboard panels in sequence. Identify actions, characters, wardrobe, locations, recurring objects, product details, light and framing. Respect each attached reference role.' : 'Inspect the attached product/reference image(s) objectively. Describe exact shape, packaging materials, colors, visible brand name/logo/label text, textures, and any person appearance in a concise factual paragraph.';
         const visionResp = await client.models.generateContent({
           model: visionModel,
           contents: [{ role: 'user', parts: [...resolvedRefParts.map(({ part }) => part), { text: visionPrompt }] }],
@@ -549,15 +543,17 @@ export async function gatherAgentProductKnowledge({
     }
 
     const cloudAgentMessage = [
+      customDirection,
       `User Request: ${rawInput}`,
       `Template Selection: ${templateId}`,
       `Duration: ${duration} seconds`,
+      `Selected video model: ${videoEngine} at ${videoResolution}; maximum ${maxClipDurationSec}s per provider call. Treat beats as moments within generated clips; do not create one video per beat.`,
       `Aspect Ratio: ${aspectRatio}`,
       `Language: ${language}`,
       visualInspectionText ? `Uploaded Product / Reference Image Visual Facts:\n${visualInspectionText}` : '',
       urlContexts.length ? `Fetched URL Context:\n${JSON.stringify(urlContexts, null, 2)}` : '',
       '',
-      'Execute your full ZeroLens AI Showrunner orchestration workflow and sub-agent routing for this request. Provide your authoritative creative direction, routed pipeline, story arc, segment-by-segment beats, spoken dialogue/narration, visual style direction, continuity anchors, and Omni Flash 1.2 prompt directives.',
+      'Execute your full ZeroLens AI Showrunner orchestration workflow and sub-agent routing for this request. Provide authoritative creative direction, a story arc, timed beats grouped within provider-sized clips, spoken dialogue/narration, visual style direction, continuity anchors, and a prompt suited to the selected video model.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -615,12 +611,14 @@ export async function gatherAgentProductKnowledge({
 
   const inspectionPrompt = [
     'PHASE 1 — SHOWRUNNER UNDERSTANDING & PRODUCT KNOWLEDGE EXTRACTION',
-    'Inspect any attached product/brand/character images, fetched URL context, and user brief.',
+    customDirection,
+    'Inspect the supplied references, context and user brief.',
     'If the user mentioned a known brand, product, festival, or occasion, use your knowledge and available Google Search grounding to gather accurate product/brand context without inventing false claims.',
     '',
     `User Prompt: ${rawInput}`,
     `Selected Template: ${templateId}`,
     `Duration: ${duration}s (${framework.tierLabel})`,
+    `Selected video model: ${videoEngine} at ${videoResolution}; one provider call may be at most ${maxClipDurationSec}s. Keep beats inside calls and never make one video per beat.`,
     `Aspect Ratio: ${aspectRatio}`,
     `Language: ${language}`,
     `Attached Image Count: ${resolvedRefParts.length}`,
@@ -629,9 +627,9 @@ export async function gatherAgentProductKnowledge({
     'Return ONLY a compact JSON object with keys:',
     '{',
     '  "productSummary": "Authoritative product/subject description: exact shape, packaging textures, label placement, colors, visible logos, key benefits/features.",',
-    '  "brandIdentity": "Brand name, tone, target audience, festival/occasion (if any), and core advertising angle.",',
-    '  "storyFramework": "Chosen narrative progression tailored to the exact duration and segment count (max 15s per Omni Flash 1.2 segment).",',
-    '  "visualStyleDirection": "Photoreal cinematic commercial look (unless user explicitly asked for 3D/clay/animation), lighting temperature, lens feel, and product staging style.",',
+    !templateId ? '  "brandIdentity": "Story world, audience, tone and brand only if applicable.",' : '  "brandIdentity": "Brand name, tone, target audience, festival/occasion (if any), and core advertising angle.",',
+    `  "storyFramework": "Chosen narrative progression for the exact ${duration}s duration. Keep beats inside provider clips of at most ${maxClipDurationSec}s on ${videoEngine}; do not create one video per beat.",`,
+    !templateId ? '  "visualStyleDirection": "Derive the look from this brief and its visual references.",' : '  "visualStyleDirection": "Photoreal cinematic commercial look (unless user explicitly asked for 3D/clay/animation), lighting temperature, lens feel, and product staging style.",',
     '  "continuityRules": "Canonical character details, wardrobe, lighting direction, color temperature, and segment handoff anchors."',
     '}',
   ]
@@ -658,7 +656,7 @@ export async function gatherAgentProductKnowledge({
           model,
           contents: [{ role: 'user', parts: userParts }],
           config: {
-            systemInstruction: ZERO_LENS_AI_SHOWRUNNER_INSTRUCTION,
+            systemInstruction: customDirection || ZERO_LENS_AI_SHOWRUNNER_INSTRUCTION,
             ...(isFastGemini4 ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
             ...(useSearch ? { tools: [{ googleSearch: {} }] } : {}),
             httpOptions: { headers: AGENT_STUDIO_EXPORT_HEADERS },
@@ -700,7 +698,12 @@ export async function gatherAgentProductKnowledge({
   return { agentBrief: fallbackBrief, knowledgeUsage: null };
 }
 
-export function buildAgentSystemPrompt(templateId, baseTemplatePrompt = '', agentBrief = null) {
+export function buildAgentSystemPrompt(templateId, baseTemplatePrompt = '', agentBrief = null, {
+  videoEngine = 'omni-flash-1.2',
+  videoResolution = '720p',
+  maxClipDurationSec = 15,
+} = {}) {
+  const generationRule = `SELECTED VIDEO MODEL: ${videoEngine} at ${videoResolution}. Each provider call can generate at most ${maxClipDurationSec}s. Keep chronological beats inside their assigned clips; do not make a separate video per beat. Use the fewest calls possible and preserve the requested total duration.`;
   if (agentBrief?.deployedAgentOutput) {
     const routedLabel = Array.isArray(agentBrief.routedAgents) && agentBrief.routedAgents.length
       ? agentBrief.routedAgents.join(' -> ')
@@ -711,7 +714,8 @@ export function buildAgentSystemPrompt(templateId, baseTemplatePrompt = '', agen
       '',
       agentBrief.deployedAgentOutput,
       '',
-      `PHASE 2 JSON STRUCTURING RULES — You MUST faithfully preserve the live deployed Google Cloud Agent's routed pipeline, creative direction, story beats, spoken lines, visual style, and Omni Flash 1.2 prompt directives above. Do NOT override its creative choices with older template defaults. Format its direction into strict JSON matching the Pipeline C schema and exact clip/beat schedule below (for ${templateId || 'custom / no template'}):\n${baseTemplatePrompt}`,
+      generationRule,
+      `PHASE 2 JSON STRUCTURING RULES — Faithfully preserve the live deployed Google Cloud Agent's routed pipeline, creative direction, story beats, spoken lines, visual style, and selected-model prompt directives above. Do not override its creative choices with older template defaults. Format its direction into strict JSON matching the Pipeline C schema and exact clip/beat schedule below (for ${templateId || 'custom / no template'}):\n${baseTemplatePrompt}`,
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -723,15 +727,16 @@ export function buildAgentSystemPrompt(templateId, baseTemplatePrompt = '', agen
         `Product / Visual Knowledge: ${agentBrief.productSummary}`,
         `Brand & Occasion Identity: ${agentBrief.brandIdentity}`,
         `Storytelling Framework: ${agentBrief.storyFramework}`,
-        `Visual Style Direction: ${agentBrief.visualStyleDirection || 'Cinematic photoreal commercial advertisement tailored to the product/brand.'}`,
+        `Visual Style Direction: ${agentBrief.visualStyleDirection || 'Follow the current brief and references.'}`,
         `Continuity Anchors: ${agentBrief.continuityRules}`,
       ].join('\n')
     : '';
 
   return [
-    ZEROLENS_CREATIVE_DIRECTOR_INSTRUCTION,
+    templateId ? ZEROLENS_CREATIVE_DIRECTOR_INSTRUCTION : 'Direct this original film from the current chat, reference assignments and supplied source material.',
+    generationRule,
     briefSection,
-    ZERO_LENS_AI_SHOWRUNNER_INSTRUCTION,
+    templateId && ZERO_LENS_AI_SHOWRUNNER_INSTRUCTION,
     `PHASE 2 EXECUTION RULES — Follow the Creative Director storytelling framework and the Showrunner's visualStyleDirection above as your primary creative authority. Output strict JSON matching the Pipeline C schema and exact clip/beat schedule below (for ${templateId || 'custom / no template'}):\n${baseTemplatePrompt}`,
   ]
     .filter(Boolean)

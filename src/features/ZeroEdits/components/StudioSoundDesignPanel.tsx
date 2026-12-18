@@ -300,7 +300,7 @@ export default function StudioSoundDesignPanel({
                         <Icon3DDownload className="size-3.5" />
                       </a>
                     ) : (
-                      <button
+                      <button data-zl-action="generate"
                         type="button"
                         title={isAnotherGenerating ? "Generating another sound effect..." : "Generate this sound effect"}
                         aria-label="Generate this sound effect"

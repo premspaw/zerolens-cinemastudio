@@ -501,25 +501,44 @@ function CartoonFinalPolish() {
   );
 }
 
+const PIPELINE_STEPS = [
+  { id: 'upload', label: 'Uploading' },
+  { id: 'analyze', label: 'Analyzing Motion' },
+  { id: 'lock', label: 'Locking Subject' },
+  { id: 'render', label: 'Rendering Video' },
+  { id: 'polish', label: 'Final Polish' },
+];
+
 export function MotionTransferLiveStage({
   activeFiveIdx = 0,
   mode = 'motion',
   subjectThumb = '',
   sourceVideoThumb = '',
   engineLabel = 'MAYA',
+  statusText = '',
 }) {
   const [tick, setTick] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
+
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 3600);
     return () => clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const clampedStep = Math.max(0, Math.min(PIPELINE_STEPS.length - 1, Number(activeFiveIdx) || 0));
+  const progressPct = Math.min(96, Math.round(((clampedStep + 0.35) / PIPELINE_STEPS.length) * 100 + Math.min(12, elapsedSec * 0.08)));
+  const elapsedLabel = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')}`;
   const sceneIdx = activeFiveIdx <= 1 ? activeFiveIdx : (activeFiveIdx + tick) % CARTOON_SCENES.length;
   const scene = CARTOON_SCENES[Math.max(0, Math.min(CARTOON_SCENES.length - 1, sceneIdx))];
 
   return (
     <div
-      className="relative overflow-hidden rounded-2xl border border-white/[0.12] p-3.5 sm:p-4 shadow-[0_18px_48px_rgba(0,0,0,0.45)]"
+      className="relative overflow-hidden rounded-2xl border border-white/[0.14] p-4 sm:p-5 shadow-[0_22px_60px_rgba(0,0,0,0.55)] space-y-3"
       style={{ background: scene.stageBg }}
     >
       {/* Subtle comic halftone dot texture */}
@@ -535,13 +554,13 @@ export function MotionTransferLiveStage({
       {/* Soft ambient stage glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-14 left-1/2 -translate-x-1/2 w-80 h-32 rounded-full blur-3xl opacity-30 transition-colors duration-500"
+        className="pointer-events-none absolute -top-14 left-1/2 -translate-x-1/2 w-96 h-36 rounded-full blur-3xl opacity-35 transition-colors duration-500"
         style={{ background: scene.accent }}
       />
 
-      {/* Top micro bar: active stage pill + attached subject chip */}
-      <div className="relative z-10 flex items-center justify-between gap-2 mb-2">
-        <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/55 backdrop-blur-md px-3 py-1">
+      {/* Top micro bar: active stage pill + live elapsed timer + attached subject chip */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/60 backdrop-blur-md px-3 py-1">
           <span
             className="size-2 rounded-full animate-pulse"
             style={{ backgroundColor: scene.accent, boxShadow: `0 0 10px ${scene.accent}` }}
@@ -550,22 +569,70 @@ export function MotionTransferLiveStage({
             {mode === 'object' && scene.id === 'paste' ? 'Swapping Object' : scene.pill}
           </span>
           <span className="text-[10px] font-mono text-neutral-400">· {engineLabel}</span>
+          <span className="text-[10px] font-mono text-[#D5FF40] tabular-nums">· {elapsedLabel}</span>
         </div>
 
-        {subjectThumb && (
-          <div className="flex items-center gap-1.5 rounded-full border border-white/15 bg-black/55 backdrop-blur-md p-0.5 pr-2.5">
-            <img
-              src={subjectThumb}
-              alt="Subject"
-              className="size-5 rounded-full object-cover border border-[#D5FF40]/70"
-            />
-            <span className="text-[10px] font-bold text-[#D5FF40]">Locked</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/45 px-2.5 py-0.5 text-[10px] font-medium text-neutral-300">
+            Takes ~2–4 min · Auto-saves to gallery
+          </span>
+          {subjectThumb && (
+            <div className="flex items-center gap-1.5 rounded-full border border-white/15 bg-black/55 backdrop-blur-md p-0.5 pr-2.5">
+              <img
+                src={subjectThumb}
+                alt="Subject"
+                className="size-5 rounded-full object-cover border border-[#D5FF40]/70"
+              />
+              <span className="text-[10px] font-bold text-[#D5FF40]">Face Locked</span>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* 2D Cartoon Animated Stage */}
-      <div className="relative z-10 h-[160px] sm:h-[192px] w-full flex items-center justify-center">
+      {/* 5-Stage Progress Stepper */}
+      <div className="relative z-10 space-y-2">
+        <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+          <motion.div
+            className="h-full rounded-full"
+            style={{ background: `linear-gradient(90deg, #38BDF8, ${scene.accent}, #D5FF40)` }}
+            initial={{ width: '8%' }}
+            animate={{ width: `${progressPct}%` }}
+            transition={{ duration: 0.6, ease: 'easeOut' }}
+          />
+        </div>
+        <div className="grid grid-cols-5 gap-1">
+          {PIPELINE_STEPS.map((step, idx) => {
+            const isDone = idx < clampedStep;
+            const isCurrent = idx === clampedStep;
+            return (
+              <div
+                key={step.id}
+                className={cn(
+                  'flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[9.5px] font-bold transition-all border',
+                  isCurrent
+                    ? 'bg-white/12 border-[#D5FF40]/50 text-[#D5FF40] shadow-[0_0_12px_rgba(213,255,64,0.18)]'
+                    : isDone
+                      ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300'
+                      : 'bg-black/30 border-white/[0.06] text-neutral-500'
+                )}
+              >
+                <span className={cn('size-1.5 rounded-full shrink-0', isCurrent ? 'bg-[#D5FF40] animate-ping' : isDone ? 'bg-emerald-400' : 'bg-neutral-600')} />
+                <span className="truncate">{step.label}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 2D Cartoon Animated Stage with subtle scan beam */}
+      <div className="relative z-10 h-[172px] sm:h-[205px] w-full flex items-center justify-center rounded-xl bg-black/25 border border-white/[0.07] overflow-hidden">
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 w-24 opacity-20"
+          style={{ background: `linear-gradient(90deg, transparent, ${scene.accent}, transparent)` }}
+          animate={{ x: ['-140%', '480%'] }}
+          transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
+        />
         <AnimatePresence mode="wait">
           <motion.div
             key={scene.id}
@@ -573,7 +640,7 @@ export function MotionTransferLiveStage({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: -8 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full h-full max-w-[420px]"
+            className="w-full h-full max-w-[430px] px-2"
           >
             {scene.id === 'copy' && <CartoonCopyMotion sourceThumb={sourceVideoThumb} />}
             {scene.id === 'paste' && <CartoonPasteSubject />}
@@ -583,9 +650,12 @@ export function MotionTransferLiveStage({
         </AnimatePresence>
       </div>
 
-      {/* Bottom caption + 4-dot story indicator */}
-      <div className="relative z-10 flex items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
-        <p className="text-[11px] font-semibold text-neutral-200 truncate">{scene.caption}</p>
+      {/* Bottom caption + ETA mobile note + 4-dot story indicator */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-neutral-100 truncate">{statusText || scene.caption}</p>
+          <p className="text-[10px] text-neutral-400 sm:hidden">Motion transfer takes ~2–4 min · Auto-saves to gallery</p>
+        </div>
         <div className="flex items-center gap-1 shrink-0">
           {CARTOON_SCENES.map((s, i) => (
             <span
@@ -658,9 +728,19 @@ export function MotionCardGeneratingArt({ mode = 'motion_transfer' }) {
         </motion.g>
       </svg>
 
-      <span className="relative z-10 rounded-full border border-[#D5FF40]/40 bg-black/55 px-2.5 py-0.5 text-[10px] font-extrabold tracking-tight text-[#D5FF40]">
-        {mode === 'object_swap' ? 'Swapping...' : 'Animating...'}
-      </span>
+      <div className="relative z-10 flex flex-col items-center gap-1 w-full max-w-[160px]">
+        <span className="rounded-full border border-[#D5FF40]/40 bg-black/60 px-2.5 py-0.5 text-[10px] font-extrabold tracking-tight text-[#D5FF40]">
+          {mode === 'object_swap' ? 'Swapping...' : 'Motion Transfer...'}
+        </span>
+        <span className="text-[9px] text-neutral-400">Takes ~2–4 min</span>
+        <div className="w-full h-1 rounded-full bg-white/10 overflow-hidden">
+          <motion.div
+            className="h-full w-1/2 rounded-full bg-gradient-to-r from-sky-400 via-[#D5FF40] to-emerald-400"
+            animate={{ x: ['-100%', '220%'] }}
+            transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
+          />
+        </div>
+      </div>
     </div>
   );
 }

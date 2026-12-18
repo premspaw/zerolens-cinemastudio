@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import React, { useState } from "react";
+import { motion } from "framer-motion";
 import type { DirectorTemplateId } from "../DirectorView";
 
 interface PrompterCartoonStageProps {
@@ -12,326 +12,247 @@ interface PrompterCartoonStageProps {
   analyzingRef?: boolean;
 }
 
-const STAGE_META: Record<
+const STAGE_THEME: Record<
   DirectorTemplateId,
-  { badge: string; accent: string; bg: string; tip: string }
+  { accent: string; shirt: string; badge: string; tip: string }
 > = {
   talking_head: {
-    badge: "EYE-LINE LOCK",
     accent: "#D5FF40",
-    bg: "linear-gradient(135deg, #161E14 0%, #0E131D 58%, #111622 100%)",
-    tip: "Keep phone at eye height · 45° soft key light",
+    shirt: "#38BDF8",
+    badge: "45° PHONE · EYE LOCK",
+    tip: "Keep your phone at a 45° angle · soft key light",
   },
   reference_clone: {
+    accent: "#5CE1E6",
+    shirt: "#818CF8",
     badge: "STYLE MIRROR",
-    accent: "#38BDF8",
-    bg: "linear-gradient(135deg, #101D2E 0%, #0E131D 58%, #141726 100%)",
-    tip: "Matches framing, camera angle & hook energy",
+    tip: "Match reference framing & 45° lens angle",
   },
   transition_reel: {
-    badge: "SNAP MOTION",
-    accent: "#C084FC",
-    bg: "linear-gradient(135deg, #1E1430 0%, #0E131D 58%, #131624 100%)",
-    tip: "Cover lens with palm on beat end · whip-pan right",
+    accent: "#FFD074",
+    shirt: "#FB7185",
+    badge: "SNAP CUTS",
+    tip: "Palm cover at beat end · clean whip-pan",
   },
   travel_vlog: {
-    badge: "WALK-IN POV",
-    accent: "#34D399",
-    bg: "linear-gradient(135deg, #0E231D 0%, #0E131D 58%, #111824 100%)",
-    tip: "Hold steady at chest height · show wide background",
+    accent: "#FF7A90",
+    shirt: "#34D399",
+    badge: "SCENIC POV",
+    tip: "Keep phone angled 45° · show wide backdrop",
   },
 };
-
-function CartoonTalkingHead() {
-  return (
-    <svg viewBox="0 0 380 156" fill="none" className="w-full h-full overflow-visible" aria-hidden="true">
-      {/* Studio key-light cone */}
-      <path d="M52 20 L184 56 L160 144 L22 118 Z" fill="#FDE047" opacity="0.09" />
-      {/* Softbox light on left */}
-      <g>
-        <line x1="36" y1="74" x2="36" y2="146" stroke="#64748B" strokeWidth="3.5" strokeLinecap="round" />
-        <line x1="22" y1="146" x2="50" y2="146" stroke="#64748B" strokeWidth="3.5" strokeLinecap="round" />
-        <rect x="20" y="34" width="32" height="40" rx="8" fill="#FEF9C3" stroke="#0F172A" strokeWidth="3" transform="rotate(-12 36 54)" />
-        <circle cx="36" cy="54" r="7" fill="#FDE047" />
-      </g>
-
-      {/* Floor shadow */}
-      <ellipse cx="144" cy="144" rx="46" ry="6.5" fill="#000000" opacity="0.38" />
-
-      {/* 2D Cartoon Creator speaking & gesturing */}
-      <motion.g
-        animate={{ y: [0, -4, 0] }}
-        transition={{ duration: 2.1, repeat: Infinity, ease: "easeInOut" }}
-      >
-        {/* Hoodie body */}
-        <rect x="116" y="84" width="56" height="58" rx="18" fill="#38BDF8" stroke="#0F172A" strokeWidth="3.2" />
-        <path d="M134 94 V112 M154 94 V112" stroke="#E0F2FE" strokeWidth="2.4" strokeLinecap="round" />
-
-        {/* Expressive gesturing hand */}
-        <motion.g
-          animate={{ rotate: [-8, 12, -8] }}
-          transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
-          style={{ originX: "172px", originY: "102px" }}
-        >
-          <path d="M170 100 C186 98, 196 86, 200 74" stroke="#0F172A" strokeWidth="11" strokeLinecap="round" />
-          <path d="M170 100 C186 98, 196 86, 200 74" stroke="#38BDF8" strokeWidth="6.5" strokeLinecap="round" />
-          <circle cx="201" cy="71" r="6" fill="#FDBA8C" stroke="#0F172A" strokeWidth="2.5" />
-        </motion.g>
-
-        {/* Cartoon Head */}
-        <circle cx="144" cy="58" r="24" fill="#FDBA8C" stroke="#0F172A" strokeWidth="3.2" />
-        {/* Hair */}
-        <path d="M120 53 C121 32, 164 30, 168 50 C158 44, 136 44, 120 53 Z" fill="#0F172A" />
-        {/* Eyes looking straight at phone lens */}
-        <circle cx="151" cy="56" r="2.6" fill="#0F172A" />
-        <circle cx="161" cy="56" r="2.6" fill="#0F172A" />
-        <ellipse cx="146" cy="63" rx="3.5" ry="2" fill="#FB7185" opacity="0.65" />
-        {/* Animated talking mouth */}
-        <motion.path
-          d="M150 66 Q156 72, 162 66"
-          stroke="#0F172A"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          animate={{ scaleY: [0.85, 1.35, 0.85] }}
-          transition={{ duration: 0.7, repeat: Infinity }}
-          style={{ originX: "156px", originY: "67px" }}
-        />
-      </motion.g>
-
-      {/* Eye-line dashed sight beam to smartphone lens */}
-      <motion.path
-        d="M176 56 H274"
-        stroke="#D5FF40"
-        strokeWidth="2.4"
-        strokeDasharray="6 5"
-        animate={{ strokeDashoffset: [22, 0] }}
-        transition={{ duration: 1.1, repeat: Infinity, ease: "linear" }}
-      />
-      <circle cx="278" cy="56" r="4" fill="#D5FF40" className="animate-pulse" />
-
-      {/* Phone on Tripod with Live Teleprompter Screen */}
-      <g>
-        <line x1="306" y1="110" x2="290" y2="146" stroke="#64748B" strokeWidth="3.5" strokeLinecap="round" />
-        <line x1="306" y1="110" x2="322" y2="146" stroke="#64748B" strokeWidth="3.5" strokeLinecap="round" />
-        <rect x="282" y="28" width="52" height="84" rx="12" fill="#0F172A" stroke="#D5FF40" strokeWidth="2.6" />
-        <rect x="288" y="36" width="40" height="68" rx="7" fill="#182234" />
-        {/* Scrolling teleprompter lines */}
-        <motion.g
-          animate={{ y: [4, -6, 4] }}
-          transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
-        >
-          <rect x="293" y="46" width="30" height="4.5" rx="2.2" fill="#D5FF40" />
-          <rect x="293" y="55" width="24" height="4" rx="2" fill="#E2E8F0" />
-          <rect x="293" y="64" width="28" height="4" rx="2" fill="#94A3B8" />
-          <rect x="293" y="73" width="20" height="3.5" rx="1.7" fill="#64748B" />
-        </motion.g>
-        {/* Red REC dot */}
-        <circle cx="322" cy="41" r="2.8" fill="#FF3B5C" className="animate-pulse" />
-      </g>
-    </svg>
-  );
-}
-
-function CartoonReferenceClone() {
-  return (
-    <svg viewBox="0 0 380 156" fill="none" className="w-full h-full overflow-visible" aria-hidden="true">
-      {/* Left Reference Reel Phone */}
-      <rect x="38" y="24" width="74" height="110" rx="15" fill="#DBEAFE" stroke="#0F172A" strokeWidth="3.2" />
-      <circle cx="75" cy="64" r="14" fill="#38BDF8" stroke="#0F172A" strokeWidth="2.6" />
-      <rect x="57" y="82" width="36" height="34" rx="10" fill="#0284C7" stroke="#0F172A" strokeWidth="2.6" />
-
-      {/* Animated Style Sync Wave */}
-      <motion.path
-        d="M122 76 C158 46, 214 46, 250 76"
-        stroke="#38BDF8"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        strokeDasharray="8 6"
-        animate={{ strokeDashoffset: [28, 0] }}
-        transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-      />
-      <motion.path
-        d="M122 92 C158 118, 214 118, 250 92"
-        stroke="#D5FF40"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeDasharray="8 6"
-        animate={{ strokeDashoffset: [28, 0] }}
-        transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-      />
-      <motion.path
-        d="M186 48 L190 56 L198 60 L190 64 L186 72 L182 64 L174 60 L182 56 Z"
-        fill="#D5FF40"
-        stroke="#0F172A"
-        strokeWidth="1.8"
-        animate={{ scale: [0.8, 1.2, 0.8] }}
-        transition={{ duration: 1.6, repeat: Infinity }}
-        style={{ originX: "186px", originY: "60px" }}
-      />
-
-      {/* Right Creator Frame Matching Pose */}
-      <motion.g
-        animate={{ y: [0, -4, 0] }}
-        transition={{ duration: 1.9, repeat: Infinity, ease: "easeInOut" }}
-      >
-        <rect x="262" y="24" width="78" height="110" rx="15" fill="#ECFCCB" stroke="#0F172A" strokeWidth="3.2" />
-        <circle cx="301" cy="64" r="15" fill="#FDBA8C" stroke="#0F172A" strokeWidth="2.8" />
-        <path d="M286 60 C287 46, 314 45, 316 59 Z" fill="#0F172A" />
-        <circle cx="296" cy="64" r="2" fill="#0F172A" />
-        <circle cx="306" cy="64" r="2" fill="#0F172A" />
-        <path d="M296 70 Q301 75, 306 70" stroke="#0F172A" strokeWidth="2.2" strokeLinecap="round" />
-        <rect x="282" y="82" width="38" height="36" rx="11" fill="#D5FF40" stroke="#0F172A" strokeWidth="2.8" />
-      </motion.g>
-    </svg>
-  );
-}
-
-function CartoonSnapTransition() {
-  return (
-    <svg viewBox="0 0 380 156" fill="none" className="w-full h-full overflow-visible" aria-hidden="true">
-      {/* Motion whip-pan arcs */}
-      <motion.path
-        d="M58 78 Q190 22, 322 78"
-        stroke="#C084FC"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        strokeDasharray="12 8"
-        animate={{ strokeDashoffset: [40, 0] }}
-        transition={{ duration: 0.85, repeat: Infinity, ease: "linear" }}
-      />
-      {/* Cartoon creator snapping palm toward lens */}
-      <motion.g
-        animate={{ x: [-8, 10, -8], rotate: [-4, 4, -4] }}
-        transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
-        style={{ originX: "190px", originY: "90px" }}
-      >
-        <rect x="158" y="82" width="64" height="58" rx="18" fill="#A855F7" stroke="#0F172A" strokeWidth="3.2" />
-        <circle cx="190" cy="56" r="22" fill="#FDBA8C" stroke="#0F172A" strokeWidth="3.2" />
-        <path d="M168 51 C170 33, 208 32, 212 49 Z" fill="#0F172A" />
-        <circle cx="183" cy="56" r="2.4" fill="#0F172A" />
-        <circle cx="198" cy="56" r="2.4" fill="#0F172A" />
-        <path d="M184 64 Q190 70, 197 64" stroke="#0F172A" strokeWidth="2.4" strokeLinecap="round" />
-
-        {/* Big comic palm-cover snap hand */}
-        <motion.g
-          animate={{ scale: [0.9, 1.18, 0.9] }}
-          transition={{ duration: 1.1, repeat: Infinity }}
-          style={{ originX: "242px", originY: "78px" }}
-        >
-          <circle cx="242" cy="78" r="15" fill="#FDBA8C" stroke="#0F172A" strokeWidth="3" />
-          <path d="M262 64 L274 56 M266 78 L279 78 M262 92 L274 100" stroke="#D5FF40" strokeWidth="3" strokeLinecap="round" />
-        </motion.g>
-      </motion.g>
-    </svg>
-  );
-}
-
-function CartoonTravelVlog() {
-  return (
-    <svg viewBox="0 0 380 156" fill="none" className="w-full h-full overflow-visible" aria-hidden="true">
-      {/* Scenic moving clouds & horizon */}
-      <motion.g
-        animate={{ x: [0, -18, 0] }}
-        transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-      >
-        <rect x="44" y="24" width="44" height="14" rx="7" fill="#FFFFFF" opacity="0.22" />
-        <rect x="276" y="30" width="52" height="14" rx="7" fill="#FFFFFF" opacity="0.18" />
-      </motion.g>
-      <circle cx="316" cy="40" r="16" fill="#FDE047" opacity="0.85" />
-      <path d="M14 134 L96 84 L168 122 L248 76 L366 134 Z" fill="#065F46" opacity="0.45" />
-
-      {/* Walking cartoon vlogger holding phone gimbal */}
-      <motion.g
-        animate={{ y: [0, -5, 0], x: [-4, 6, -4] }}
-        transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
-      >
-        <rect x="148" y="82" width="52" height="54" rx="16" fill="#34D399" stroke="#0F172A" strokeWidth="3.2" />
-        <circle cx="174" cy="58" r="21" fill="#FDBA8C" stroke="#0F172A" strokeWidth="3.2" />
-        <path d="M153 54 C155 36, 192 35, 195 52 Z" fill="#0F172A" />
-        <circle cx="169" cy="58" r="2.3" fill="#0F172A" />
-        <circle cx="182" cy="58" r="2.3" fill="#0F172A" />
-        <path d="M170 65 Q176 70, 182 65" stroke="#0F172A" strokeWidth="2.3" strokeLinecap="round" />
-
-        {/* Extended arm holding phone vlog stick */}
-        <path d="M198 98 L244 82" stroke="#0F172A" strokeWidth="10" strokeLinecap="round" />
-        <path d="M198 98 L244 82" stroke="#34D399" strokeWidth="6" strokeLinecap="round" />
-        <rect x="242" y="54" width="22" height="36" rx="5" fill="#0F172A" stroke="#D5FF40" strokeWidth="2.2" />
-        <circle cx="253" cy="62" r="2.5" fill="#FF3B5C" className="animate-pulse" />
-      </motion.g>
-    </svg>
-  );
-}
 
 export default function PrompterCartoonStage({
   templateId,
   activeLine,
-  activeCue,
   waitingForPhone = false,
   analyzingRef = false,
 }: PrompterCartoonStageProps) {
-  const meta = STAGE_META[templateId] || STAGE_META.talking_head;
+  const [excited, setExcited] = useState(false);
+  const theme = STAGE_THEME[templateId] || STAGE_THEME.talking_head;
 
   return (
     <div
-      className="relative shrink-0 overflow-hidden rounded-2xl border border-white/[0.11] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_28px_rgba(0,0,0,0.45)]"
-      style={{ background: meta.bg }}
+      onMouseEnter={() => setExcited(true)}
+      onMouseLeave={() => setExcited(false)}
+      onClick={() => setExcited((v) => !v)}
+      className="relative shrink-0 overflow-hidden rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#171C2A] via-[#111521] to-[#0B0E16] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] cursor-pointer select-none"
     >
-      {/* Subtle halftone dot texture */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-30"
-        style={{
-          backgroundImage: "radial-gradient(rgba(255,255,255,0.14) 1px, transparent 1px)",
-          backgroundSize: "14px 14px",
-        }}
-      />
-
-      {/* Top badge bar */}
-      <div className="relative z-10 flex items-center justify-between gap-2 mb-1">
+      {/* Top minimal status pill */}
+      <div className="mb-1.5 flex items-center justify-between gap-2">
         <span
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-2.5 py-0.5 mono text-[9px] font-extrabold tracking-wider"
-          style={{ color: meta.accent }}
+          className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[9.5px] font-bold tracking-wider uppercase"
+          style={{
+            borderColor: `${theme.accent}55`,
+            background: `${theme.accent}18`,
+            color: theme.accent,
+          }}
         >
           <span
-            className="size-1.5 rounded-full animate-pulse"
-            style={{ backgroundColor: meta.accent }}
+            className="size-1.5 rounded-full"
+            style={{ background: waitingForPhone ? "#00FF87" : theme.accent }}
           />
-          {analyzingRef ? "CLONING STYLE..." : waitingForPhone ? "PHONE LIVE" : meta.badge}
+          {waitingForPhone ? "LISTENING FOR PHONE" : analyzingRef ? "ANALYZING STYLE" : theme.badge}
         </span>
-        <span className="text-[10px] text-neutral-300 font-medium truncate">{meta.tip}</span>
+        <span className="truncate text-[10.5px] font-medium text-[#9EA3B5]">
+          {theme.tip}
+        </span>
       </div>
 
-      {/* Live 2D Cartoon Character Stage */}
-      <div className="relative z-10 h-[126px] sm:h-[138px] w-full flex items-center justify-center">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={templateId}
-            initial={{ opacity: 0, scale: 0.95, y: 6 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: -6 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full h-full max-w-[380px]"
+      {/* Illustrated 2D Studio Picture Scene (Voice / Remix Art Language) */}
+      <div className="relative h-[168px] w-full overflow-hidden rounded-xl border border-white/[0.07] bg-gradient-to-b from-[#1B2235] via-[#141A29] to-[#0E121D]">
+        <svg
+          viewBox="0 0 420 180"
+          className="h-full w-full"
+          stroke="#191820"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          {/* Warm ambient studio room wall & window glow */}
+          <rect x="0" y="138" width="420" height="42" fill="#0B0E17" stroke="none" />
+          <line x1="0" y1="138" x2="420" y2="138" stroke="#283046" strokeWidth="1.5" />
+
+          {/* Soft framed studio wall picture & plant for cozy illustrated picture feel */}
+          <rect x="82" y="24" width="44" height="34" rx="6" fill="#232B42" stroke="#333D59" strokeWidth="1.6" />
+          <circle cx="96" cy="37" r="5" fill="#FFE28A" stroke="none" opacity="0.8" />
+          <path d="M84 56 L98 42 L108 50 L116 44 L124 56 Z" fill="#478D91" stroke="none" opacity="0.7" />
+
+          {/* Studio 45° Key Light Cone */}
+          <path d="M58 26 L205 62 L182 146 L26 122 Z" fill="#FDE047" opacity="0.1" stroke="none" />
+
+          {/* Softbox Studio Light (Left) */}
+          <g>
+            <path d="M36 78 V146 M22 146 H50" stroke="#6F7A94" strokeWidth="3.2" />
+            <g transform="rotate(-14 38 54)">
+              <rect x="20" y="34" width="34" height="40" rx="8" fill="#FFF9E6" />
+              <circle cx="37" cy="54" r="8" fill="#FFD074" stroke="none" />
+            </g>
+          </g>
+
+          {/* Ground shadows */}
+          <ellipse cx="164" cy="148" rx="46" ry="6" fill="#000" opacity="0.4" stroke="none" />
+          <ellipse cx="322" cy="148" rx="34" ry="5" fill="#000" opacity="0.4" stroke="none" />
+
+          {/* 2D Illustrated Creator Character */}
+          <motion.g
+            animate={{ y: excited ? [-3, -7, -3] : [0, -3.5, 0] }}
+            transition={{ duration: excited ? 0.9 : 2.2, repeat: Infinity, ease: "easeInOut" }}
           >
-            {templateId === "talking_head" && <CartoonTalkingHead />}
-            {templateId === "reference_clone" && <CartoonReferenceClone />}
-            {templateId === "transition_reel" && <CartoonSnapTransition />}
-            {templateId === "travel_vlog" && <CartoonTravelVlog />}
-          </motion.div>
-        </AnimatePresence>
+            {/* Torso / Studio Hoodie */}
+            <path
+              d="M124 146 Q126 94 164 94 Q202 94 204 146 Z"
+              fill={theme.shirt}
+            />
+            {/* Hoodie collar & drawstrings */}
+            <path d="M148 96 Q164 108 180 96" fill="#FFFAF0" />
+            <path d="M155 103 V122 M173 103 V122" fill="none" stroke="#FFFAF0" strokeWidth="2.4" />
+
+            {/* Expressive Animated Hand Gesturing */}
+            <motion.g
+              animate={{ rotate: excited ? [-14, 18, -14] : [-6, 10, -6] }}
+              transition={{ duration: excited ? 0.75 : 1.6, repeat: Infinity, ease: "easeInOut" }}
+              style={{ originX: "198px", originY: "112px" }}
+            >
+              <path d="M196 112 Q214 108 224 90" fill="none" stroke="#191820" strokeWidth="11" />
+              <path d="M196 112 Q214 108 224 90" fill="none" stroke={theme.shirt} strokeWidth="6" />
+              <circle cx="226" cy="86" r="7.5" fill="#FFD0A0" />
+            </motion.g>
+
+            {/* Neck */}
+            <rect x="155" y="78" width="18" height="19" rx="7" fill="#E8AC7E" />
+
+            {/* Head */}
+            <path
+              d="M138 56 Q139 28 164 28 Q189 28 190 56 V64 Q188 86 164 88 Q140 86 138 64 Z"
+              fill="#FFD0A0"
+            />
+
+            {/* Styled Hair */}
+            <path
+              d="M135 56 Q131 24 164 22 Q196 22 193 56 Q178 44 168 38 Q154 49 135 56 Z"
+              fill="#2B2433"
+            />
+            {/* Hair shine */}
+            <path d="M150 31 Q164 27 176 31" fill="none" stroke="#FFFFFF" strokeWidth="2" opacity="0.35" />
+
+            {/* Expressive Eyes looking straight toward the 45° phone */}
+            <circle cx="158" cy="58" r="3" fill="#191820" stroke="none" />
+            <circle cx="174" cy="58" r="3" fill="#191820" stroke="none" />
+            <circle cx="159" cy="57" r="1" fill="#FFFFFF" stroke="none" />
+            <circle cx="175" cy="57" r="1" fill="#FFFFFF" stroke="none" />
+
+            {/* Warm cheek tint */}
+            <ellipse cx="149" cy="66" rx="4.5" ry="2.4" fill="#FF7A90" opacity="0.55" stroke="none" />
+            <ellipse cx="182" cy="66" rx="4.5" ry="2.4" fill="#FF7A90" opacity="0.55" stroke="none" />
+
+            {/* Animated Speaking Smile */}
+            <motion.path
+              d="M158 72 Q166 78 174 72"
+              animate={{
+                d: excited
+                  ? ["M157 71 Q166 82 175 71", "M159 72 Q166 76 173 72", "M157 71 Q166 82 175 71"]
+                  : ["M158 72 Q166 78 174 72", "M159 72 Q166 74 173 72", "M158 72 Q166 78 174 72"],
+              }}
+              transition={{ duration: 0.9, repeat: Infinity, ease: "easeInOut" }}
+              fill="none"
+              stroke="#191820"
+              strokeWidth="2.6"
+            />
+          </motion.g>
+
+          {/* Eye-Line Lock Beam from Creator Eyes to 45° Phone Lens */}
+          <motion.line
+            x1="186"
+            y1="58"
+            x2="294"
+            y2="68"
+            stroke={theme.accent}
+            strokeWidth="2"
+            strokeDasharray="5 5"
+            animate={{ strokeDashoffset: [0, -20] }}
+            transition={{ duration: 1.4, repeat: Infinity, ease: "linear" }}
+          />
+
+          {/* 45° Angle Guide Arc & Label */}
+          <path
+            d="M322 100 L356 100 M338 100 A18 18 0 0 0 332 86"
+            fill="none"
+            stroke={theme.accent}
+            strokeWidth="1.8"
+            opacity="0.8"
+          />
+          <text
+            x="358"
+            y="95"
+            fill={theme.accent}
+            stroke="none"
+            fontSize="11"
+            fontWeight="800"
+            fontFamily="ui-monospace, SFMono-Regular, monospace"
+          >
+            45°
+          </text>
+
+          {/* Tripod + Smartphone Tilted Cleanly at 45° Angle */}
+          <g>
+            {/* Tripod stand */}
+            <path d="M322 96 L300 148 M322 96 L344 148 M322 96 V144" stroke="#6F7A94" strokeWidth="3.2" />
+            <circle cx="322" cy="94" r="5" fill="#2A3145" />
+
+            {/* Phone Tilted at 45° */}
+            <motion.g
+              animate={{ rotate: excited ? [-42, -47, -42] : [-45, -43, -45] }}
+              transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
+              style={{ originX: "322px", originY: "78px" }}
+            >
+              <rect x="302" y="42" width="40" height="68" rx="9" fill="#1E2436" stroke="#191820" strokeWidth="2.8" />
+              <rect x="307" y="49" width="30" height="54" rx="5" fill={theme.accent} />
+              {/* Teleprompter script lines inside phone screen */}
+              <path d="M312 62 H332 M312 71 H328 M312 80 H331 M312 89 H323" stroke="#191820" strokeWidth="2.4" />
+              {/* Camera lens + REC dot */}
+              <circle cx="322" cy="46" r="2" fill="#FF3B5C" stroke="none" />
+            </motion.g>
+          </g>
+
+          {/* Sparkle accent */}
+          <path
+            d="M254 24 Q255 31 262 32 Q255 33 254 40 Q253 33 246 32 Q253 31 254 24 Z"
+            fill="#FFF9E6"
+            stroke="none"
+          />
+        </svg>
       </div>
 
-      {/* Active Beat Teleprompter Preview Strip (follows zerolens-teleprompter-director) */}
+      {/* Minimal 1-Line Live Active Beat Caption */}
       {activeLine && (
-        <div className="relative z-10 mt-1 rounded-xl border border-white/[0.08] bg-black/55 backdrop-blur-md px-2.5 py-1.5">
-          <p className="text-[11.5px] font-semibold text-white leading-snug line-clamp-1">
-            “{activeLine}”
-          </p>
-          {activeCue && (
-            <p className="mt-0.5 font-mono text-[9.5px] text-[#D5FF40] truncate">
-              [{activeCue}]
-            </p>
-          )}
-        </div>
+        <p className="mt-2 truncate rounded-lg bg-[#0A0C12] px-2.5 py-1.5 text-[11px] font-medium text-[#D2D6E2]">
+          <span className="mr-1.5 font-mono text-[10px] font-bold" style={{ color: theme.accent }}>
+            LIVE
+          </span>
+          {activeLine}
+        </p>
       )}
     </div>
   );

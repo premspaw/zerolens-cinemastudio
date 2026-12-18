@@ -269,7 +269,8 @@ function App() {
   const activeTab = useAppStore(state => state.activeTab)
   const setActiveTab = useAppStore(state => state.setActiveTab)
   const isEditsBusyGenerating = useAppStore(state => Boolean(state.isEditsBusyGenerating))
-  const isStudioBusyGenerating = useAppStore(state => Boolean(state.isStudioBusyGenerating))
+  const isStudioBusyGenerating = useAppStore(state => Boolean(state.isStudioBusyGenerating) || (state.activeGenerationJobs || []).some(j => j.sourceStudio === 'cinema'))
+  const isUgcBusyGenerating = useAppStore(state => (state.activeGenerationJobs || []).some(j => j.sourceStudio === 'ugc'))
   const [isMobileScreen, setIsMobileScreen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   )
@@ -277,6 +278,8 @@ function App() {
   const [hasVisitedUgc, setHasVisitedUgc] = useState(() => activeTab === 'ugc')
   const [ugcGalleryRequest, setUgcGalleryRequest] = useState(0)
   const [hasVisitedStudio, setHasVisitedStudio] = useState(() => activeTab === 'studio')
+  const [hasVisitedImage, setHasVisitedImage] = useState(() => activeTab === 'image')
+  const isImageBusyGenerating = useAppStore(state => (state.activeGenerationJobs || []).some(j => j.sourceStudio === 'image'))
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
@@ -348,6 +351,8 @@ function App() {
       setHasVisitedUgc(true);
     } else if (activeTab === 'studio') {
       setHasVisitedStudio(true);
+    } else if (activeTab === 'image') {
+      setHasVisitedImage(true);
     }
     // Load heavy studio/caption Google Fonts only when entering a non-landing studio route
     if (activeTab && activeTab !== 'home' && typeof document !== 'undefined') {
@@ -397,7 +402,7 @@ function App() {
     }
   }, [activeTab]);
 
-  // Keep unified Shorts credit balance synced across tab switches and window focus
+  // Keep unified Coin balance synced across tab switches and window focus
   useEffect(() => {
     const uid = user?.id || userProfile?.id;
     if (!uid || uid === 'local_admin') return;
@@ -503,8 +508,18 @@ function App() {
             if (!useAppStore.getState().pendingLandingUgcDraft) {
               const restored = await loadPendingLandingDraftForUser(session.user);
               if (restored && mounted) {
-                useAppStore.getState().setPendingLandingUgcDraft(restored);
-                setActiveTab('home');
+                useAppStore.getState().setPendingLandingUgcDraft({
+                  ...restored,
+                  durationSec: 15,
+                  resolution: '720p',
+                  aspectRatio: '9:16',
+                  autoGenerateSample: true,
+                  inlineDashboard: false,
+                });
+                useAppStore.getState().setActiveProjectId('default');
+                setHasVisitedUgc(true);
+                setUgcGalleryRequest((request) => request + 1);
+                setActiveTab('ugc');
               }
             }
           } else if (IS_LOCALHOST && mounted && !useAppStore.getState().userProfile) {
@@ -575,18 +590,23 @@ function App() {
     if (draft && !draft.openStudioGuide) {
       await useAppStore.getState().setPendingLandingUgcDraft({
         ...draft,
-        durationSec: 10,
+        durationSec: 15,
+        resolution: '720p',
         aspectRatio: '9:16',
-        inlineDashboard: true,
+        autoGenerateSample: true,
+        inlineDashboard: false,
         savedAt: draft.savedAt || Date.now(),
       });
     }
     if (user) {
-      // Return to the dashboard composer with the saved draft.
-      setActiveTab('home');
+      // Already signed in: go straight to UGC Gallery where the 15s 720p video auto-generates
+      useAppStore.getState().setActiveProjectId('default');
+      setHasVisitedUgc(true);
+      setUgcGalleryRequest((request) => request + 1);
+      setActiveTab('ugc');
       return;
     }
-    // Directly open the Sign In page; after sign-in, routeAfterSignIn returns to 'home'
+    // Guest user: go to Sign Up / Sign In first; auto-generation triggers ONLY after sign-up
     setActiveTab('auth');
   };
 
@@ -613,7 +633,7 @@ function App() {
     }
     if (hasPendingCheckout) {
       setActiveTab('pricing');
-      useAppStore.getState().showToast?.('Signed in! Select your Shorts pack to complete payment.', 'success');
+      useAppStore.getState().showToast?.('Signed in! Select your Coin pack to complete payment.', 'success');
       return;
     }
     let draft = useAppStore.getState().pendingLandingUgcDraft;
@@ -631,8 +651,20 @@ function App() {
     clearAuthReturnTarget();
 
     if (draft) {
-      // Return to dashboard ('home') when launching from the landing 10s free trial bar
-      setActiveTab('home');
+      // After sign-up/sign-in with a landing draft, direct straight to UGC Gallery
+      // so the 15s 720p auto-script + video pipeline triggers immediately inside the gallery
+      await useAppStore.getState().setPendingLandingUgcDraft({
+        ...draft,
+        durationSec: 15,
+        resolution: '720p',
+        aspectRatio: '9:16',
+        autoGenerateSample: true,
+        inlineDashboard: false,
+      });
+      useAppStore.getState().setActiveProjectId('default');
+      setHasVisitedUgc(true);
+      setUgcGalleryRequest((request) => request + 1);
+      setActiveTab('ugc');
       return;
     }
 
@@ -725,7 +757,7 @@ function App() {
       case 'templates':
         return <TemplatesPage />;
       case 'image':
-        return <ImageChatPage />;
+        return null;
       case 'styles':
         return <StylesPage />;
       case 'ai':
@@ -776,7 +808,7 @@ function App() {
             </StudioErrorBoundary>
           </div>
         )}
-        {hasVisitedUgc && (activeTab === 'ugc' || !isMobileScreen) && (
+        {hasVisitedUgc && (activeTab === 'ugc' || isUgcBusyGenerating || !isMobileScreen) && (
           <div
             className={activeTab === 'ugc' ? 'h-full w-full' : 'hidden'}
             aria-hidden={activeTab !== 'ugc'}
@@ -800,7 +832,19 @@ function App() {
             </StudioErrorBoundary>
           </div>
         )}
-        {activeTab !== 'edits' && activeTab !== 'ugc' && activeTab !== 'studio' && (
+        {hasVisitedImage && (activeTab === 'image' || isImageBusyGenerating || !isMobileScreen) && (
+          <div
+            className={activeTab === 'image' ? 'h-full w-full' : 'hidden'}
+            aria-hidden={activeTab !== 'image'}
+          >
+            <StudioErrorBoundary key="image-persistent">
+              <Suspense fallback={<StudioLoader />}>
+                <ImageChatPage />
+              </Suspense>
+            </StudioErrorBoundary>
+          </div>
+        )}
+        {activeTab !== 'edits' && activeTab !== 'ugc' && activeTab !== 'studio' && activeTab !== 'image' && (
           <div
             key={activeTab}
             className={activeTab === 'home' ? 'h-full w-full' : 'h-full w-full animate-[fadeIn_0.22s_ease-out]'}

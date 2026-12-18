@@ -158,11 +158,11 @@ function renderEmailHeader({ subtitle, badgeText, badgeColor = '#c8f135', badgeB
 /**
  * 1. Welcome Email (Triggered upon new user signup / first login)
  */
-export async function sendWelcomeEmail({ email, name, shortsBalance = 60 }) {
+export async function sendWelcomeEmail({ email, name, shortsBalance = 30 }) {
   const displayName = escapeEmailText(name ? String(name).split(' ')[0] : 'Creator');
   const safeBalance = Number(shortsBalance) || 0;
-  const subject = `Welcome to ZeroLens Studio (${safeBalance} Free Shorts Ready)`;
-  const text = `Welcome to ZeroLens Studio, ${displayName}! Your account is ready with ${safeBalance} Shorts credited. Launch the studio at ${APP_URL}`;
+  const subject = `Welcome to ZeroLens Studio (${safeBalance} Free Coins Ready)`;
+  const text = `Welcome to ZeroLens Studio, ${displayName}! Your account is ready with ${safeBalance} Coins credited. Launch the studio at ${APP_URL}`;
 
   const html = `
 <!DOCTYPE html>
@@ -191,18 +191,18 @@ export async function sendWelcomeEmail({ email, name, shortsBalance = 60 }) {
                 Welcome to ZeroLens, ${displayName}.
               </h1>
               <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.65; color: #a3aac0;">
-                Your workspace is live. We've credited complimentary Shorts to your wallet so you can start directing, generating, and editing right away.
+                Your workspace is live. We've credited complimentary Coins to your wallet so you can start directing, generating, and editing right away.
               </p>
 
-              <!-- Shorts Balance Card -->
+              <!-- Coins Balance Card -->
               <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #141923; border: 1px solid #324216; border-radius: 16px; margin-bottom: 26px;">
                 <tr>
                   <td style="padding: 22px 20px; text-align: center;">
-                    <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.8px; color: #c8f135; font-family: 'Courier New', Courier, monospace; margin-bottom: 8px;">
-                      Welcome Shorts Balance
+                    <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.8px; color: #f5b82e; font-family: 'Courier New', Courier, monospace; margin-bottom: 8px;">
+                      Welcome Coin Balance
                     </div>
                     <div style="font-size: 36px; font-weight: 900; color: #ffffff; letter-spacing: -1px; line-height: 1.1;">
-                      ${safeBalance.toLocaleString()} <span style="font-size: 17px; color: #c8f135; font-weight: 700;">Shorts</span>
+                      ${safeBalance.toLocaleString()} <span style="font-size: 17px; color: #f5b82e; font-weight: 700;">Coins</span>
                     </div>
                     <div style="font-size: 11.5px; color: #8c93a8; margin-top: 8px;">
                       Ready across Video, Image, Voice &amp; AI Reel Editor
@@ -322,8 +322,8 @@ export async function sendPaymentSuccessEmail({
   const safeAdded = Number(creditsAdded) || 0;
   const safeBalance = Number(newBalance) || 0;
   const safeAmount = Number(amountPaid) || 0;
-  const subject = `Payment Confirmed: ${safeAdded.toLocaleString()} Shorts Added to ZeroLens`;
-  const text = `Thank you, ${displayName}! Payment of INR ${safeAmount.toLocaleString()} for ${planName} succeeded. +${safeAdded.toLocaleString()} Shorts added (new balance: ${safeBalance.toLocaleString()}). Ref: ${transactionId}`;
+  const subject = `Payment Confirmed: ${safeAdded.toLocaleString()} Coins Added to ZeroLens`;
+  const text = `Thank you, ${displayName}! Payment of INR ${safeAmount.toLocaleString()} for ${planName} succeeded. +${safeAdded.toLocaleString()} Coins added (new balance: ${safeBalance.toLocaleString()}). Ref: ${transactionId}`;
 
   const html = `
 <!DOCTYPE html>
@@ -355,7 +355,7 @@ export async function sendPaymentSuccessEmail({
                 Thank you for your purchase, ${displayName}.
               </h1>
               <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.65; color: #a3aac0;">
-                Your payment succeeded and <strong style="color: #ffffff;">${safeAdded.toLocaleString()} Shorts</strong> have been added to your wallet.
+                Your payment succeeded and <strong style="color: #ffffff;">${safeAdded.toLocaleString()} Coins</strong> have been added to your wallet.
               </p>
 
               <!-- Receipt Table Card -->
@@ -369,12 +369,12 @@ export async function sendPaymentSuccessEmail({
                   <td style="padding: 13px 18px; border-bottom: 1px solid #1e2332; color: #ffffff; font-weight: 700; text-align: right; font-size: 13px;">&#8377;${safeAmount.toLocaleString()}</td>
                 </tr>
                 <tr>
-                  <td style="padding: 13px 18px; border-bottom: 1px solid #1e2332; color: #8c93a8; font-size: 12.5px;">Shorts Credited</td>
-                  <td style="padding: 13px 18px; border-bottom: 1px solid #1e2332; color: #c8f135; font-weight: 900; font-family: 'Courier New', Courier, monospace; text-align: right; font-size: 14px;">+${safeAdded.toLocaleString()} Shorts</td>
+                  <td style="padding: 13px 18px; border-bottom: 1px solid #1e2332; color: #8c93a8; font-size: 12.5px;">Coins Credited</td>
+                  <td style="padding: 13px 18px; border-bottom: 1px solid #1e2332; color: #f5b82e; font-weight: 900; font-family: 'Courier New', Courier, monospace; text-align: right; font-size: 14px;">+${safeAdded.toLocaleString()} Coins</td>
                 </tr>
                 <tr>
                   <td style="padding: 13px 18px; border-bottom: 1px solid #1e2332; color: #8c93a8; font-size: 12.5px;">Updated Wallet Balance</td>
-                  <td style="padding: 13px 18px; border-bottom: 1px solid #1e2332; color: #ffffff; font-weight: 800; font-family: 'Courier New', Courier, monospace; text-align: right; font-size: 13.5px;">${safeBalance.toLocaleString()} Shorts</td>
+                  <td style="padding: 13px 18px; border-bottom: 1px solid #1e2332; color: #ffffff; font-weight: 800; font-family: 'Courier New', Courier, monospace; text-align: right; font-size: 13.5px;">${safeBalance.toLocaleString()} Coins</td>
                 </tr>
                 <tr>
                   <td style="padding: 13px 18px; color: #8c93a8; font-size: 12.5px;">Reference ID</td>

@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Zap, Ratio, Tv, Clock, Eye, Sparkles, Loader2 } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { FILM_ASPECT_RATIOS, FILM_DURATIONS, isCinemaVideoEngine, MAGIC_VIDEO_MODEL } from '../../../../config/cinemaVideoEngines';
+import { FILM_ASPECT_RATIOS, FILM_DURATIONS, isCinemaVideoEngine, isMuseVideoModel, MAGIC_VIDEO_MODEL, MUSE_ASPECT_RATIOS, MUSE_DURATIONS, MUSE_VIDEO_MODEL } from '../../../../config/cinemaVideoEngines';
 import { isVivixVideoModel, VIVIX_AUTO_MODEL_ID, VIVIX_VIDEO_QUALITIES } from '../../../../config/vivixVideo';
 import { CinemaEngineIcon } from '../CinemaEngineIcon';
 import { UpwardDropdown } from '../UpwardDropdown';
@@ -26,6 +26,8 @@ export default function PromptBottomBarControls({
   setDuration,
   generateAudio,
   setGenerateAudio,
+  generateMusic = false,
+  setGenerateMusic,
   onOpenPayloadModal,
   activePromptText,
   firstFramePreview,
@@ -39,22 +41,28 @@ export default function PromptBottomBarControls({
 }) {
   const isFilm = activeTab === 'video' && isVivixVideoModel(activeEngine);
   const isMagic = activeTab === 'video' && activeEngine === MAGIC_VIDEO_MODEL;
-  const isCinemaPrompt = isFilm || isMagic;
+  const isMuse = activeTab === 'video' && isMuseVideoModel(activeEngine);
+  const isCinemaPrompt = isFilm || isMagic || isMuse;
   const videoEngines = [
+    { id: MUSE_VIDEO_MODEL, label: 'Muse 2', icon: <CinemaEngineIcon engine={MUSE_VIDEO_MODEL} />, desc: 'Meta Muse Video 2 · 4–30s · 720p' },
     { id: MAGIC_VIDEO_MODEL, label: 'Magic', icon: <CinemaEngineIcon engine={MAGIC_VIDEO_MODEL} />, desc: 'Magic 2 · Text to video' },
     { id: VIVIX_AUTO_MODEL_ID, label: 'MAYA', icon: <CinemaEngineIcon engine={VIVIX_AUTO_MODEL_ID} />, desc: 'MAYA · Text to video up to 2K' },
     ...ENGINES,
   ];
   const engines = activeTab === 'image' ? IMAGE_ENGINES : videoEngines;
-  const selectedEngine = engines.find(item => item.id === activeEngine) || (isFilm ? videoEngines[1] : null);
-  const aspectOptions = isFilm ? FILM_ASPECT_RATIOS.map(value => ({ value, label: value })) : ASPECT_OPTIONS;
-  const resolutionOptions = isFilm ? VIVIX_VIDEO_QUALITIES.map(({ resolution: value, label }) => ({ value, label: value, desc: label }))
+  const selectedEngine = engines.find(item => item.id === activeEngine) || (isFilm ? videoEngines[2] : null);
+  const aspectOptions = isMuse ? MUSE_ASPECT_RATIOS.map(value => ({ value, label: value }))
+    : isFilm ? FILM_ASPECT_RATIOS.map(value => ({ value, label: value })) : ASPECT_OPTIONS;
+  const resolutionOptions = isMuse ? [{ value: '720p', label: '720p', desc: 'Native Muse 2 HD' }]
+    : isFilm ? VIVIX_VIDEO_QUALITIES.map(({ resolution: value, label }) => ({ value, label: value, desc: label }))
     : isMagic ? RESOLUTION_OPTIONS.filter(option => ['720p', '1080p'].includes(option.value)) : RESOLUTION_OPTIONS;
-  const normalizedResolution = isMagic && resolution !== '1080p' ? '720p' : resolution;
-  const durationOptions = isFilm ? FILM_DURATIONS.map(value => ({ value, label: `${value} Seconds` }))
+  const normalizedResolution = isMuse ? '720p' : isMagic && resolution !== '1080p' ? '720p' : resolution;
+  const durationOptions = isMuse ? MUSE_DURATIONS.map(value => ({ value, label: `${value} Seconds` }))
+    : isFilm ? FILM_DURATIONS.map(value => ({ value, label: `${value} Seconds` }))
     : isMagic && normalizedResolution === '1080p' ? [...DURATION_OPTIONS, { value: 20, label: '20 Seconds' }, { value: 30, label: '30 Seconds' }]
     : DURATION_OPTIONS;
-  const normalizedDuration = isMagic ? Math.max(4, Math.min(normalizedResolution === '1080p' ? 30 : 15, Number(duration) || 5)) : duration;
+  const normalizedDuration = isMuse ? Math.max(4, Math.min(30, Number(duration) || 10))
+    : isMagic ? Math.max(4, Math.min(normalizedResolution === '1080p' ? 30 : 15, Number(duration) || 5)) : duration;
   return (
     <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2 mt-0.5 w-full font-['Poppins',sans-serif]">
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar select-none flex-1 py-0.5" style={{ scrollbarWidth: 'none' }}>
@@ -190,17 +198,39 @@ export default function PromptBottomBarControls({
           </UpwardDropdown>
         )}
 
-        {/* Audio SFX Toggle */}
+        {/* Audio SFX & Music Toggles */}
         {activeTab === 'video' && !isFilm && (
           <button
             type="button"
             onClick={() => setGenerateAudio(!generateAudio)}
+            title={
+              generateAudio
+                ? (generateMusic ? 'Sound Effects ON' : 'Sound Effects ON — SFX-only focus (no music)')
+                : (generateMusic ? 'Sound Effects OFF (Music only)' : 'Audio Muted')
+            }
             className={cn(
               "flex items-center gap-1 px-2 py-1 rounded-lg text-[7px] font-black uppercase tracking-widest border transition-all shrink-0 cursor-pointer",
               generateAudio ? "bg-[#D5FF40]/20 border-[#D5FF40]/40 text-[#D5FF40]" : "bg-black/60 border-white/10 text-gray-500 hover:text-white"
             )}
           >
-            <span className="text-[10px]">{generateAudio ? '🔊 SFX' : '🔇 Muted'}</span>
+            <span className="text-[10px]">{generateAudio ? '🔊 SFX' : (generateMusic ? '🔇 No SFX' : '🔇 Muted')}</span>
+          </button>
+        )}
+        {activeTab === 'video' && setGenerateMusic && (
+          <button
+            type="button"
+            onClick={() => setGenerateMusic(!generateMusic)}
+            title={
+              generateMusic
+                ? 'Music ON — allow background music in generated video'
+                : 'Music OFF — strips music from prompt & enforces SFX-only (no music at any cost)'
+            }
+            className={cn(
+              "flex items-center gap-1 px-2 py-1 rounded-lg text-[7px] font-black uppercase tracking-widest border transition-all shrink-0 cursor-pointer",
+              generateMusic ? "bg-violet-500/20 border-violet-400/40 text-violet-300" : "bg-black/60 border-white/10 text-gray-500 hover:text-white"
+            )}
+          >
+            <span className="text-[10px]">{generateMusic ? '🎵 Music' : '🚫 No Music'}</span>
           </button>
         )}
       </div>
@@ -224,7 +254,7 @@ export default function PromptBottomBarControls({
       </motion.button>
 
       {/* Generate Button */}
-      <motion.button
+      <motion.button data-zl-action="generate"
         type="button"
         onClick={() => handleGenerate(textareaRef?.current?.value?.trim())}
         disabled={isBusy || (isCinemaPrompt && !canGenerate)}
@@ -233,7 +263,7 @@ export default function PromptBottomBarControls({
         className={cn(
           "px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition-all shrink-0 text-[10px] font-black uppercase tracking-widest shadow-lg",
           canGenerate
-            ? "bg-[#D5FF40] text-black cursor-pointer generate-btn-pulse font-bold"
+            ? "bg-[#D5FF40] text-black cursor-pointer font-bold"
             : "bg-zinc-900 border border-white/5 text-white/15 cursor-not-allowed"
         )}
       >

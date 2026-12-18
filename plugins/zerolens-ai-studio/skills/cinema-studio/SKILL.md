@@ -1,6 +1,6 @@
 ---
 name: cinema-studio
-description: Direct and craft cinematic movie scenes, camera movements, dramatic lighting, and multi-shot director sequences using Seedance 2.5, Seedance 2.0, and Omni 1.1 Flash.
+description: Direct and craft cinematic movie scenes, camera movements, dramatic lighting, and multi-shot director sequences using Seedance 2.5, Seedance 2.0, and Omni Flash 1.2.
 ---
 
 # Cinema Studio Workflow
@@ -50,6 +50,6 @@ Before rendering cinematic video clips:
 2. Suggest the optimal engine:
    - **Seedance 2.5**: Industry-leading cinematic coherence & realistic textures (8-10 Shorts/sec).
    - **Seedance 2.0**: Expressive character drama and action (7 Shorts/sec).
-   - **Omni 1.1 Flash**: Physical dynamics and synchronized ambient audio (5-6 Shorts/sec).
+   - **Omni Flash 1.2**: Physical dynamics and synchronized ambient audio (4 coins/sec at 720p, audio included).
 3. Confirm duration (e.g. 5s, 8s, 10s), ratio, and calculate the total Shorts cost.
 4. Obtain user confirmation before calling the generation tool.

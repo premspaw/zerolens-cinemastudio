@@ -326,7 +326,46 @@ window.renderFrame = function(frameIdx) {
  * Renders the Infinite Keyframe Photo Zoom / Memory Zoom Collage using our After Effects
  * Canvas motion engine + FFmpeg H.264 & optional beat-synced song audio muxing.
  */
+// Reuse the process only. Each render gets an isolated context and page.
+let browserPromise;
+let users = 0;
+let idleTimer;
+
+async function acquireBrowser() {
+    clearTimeout(idleTimer);
+    users++;
+    try {
+        if (!browserPromise) {
+            const { chromium } = await import('playwright');
+            browserPromise ??= chromium.launch({
+                args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+            }).then(browser => {
+                browser.once('disconnected', () => {
+                    if (browserPromise === current) browserPromise = null;
+                });
+                const current = browserPromise;
+                return browser;
+            });
+        }
+        return await browserPromise;
+    } catch (error) {
+        browserPromise = null;
+        users--;
+        throw error;
+    }
+}
+
+function releaseBrowser(browser) {
+    if (--users || !browser.isConnected()) return;
+    idleTimer = setTimeout(() => {
+        browserPromise = null;
+        void browser.close().catch(() => {});
+    }, 15000);
+    idleTimer.unref();
+}
+
 export async function renderAeInfinitePhotoZoom({
+    fullHD = false,
     files = [],
     audioPath = null,
     aspectRatio = '16:9',
@@ -361,6 +400,10 @@ export async function renderAeInfinitePhotoZoom({
         height = 810;
     }
 
+    if (fullHD) {
+        width = Math.round(width * 1.5 / 2) * 2;
+        height = Math.round(height * 1.5 / 2) * 2;
+    }
     const fps = 30;
     const safeBpm = Math.max(60, Math.min(200, Number(bpm) || 120));
     const safeBeats = Math.max(1, Math.min(8, Number(beatsPerZoom) || 3));
@@ -376,15 +419,12 @@ export async function renderAeInfinitePhotoZoom({
         return `data:${mime};base64,${b64}`;
     });
 
-    onProgress?.(10, 'Launching After Effects motion engine...');
-    const { chromium } = await import('playwright');
-    let browser = null;
-
+    onProgress?.(10, 'Preparing photo animation...');
+    const browser = await acquireBrowser();
+    let page;
+    let ff;
     try {
-        browser = await chromium.launch({
-            args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-        });
-        const page = await browser.newPage({
+        page = await browser.newPage({
             viewport: { width, height },
             deviceScaleFactor: 1,
         });
@@ -448,7 +488,7 @@ export async function renderAeInfinitePhotoZoom({
 
         ffArgs.push(outputPath);
 
-        const ff = spawn('ffmpeg', ffArgs, { windowsHide: true });
+        ff = spawn(process.env.REELS_FFMPEG_PATH || 'ffmpeg', ffArgs, { windowsHide: true });
         let ffStderr = '';
         ff.stderr.on('data', (chunk) => {
             ffStderr += chunk.toString();
@@ -463,14 +503,30 @@ export async function renderAeInfinitePhotoZoom({
             });
         });
 
+        // Observe early pipe failures even while Chromium is generating a frame.
+        let pipeError;
+        ff.stdin.on('error', error => { pipeError = error; });
+        ffDone.catch(error => { pipeError = error; });
+
         // Stream frames into FFmpeg stdin with backpressure handling
         for (let i = 0; i < totalFrames; i++) {
             const dataUrl = await page.evaluate((idx) => window.renderFrame(idx), i);
             const commaIdx = dataUrl.indexOf(',');
             const buf = Buffer.from(dataUrl.slice(commaIdx + 1), 'base64');
 
+            if (pipeError) throw pipeError;
             if (!ff.stdin.write(buf)) {
-                await new Promise((resolve) => ff.stdin.once('drain', resolve));
+                await new Promise((resolve, reject) => {
+                    const cleanup = () => {
+                        ff.stdin.off('drain', drained);
+                        ff.stdin.off('close', closed);
+                    };
+                    const drained = () => { cleanup(); resolve(); };
+                    const closed = () => { cleanup(); reject(pipeError || new Error('Encoder closed early')); };
+                    ff.stdin.once('drain', drained);
+                    ff.stdin.once('close', closed);
+                    if (ff.stdin.destroyed) closed();
+                });
             }
 
             if (i % 15 === 0 || i === totalFrames - 1) {
@@ -491,8 +547,8 @@ export async function renderAeInfinitePhotoZoom({
             renderTimeMs: Date.now() - startedAt,
         };
     } finally {
-        if (browser) {
-            await browser.close().catch(() => {});
-        }
+        if (ff && ff.exitCode === null && !ff.killed) ff.kill();
+        if (page) await page.close().catch(() => {});
+        releaseBrowser(browser);
     }
 }

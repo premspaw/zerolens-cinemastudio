@@ -17,9 +17,9 @@ All UGC multimodal product scans, script writing, scene analysis, and director p
 3. **Third**: `gemini-3.8-flash` (`location: 'global'`)
 
 Video rendering supports three selectable UGC engines:
-- **Omni Flash 1.2** (`omni-flash-1.2`) — native multi-reference UGC & lip-sync (`/api/omni-i2v`)
+- **Meta Muse Video 2** (`muse-video-2`, default) — 4–30s single-clip generation with up to 20 reference images (`@Image1..`), up to 5 reference audios (`@Audio1..` voice clone & lip-sync), and seamless `previous_video` continuations (`/api/muse-video/generate`)
+- **Omni Flash 1.2** (`omni-flash-1.2`) — fast multi-reference UGC & lip-sync (`/api/omni-i2v`)
 - **Magi 2** (`magi-2`) — Tein AI Magic 2 (`image_to_video`, `multi_reference`, `text_to_video` via `/api/magi2/generate`)
-- **Seedance 2.5** (`seedance-2.5` Pro — never Fast) — multi-reference 720p/1080p generation (`/api/seedance/generate`)
 
 ---
 

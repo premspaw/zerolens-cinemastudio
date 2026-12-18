@@ -667,13 +667,13 @@ export function useScriptRoom({
         throw new Error("Please sign in to generate a script.");
       }
       if (!canAfford("script_brain_gen")) {
-        const msg = "Insufficient Shorts credits (1⚡ required to generate a script).";
+        const msg = "Insufficient Coins credits (1⚡ required to generate a script).";
         setScriptError(msg);
         throw new Error(msg);
       }
       const spendRes = await spend("script_brain_gen");
       if (!spendRes?.success) {
-        const msg = "Could not deduct Shorts credits. Please sign in or top up.";
+        const msg = "Could not deduct Coins. Please sign in or top up.";
         setScriptError(msg);
         throw new Error(msg);
       }

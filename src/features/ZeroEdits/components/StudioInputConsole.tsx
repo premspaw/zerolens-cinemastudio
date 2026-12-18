@@ -513,7 +513,7 @@ export default function StudioInputConsole({
           <div className="flex flex-wrap items-center gap-1.5">
             {!isAutoEdit && audioVoiceoverName && (
               <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/10 px-2.5 py-1 text-[12px] text-sky-100">
-                <button
+                <button data-zl-action="play"
                   type="button"
                   onClick={toggleAudioVoiceoverPreview}
                   aria-label={audioVoiceoverPlaying ? "Pause audio" : "Play audio"}
@@ -750,7 +750,7 @@ export default function StudioInputConsole({
           />
 
           {/* Tactile 3D Generate / Auto-Edit CTA Button (taller & narrower) */}
-          <button
+          <button data-zl-action="generate"
             type="button"
             onClick={handleSend}
             disabled={isSendDisabled}

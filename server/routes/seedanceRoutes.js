@@ -603,8 +603,8 @@ export default function createRouter(deps) {
 
             targetUserId = user ? user.id : userId;
 
-            // Deduct credits: dynamic duration-based cost with 20% margin over wholesale costs
-            requiredCredits = 20; // fallback default
+            // Deduct credits: dynamic duration-based cost (1 Coin = ₹2)
+            requiredCredits = 10; // fallback default
             const durationNum = Number(duration) || 5;
             const resLower = (resolution || '720p').toLowerCase();
 
@@ -644,23 +644,23 @@ export default function createRouter(deps) {
             const effectiveDuration = (hasVideo ? (durationNum + inputVideoDuration) : durationNum) + extraImageSeconds;
 
             if (engine === 'seedance-fast' || engine === 'bytedance/seedance-2-fast' || engine === 'bytedance/seedance-2.0-fast') {
-                // Topview Seedance 2.0 Fast Wholesale + 15% margin @ ₹96/USD
+                // Topview Seedance 2.0 Fast Wholesale + 15% margin @ ₹96/USD (1 Coin = ₹2)
                 const costPerSec = hasVideo
-                    ? (resLower === '480p' ? 3.5 : 7)
-                    : (resLower === '480p' ? 6 : 12);
+                    ? (resLower === '480p' ? 1.75 : 3.5)
+                    : (resLower === '480p' ? 3 : 6);
                 requiredCredits = Math.ceil(costPerSec * effectiveDuration);
             } else if (engine === 'seedace' || engine === 'bytedance/seedance-2' || engine === 'seedance-pro') {
-                let costPerSec = 24.0;
+                let costPerSec = 12.0;
                 if (hasVideo) {
-                    costPerSec = resLower === '4k' ? 72.0 : (resLower === '1080p' ? 36.0 : (resLower === '480p' ? 6.7 : 14.5));
+                    costPerSec = resLower === '4k' ? 36.0 : (resLower === '1080p' ? 18.0 : (resLower === '480p' ? 3.35 : 7.25));
                 } else {
-                    costPerSec = resLower === '4k' ? 120.0 : (resLower === '1080p' ? 59.0 : (resLower === '480p' ? 11.0 : 24.0));
+                    costPerSec = resLower === '4k' ? 60.0 : (resLower === '1080p' ? 29.5 : (resLower === '480p' ? 5.5 : 12.0));
                 }
                 requiredCredits = Math.ceil(costPerSec * effectiveDuration);
             } else if (engine === 'seedance-mini' || engine === 'bytedance/seedance-2-mini') {
                 const costPerSec = hasVideo
-                    ? (resLower === '480p' ? 1.4 : 2.9)
-                    : (resLower === '480p' ? 2.2 : 4.8);
+                    ? (resLower === '480p' ? 0.7 : 1.45)
+                    : (resLower === '480p' ? 1.1 : 2.4);
                 requiredCredits = Math.ceil(costPerSec * effectiveDuration);
             } else if (
                 engine === 'seedance-2.5' ||
@@ -672,13 +672,13 @@ export default function createRouter(deps) {
                 engine === 'seedance-2.5-topview' ||
                 engine === 'seedance-2.5-higgsfield'
             ) {
-                // Topview Seedance 2.5 Wholesale + 15% margin @ ₹96/USD
+                // Topview Seedance 2.5 Wholesale + 15% margin @ ₹96/USD (1 Coin = ₹2)
                 const costPerSec = hasVideo
-                    ? (resLower === '1080p' ? 29 : (resLower === '480p' ? 6 : 12))
-                    : (resLower === '1080p' ? 48 : (resLower === '480p' ? 9 : 20));
+                    ? (resLower === '1080p' ? 14.5 : (resLower === '480p' ? 3 : 6))
+                    : (resLower === '1080p' ? 24 : (resLower === '480p' ? 4.5 : 10));
                 requiredCredits = Math.ceil(costPerSec * effectiveDuration);
             } else if (engine === 'vortex-3.0' || engine === 'vortex-3' || engine === 'flash-pro' || engine.includes('vortex') || engine.includes('wan')) {
-                const costPerSec = (resLower === '1080p' || resLower === '4k') ? 23.0 : (resLower === '480p' ? 5.8 : 11.5);
+                const costPerSec = (resLower === '1080p' || resLower === '4k') ? 11.5 : (resLower === '480p' ? 2.9 : 5.75);
                 requiredCredits = Math.ceil(costPerSec * durationNum);
             }
 

@@ -2790,7 +2790,7 @@ Return JSON with:
       tokenUsage: storyTokenUsage,
       costBreakdown: storyCostBreakdown,
       shortsCharged: storyCostBreakdown.shortsDeducted,
-      imageModel: completedScenes[0]?.modelUsed || 'gemini-3.1-flash-image (nano-banana-2)',
+      imageModel: completedScenes[0]?.modelUsed || 'gemini-nano-banana-3',
       ...(isStory2
         ? {
             pipeline: 'imageStory2',

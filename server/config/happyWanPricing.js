@@ -20,7 +20,7 @@
  *   credits       = ceil(sellingInr / realized ₹-per-credit)
  *
  * Motion Control (`purpose: 'motion_control'`) is the one exception to the tier ladder: it
- * applies `motionControlMarginPct` (30%) flat, to the quote AND to the floor, because a motion
+ * applies `motionControlMarginPct` (53.35%) flat, to the quote AND to the floor, because a motion
  * transfer's length is set by the driver clip rather than chosen by the user. The margin never
  * changes with duration, so the Motion Control per-second price is a straight line — only the
  * resolution (480p / 720p / 1080p) and the model tier change what a second costs.
@@ -49,8 +49,8 @@ const MICRO = 1_000_000;
 // usdToInr is stored with 4 decimals, so µ-INR = µ-USD × usdToInrMicro / INR_SCALE.
 const INR_SCALE = 10_000;
 
-/** Deepest discounted pack (₹9,999 / 11,500 credits = ₹0.8695…) — the worst case we must survive. */
-export const DEFAULT_CREDIT_REALIZED_VALUE_INR = 0.8696;
+/** Deepest discounted pack (₹9,999 / 5,750 Coins = ₹1.7390…) — 1 Coin = ₹2, worst case we must survive. */
+export const DEFAULT_CREDIT_REALIZED_VALUE_INR = 1.7392;
 
 export const DEFAULT_HAPPYWAN_PRICING = Object.freeze({
   version: HAPPYWAN_PRICING_VERSION,
@@ -72,9 +72,11 @@ export const DEFAULT_HAPPYWAN_PRICING = Object.freeze({
   // The user cannot lengthen a motion transfer beyond the driver clip, so the "longer = cheaper
   // per second" ladder would punish a choice the user never made, and a ladder that RISES with
   // duration would overcharge the shots we most want to sell. Every duration therefore carries
-  // exactly 30% — the per-second price is constant from 1s to 45s (see
+  // exactly 53.35% — the per-second price is constant from 1s to 45s (see
   // docs/prices_motion_control.md §HappyWan).
-  motionControlMarginPct: 30,
+  // This yields 600 Standard / 840 Prime Shorts for a 16s 1080p source + output at the shipped
+  // provider rates and credit value; Prime stays 1.4× Standard and both sit above Magic 2.
+  motionControlMarginPct: 53.35,
   models: {
     [HAPPYWAN_STANDARD_MODEL]: {
       label: 'HappyWan Standard',

@@ -152,7 +152,7 @@ export function StoryBankModals({ studio }: { studio: StoryBankStudio }) {
                         • {activeBeats[teleprompterBeatIndex]?.label}
                       </span>
                       <div className="flex items-center gap-2">
-                        <button
+                        <button data-zl-action="play"
                           type="button"
                           onClick={() => {
                             const nextPlay = !isTeleprompterPlaying;

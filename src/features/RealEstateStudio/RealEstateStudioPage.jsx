@@ -72,9 +72,8 @@ const SUPPORTED_BRAINS = [
   { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
 ];
 const IMAGE_MODELS = [
-  { value: 'nano-banana-2.1', label: 'Nano Banana 2.1', desc: 'High-detail architectural & interior staging' },
-  { value: 'gpt-image-2.6-flare', label: 'OpenAI Flare 2.6', desc: 'Photorealistic lighting & crisp interior renders' },
-  { value: 'gemini-3.1-flash-image', label: 'Gemini 3.1 Flash Image', desc: 'Fast lightweight staging references' },
+  { value: 'gemini-nano-banana-3', label: 'Nano Banana 3 (NB3)', desc: 'Latest NB3 architectural & interior staging' },
+  { value: 'gpt-image-2.6-flare', label: 'GPT 2.6 (Flare)', desc: 'Photorealistic lighting & crisp interior renders' },
 ];
 const VIDEO_ENGINES = [
   { value: VIVIX_MODEL_ID, label: 'MAYA', badge: 'Default', desc: 'Good quality · Budget-friendly property walkthroughs up to 2K' },
@@ -276,7 +275,7 @@ export default function RealEstateStudioPage() {
     const maxClips = Math.max(1, Math.ceil(duration / 5));
     const videoCost = Math.ceil(videoRate * duration);
     const maxImages = maxClips + 1;
-    const imageCost = (imageModel === 'nano-banana-2.1' || imageModel === 'gpt-image-2.6-flare') ? 1.5 : 1;
+    const imageCost = (imageModel === 'gemini-nano-banana-3' || imageModel === 'nano-banana-2.1' || imageModel === 'gpt-image-2.6-flare') ? 1.5 : 1;
     const referenceCost = isVivixEngine ? Object.values(shotControls).reduce((sum, control) => (
       sum + (control.mode === 'references' ? vivixReferenceCredits(videoQuality, 1, control.motionReference?.duration) : 0)
     ), 0) : 0;
@@ -617,7 +616,7 @@ export default function RealEstateStudioPage() {
           name: '3D Furnished Top View',
           prompt: `Create a photorealistic overhead 3D furnished top-view visualization of the supplied 2D floor plan. Preserve exact wall layout, room connectivity, doors, windows, and proportions. ${geometryEvidence} ${styleGuide} Clean architectural render with no labels or text.`,
           refs: baseRefs,
-          imageModel: 'gpt-image-2.6-flare',
+          imageModel,
           aspectRatio: '1:1',
           signal,
           onJob: () => {},
@@ -635,7 +634,7 @@ export default function RealEstateStudioPage() {
           name: roomName,
           prompt: `Photorealistic eye-level interior architectural photograph of the ${roomName} based strictly on the supplied 2D floor plan and 3D furnished top view. 28 mm rectilinear architectural lens, true vertical walls, straight level horizon, realistic residential ceiling height (~9.5–10 ft), natural daylight matching the floor plan orientation. ${geometryEvidence} ${styleGuide} Pure real-world architectural photography, zero AI artifacts, no people, no text, no watermarks, no logos.`,
           refs: refPool,
-          imageModel: 'gpt-image-2.6-flare',
+          imageModel,
           aspectRatio,
           signal,
           onJob: () => {},
@@ -664,7 +663,7 @@ export default function RealEstateStudioPage() {
             type: 'image',
             name: `${img.name || 'room'}.png`,
             aspect: aspectRatio,
-            engine: 'gpt-image-2.6-flare',
+            engine: imageModel,
             prompt: `${img.name} (${style})`,
             projectId: batchId,
           });
@@ -1890,7 +1889,7 @@ export default function RealEstateStudioPage() {
                 const roomsEst = Math.ceil(selectedRooms.length * 2 + (roomMasterRef || workflow?.masterReference ? 0 : 1.5));
                 const roomsDisabled = isUploading || isBusy || isGeneratingRooms || !references.length || selectedRooms.length === 0;
                 return (
-                  <button
+                  <button data-zl-action="generate"
                     type="button"
                     disabled={roomsDisabled}
                     onClick={() => void handleGenerateRoomPhotos(selectedRooms)}
@@ -1929,7 +1928,7 @@ export default function RealEstateStudioPage() {
                 const shotEst = Math.ceil(videoRate * 5);
                 const shotDisabled = isUploading || isBusy || isGeneratingShot || !firstImg || (isTimelapse && !lastImg);
                 return (
-                  <button
+                  <button data-zl-action="generate"
                     type="button"
                     disabled={shotDisabled}
                     onClick={() => void handleGenerateSingleShot({
@@ -1966,7 +1965,7 @@ export default function RealEstateStudioPage() {
                 );
               }
               return (
-                <button type="button" onClick={isBusy ? pauseWorkflow : canContinue ? () => void continueWorkflow() : () => void handleGenerate()} disabled={actionDisabled}
+                <button data-zl-action={isBusy ? undefined : 'generate'} type="button" onClick={isBusy ? pauseWorkflow : canContinue ? () => void continueWorkflow() : () => void handleGenerate()} disabled={actionDisabled}
                   className={cn(
                     'flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl border px-4 text-sm font-bold tracking-tight transition-all active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-white/[0.08] disabled:bg-none disabled:text-neutral-500 disabled:shadow-none cursor-pointer',
                     isBusy ? 'border-white/15 bg-[#17191a] text-white hover:bg-[#222526]'

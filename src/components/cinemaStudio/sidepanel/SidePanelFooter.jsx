@@ -8,6 +8,7 @@ export function SidePanelFooter({
   panelTab,
   activeEngine,
   calculatedCredits,
+  isPricingLoading = false,
   userCredits,
   isCooldown,
   isBusy,
@@ -36,29 +37,34 @@ export function SidePanelFooter({
   maxConcurrent,
   extensionDuration
 }) {
+  const hasInsufficientBalance =
+    calculatedCredits > 0 && userCredits < calculatedCredits;
+
   const isDisabled =
     isCooldown || isBusy || (
       panelTab === 'magi-2'
-        ? (
-            (magi2RefCount === 0 && !localPrompt?.trim() && !promptText?.trim()) ||
-            (userCredits < calculatedCredits)
-          )
+        ? (magi2RefCount === 0 && !localPrompt?.trim() && !promptText?.trim())
         : panelTab === 'remix'
         ? (!motionRefVideoPreview && !motionRefVideo && !videoPreview) || (!promptText && !omniPromptText && !localPrompt)
         : panelTab === 'motion'
         ? (!motionSubjectPreview && !motionSubjectImage) || (!motionRefVideoPreview && !motionRefVideo)
         : panelTab === 'omni-multi'
-        ? (
-            (!omniMultiImages?.some(Boolean) && !omniMultiVideos?.some(Boolean) && !omniRefVideoPreview && !extensionSourceVideo && !localPrompt?.trim() && !promptText?.trim() && !omniPromptText?.trim()) ||
-            (userCredits < calculatedCredits)
-          )
-        : !canGenerate
+        ? (!omniMultiImages?.some(Boolean) && !omniMultiVideos?.some(Boolean) && !omniRefVideoPreview && !extensionSourceVideo && !localPrompt?.trim() && !promptText?.trim() && !omniPromptText?.trim())
+        : (!canGenerate && !hasInsufficientBalance)
     );
 
-  const isSeedanceTab = panelTab === 'seedance' || panelTab === 'seedance-2.5' || panelTab === 'magi-2';
 
   const handleClick = () => {
     if (isDisabled) return;
+    const store = useAppStore.getState();
+    if (store.userProfile?.id && hasInsufficientBalance) {
+      store.showToast?.(
+        `Not enough Coins (need ${calculatedCredits}⚡, you have ${userCredits}⚡).`,
+        'warning'
+      );
+      store.setActiveTab?.('pricing');
+      return;
+    }
     if (panelTab === 'magi-2') {
       triggerGenerateMagi2?.();
     } else if (panelTab === 'omni-multi' && (extensionSourceVideo || useAppStore.getState().extensionSourceVideo)) {
@@ -90,17 +96,13 @@ export function SidePanelFooter({
       : 'Generate Video';
 
   return (
-    <button
+    <button data-zl-action="generate"
       type="button"
       onClick={handleClick}
       disabled={isDisabled}
       className={cn(
-        "w-full h-12 px-5 rounded-2xl text-sm font-bold tracking-tight flex items-center justify-center gap-2.5 transition-all active:scale-[0.99] select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap",
-        !isDisabled
-          ? isSeedanceTab
-            ? "bg-gradient-to-r from-amber-400 to-[#c8f135] hover:brightness-105 text-black shadow-[0_8px_24px_rgba(251,191,36,0.25)] cursor-pointer"
-            : "bg-[#c8f135] hover:bg-[#d6f556] text-black shadow-[0_8px_24px_rgba(200,241,53,0.22)] cursor-pointer"
-          : "bg-white/[0.08] text-neutral-500 border border-white/[0.06] cursor-not-allowed shadow-none"
+        "w-full h-12 px-5 rounded-2xl text-sm font-bold tracking-tight flex items-center justify-center gap-2.5 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap",
+        isDisabled ? "cursor-not-allowed" : "cursor-pointer"
       )}
     >
       {isBusy && activeJobsCount >= maxConcurrent ? (
@@ -122,10 +124,10 @@ export function SidePanelFooter({
           <span
             className={cn(
               "px-2 py-0.5 rounded-full text-xs font-mono font-bold tabular-nums",
-              !isDisabled ? "bg-black/15 text-black" : "bg-white/[0.06] text-neutral-400"
+              "bg-black/15 text-black"
             )}
           >
-            {calculatedCredits}⚡
+            {isPricingLoading ? '…' : calculatedCredits}⚡
           </span>
         </>
       )}

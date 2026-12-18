@@ -175,15 +175,15 @@ export default function createAdsStudioRouter(deps) {
             }
         }
 
-        // 1. Calculate and charge credits
-        let costPerAd = 3; // Higgsfield standard wholesale margin: 3 Shorts
-        if (engineLower.includes('sunburst')) costPerAd = 2.5;
-        else if (engineLower.includes('flare')) costPerAd = 1.5;
-        else if (engineLower.includes('nano-banana') || engineLower.includes('gemini')) costPerAd = 1;
-        // First subject/template image is included. Charge 0.5 Shorts for each
+        // 1. Calculate and charge credits (1 Coin = ₹2)
+        let costPerAd = 1.5; // Higgsfield standard wholesale margin: 1.5 Coins
+        if (engineLower.includes('sunburst')) costPerAd = 1.25;
+        else if (engineLower.includes('flare')) costPerAd = 0.75;
+        else if (engineLower.includes('nano-banana') || engineLower.includes('gemini')) costPerAd = 0.5;
+        // First subject/template image is included. Charge 0.25 Coins for each
         // additional distinct reference image, capped at nine total inputs.
         const uniqueReferenceCount = Math.min(9, new Set(image_urls.filter(Boolean)).size);
-        const extraReferenceImageCredits = Math.max(0, Math.min(9, uniqueReferenceCount) - 1) * 0.5;
+        const extraReferenceImageCredits = Math.max(0, Math.min(9, uniqueReferenceCount) - 1) * 0.25;
         const totalCredits = (costPerAd + extraReferenceImageCredits) * safeBatchSize;
 
         let spendSuccess = false;
@@ -229,7 +229,7 @@ export default function createAdsStudioRouter(deps) {
             clearTimeout(timeoutHandle);
             res.off('close', onClientClose);
             return res.status(402).json({
-                error: credErr.message || `Insufficient Shorts! You need ${totalCredits}⚡ credits to generate ${safeBatchSize} ad creative(s).`
+                error: credErr.message || `Insufficient Coins! You need ${totalCredits} Coins to generate ${safeBatchSize} ad creative(s).`
             });
         }
 

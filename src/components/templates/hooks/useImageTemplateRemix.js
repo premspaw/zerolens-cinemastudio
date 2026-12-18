@@ -424,6 +424,7 @@ export function useImageTemplateRemix({ template, onClose }) {
       scope: 'personal',
     });
 
+    const isNanoBanana2 = String(resolvedModelId || '').includes('nano-banana');
     const isStudioSheetCommand =
       matchedCommand?.command === '/character-sheet' ||
       matchedCommand?.command === '/product-sheet';
@@ -485,7 +486,7 @@ export function useImageTemplateRemix({ template, onClose }) {
     const resolvedCost = getImageGenerationCost(modelMeta.id, snapshot.quality);
     const qualityMeta = getImageQualityMeta(snapshot.quality);
     if (!isAdmin && !canAfford(null, resolvedCost)) {
-      showToast?.(`Insufficient Shorts! You need ${resolvedCost}⚡, but have ${shorts}⚡.`, 'error');
+      showToast?.(`Insufficient Coins! You need ${resolvedCost}⚡, but have ${shorts}⚡.`, 'error');
       setActiveTab?.('pricing');
       return;
     }
@@ -534,6 +535,20 @@ export function useImageTemplateRemix({ template, onClose }) {
 
     setActiveTurnId(turnId);
     setIsGenerating(true);
+    try {
+      useAppStore.getState().addActiveGenerationJob({
+        id: turnId,
+        kind: 'image',
+        sourceStudio: isStandaloneImageChat ? 'image' : 'templates',
+        type: 'image',
+        prompt: snapshot.trimmedInput || 'AI Image',
+        engine: snapshot.modelId || 'Nano Banana',
+        aspectRatio: snapshot.ratioObj?.id || '1:1',
+        status: 'generating',
+        statusLabel: 'Generating image...',
+        startedAt: Date.now(),
+      });
+    } catch (_) { /* ignore */ }
 
     const clientTimeoutId = setTimeout(() => {
       if (!abortReasonsRef.current.has(turnId)) {
@@ -576,6 +591,18 @@ export function useImageTemplateRemix({ template, onClose }) {
       turnsRef.current = nextTurns;
       setTurns(nextTurns);
       void persistImageChatHistory(nextTurns);
+      try {
+        useAppStore.getState().addUnifiedAsset({
+          id: turnId,
+          type: 'image',
+          url: data.url,
+          prompt: snapshot.trimmedInput || 'AI Image',
+          engine: snapshot.modelId || 'Nano Banana',
+          aspectRatio: snapshot.ratioObj?.id || '1:1',
+          folder: isStandaloneImageChat ? 'image' : 'templates',
+          category: isStandaloneImageChat ? 'image' : 'templates',
+        });
+      } catch (_) { /* ignore */ }
     } catch (err) {
       const abortReason = abortReasonsRef.current.get(turnId);
       if (abortReason === 'retrying') {
@@ -598,6 +625,9 @@ export function useImageTemplateRemix({ template, onClose }) {
       );
     } finally {
       clearTimeout(clientTimeoutId);
+      try {
+        useAppStore.getState().removeActiveGenerationJob(turnId);
+      } catch (_) { /* ignore */ }
       if (abortControllersRef.current.get(turnId) === controller) {
         abortControllersRef.current.delete(turnId);
       }
@@ -728,7 +758,7 @@ export function useImageTemplateRemix({ template, onClose }) {
     }
 
     if (!isAdmin && !canAfford(null, activeCost)) {
-      showToast?.(`Insufficient Shorts! You need ${activeCost}⚡, but have ${shorts}⚡.`, 'error');
+      showToast?.(`Insufficient Coins! You need ${activeCost}⚡, but have ${shorts}⚡.`, 'error');
       setActiveTab?.('pricing');
       return;
     }

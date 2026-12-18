@@ -6,6 +6,8 @@
 .vscode/
 .venv/
 .gemini/
+.cache/
+.agent-cache/
 .npm-cache/
 .temp/
 .temp_zeroedits_ref/
@@ -67,3 +69,7 @@ public/sfx/
 *.bat
 *.skill
 zerolens-ai-studio-*.zip
+cloudrun-source-*.zip
+/*.mp4
+/*.jpg
+scratch_test.mjs

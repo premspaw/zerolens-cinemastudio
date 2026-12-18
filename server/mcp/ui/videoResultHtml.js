@@ -2,7 +2,9 @@
  * 🎬 ZeroLens MCP App UI Resource — Video Result Widget
  * Interactive Video Player component inside ChatGPT.
  */
-export function getVideoResultHtml(data = {}) {
+import { mediaBridge } from './mediaBridge.js';
+
+export function getVideoResultHtml() {
   const appBaseUrl = process.env.PUBLIC_APP_URL || 'https://zerolens.in';
   return `<!DOCTYPE html>
 <html lang="en">
@@ -177,6 +179,7 @@ export function getVideoResultHtml(data = {}) {
     .btn-secondary:hover {
       background: rgba(255, 255, 255, 0.15);
     }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
@@ -187,22 +190,23 @@ export function getVideoResultHtml(data = {}) {
       <div class="brand-logo">▶</div>
       <span>ZeroLens Studio Cinema</span>
     </div>
-    <span class="badge" id="model-badge">Seedance 2.5</span>
+    <span class="badge" id="model-badge">Video</span>
   </div>
 
-  <div class="media-stage">
-    <video id="generated-video" src="${data.videoUrl || data.url || ''}" controls autoplay loop playsinline preload="auto"></video>
+  <div class="media-stage" hidden>
+    <video id="generated-video" controls playsinline preload="metadata"></video>
   </div>
 
   <div class="details">
-    <div class="prompt-text" id="prompt-display">${data.prompt || 'Generated with ZeroLens Cinema Studio'}</div>
+    <div class="prompt-text" id="prompt-display">Generated with ZeroLens Cinema Studio</div>
     <div class="meta-row">
       <div class="meta-tags">
-        <span class="meta-tag" id="aspect-tag">${data.aspectRatio || data.aspect_ratio || '16:9'}</span>
-        <span class="meta-tag" id="res-tag">${data.resolution || '720p'}</span>
-        <span class="meta-tag" id="duration-tag">${data.duration ? data.duration + 's' : '10s'}</span>
+        <span class="meta-tag" id="aspect-tag"></span>
+        <span class="meta-tag" id="res-tag"></span>
+        <span class="meta-tag" id="duration-tag"></span>
+        <span class="meta-tag" id="status-tag">Preparing video…</span>
       </div>
-      <span id="credits-tag">Shorts Deducted: ${data.credits_used || 50}</span>
+      <span id="credits-tag"></span>
     </div>
   </div>
 
@@ -210,142 +214,14 @@ export function getVideoResultHtml(data = {}) {
     <a id="btn-open-studio" class="btn btn-primary" href="${appBaseUrl}/cinema" target="_blank">
       Open in Cinema Studio
     </a>
-    <a id="btn-download" class="btn btn-secondary" href="${data.videoUrl || data.url || '#'}" target="_blank" download="zerolens_video.mp4">
+    <a id="btn-download" class="btn btn-secondary" hidden target="_blank" rel="noopener noreferrer" download="zerolens_video.mp4">
       Download MP4
     </a>
   </div>
 </div>
 
 <script type="module">
-  // Robust MCP Apps bridge & window.openai data loader for ChatGPT
-  function extractData(source) {
-    if (!source) return null;
-    if (typeof source === 'string') {
-      try { source = JSON.parse(source); } catch (_) { return null; }
-    }
-    if (source.structuredContent && typeof source.structuredContent === 'object') return extractData(source.structuredContent);
-    if (source.toolOutput && typeof source.toolOutput === 'object') return extractData(source.toolOutput);
-    if (source.toolResponse && typeof source.toolResponse === 'object') return extractData(source.toolResponse);
-    if (source.toolResult && typeof source.toolResult === 'object') return extractData(source.toolResult);
-    if (source.data && typeof source.data === 'object') return extractData(source.data);
-    if (source.result && typeof source.result === 'object') return extractData(source.result);
-    if (source.payload && typeof source.payload === 'object') return extractData(source.payload);
-    if (source.state && typeof source.state === 'object') return extractData(source.state);
-    if (source.params && typeof source.params === 'object') return extractData(source.params);
-    return source;
-  }
-
-  function render(raw) {
-    const data = extractData(raw);
-    if (!data) return;
-    const vid = document.getElementById('generated-video');
-    const promptEl = document.getElementById('prompt-display');
-    const modelBadge = document.getElementById('model-badge');
-    const aspectTag = document.getElementById('aspect-tag');
-    const resTag = document.getElementById('res-tag');
-    const durationTag = document.getElementById('duration-tag');
-    const downloadBtn = document.getElementById('btn-download');
-    const studioBtn = document.getElementById('btn-open-studio');
-    const creditsTag = document.getElementById('credits-tag');
-
-    const url = data.videoUrl || data.url || data.video_url || data.resultUrl || data.result_url || data.output_url;
-    if (url && vid) {
-      vid.src = url;
-      vid.style.display = 'block';
-      if (downloadBtn) {
-        downloadBtn.href = url;
-        downloadBtn.style.pointerEvents = 'auto';
-      }
-    }
-    if (data.prompt && promptEl) promptEl.textContent = '"' + data.prompt + '"';
-    if ((data.engine || data.model) && modelBadge) modelBadge.textContent = data.engine || data.model;
-    if ((data.aspectRatio || data.aspect_ratio) && aspectTag) aspectTag.textContent = data.aspectRatio || data.aspect_ratio;
-    if (data.resolution && resTag) resTag.textContent = data.resolution;
-    if (data.duration && durationTag) durationTag.textContent = data.duration + 's';
-    if (data.credits_used !== undefined && creditsTag) creditsTag.textContent = 'Shorts Deducted: ' + data.credits_used;
-    if (data.generation_id && studioBtn) {
-      studioBtn.href = '${appBaseUrl}/cinema?assetId=' + encodeURIComponent(data.generation_id) + '&type=video';
-    }
-  }
-
-  // 1. URL search params fallback
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const paramUrl = params.get('url') || params.get('videoUrl') || params.get('resultUrl');
-    if (paramUrl) {
-      render({
-        url: paramUrl,
-        prompt: params.get('prompt'),
-        engine: params.get('engine') || params.get('model'),
-        aspectRatio: params.get('aspectRatio') || params.get('aspect_ratio'),
-        resolution: params.get('resolution'),
-        duration: params.get('duration'),
-        generation_id: params.get('id') || params.get('generation_id')
-      });
-    }
-  } catch (_) {}
-
-  // 2. Check window.openai context
-  function checkOpenAi() {
-    if (window.openai) {
-      const d = window.openai.toolOutput || window.openai.toolResponse || window.openai.toolResult || window.openai.structuredContent || window.openai.data || window.openai.context || window.openai;
-      render(d);
-    }
-    if (window.__OPENAI_DATA__) render(window.__OPENAI_DATA__);
-    if (window.__INITIAL_STATE__) render(window.__INITIAL_STATE__);
-  }
-  checkOpenAi();
-
-  // 3. Listen for postMessage events from ChatGPT host
-  window.addEventListener('message', (event) => {
-    if (!event.data) return;
-    render(event.data);
-  });
-
-  // 4. Polling check for late-injected host data
-  let checks = 0;
-  const timer = setInterval(() => {
-    checks++;
-    checkOpenAi();
-    const currentSrc = document.getElementById('generated-video')?.getAttribute('src');
-    if (checks > 20 || (currentSrc && currentSrc.length > 5)) {
-      clearInterval(timer);
-    }
-  }, 250);
-
-  // 5. Active server-side status polling if generation_id is provided without video URL
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const genId = params.get('id') || params.get('generation_id');
-    const existingUrl = params.get('url') || params.get('videoUrl');
-    if (genId && !existingUrl) {
-      let attempts = 0;
-      const pollServer = setInterval(async () => {
-        attempts++;
-        try {
-          const resp = await fetch('${appBaseUrl}/api/mcp/ui/status/' + encodeURIComponent(genId));
-          if (resp.ok) {
-            const data = await resp.json();
-            const finUrl = data.result_url || data.videoUrl || data.url;
-            if (data.status === 'completed' && finUrl) {
-              clearInterval(pollServer);
-              render({
-                url: finUrl,
-                status: 'completed',
-                prompt: data.details?.prompt,
-                engine: data.details?.engine,
-                aspectRatio: data.details?.aspectRatio,
-                generation_id: genId
-              });
-            } else if (data.status === 'failed') {
-              clearInterval(pollServer);
-            }
-          }
-        } catch (_) {}
-        if (attempts >= 120) clearInterval(pollServer);
-      }, 3000);
-    }
-  } catch (_) {}
+  (${mediaBridge.toString()})('video');
 </script>
 
 </body>

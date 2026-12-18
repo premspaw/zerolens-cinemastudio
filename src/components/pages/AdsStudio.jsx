@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useShorts } from '../../hooks/useShorts';
+import CoinIcon from '../common/CoinIcon';
 import { useAppStore } from '../../store';
 import { getApiUrl } from '../../config/apiConfig';
 import { InpaintEditor } from '../common/InpaintEditor';
@@ -223,7 +224,7 @@ export default function AdsStudio({ onBackToMarketing }) {
         }
 
         if (!isAdmin && userCredits < totalCreditsRequired) {
-            alert(`Insufficient Shorts! You need ${totalCreditsRequired}⚡, but you have ${userCredits}⚡. Please top up your credits.`);
+            alert(`Insufficient Coins! You need ${totalCreditsRequired}⚡, but you have ${userCredits}⚡. Please top up your credits.`);
             useAppStore.getState().setActiveTab('pricing');
             return;
         }
@@ -374,11 +375,11 @@ export default function AdsStudio({ onBackToMarketing }) {
                     </div>
                 </div>
 
-                {/* Right controls: Shorts Balance & Docs */}
+                {/* Right controls: Coins Balance & Docs */}
                 <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#c8f135]/10 border border-[#c8f135]/30 text-[#c8f135] text-xs font-mono font-bold">
-                        <span>⚡</span>
-                        <span>{userCredits.toLocaleString()} Shorts</span>
+                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-400/10 border border-amber-400/30 text-amber-300 text-xs font-mono font-bold">
+                        <CoinIcon size={15} />
+                        <span>{userCredits.toLocaleString()} Coins</span>
                     </div>
 
                     <a 
@@ -446,7 +447,7 @@ export default function AdsStudio({ onBackToMarketing }) {
                                                     {eng.name}
                                                 </p>
                                                 <p className="text-[9px] text-white/40 font-mono mt-0.5">
-                                                    ⚡ {eng.cost} Shorts
+                                                    ⚡ {eng.cost} Coins
                                                 </p>
                                             </div>
                                         </button>
@@ -684,7 +685,7 @@ export default function AdsStudio({ onBackToMarketing }) {
                                 ) : (
                                     <>
                                         <Wand2 size={16} />
-                                        <span>Generate {batchSize} Ad{batchSize > 1 ? 's' : ''} ({totalCreditsRequired}⚡ Shorts)</span>
+                                        <span>Generate {batchSize} Ad{batchSize > 1 ? 's' : ''} ({totalCreditsRequired}⚡ Coins)</span>
                                     </>
                                 )}
                             </button>

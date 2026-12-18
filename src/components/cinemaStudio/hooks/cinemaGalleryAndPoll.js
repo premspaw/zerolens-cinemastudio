@@ -63,7 +63,7 @@ export function createCinemaGalleryActions(ctxRef) {
           if (spendResult.reason === 'unauthenticated') {
             ensureSignedInOrRedirect({ userProfile, returnTab: 'cinematic-studio' });
           } else if (spendResult.reason === 'insufficient_funds' || userCredits < creditCost) {
-            if (showToast) showToast(`Insufficient Shorts! Video upscale requires ${creditCost} Shorts (${durationSec}s).`, "info");
+            if (showToast) showToast(`Insufficient Coins! Video upscale requires ${creditCost} Coins (${durationSec}s).`, "info");
             useAppStore.getState().setActiveTab('pricing');
           } else {
             throw new Error(spendResult.reason || 'Failed to authorize credit deduction.');
@@ -91,7 +91,7 @@ export function createCinemaGalleryActions(ctxRef) {
         setGallery(prev => [placeholderItem, ...prev]);
         galleryContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
 
-        if (showToast) showToast(`Compiling 1080p HD video in gallery (${durationSec}s · ${creditCost} Shorts)...`, "info");
+        if (showToast) showToast(`Compiling 1080p HD video in gallery (${durationSec}s · ${creditCost} Coins)...`, "info");
 
         const payload = {
           videoUrl: item.url,
@@ -147,7 +147,7 @@ export function createCinemaGalleryActions(ctxRef) {
           if (spendResult.reason === 'unauthenticated') {
             ensureSignedInOrRedirect({ userProfile, returnTab: 'cinematic-studio' });
           } else if (spendResult.reason === 'insufficient_funds' || userCredits < 2) {
-            if (showToast) showToast("Insufficient Shorts! Redirecting to pricing...", "info");
+            if (showToast) showToast("Insufficient Coins! Redirecting to pricing...", "info");
             useAppStore.getState().setActiveTab('pricing');
           } else {
             throw new Error(spendResult.reason || 'Failed to authorize credit deduction.');
@@ -164,7 +164,7 @@ DO NOT add new objects or change the scene. Enhance only.
 [Semantic Context: ${item.prompt || 'Cinematic portrait'}]`;
 
         const payload = {
-          model: 'gemini-3.1-flash-image', // GA model name (preview name retired)
+          model: 'gemini-nano-banana-3', // GA model name (preview name retired)
           prompt,
           aspect_ratio: item.aspect || '16:9',
           quality: '2k',
@@ -249,7 +249,7 @@ DO NOT add new objects or change the scene. Enhance only.
         if (spendResult.reason === 'unauthenticated') {
           ensureSignedInOrRedirect({ userProfile, returnTab: 'cinematic-studio' });
         } else if (spendResult.reason === 'insufficient_funds' || userCredits < 5) {
-          if (showToast) showToast("Insufficient Shorts for 9-Angle Grid! Redirecting to pricing...", "info");
+          if (showToast) showToast("Insufficient Coins for 9-Angle Grid! Redirecting to pricing...", "info");
           useAppStore.getState().setActiveTab('pricing');
         } else {
           throw new Error(spendResult.reason || 'Failed to authorize credit deduction.');
@@ -286,7 +286,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: 'gemini-3.1-flash-image',
+          model: 'gemini-nano-banana-3',
           prompt: anglesPrompt,
           negativePrompt: "text, watermark, logo, labels, words, overlays, numbers, subtitles, letters, borders, frames, gridlines, grid lines, dividers, lines, caption, name tags, stamps, text banners, signatures",
           aspectRatio: item.aspect || '16:9',

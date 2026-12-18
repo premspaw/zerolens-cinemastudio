@@ -259,7 +259,7 @@ export function useZeroEditsStudio() {
       localStorage.setItem("zeroedits_sfx_enabled", String(soundEffectsEnabled));
     } catch {}
   }, [soundEffectsEnabled]);
-  const [activeHeaderTab, setActiveHeaderTab] = useState<HeaderTab>("animator");
+  const [activeHeaderTab, setActiveHeaderTab] = useState<HeaderTab>("edit");
   const [studioMode, setStudioMode] = useState<StudioMode>("create");
   const [editScript, setEditScript] = useState("");
   const [showEditScript, setShowEditScript] = useState(false);
@@ -624,7 +624,7 @@ export function useZeroEditsStudio() {
                     ? "Your storyboard is saved. Press Retry to generate the animation."
                     : `⚠️ Generation was interrupted before starting on the server${
                         strippedProcedural?.shortsCharged && strippedProcedural?.creditChargeKey
-                          ? ` — ${strippedProcedural.shortsCharged}⚡ Shorts refunded`
+                          ? ` — ${strippedProcedural.shortsCharged}⚡ Coins refunded`
                           : ""
                       }. Press Generate to try again.`,
                   generationError: hasStoryboard
@@ -1859,7 +1859,7 @@ export function useZeroEditsStudio() {
                 ? "Your storyboard is saved. Press Retry to finish rendering the animation."
                 : `⚠️ ${errText}${
                     refunded && latestMsg.shortsCharged
-                      ? ` (${latestMsg.shortsCharged}⚡ Shorts refunded)`
+                      ? ` (${latestMsg.shortsCharged}⚡ Coins refunded)`
                       : ""
                   }`,
             });
@@ -1977,7 +1977,7 @@ export function useZeroEditsStudio() {
               generationError: pbErr?.message || "Auto-Edit failed",
               text: `❌ ${pbErr?.message || "Auto-Edit was interrupted."}${
                 refunded && latestMsg.shortsCharged
-                  ? ` (${latestMsg.shortsCharged}⚡ Shorts refunded)`
+                  ? ` (${latestMsg.shortsCharged}⚡ Coins refunded)`
                   : ""
               }`,
             });
@@ -2140,7 +2140,7 @@ export function useZeroEditsStudio() {
     if (shouldChargeRetake && retakeShorts > 0) {
       if (canAfford && !(canAfford as any)("zeroedits_script_gen", retakeShorts)) {
         updateMessage(targetMessage.id, {
-          generationError: `Not enough Shorts credits (${retakeShorts}⚡ required to retake).`,
+          generationError: `Not enough Coins credits (${retakeShorts}⚡ required to retake).`,
         });
         return;
       }
@@ -2154,7 +2154,7 @@ export function useZeroEditsStudio() {
             message: "Top up Shorts to continue",
           });
           updateMessage(targetMessage.id, {
-            generationError: spendRes?.error || "Could not deduct Shorts credits for retake.",
+            generationError: spendRes?.error || "Could not deduct Coins for retake.",
           });
           return;
         }
@@ -2694,7 +2694,7 @@ export function useZeroEditsStudio() {
         notifyCredits({
           type: "error",
           amount: reelShorts,
-          reason: "Insufficient Shorts balance",
+          reason: "Insufficient Coins balance",
           message: "Please top up Shorts",
         });
         return;
@@ -2803,19 +2803,19 @@ export function useZeroEditsStudio() {
         return;
       }
 
-      // Check affordability & deduct Shorts credits before running the AI pipeline
+      // Check affordability & deduct Coins before running the AI pipeline
       if (!(canAfford as (action: string, customCost?: number | null) => boolean)("zeroedits_script_gen", reelShorts)) {
         inFlightMsgIdsRef.current.delete(botMsgId);
         notifyCredits({
           type: "error",
           amount: reelShorts,
-          reason: "Insufficient Shorts balance",
+          reason: "Insufficient Coins balance",
           message: "Top up Shorts to generate",
         });
         updateMessage(botMsgId, {
           typing: false,
           generationStatus: "error",
-          text: `⚠️ Insufficient Shorts credits (${reelShorts}⚡ required). Please top up Shorts to generate this reel.`,
+          text: `⚠️ Insufficient Coins credits (${reelShorts}⚡ required). Please top up Shorts to generate this reel.`,
         });
         setSelectedMessageId(botMsgId);
         setIsGenerating(false);
@@ -2835,7 +2835,7 @@ export function useZeroEditsStudio() {
         updateMessage(botMsgId, {
           typing: false,
           generationStatus: "error",
-          text: "⚠️ Could not deduct Shorts credits. Please sign in or top up your balance.",
+          text: "⚠️ Could not deduct Coins. Please sign in or top up your balance.",
         });
         setSelectedMessageId(botMsgId);
         setIsGenerating(false);
@@ -3864,7 +3864,7 @@ export function useZeroEditsStudio() {
           reason: "Generation failed — refunded",
         });
         const message =
-          err.message || "Zee could not create the storyboard. Shorts credits refunded.";
+          err.message || "Zee could not create the storyboard. Coins refunded.";
         updateMessage(typingMessage.id, {
           typing: false,
           activeJob: undefined,
@@ -3927,7 +3927,7 @@ export function useZeroEditsStudio() {
         notifyCredits({
           type: "error",
           amount: autoEditShortsCost,
-          reason: "Insufficient Shorts for Auto-Edit",
+          reason: "Insufficient Coins for Auto-Edit",
           message: "Please top up Shorts",
         });
         setMessages((prev) => [
@@ -3935,7 +3935,7 @@ export function useZeroEditsStudio() {
           {
             id: `bot-${Date.now()}`,
             role: "assistant",
-            text: `⚠️ Insufficient Shorts credits (${autoEditShortsCost}⚡ required for Auto-Edit). Please top up Shorts to continue.`,
+            text: `⚠️ Insufficient Coins credits (${autoEditShortsCost}⚡ required for Auto-Edit). Please top up Shorts to continue.`,
             generationStatus: "error",
           },
         ]);
@@ -3963,7 +3963,7 @@ export function useZeroEditsStudio() {
           {
             id: `bot-${Date.now()}`,
             role: "assistant",
-            text: "⚠️ Could not deduct Shorts credits. Please sign in or top up your balance.",
+            text: "⚠️ Could not deduct Coins. Please sign in or top up your balance.",
             generationStatus: "error",
           },
         ]);

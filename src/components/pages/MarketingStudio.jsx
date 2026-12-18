@@ -7,6 +7,7 @@ import { MarketingGeneratorSidebar } from '../marketing/components/MarketingGene
 import { MarketingVaultGallery } from '../marketing/components/MarketingVaultGallery';
 import { MarketingTemplatesDrawer } from '../marketing/components/MarketingTemplatesDrawer';
 import { MarketingModals } from '../marketing/components/MarketingModals';
+import '../marketing/components/marketingHeader.css';
 
 export default function MarketingStudio({ initialWorkspace = 'marketing' }) {
   const studio = useMarketingStudio({ initialWorkspace });
@@ -87,7 +88,10 @@ export default function MarketingStudio({ initialWorkspace = 'marketing' }) {
 
       <div className="h-full flex flex-col bg-neutral-950 text-neutral-100 overflow-hidden relative">
         {/* Desktop Split & Workspaces */}
-        <div className="flex-1 flex overflow-hidden relative">
+        <div className={cn(
+          "flex-1 flex overflow-hidden relative",
+          studio.workspaceMode === 'marketing' && showTemplatePanel && showGeneratorPanel && 'marketing-with-drawer'
+        )}>
           {/* Section 1: Generator Sidebar (Left) */}
           <MarketingGeneratorSidebar studio={studio} />
 

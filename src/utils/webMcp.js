@@ -59,8 +59,8 @@ const ZEROLENS_WORKFLOWS = [
     id: 'pricing',
     type: 'studio-route',
     path: '/pricing',
-    title: 'Pricing & Shorts Credits',
-    description: 'View ZeroLens plans and Shorts credit packages.'
+    title: 'Pricing & Coins',
+    description: 'View ZeroLens plans and Coin packages.'
   },
   {
     id: 'food',

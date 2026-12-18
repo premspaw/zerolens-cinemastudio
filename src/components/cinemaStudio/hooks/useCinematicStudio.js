@@ -5,7 +5,8 @@ import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { filmCredits, isVivixVideoModel } from '../../../config/vivixVideo';
-import { buildCinemaVideoRequest, getFilmSettings, getHappyWanSettings, isCinemaVideoEngine, isHappyWanVideoModel, MAGIC_VIDEO_MODEL } from '../../../config/cinemaVideoEngines';
+import { buildCinemaVideoRequest, getFilmSettings, getHappyWanSettings, getMuseSettings, isCinemaVideoEngine, isHappyWanVideoModel, isMuseVideoModel, MAGIC_VIDEO_MODEL } from '../../../config/cinemaVideoEngines';
+import { applyCinemaAudioPreferences } from '../../../config/cinemaAudioPrompt';
 import { getCachedHappyWanCredits } from '../sidepanel/hooks/useHappyWanQuote';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { compressImageToMax1024 } from '../../../services/geminiService';
@@ -46,6 +47,11 @@ export function useCinematicStudio() {
 
   const { refresh: refreshShorts } = useShorts() || { refresh: () => {} };
   const spendShorts = useAppStore(state => state.spendShorts);
+
+  const activeProjectIdRef = useRef(activeProjectId);
+  activeProjectIdRef.current = activeProjectId;
+  const refreshShortsRef = useRef(refreshShorts);
+  refreshShortsRef.current = refreshShorts;
 
   useEffect(() => {
     refreshShorts();
@@ -137,6 +143,7 @@ export function useCinematicStudio() {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedPayload, setCopiedPayload] = useState(false);
   const [generateAudio, setGenerateAudio] = useState(() => localStorage.getItem('cs_generateAudio') === 'true');
+  const [generateMusic, setGenerateMusic] = useState(() => localStorage.getItem('cs_generateMusic') === 'true');
   const [useCameraSettings, setUseCameraSettings] = useState(() => localStorage.getItem('cs_useCameraSettings') !== 'false');
   const [omniTask, setOmniTask] = useState(() => localStorage.getItem('cs_omniTask') || 'auto');
   const [showSidePanel, setShowSidePanel] = useState(false);
@@ -187,6 +194,7 @@ export function useCinematicStudio() {
     localStorage.setItem('cs_lensModel', lensModel);
     localStorage.setItem('cs_cameraMovement', cameraMovement);
     localStorage.setItem('cs_generateAudio', String(generateAudio));
+    localStorage.setItem('cs_generateMusic', String(generateMusic));
 
     // Remember last selected engine per tab
     if (activeTab === 'image') {
@@ -196,7 +204,7 @@ export function useCinematicStudio() {
     }
   }, [
     activeTab, imageStyle, activeEngine, aspectRatio, resolution,
-    variationCount, duration, camera, omniTask, lens, angle, lensModel, cameraMovement, generateAudio, useCameraSettings
+    variationCount, duration, camera, omniTask, lens, angle, lensModel, cameraMovement, generateAudio, generateMusic, useCameraSettings
   ]);
 
   useEffect(() => {
@@ -548,7 +556,7 @@ export function useCinematicStudio() {
           engine: `Cloud MCP · ${job.model || 'AI'}`,
           aspect: job.aspect || '1:1',
           ts: job.ts || Date.now(),
-          projectId: job.projectId || activeProjectId || 'default',
+          projectId: job.projectId || activeProjectIdRef.current || 'default',
           source: 'mcp',
         };
         setGallery((prev) => {
@@ -580,7 +588,7 @@ export function useCinematicStudio() {
             engine: `Cloud MCP · ${job.model || 'AI'}`,
             aspect: job.aspect || '1:1',
             ts: Date.now() - idx,
-            projectId: job.projectId || activeProjectId || 'default',
+            projectId: job.projectId || activeProjectIdRef.current || 'default',
             source: 'mcp',
           }));
 
@@ -595,7 +603,7 @@ export function useCinematicStudio() {
           setGallery((prev) => prev.filter((item) => String(item.id) !== String(job.jobId)));
         }
 
-        refreshShorts?.();
+        refreshShortsRef.current?.();
         fetchAssets();
         return;
       }
@@ -625,18 +633,26 @@ export function useCinematicStudio() {
             if (Array.isArray(data?.jobs)) {
               data.jobs.filter((j) => j.loading || j.status === 'generating').forEach(handleMcpJobEvent);
             }
-          } catch (_) {}
+          } catch {
+            // Ignore malformed SSE snapshot payload
+          }
         });
 
         eventSource.addEventListener('mcp_job', (e) => {
           reconnectDelay = 2000;
           try {
             handleMcpJobEvent(JSON.parse(e.data));
-          } catch (_) {}
+          } catch {
+            // Ignore malformed SSE job payload
+          }
         });
 
         eventSource.onerror = () => {
-          try { eventSource?.close(); } catch (_) {}
+          try {
+            eventSource?.close();
+          } catch {
+            // Ignore EventSource close error
+          }
           eventSource = null;
           if (!active) return;
           reconnectTimer = window.setTimeout(() => {
@@ -657,7 +673,11 @@ export function useCinematicStudio() {
       document.removeEventListener('visibilitychange', syncIfVisible);
       window.clearInterval(pollInterval);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      try { eventSource?.close(); } catch (_) {}
+      try {
+        eventSource?.close();
+      } catch {
+        // Ignore EventSource close error on unmount
+      }
     };
   }, [userId]);
 
@@ -934,12 +954,15 @@ export function useCinematicStudio() {
   // Evaluate active prompt and inputs across all video engines (Seedance 2.0, Seedance Fast, Veo 3.1, Omni)
   const activePromptText = (promptText || omniPromptText || '').trim();
   const getCompiledPrompt = () => isCinemaPrompt
-    ? (textareaRef.current?.value ?? promptText ?? '').trim()
+    ? applyCinemaAudioPreferences((textareaRef.current?.value ?? promptText ?? '').trim(), { generateAudio, generateMusic })
     : getGenericCompiledPrompt();
   const getCompiledPayload = () => {
     if (!isCinemaPrompt) return getGenericCompiledPayload();
-    const settings = isVivixVideoModel(activeEngine) ? getFilmSettings(filmSettings)
-      : { duration, resolution: resolution === '1080p' ? '1080p' : '720p', aspectRatio, generateAudio };
+    const settings = isMuseVideoModel(activeEngine)
+      ? { ...getMuseSettings({ duration, aspectRatio }), generateAudio, generateMusic }
+      : isVivixVideoModel(activeEngine)
+        ? { ...getFilmSettings(filmSettings), generateAudio, generateMusic }
+        : { duration, resolution: resolution === '1080p' ? '1080p' : '720p', aspectRatio, generateAudio, generateMusic };
     const { path, body } = buildCinemaVideoRequest(activeEngine, getCompiledPrompt(), {
       ...settings, sceneId: 'generated-at-submit', projectId: activeProjectId === 'all' ? 'default' : activeProjectId || 'default',
     });
@@ -980,7 +1003,7 @@ export function useCinematicStudio() {
   cinemaCtxRef.current = {
     filmSettings,
     recordCinemaJob,
-    userProfile, userShorts, userCredits, userId, refreshShorts, spendShorts, refundShorts, projects, setProjects, activeProjectId, setActiveProjectId, projectAssets, setRefBoard, refBoard, promptText, setPromptText, hasDraftText, setHasDraftText, firstFrameImage, setFirstFrameImage, firstFramePreview, setFirstFramePreview, lastFrameImage, setLastFrameImage, lastFramePreview, setLastFramePreview, omniRefImages, setOmniRefImages, omniRefPreviews, setOmniRefPreviews, omniMultiImages, setOmniMultiImages, omniMultiVideos, setOmniMultiVideos, omniPromptText, setOmniPromptText, omniFirstFrameImage, setOmniFirstFrameImage, omniFirstFramePreview, setOmniFirstFramePreview, omniLastFrameImage, setOmniLastFrameImage, omniLastFramePreview, setOmniLastFramePreview, omniRefVideoPreview, setOmniRefVideoPreview, omniRefVideoDuration, setOmniRefVideoDuration, motionSubjectImage, setMotionSubjectImage, motionSubjectPreview, setMotionSubjectPreview, motionRefVideo, setMotionRefVideo, motionRefVideoPreview, setMotionRefVideoPreview, motionRefVideoDuration, setMotionRefVideoDuration, motionMode, setMotionMode, characterOrientation, setCharacterOrientation, backgroundSource, setBackgroundSource, extensionSourceVideo, setExtensionSourceVideo, setLocalExtensionSourceVideo, extensionDuration, setExtensionDuration, extensionPrompt, setExtensionPrompt, uploadTarget, setUploadTarget, uploadTargetRef, isUploading, setIsUploading, isUploadingRef, activeTab, setActiveTab, imageStyle, setImageStyle, activeEngine, setActiveEngine, activeEngineRef, aspectRatio, setAspectRatio, resolution, setResolution, variationCount, setVariationCount, duration, setDuration, camera, setCamera, lens, setLens, angle, setAngle, lensModel, setLensModel, cameraMovement, setCameraMovement, showAnglesModal, setShowAnglesModal, isSubmitting, setIsSubmitting, isSubmittingRef, generateAudio, useCameraSettings, omniTask, setPanelTab, setShowSidePanel, panelTab, status, setStatus, pollMsg, setPollMsg, errorMsg, setErrorMsg, gallery, setGallery, galleryContainerRef, lightboxItem, setLightboxItem, setShowInpaint, upscalingItems, setUpscalingItems, videoRefBoard, setVideoRefBoard, stagedRefBoard, setStagedRefBoard, defaultRefBoard, setShowRefBoard, activeRefUploadCategory, setActiveRefUploadCategory, pendingRefUpload, setPendingRefUpload, setIsUploadingRef, mentionSearch, setMentionSearch, mentionField, setMentionField, mentionCursorPos, setMentionCursorPos, refUploadInputRef, fileInputRef, textareaRef, seedanceRefs, refBoardItems, allRefItems, activeJobsCount, maxConcurrent, isMaxConcurrentReached, setCopiedPrompt, setCopiedPayload, promptDebounceRef, isOmni, isConsumerCam, hasInput, activeFirstFramePreview, hasRefBoardMedia, requiredCredits, handleOmniEditGenerate, handleExtensionGenerate, getRequiredCredits, triggerRefund, addRefItem, removeRefItem, getTaggedRefItems, compressImage, pollSeedanceTask, pollKlingTask, getCompiledPrompt, getCompiledPayload,
+    userProfile, userShorts, userCredits, userId, refreshShorts, spendShorts, refundShorts, projects, setProjects, activeProjectId, setActiveProjectId, projectAssets, setRefBoard, refBoard, promptText, setPromptText, hasDraftText, setHasDraftText, firstFrameImage, setFirstFrameImage, firstFramePreview, setFirstFramePreview, lastFrameImage, setLastFrameImage, lastFramePreview, setLastFramePreview, omniRefImages, setOmniRefImages, omniRefPreviews, setOmniRefPreviews, omniMultiImages, setOmniMultiImages, omniMultiVideos, setOmniMultiVideos, omniPromptText, setOmniPromptText, omniFirstFrameImage, setOmniFirstFrameImage, omniFirstFramePreview, setOmniFirstFramePreview, omniLastFrameImage, setOmniLastFrameImage, omniLastFramePreview, setOmniLastFramePreview, omniRefVideoPreview, setOmniRefVideoPreview, omniRefVideoDuration, setOmniRefVideoDuration, motionSubjectImage, setMotionSubjectImage, motionSubjectPreview, setMotionSubjectPreview, motionRefVideo, setMotionRefVideo, motionRefVideoPreview, setMotionRefVideoPreview, motionRefVideoDuration, setMotionRefVideoDuration, motionMode, setMotionMode, characterOrientation, setCharacterOrientation, backgroundSource, setBackgroundSource, extensionSourceVideo, setExtensionSourceVideo, setLocalExtensionSourceVideo, extensionDuration, setExtensionDuration, extensionPrompt, setExtensionPrompt, uploadTarget, setUploadTarget, uploadTargetRef, isUploading, setIsUploading, isUploadingRef, activeTab, setActiveTab, imageStyle, setImageStyle, activeEngine, setActiveEngine, activeEngineRef, aspectRatio, setAspectRatio, resolution, setResolution, variationCount, setVariationCount, duration, setDuration, camera, setCamera, lens, setLens, angle, setAngle, lensModel, setLensModel, cameraMovement, setCameraMovement, showAnglesModal, setShowAnglesModal, isSubmitting, setIsSubmitting, isSubmittingRef, generateAudio, generateMusic, useCameraSettings, omniTask, setPanelTab, setShowSidePanel, panelTab, status, setStatus, pollMsg, setPollMsg, errorMsg, setErrorMsg, gallery, setGallery, galleryContainerRef, lightboxItem, setLightboxItem, setShowInpaint, upscalingItems, setUpscalingItems, videoRefBoard, setVideoRefBoard, stagedRefBoard, setStagedRefBoard, defaultRefBoard, setShowRefBoard, activeRefUploadCategory, setActiveRefUploadCategory, pendingRefUpload, setPendingRefUpload, setIsUploadingRef, mentionSearch, setMentionSearch, mentionField, setMentionField, mentionCursorPos, setMentionCursorPos, refUploadInputRef, fileInputRef, textareaRef, seedanceRefs, refBoardItems, allRefItems, activeJobsCount, maxConcurrent, isMaxConcurrentReached, setCopiedPrompt, setCopiedPayload, promptDebounceRef, isOmni, isConsumerCam, hasInput, activeFirstFramePreview, hasRefBoardMedia, requiredCredits, handleOmniEditGenerate, handleExtensionGenerate, getRequiredCredits, triggerRefund, addRefItem, removeRefItem, getTaggedRefItems, compressImage, pollSeedanceTask, pollKlingTask, getCompiledPrompt, getCompiledPayload,
   };
 
   // Flat list of gallery items with newest and loading items guaranteed at index 0 (top-left corner)
@@ -1040,6 +1063,7 @@ export function useCinematicStudio() {
     galleryContainerRef,
     galleryLSKey,
     generateAudio,
+    generateMusic,
     getCompiledPayload,
     getCompiledPrompt,
     getRequiredCredits,
@@ -1154,6 +1178,7 @@ export function useCinematicStudio() {
     setFilmSettings,
     setGallery,
     setGenerateAudio,
+    setGenerateMusic,
     setHasDraftText,
     setImageStyle,
     setIsSubmitting,

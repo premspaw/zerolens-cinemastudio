@@ -10,7 +10,7 @@ import SplitScenesPanel from './SplitScenesPanel';
 import { TalkingHeadTab } from './TalkingHeadTab';
 import VideoTab from './VideoTab';
 import { LANGUAGES, VOICES, TALKING_HEAD_TEMPLATES } from '../constants/sceneTemplates';
-import { UGC_SCRIPT_DURATION_OPTIONS, parseUgcDurationSec, getUgcClipDurations } from '../utils/ugcConstants';
+import { UGC_SCRIPT_DURATION_OPTIONS, parseUgcDurationSec, getUgcClipDurations, analyzeUgcScriptWordBudget } from '../utils/ugcConstants';
 import { SCRIPT_TONES } from '../constants/scriptTones';
 import { analyzeTalkingHeadMotion } from '../constants/prompts';
 import { resolveUrl } from '../../../config/apiConfig';
@@ -18,7 +18,6 @@ import { useUGC } from '../context/UGCContext';
 
 export function UGCChatDock() {
   const {
-    onboardingStep,
     activeTab,
     isMobile,
     aspectRatio,
@@ -76,16 +75,18 @@ export function UGCChatDock() {
     isGeneratingAudio,
     spokenDialog,
     generateAllSplitPrompts,
+    videoGenMode,
+    setMobileTab,
+    setGalleryTab,
   } = useUGC();
   const isMultiRef = videoOutputMode === 'multi-ref';
   const isPreparingVideo = isGeneratingScript || isGeneratingAudio || isGeneratingSplitPrompt || isGeneratingGeneralPrompt;
   const [mobileSettingsOpen, setMobileSettingsOpen] = React.useState(false);
-
-  React.useEffect(() => {
-    if (isMobile && onboardingStep === 3) {
-      setMobileSettingsOpen(true);
-    }
-  }, [isMobile, onboardingStep]);
+  const currentDurationSec = parseUgcDurationSec(scriptDuration, 15);
+  const wordBudget = React.useMemo(
+    () => analyzeUgcScriptWordBudget(script, currentDurationSec),
+    [script, currentDurationSec]
+  );
 
   const handlePasteToScript = async () => {
     try {
@@ -170,7 +171,7 @@ export function UGCChatDock() {
   const prepareVideoFromScript = async () => {
     if (!script.trim()) return;
     const totalDuration = parseUgcDurationSec(scriptDuration, 15);
-    const clipDurations = getUgcClipDurations(totalDuration);
+    const clipDurations = getUgcClipDurations(totalDuration, videoGenMode);
     const expectedSceneCount = clipDurations.length;
     const getClipWindow = (index: number) => {
       const start = clipDurations.slice(0, index).reduce((sum, sec) => sum + sec, 0);
@@ -345,19 +346,14 @@ export function UGCChatDock() {
     return null;
   }
 
-  const isDimmedByOnboarding = onboardingStep === 1 || onboardingStep === 2;
-  const isHighlightedByOnboarding = onboardingStep === 3 || onboardingStep === 4;
-
   return (
     <div
       className={
         isMobile
-          ? `relative w-full z-10 p-0 transition-all duration-500 ease-out ${
-              isDimmedByOnboarding ? 'opacity-40 blur-[1.5px] hover:opacity-90 hover:blur-0' : ''
-            }`
+          ? 'relative w-full z-10 p-0 transition-all duration-500 ease-out'
           : `absolute left-1/2 -translate-x-1/2 z-30 px-3 sm:px-4 pb-4 transition-all duration-500 ease-out ${
               isSidebarOpen ? 'w-[min(100%,59rem)]' : 'w-[min(100%,67rem)]'
-            } ${isDimmedByOnboarding ? 'opacity-40 blur-[1.5px] hover:opacity-90 hover:blur-0' : ''}`
+            }`
       }
       style={!isMobile && keyboardViewport.open ? { bottom: `${keyboardViewport.bottomInset}px` } : !isMobile ? { bottom: 0 } : undefined}
     >
@@ -366,16 +362,8 @@ export function UGCChatDock() {
         animate={{ y: 0, opacity: 1 }}
         className={`bg-gradient-to-b from-[#141926]/95 to-[#0B0E16]/95 backdrop-blur-2xl transition-all duration-500 overflow-visible ${
           isMobile
-            ? `border-t rounded-t-2xl rounded-b-none ${
-                isHighlightedByOnboarding
-                  ? 'border-[#c8f135]/75 ring-1 ring-[#c8f135]/60 shadow-[0_-8px_28px_rgba(200,241,53,0.18)]'
-                  : 'border-white/[0.12]'
-              }`
-            : `border rounded-3xl ${
-                isHighlightedByOnboarding
-                  ? 'border-[#c8f135]/75 ring-2 ring-[#c8f135]/65 shadow-[0_24px_70px_rgba(0,0,0,0.88),0_0_32px_rgba(200,241,53,0.22),inset_0_1px_0_rgba(255,255,255,0.18)]'
-                  : 'border-white/[0.12] shadow-[0_24px_70px_rgba(0,0,0,0.85),0_0_32px_rgba(213,255,64,0.07),inset_0_1px_0_rgba(255,255,255,0.14)]'
-              }`
+            ? 'border-t rounded-t-2xl rounded-b-none border-white/[0.12]'
+            : 'border rounded-3xl border-white/[0.12] shadow-[0_24px_70px_rgba(0,0,0,0.85),0_0_32px_rgba(213,255,64,0.07),inset_0_1px_0_rgba(255,255,255,0.14)]'
         }`}
       >
         {/* Tab switcher: Script | Video */}
@@ -409,19 +397,17 @@ export function UGCChatDock() {
                 {tab.label}
               </button>
             ))}
-            {isMobile && activeTab === 'ugc' && chatTab === 'video' && (
-              <div className="shrink-0 px-1.5">
-                <Dropdown
-                  label=""
-                  value={aspectRatio}
-                  options={['9:16', '16:9', '1:1']}
-                  onChange={ratio => setAspectRatio(ratio as any)}
-                  direction="up"
-                  icon={Layout}
-                  menuWidth={120}
-                  className="w-[78px] shrink-0"
-                />
-              </div>
+            {/* Mobile collapse / expand chevron inline with Script | Video tabs */}
+            {isMobile && (
+              <button
+                type="button"
+                onClick={() => setIsChatCollapsed(!isChatCollapsed)}
+                title={isChatCollapsed ? 'Expand dock' : 'Collapse dock'}
+                aria-label={isChatCollapsed ? 'Expand dock' : 'Collapse dock'}
+                className="shrink-0 size-8 flex items-center justify-center rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/[0.1] text-neutral-300 transition-colors cursor-pointer touch-manipulation"
+              >
+                {isChatCollapsed ? <ChevronUp className="size-4 text-[#c8f135]" /> : <ChevronDown className="size-4" />}
+              </button>
             )}
           </div>
           {/* Mobile compact settings toggle strip (keeps prompt & buttons pinned above keyboard) */}
@@ -448,10 +434,19 @@ export function UGCChatDock() {
               </div>
               <Dropdown label="" value={voice} options={VOICES} onChange={setVoice} direction="up" menuWidth={150} className="min-w-[78px] md:w-[80px] shrink-0" />
 
-              <div className="flex items-center rounded-xl border border-white/[0.09] bg-[#06080C] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)] p-0.5 shrink-0">
-                <button type="button" onClick={() => setMultiShotPrompt(false)} aria-pressed={!multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[11px] md:text-[10.5px] font-bold transition-all cursor-pointer touch-manipulation ${!multiShotPrompt ? 'bg-gradient-to-b from-white to-neutral-200 text-[#090B0F] shadow-[0_2px_0_#737373]' : 'text-[#9CA3AF] hover:text-white'}`}>Normal</button>
-                <button type="button" onClick={() => setMultiShotPrompt(true)} aria-pressed={multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[11px] md:text-[10.5px] font-bold transition-all cursor-pointer touch-manipulation ${multiShotPrompt ? 'bg-gradient-to-b from-white to-neutral-200 text-[#090B0F] shadow-[0_2px_0_#737373]' : 'text-[#9CA3AF] hover:text-white'}`}>Multi-Shot</button>
-              </div>
+              <Dropdown
+                label=""
+                ariaLabel="Shot Mode"
+                value={multiShotPrompt ? 'multi-shot' : 'normal'}
+                options={[
+                  { value: 'normal', label: 'Normal', badge: '1-Take' },
+                  { value: 'multi-shot', label: 'Multi-Shot', badge: 'Cuts' },
+                ]}
+                onChange={(val: string) => setMultiShotPrompt(val === 'multi-shot')}
+                direction="up"
+                menuWidth={165}
+                className="min-w-[92px] md:w-[98px] shrink-0"
+              />
 
               <Dropdown label="" value={scriptDuration} options={[...UGC_SCRIPT_DURATION_OPTIONS]} onChange={setScriptDuration} direction="up" menuWidth={145} className="min-w-[92px] md:w-[96px] shrink-0" />
               <Dropdown
@@ -528,8 +523,12 @@ export function UGCChatDock() {
                 disabled={chatTab === 'video' ? isGeneratingVideo : isGeneratingScript}
                 onClick={() => {
                   if (chatTab === 'script') void generateScript?.();
-                  else if (isMultiRef) void generateAllSceneVideos();
-                  else void generateVideo(videoPrompt || undefined);
+                  else {
+                    setGalleryTab?.('video');
+                    if (isMobile) setMobileTab?.('gallery');
+                    if (isMultiRef) void generateAllSceneVideos();
+                    else void generateVideo(videoPrompt || undefined);
+                  }
                 }}
                 aria-label={chatTab === 'video' ? 'Generate video' : 'Generate script'}
                 title={chatTab === 'video' ? 'Generate video' : 'Generate script'}
@@ -617,6 +616,59 @@ export function UGCChatDock() {
                 )}
               </div>
 
+              {/* Natural UGC Overflow Warning (only appears when script exceeds target word limit) */}
+              {wordBudget.isOverBudget && (
+              <div className="px-2.5 sm:px-4 pt-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] border transition-colors bg-red-500/10 border-red-500/35 text-red-200">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono font-bold tabular-nums text-red-400">
+                      {wordBudget.wordCount} / {wordBudget.maxWords} words
+                    </span>
+                    <span className="text-neutral-500">·</span>
+                    <span className="truncate">
+                      +{wordBudget.overflowWords} extra words for {currentDurationSec}s UGC
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {wordBudget.recommendedDurationSec > currentDurationSec ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextLabel = `${wordBudget.recommendedDurationSec} seconds`;
+                          setScriptDuration(nextLabel);
+                          showToast?.(
+                            `Duration extended to ${wordBudget.recommendedDurationSec}s to fit your script naturally.`,
+                            'success'
+                          );
+                        }}
+                        className="rounded-lg bg-red-500/25 hover:bg-red-500/35 border border-red-400/40 px-2 py-0.5 text-[10.5px] font-bold text-red-100 cursor-pointer transition-colors"
+                      >
+                        {wordBudget.needsExtraBatch
+                          ? `Batch +${wordBudget.recommendedDurationSec - currentDurationSec}s (${wordBudget.recommendedDurationSec}s)`
+                          : `Extend to ${wordBudget.recommendedDurationSec}s`}
+                      </button>
+                    ) : (
+                      <span className="rounded-lg bg-red-500/20 px-2 py-0.5 text-[10px] font-semibold text-red-300">
+                        Trim ~{wordBudget.overflowWords} words or split +10s
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Red-marked overflow preview when pasted/typed script exceeds target */}
+                {wordBudget.overflowText && (
+                  <div className="mt-1 rounded-xl border border-red-500/30 bg-red-950/30 px-2.5 py-1.5 text-[11px] leading-relaxed">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-red-400 mr-1.5">
+                      Over {currentDurationSec}s limit:
+                    </span>
+                    <span className="bg-red-500/25 text-red-200 underline decoration-red-400/80 decoration-wavy px-1 py-0.5 rounded">
+                      {wordBudget.overflowText}
+                    </span>
+                  </div>
+                )}
+              </div>
+              )}
+
               {/* Bottom action bar */}
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 px-2 sm:px-4 pt-1.5 sm:pt-2 pb-2 sm:pb-3">
                 <input
@@ -627,7 +679,7 @@ export function UGCChatDock() {
                   className="w-full sm:flex-1 min-w-0 sm:min-w-[140px] bg-[#07090D] border border-white/[0.1] shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)] rounded-xl px-3.5 py-2 text-[16px] sm:text-xs text-neutral-100 placeholder:text-[#6B7280] focus:outline-none focus:border-[#D5FF40]/70 transition-colors select-text touch-manipulation"
                   onKeyDown={(e) => { if (e.key === 'Enter' && !isGeneratingScript) generateScript?.(); }}
                 />
-                <button
+                <button data-zl-action="generate"
                   type="button"
                   onClick={() => generateScript?.()}
                   disabled={isGeneratingScript}
@@ -649,7 +701,7 @@ export function UGCChatDock() {
                   Video
                 </button>
                 <div className="grid w-full grid-cols-2 gap-2 sm:hidden">
-                  <button
+                  <button data-zl-action="generate"
                     type="button"
                     onClick={() => generateScript?.()}
                     disabled={isGeneratingScript}

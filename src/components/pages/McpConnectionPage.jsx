@@ -70,7 +70,7 @@ function AntigravityGoogleLogo({ className = 'w-5 h-5' }) {
 const WORKING_PROMPTS = [
   {
     label: 'Check Balance',
-    prompt: 'Check my ZeroLens Shorts balance and account usage.',
+    prompt: 'Check my ZeroLens Coins balance and account usage.',
   },
   {
     label: 'Generate Image',

@@ -46,33 +46,24 @@ export async function offloadEditTableToModalGpu({ runFolder, rawVideoPath, outp
   }
 
   const urls = [
-    ...timeline.clips.map(c => c.aiVideoUrl),
+    ...timeline.clips.filter(c => c.enabled !== false).map(c => c.aiVideoUrl),
     ...timeline.animations.map(a => a.imageUrl),
     ...timeline.sfxCues.map(cue => cue.audioUrl),
   ];
   const names = new Set();
+  if (timeline.animations.some(a => a.behindSpeaker && a.htmlOverlay)) {
+    names.add('speaker_cutout.webm');
+  }
   for (const value of urls) {
     const name = String(value || '').match(/\/api\/edit-table\/asset\/[\w-]+\/([\w.-]+)(?:[?#].*)?$/)?.[1];
-    if (name && /^(?:maya_|overlay_|sfx_)[\w.-]+\.(mp4|png|mp3|wav)$/i.test(name)) names.add(name);
+    if (name && /^(?:maya_|overlay_|sfx_)[\w.-]+\.(mp4|png|jpg|jpeg|webp|mp3|wav)$/i.test(name)) names.add(name);
   }
-  // A timeline can reference an asset that is no longer on disk (deleted, failed write, partially
-  // restored run). `fs.openAsBlob` throws on a missing file — and it throws *before* fetchGpuWorker,
-  // so the whole offload aborts with no [GPU-WORKER] log line and the export silently renders on CPU.
-  // Both local renderers already skip unresolvable assets (editTableMayaBridge.js:186,
-  // editTableSfxEngine.js:198), so skipping here yields the same cut minus the same asset.
-  const missingAssets = [];
   for (const name of names) {
     try {
       form.append('assets', await fs.openAsBlob(path.join(runFolder, name)), name);
     } catch {
-      missingAssets.push(name);
+      throw new Error('A timeline asset is missing. Restore the clip, overlay or sound and retry export.');
     }
-  }
-  if (missingAssets.length > 0) {
-    console.warn(
-      `[GPU-WORKER] /render/edit-table skipping ${missingAssets.length} asset(s) missing from the run folder: ` +
-        `${missingAssets.slice(0, 8).join(', ')}${missingAssets.length > 8 ? ', …' : ''}`,
-    );
   }
   form.append('payload', JSON.stringify(timeline));
   const response = await fetchGpuWorker('/render/edit-table', { body: form, timeoutMs: 570000 });

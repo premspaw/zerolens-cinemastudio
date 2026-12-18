@@ -21,7 +21,7 @@ const input = {
   lastFrame: 'https://cdn.zerolens.in/closing.png',
 };
 
-async function fixture(t, { configured = true, terminalStatus = 'succeeded', outputUrl = video, motionBuffer, audioBuffer, cinema = false } = {}) {
+async function fixture(t, { configured = true, terminalStatus = 'succeeded', outputUrl = video, motionBuffer, audioBuffer, cinema = false, pipelineC = false } = {}) {
   const jobs = new Map();
   const charges = [];
   const refunds = [];
@@ -40,6 +40,7 @@ async function fixture(t, { configured = true, terminalStatus = 'succeeded', out
     },
   }, {
     cinema,
+    pipelineC,
     apiKey: configured ? 'test-key' : '',
     loadMedia: async (url) => ({ buffer: url.endsWith('.mp4') ? motionBuffer : url.endsWith('.wav') ? audioBuffer : pngBytes }),
     fetchImpl: async (url, options) => {
@@ -239,4 +240,19 @@ test('submits mixed image and motion references without sending keyframes', asyn
   assert.deepEqual(shot.ref_videos, [{ url: video }]);
   assert.equal(shot.first_frame_image, undefined);
   assert.equal(shot.last_frame_image, undefined);
+});
+
+test('editor Maya uses per-second charges and unique jobs independent of Cinema', async t => {
+  const { call, charges } = await fixture(t, { cinema: true, pipelineC: true });
+  for (const [resolution, rate] of [['720p', 5], ['1080p', 6]]) {
+    const body = { sceneId: 'editor_' + resolution, model: VIVIX_AUTO_MODEL_ID,
+      prompt: 'A sunlit garden', duration: 15, aspectRatio: '9:16', resolution };
+    const result = await call('/jobs', body);
+    assert.equal(result.status, 202);
+    assert.match((await result.json()).jobId, /^vivix-pipeline-c-/);
+    await call('/jobs', body);
+    assert.equal(charges.at(-1)[1], 15 * rate);
+    assert.equal(charges.at(-1)[2], 'pipeline_c_maya_generation');
+  }
+  assert.equal(charges.length, 2);
 });

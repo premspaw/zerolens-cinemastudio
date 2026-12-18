@@ -12,6 +12,22 @@ import {
   validateAndSanitizeHydrogenResponse,
 } from '../routes/edits/subrouters/editTableHydrogenBrain.js';
 import { snapCutRangeToWordBoundaries } from '../routes/edits/subrouters/editTableVideoUseSkills.js';
+import { resolveFrameSafePlacement } from '../routes/edits/subrouters/editTableHtmlOverlays.js';
+import { readFileSync } from 'node:fs';
+import { EDIT_DIRECTOR_SKILL_FILES } from '../routes/edits/subrouters/editTableDirectorSkill.js';
+
+test('Every packaged director reference reaches the Hydrogen decision prompt before tool rules', () => {
+  assert.equal(EDIT_DIRECTOR_SKILL_FILES.length, 7);
+  const toolRules = HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT.indexOf('SUPPORTED JSON TOOLS');
+  for (const file of EDIT_DIRECTOR_SKILL_FILES) {
+    const content = readFileSync(new URL(`../skills/video-edit-director/${file}`, import.meta.url), 'utf8').trim();
+    const position = HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT.indexOf(content);
+    assert.ok(position >= 0 && position < toolRules, `${file} must be loaded before decisions`);
+  }
+  assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /REQUIRED PRE-DECISION SKILL REVIEW/);
+  assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /not a new user request/);
+  assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /never permission for extra paid runs/);
+});
 
 const SAMPLE_CTX = {
   editDuration: 42,
@@ -26,6 +42,14 @@ const SAMPLE_CTX = {
     { word: 'formula', start: 5.48, end: 6.02 },
   ],
 };
+
+test('Fallback advice never executes a cut, paid generation, or caption edit', () => {
+  for (const prompt of ['Suggest camera cuts for this video', 'Recommend Maya background ideas', 'What should I do with captions?']) {
+    const result = parseFallbackHydrogenOps(prompt, SAMPLE_CTX);
+    assert.deepEqual(result.operations, []);
+    assert.match(result.reply, /cannot assess suggestions/);
+  }
+});
 
 test('System prompt includes free-camera, on-demand SFX, and Q&A guardrails', () => {
   assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /FREE.*set_camera_preset/i);
@@ -139,4 +163,43 @@ test('Initial EDL builder preserves reversible disabled cuts', () => {
   assert.equal(clips.length, 3);
   assert.equal(clips[1].enabled, false);
   assert.equal(clips[1].cutReason, 'Filler');
+});
+
+test('Frame-aware placement avoids covering the face on tight close-ups and uses open headroom or chin space', () => {
+  assert.match(HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT, /FRAME-AWARE PLACEMENT/i);
+
+  const generousTop = {
+    faceDetectedRatio: 1,
+    avgHeadroomPct: 26,
+    avgBelowChinPct: 30,
+    samples: [{ editSec: 2, faceDetected: true, headroomPct: 26, belowChinPct: 30 }],
+  };
+  assert.equal(
+    resolveFrameSafePlacement('above_head', { captionsEnabled: true, framingAnalysis: generousTop, startSec: 2 }),
+    'above_head'
+  );
+
+  // Eye-to-eye close-up with no headroom and captions OFF -> shifts safely below chin
+  const tightTopOpenChin = {
+    faceDetectedRatio: 1,
+    avgHeadroomPct: 8,
+    avgBelowChinPct: 34,
+    samples: [{ editSec: 3, faceDetected: true, headroomPct: 8, belowChinPct: 34 }],
+  };
+  assert.equal(
+    resolveFrameSafePlacement('above_head', { captionsEnabled: false, framingAnalysis: tightTopOpenChin, startSec: 3 }),
+    'below_chin'
+  );
+
+  // Eye-to-eye close-up with captions ON and tight bottom -> shifts to fullscreen cutaway rather than covering face
+  assert.equal(
+    resolveFrameSafePlacement('above_head', { captionsEnabled: true, framingAnalysis: tightTopOpenChin, startSec: 3 }),
+    'fullscreen'
+  );
+
+  // Behind-speaker cutout always keeps behind_hero
+  assert.equal(
+    resolveFrameSafePlacement('above_head', { behindSpeaker: true, captionsEnabled: true, framingAnalysis: tightTopOpenChin, startSec: 3 }),
+    'behind_hero'
+  );
 });

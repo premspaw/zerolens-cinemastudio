@@ -110,6 +110,8 @@ export default function AvatarStudio() {
             activeEngineObj={state.activeEngineObj}
             aspectRatio={state.aspectRatio}
             setAspectRatio={state.setAspectRatio}
+            imageSize={state.imageSize}
+            setImageSize={state.setImageSize}
             activeMode={state.activeMode}
             handleGenerateCharacter={state.handleGenerateCharacter}
             handleGenerateLocation={state.handleGenerateLocation}

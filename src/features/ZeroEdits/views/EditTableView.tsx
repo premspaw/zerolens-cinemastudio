@@ -1,3 +1,6 @@
+import { videoSegments } from "./edit-table/videoTarget";
+import "./edit-table/editTableGlass.css";
+import { cleanupTargets, pendingCuts } from "./edit-table/cleanupTargets";
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -37,6 +40,11 @@ import {
   uploadEditTableClips,
 } from "./edit-table/editTableUploadClient";
 import { probeLocalVideoMetadata } from "./edit-table/browserAudioExtractor";
+import {
+  analyzeEditTableVideoFraming,
+  summarizeFramingSamples,
+  type VideoFramingAnalysis,
+} from "./edit-table/editTableFraming";
 import {
   type AnimationTemplateId,
   type CameraStylePresetId,
@@ -164,11 +172,11 @@ export default function EditTableView({
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "16:9">("9:16");
   const [sourceClips, setSourceClips] = useState<SourceClipMeta[]>([]);
   const [silences, setSilences] = useState<SilenceInterval[]>([]);
-  const [pendingEditorialCuts, setPendingEditorialCuts] = useState<
+  const [detectedEditorialCuts, setDetectedEditorialCuts] = useState<
     Array<{ start: number; end: number; type?: string; reason?: string }>
   >([]);
   const [capsuleMotion, setCapsuleMotion] = useState<CapsuleMotionTelemetry | null>(null);
-
+  const [framingAnalysis, setFramingAnalysis] = useState<VideoFramingAnalysis | null>(null);
   const [snapshot, setSnapshot] = useState<EditTableSnapshot>(() => ({
     ...INITIAL_SNAPSHOT,
     ...loadSavedPrefs(),
@@ -203,6 +211,10 @@ export default function EditTableView({
     if (!isActive) setIsPlaying(false);
   }, [isActive]);
 
+  const pendingEditorialCuts = useMemo(
+    () => pendingCuts(detectedEditorialCuts, snapshot.clips),
+    [detectedEditorialCuts, snapshot.clips]
+  );
   const originalProject = React.useRef<{ snapshot: EditTableSnapshot; cuts: typeof pendingEditorialCuts } | null>(null);
   // Tracks which style recipe is currently baked into the timeline so the picker
   // can show the real selection. null = no pristine original to re-style from.
@@ -232,7 +244,7 @@ export default function EditTableView({
   const [audioSyncStatus, setAudioSyncStatus] = useState("");
   const [ingestStepText, setIngestStepText] = useState("");
   const [isAssistantThinking, setIsAssistantThinking] = useState(false);
-  const [assistantEngine, setAssistantEngine] = useState<AssistantEngineId>("codex");
+  const [assistantEngine, setAssistantEngine] = useState<AssistantEngineId>("hydrogen");
   const [assistantEffort, setAssistantEffort] = useState<AssistantEffortId>("medium");
   const [chatBilling, setChatBilling] = useState<EditTableBillingSummary | null>(null);
 
@@ -353,6 +365,49 @@ export default function EditTableView({
         : { recipe: appliedRecipe, cutCount: timelineCutCount, durationSec: timelineDurationSec }
     );
   }, [appliedRecipe, timelineCutCount, timelineDurationSec]);
+
+  // Sample speaker face & headroom positions off-main-thread via local MediaPipe
+  // so the AI assistant and overlay generator never cover the face.
+  const activeClipsForFramingRef = React.useRef(layout.activeClips);
+  activeClipsForFramingRef.current = layout.activeClips;
+  const captionsEnabledForFramingRef = React.useRef(snapshot.captionsEnabled);
+  captionsEnabledForFramingRef.current = snapshot.captionsEnabled;
+
+  useEffect(() => {
+    if (!hasMedia || !videoUrl || timelineDurationSec <= 0) {
+      setFramingAnalysis(null);
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void analyzeEditTableVideoFraming({
+        videoUrl,
+        totalEditDuration: timelineDurationSec,
+        activeClips: activeClipsForFramingRef.current,
+        captionsEnabled: captionsEnabledForFramingRef.current,
+        sampleCount: 6,
+        signal: controller.signal,
+      }).then((result) => {
+        if (!cancelled && !controller.signal.aborted && result) {
+          setFramingAnalysis(result);
+        }
+      });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [hasMedia, videoUrl, runId]);
+
+  useEffect(() => {
+    setFramingAnalysis((prev) =>
+      prev && prev.samples.length > 0
+        ? summarizeFramingSamples(prev.samples, snapshot.captionsEnabled)
+        : prev
+    );
+  }, [snapshot.captionsEnabled]);
   const editedWords = useMemo(
     () => mapWordsToEditedTimeline(snapshot.rawWords, layout.activeClips),
     [snapshot.rawWords, layout.activeClips]
@@ -426,7 +481,7 @@ export default function EditTableView({
     setChatMessages([]);
     setSourceClips([]);
     setSilences([]);
-    setPendingEditorialCuts([]);
+    setDetectedEditorialCuts([]);
     setCapsuleMotion(null);
     setAudioSyncComplete(false);
     setAudioSyncStatus("");
@@ -521,7 +576,7 @@ export default function EditTableView({
         const detected = Array.isArray(editState.editorialCuts) ? editState.editorialCuts : [];
         originalProject.current = { snapshot: nextSnapshot, cuts: detected };
         setAppliedRecipe("original");
-        setPendingEditorialCuts(detected);
+        setDetectedEditorialCuts(detected);
         const timelineRunId = String(data.runId || targetRunId);
         setChatMessages([]);
         setRunId(timelineRunId);
@@ -539,7 +594,7 @@ export default function EditTableView({
         setUndoStack([]);
         setRedoStack([]);
         setPlayheadSec(0);
-        setSelectedClipId(loadedClips[0]?.id || null);
+        setSelectedClipId(null);
         setSelectedRange(null);
         setRenderedDownloadUrl(null);
         if (sourceClipId) setLibraryRefreshKey((key) => key + 1);
@@ -589,7 +644,7 @@ export default function EditTableView({
 
       originalProject.current = null;
       setAppliedRecipe(null);
-      setPendingEditorialCuts([]);
+      setDetectedEditorialCuts([]);
       setChatMessages([]);
       setRunId(targetRunId);
       setVideoUrl(getApiUrl(data.rawVideoUrl || `/api/pipeline-b/media/${targetRunId}/raw`));
@@ -722,7 +777,7 @@ export default function EditTableView({
         }
       }
       setSilences(syncedSilences);
-      setPendingEditorialCuts(detected);
+      setDetectedEditorialCuts(detected);
       setAudioSyncComplete((speechSyncAttempted && !speechSyncError) || data.audioSyncComplete === true || words.length > 0);
       setAudioSyncStatus(
         speechSyncError || (speechSyncAttempted
@@ -756,7 +811,7 @@ export default function EditTableView({
       setUndoStack(styled === original ? [] : [original]);
       setRedoStack([]);
       setPlayheadSec(0);
-      setSelectedClipId(data.clips?.[0]?.id || null);
+      setSelectedClipId(null);
       setSelectedRange(null);
       setRenderedDownloadUrl(null);
 
@@ -817,7 +872,7 @@ export default function EditTableView({
       setAspectRatio((Number(data.metadata?.width) || 1080) > (Number(data.metadata?.height) || 1920) ? "16:9" : "9:16");
       setAudioSyncComplete(false);
       setAudioSyncStatus("");
-      setPendingEditorialCuts([]);
+      setDetectedEditorialCuts([]);
       originalProject.current = null;
       setAppliedRecipe(null);
       setLibraryRefreshKey((key) => key + 1);
@@ -1077,7 +1132,7 @@ export default function EditTableView({
         setSnapshot((previous) => ({ ...previous, rawWords: words }));
         setRenderedDownloadUrl(null);
         setSilences(analysis.silences);
-        setPendingEditorialCuts(cuts);
+        setDetectedEditorialCuts(cuts);
         setAudioSyncComplete(true);
         setAudioSyncStatus(words.length ? `Synced ${words.length} spoken words.` : "Sync complete. No spoken words found.");
         if (originalProject.current) {
@@ -1103,15 +1158,24 @@ export default function EditTableView({
   }, [runId, currentUserId]);
 
   // Manual Trigger: Autonomous live-editing movie animation that glides to each mistake and snips it out one by one!
-  const handleApplyDetectedCuts = useCallback(async () => {
+  const handleApplyDetectedCuts = useCallback(async (targets?: string[]) => {
     if (autoCutInFlightRef.current || autoEditFx?.active) return;
     autoCutInFlightRef.current = true;
+    const sourceVersion = importVersion.current;
     setIsApplyingAutoCuts(true);
     try {
-      const availableCuts = audioSyncComplete
+      const detectedCuts = audioSyncComplete
         ? pendingEditorialCuts
         : await handleSyncAudioCaptions();
-      if (availableCuts === null) return;
+      if (detectedCuts === null || sourceVersion !== importVersion.current) return;
+      const remaining = pendingCuts(detectedCuts, snapshot.clips);
+      const availableCuts = targets ? remaining.filter(c => targets.includes(c.type || "")) : remaining;
+      if (targets && !availableCuts.length) {
+        const text = "No matching cuts found. I left the timeline unchanged.";
+        setStatusBanner(text);
+        setChatMessages(prev => [...prev, { id: nextTableId("a"), role: "assistant", text, timestamp: nowClockLabel() }]);
+        return;
+      }
       if (availableCuts.length === 0) {
         setStatusBanner("No pending fillers, double words, or pauses left to clean.");
         return;
@@ -1122,10 +1186,9 @@ export default function EditTableView({
     const stepDelayMs = Math.max(220, Math.min(460, Math.round(2800 / Math.max(1, sorted.length))));
 
     // Save one clean Undo checkpoint before the autonomous pass begins
-    setUndoStack((u) => [...u.slice(-24), snapshot]);
+    setUndoStack((u) => [...u.slice(-24), currentSnapshot.current]);
     setRedoStack([]);
     setRenderedDownloadUrl(null);
-    setPendingEditorialCuts([]);
 
     let workingClips = [...snapshot.clips];
 
@@ -1153,6 +1216,7 @@ export default function EditTableView({
 
       await new Promise((r) => setTimeout(r, Math.round(stepDelayMs * 0.58)));
 
+      if (sourceVersion !== importVersion.current) return;
       // Step B: Snip! Fire scissor sound and physically collapse this slice out of Track 3
       playEditFxTone("snip");
       workingClips = trimDetectedCut(workingClips, cut);
@@ -1161,6 +1225,7 @@ export default function EditTableView({
       await new Promise((r) => setTimeout(r, Math.round(stepDelayMs * 0.42)));
     }
 
+    if (sourceVersion !== importVersion.current) return;
     // Finale: subtle chime, clear FX, rewind to 00:00 ready to play!
     playEditFxTone("done");
     setAutoEditFx(null);
@@ -1189,7 +1254,7 @@ export default function EditTableView({
       {
         id: nextTableId("a"),
         role: "assistant",
-        text: `Cleaned ${sorted.length} moments — removed ${removedLabel} of dead air, fillers & retakes (saved ${savedPct}% · ${formatTimecode(beforeDur)} → ${formatTimecode(afterDur)}). Trimmed: ${summary}${sorted.length > 4 ? ` +${sorted.length - 4} more` : ""}.`,
+        text: `Cleaned ${sorted.length} moments — removed ${removedLabel} of footage (saved ${savedPct}% · ${formatTimecode(beforeDur)} → ${formatTimecode(afterDur)}). Trimmed: ${summary}${sorted.length > 4 ? ` +${sorted.length - 4} more` : ""}.`,
         timestamp: nowClockLabel(),
         operations: sorted.map((c) => ({
           tool: "pinpoint_cut" as const,
@@ -1200,6 +1265,7 @@ export default function EditTableView({
       },
     ]);
     } finally {
+      setAutoEditFx(null);
       autoCutInFlightRef.current = false;
       setIsApplyingAutoCuts(false);
     }
@@ -1300,6 +1366,7 @@ export default function EditTableView({
           behindSpeaker: wantBehind,
           titleStyle: opts.titleStyle, titleText: opts.titleText,
           captionsEnabled: snapshot.captionsEnabled,
+          framingAnalysis,
         });
         if (billing) recordEditTableBilling(billing);
         if (currentRunIdRef.current !== runId) return;
@@ -1332,6 +1399,10 @@ export default function EditTableView({
       } catch (err: any) {
         if (currentRunIdRef.current !== runId) return;
         const text = err?.message || "Could not generate animations. Try a different phrase.";
+        if (text.includes("Try another model.")) {
+          useAppStore.getState().showToast(text, "error");
+          return;
+        }
         setStatusBanner(text);
         setChatMessages(prev => [...prev, { id: nextTableId("error"), role: "assistant", text, timestamp: nowClockLabel() }]);
       } finally {
@@ -1359,6 +1430,7 @@ export default function EditTableView({
       behindSpeakerEnabled,
       ensureSpeakerCutout,
       snapshot.captionsEnabled,
+      framingAnalysis,
     ]
   );
 
@@ -1433,7 +1505,8 @@ export default function EditTableView({
           },
         ]);
       } catch (err: any) {
-        setStatusBanner(err?.message || "Could not remake video style.");
+        if (err?.message?.includes("Try another model.")) useAppStore.getState().showToast(err.message, "error");
+        else setStatusBanner(err?.message || "Could not remake video style.");
       } finally {
         setIsRemakingVideo(false);
       }
@@ -1473,7 +1546,7 @@ export default function EditTableView({
       const requestedStart = Number.isFinite(req.startSec)
         ? Number(req.startSec)
         : selectedRange?.start ?? playheadSec;
-      const startEditSec = Math.max(0, Math.min(Math.max(0, layout.totalEditDuration - 0.1), requestedStart));
+      const startEditSec = Math.max(0, Math.min(Math.max(0, layout.totalEditDuration), requestedStart));
       const requestedRangeEnd = Number.isFinite(req.endSec) ? Number(req.endSec) : selectedRange?.end;
       const requestedEnd = Number.isFinite(requestedRangeEnd) && Number(requestedRangeEnd) > startEditSec
         ? Number(requestedRangeEnd)
@@ -1483,12 +1556,9 @@ export default function EditTableView({
       const requestedSpan = Math.max(5, Math.min(15, Math.ceil(hasTargetRange ? rangeSpan : Number(req.durationSec) || 5)));
       const apiDuration = requestedSpan;
       const targetSpan = hasTargetRange ? Math.min(15, rangeSpan) : requestedSpan;
-      const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + targetSpan).toFixed(2);
-      const rawStart = editTimeToRawTime(startEditSec, layout.activeClips).rawSec;
-      const mappedRawEnd = editTimeToRawTime(endEditSec, layout.activeClips).rawSec;
-      const maxRawEnd = sourceClips.reduce((mx, sc) => Math.max(mx, sc.rawEnd), rawStart + apiDuration);
-      const rawEnd = Math.min(maxRawEnd, Math.max(rawStart + 1.5, mappedRawEnd));
-
+      const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + targetSpan).toFixed(3);
+      const segments = videoSegments(layout.activeClips, startEditSec, endEditSec);
+      if (!segments.length) return;
       setIsPlaying(false);
       setMayaJob({
         active: true,
@@ -1509,8 +1579,9 @@ export default function EditTableView({
             aspectRatio,
             resolution: req.resolution || "720p",
             runId,
-            rawStart,
-            rawEnd,
+            segments,
+            rawStart: segments[0].startSec,
+            rawEnd: segments[segments.length - 1].endSec,
           }),
         });
         const startJson = await startRes.json().catch(() => ({}));
@@ -1571,31 +1642,11 @@ export default function EditTableView({
           }
         } catch {}
 
-        commitSnapshot((prev) => {
-          const isBgEdit =
-            /\b(background|backdrop|studio|loft|rooftop|office|room|scene)\b/i.test(
-              `${req.label || ""} ${req.prompt || ""}`
-            );
-          const bgStart = selectedRange ? selectedRange.start : 0;
-          const bgEnd = selectedRange ? selectedRange.end : Math.max(endEditSec, layout.totalEditDuration);
-          return {
-            ...prev,
-            clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, req.label),
-            backgrounds: isBgEdit
-              ? [
-                  ...prev.backgrounds.filter((b) => b.endSec <= bgStart || b.startSec >= bgEnd),
-                  {
-                    id: nextTableId("bg"),
-                    startSec: bgStart,
-                    endSec: bgEnd,
-                    preset: "midnight_slate" as SamBgPresetId,
-                    label: `AI BG · ${req.label}`,
-                    cutoutMode: "depth_behind_speaker" as const,
-                  },
-                ]
-              : prev.backgrounds,
-          };
-        });
+        if (currentRunIdRef.current !== runId) throw new Error("The active video changed during generation. The new timeline was left untouched.");
+        commitSnapshot((prev) => ({
+          ...prev,
+          clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, req.label, finalUrl),
+        }));
         setPlayheadSec(+Math.min(layout.totalEditDuration, startEditSec + 0.1).toFixed(2));
         setMayaJob(null);
         setStatusBanner(`Maya AI "${req.label}" applied from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)}.`);
@@ -1623,59 +1674,68 @@ export default function EditTableView({
     [hasMedia, runId, selectedRange, layout.totalEditDuration, layout.activeClips, playheadSec, sourceClips, aspectRatio, commitSnapshot]
   );
 
-  // Happy AI (HappyWan Prime) video-to-video edit. The provider quote and
-  // generation endpoints both charge the authenticated user's credits.
+  // Tein model video-to-video edit. The quote and generation endpoints charge
+  // the authenticated user's credits using the selected model's rate card.
   const handleRunHappyVideoEdit = useCallback(
     async (req: HappyEditRequest) => {
       if (!hasMedia || !videoUrl) return;
       if (!runId) {
-        setHappyJob({ active: false, label: req.label, statusText: "Upload required", error: "Upload a video while connected to the server to run Happy AI edits." });
+        setHappyJob({ active: false, label: req.label, statusText: "Upload required", error: "Upload a video while connected to the server to run API video edits." });
         return;
       }
-      const startEditSec = Math.max(0, Math.min(Math.max(0, layout.totalEditDuration - 0.1), playheadSec));
+      const requestedEditStart = req.startSec ?? selectedRange?.start ?? playheadSec;
+      const startEditSec = Math.max(0, Math.min(Math.max(0, layout.totalEditDuration), requestedEditStart));
       const requestedSpan = Math.max(5, Math.min(15, Number(req.durationSec) || 5));
       const apiDuration = Math.round(requestedSpan);
-      const endEditSec = +Math.min(layout.totalEditDuration, startEditSec + requestedSpan).toFixed(2);
-      const inputDuration = Math.max(sourceClips.reduce((max, clip) => Math.max(max, Number(clip.rawEnd) || Number(clip.duration) || 0), 0), apiDuration);
-      const resolvedHappyModel = req.model === "happywan-standard" ? "happywan-standard" : "happywan-prime";
-      const happyTierLabel = resolvedHappyModel === "happywan-standard" ? "HappyWan Standard" : "HappyWan Prime";
+      const endEditSec = +Math.min(layout.totalEditDuration, req.endSec ?? startEditSec + requestedSpan).toFixed(3);
+      const inputDuration = Math.max(0, Number(req.sourceDurationSec) || 0);
+      const resolvedEditModel = req.model === "magi-2" || req.model === "happywan-standard"
+        ? req.model
+        : "happywan-prime";
+      const editModelLabel = resolvedEditModel === "magi-2"
+        ? "Magic 2"
+        : resolvedEditModel === "happywan-standard" ? "HappyWan Standard" : "HappyWan Prime";
       setIsPlaying(false);
-      setHappyJob({ active: true, label: req.label, statusText: `Preparing clip for ${happyTierLabel}...`, error: null });
+      setHappyJob({ active: true, label: req.label, statusText: `Preparing clip for ${editModelLabel}...`, error: null });
       try {
         const startRes = await fetch(getApiUrl("/api/magi2/generate"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: resolvedHappyModel,
+            model: resolvedEditModel,
             mode: "multi_reference",
             prompt: req.prompt,
             duration: apiDuration,
             resolution: req.resolution || "720p",
             aspect_ratio: aspectRatio,
-            videos: [videoUrl.startsWith("blob:") ? `/api/edit-table/asset/${runId}/raw_video.mp4` : videoUrl],
+            videos: [{
+              url: `/api/edit-table/asset/${runId}/raw_video.mp4`,
+              duration: inputDuration,
+              editTableSegments: req.sourceSegments,
+            }],
             inputVideoDuration: inputDuration,
             projectId: runId,
             purpose: "edit_table",
-            creditReason: "edit_table_happy_ai",
+            creditReason: resolvedEditModel === "magi-2" ? "edit_table_magi2" : "edit_table_happy_ai",
           }),
         });
         const startJson = await startRes.json().catch(() => ({}));
-        if (!startRes.ok || !startJson?.jobId) throw new Error(startJson?.error || `Happy AI failed to start (${startRes.status})`);
+        if (!startRes.ok || !startJson?.jobId) throw new Error(startJson?.error || `${editModelLabel} failed to start (${startRes.status})`);
         const jobId = String(startJson.jobId);
         let finalUrl = String(startJson.videoUrl || startJson.url || "");
         let status = String(startJson.status || "queued");
         const deadline = Date.now() + 8 * 60 * 1000;
         while (!finalUrl && Date.now() < deadline) {
-          setHappyJob({ active: true, label: req.label, statusText: status === "processing" ? `Rendering "${req.label}" (${happyTierLabel})...` : `${happyTierLabel} queued...`, error: null });
+          setHappyJob({ active: true, label: req.label, statusText: status === "processing" ? `Rendering "${req.label}" (${editModelLabel})...` : `${editModelLabel} queued...`, error: null });
           await new Promise((resolve) => setTimeout(resolve, 3200));
           const pollRes = await fetch(getApiUrl(`/api/magi2/status/${encodeURIComponent(jobId)}`));
           const pollJson = await pollRes.json().catch(() => ({}));
-          if (!pollRes.ok) throw new Error(pollJson?.error || "Could not check Happy AI render status.");
+          if (!pollRes.ok) throw new Error(pollJson?.error || `Could not check ${editModelLabel} render status.`);
           status = String(pollJson.status || "processing");
-          if (["failed", "error", "cancelled"].includes(status)) throw new Error(pollJson?.error || "Happy AI generation failed (credits refunded).");
+          if (["failed", "error", "cancelled"].includes(status)) throw new Error(pollJson?.error || `${editModelLabel} generation failed (credits refunded).`);
           if (status === "completed") finalUrl = String(pollJson.videoUrl || pollJson.url || "");
         }
-        if (!finalUrl) throw new Error("Happy AI render timed out. Check your account credits or try a shorter slice.");
+        if (!finalUrl) throw new Error(`${editModelLabel} render timed out. Check your account credits or try a shorter slice.`);
         setHappyJob({ active: true, label: req.label, statusText: "Syncing onto timeline...", error: null });
         let usableUrl = finalUrl;
         try {
@@ -1683,37 +1743,17 @@ export default function EditTableView({
           const cacheJson = await cacheRes.json().catch(() => null);
           if (cacheRes.ok && cacheJson?.localAssetUrl) usableUrl = getApiUrl(cacheJson.localAssetUrl);
         } catch {}
-        commitSnapshot((prev) => {
-          const isBgEdit =
-            /\b(background|backdrop|studio|loft|rooftop|office|room|scene)\b/i.test(
-              `${req.label || ""} ${req.prompt || ""}`
-            );
-          const bgStart = selectedRange ? selectedRange.start : 0;
-          const bgEnd = selectedRange ? selectedRange.end : Math.max(endEditSec, layout.totalEditDuration);
-          return {
-            ...prev,
-            clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, `${happyTierLabel}: ${req.label}`),
-            backgrounds: isBgEdit
-              ? [
-                  ...prev.backgrounds.filter((b) => b.endSec <= bgStart || b.startSec >= bgEnd),
-                  {
-                    id: nextTableId("bg"),
-                    startSec: bgStart,
-                    endSec: bgEnd,
-                    preset: "midnight_slate" as SamBgPresetId,
-                    label: `AI BG · ${req.label}`,
-                    cutoutMode: "depth_behind_speaker" as const,
-                  },
-                ]
-              : prev.backgrounds,
-          };
-        });
+        if (currentRunIdRef.current !== runId) throw new Error("The active video changed during generation. The new timeline was left untouched.");
+        commitSnapshot((prev) => ({
+          ...prev,
+          clips: applyMayaVideoClip(prev.clips, startEditSec, endEditSec, usableUrl, `${editModelLabel}: ${req.label}`, finalUrl),
+        }));
         setPlayheadSec(+Math.min(layout.totalEditDuration, startEditSec + 0.1).toFixed(2));
         setHappyJob(null);
-        setStatusBanner(`Happy AI "${req.label}" applied from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)}.`);
-        setChatMessages((prev) => [...prev, { id: nextTableId("happy"), role: "assistant", text: `Applied Happy AI (${req.label}) from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)} with credits charged by the provider.`, timestamp: nowClockLabel() }]);
+        setStatusBanner(`${editModelLabel} "${req.label}" applied from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)}.`);
+        setChatMessages((prev) => [...prev, { id: nextTableId("api-edit"), role: "assistant", text: `Applied ${editModelLabel} (${req.label}) from ${formatTimecode(startEditSec)} to ${formatTimecode(endEditSec)} with credits charged by the provider.`, timestamp: nowClockLabel() }]);
       } catch (err: any) {
-        const msg = err?.message || "Happy AI edit failed.";
+        const msg = err?.message || `${editModelLabel} edit failed.`;
         setHappyJob({ active: false, label: req.label, statusText: "Failed", error: msg });
         setStatusBanner(msg);
       }
@@ -1739,15 +1779,8 @@ export default function EditTableView({
         if (matchedIndices.length === 0) return prev;
         // Update words in-place; if user shortened or lengthened the phrase, merge extra words cleanly into the last slot
         matchedIndices.forEach((rawIdx, pos) => {
-          if (pos < tokens.length - 1) {
-            nextRaw[rawIdx] = { ...nextRaw[rawIdx], word: tokens[pos] };
-          } else if (pos === matchedIndices.length - 1) {
-            nextRaw[rawIdx] = { ...nextRaw[rawIdx], word: tokens.slice(pos).join(" ") };
-          } else if (pos < tokens.length) {
-            nextRaw[rawIdx] = { ...nextRaw[rawIdx], word: tokens[pos] };
-          } else {
-            nextRaw[rawIdx] = { ...nextRaw[rawIdx], word: "" };
-          }
+          const word = pos === matchedIndices.length - 1 ? tokens.slice(pos).join(" ") : tokens[pos] || "";
+          nextRaw[rawIdx] = { ...nextRaw[rawIdx], word };
         });
         return { ...prev, rawWords: nextRaw.filter((w) => w.word.trim().length > 0) };
       });
@@ -1968,11 +2001,14 @@ export default function EditTableView({
     ]
   );
 
-  // Right-Side Edit Assistant Handler (Backend AI first, instant local timeline engine fallback if server unavailable)
+  // Direct editing commands run locally. Model requests must honor the current selection.
   const handleSendAssistantMessage = useCallback(
     async (text: string, mode: "edit" | "ask" = "edit") => {
       const adviceOnly = mode === "ask" || /^(?:how (?:do|can|would|should)|what|where|why|when|which|suggest|recommend|should I|give me ideas|can you (?:suggest|recommend|explain))\b/i.test(text);
       const shortcut = !adviceOnly && !/\b(?:don't|do not|never|without|except|and|then|instead|remove animations?|delete animations?|clear animations?|replace|change|move)\b|\d+:\d+|\d+\s*(?:s\b|seconds?\b|to\b|-)/i.test(text);
+      const picked = layout.activeClips.find(c => c.id === selectedClipId);
+      const chatRange = selectedRange ?? (picked && /\b(selected|this clip|this shot|background|backdrop|maya)\b/i.test(text)
+        ? { start: picked.editStart, end: picked.editEnd } : null);
       const userMsg: HydrogenChatMessage = {
         id: nextTableId("u"),
         role: "user",
@@ -2052,185 +2088,26 @@ export default function EditTableView({
         return;
       }
 
-      // Direct trigger from chat for filler ("uhh"/"um") / double-word / retake / pause auto-clean
-      // Also works before manual speech sync by auto-running sync first inside handleApplyDetectedCuts.
-      if (
-        shortcut &&
-        (pendingEditorialCuts.length > 0 || !audioSyncComplete) &&
-        /\b(auto[- ]?clean|clean|trim\s+(uh+|um+|filler|pause|silence)|filler|uh+|um+|double word|repeat|retake|silence|pause|dead air|auto[- ]?edit)\b/i.test(
-          text
-        )
-      ) {
+      const targets = !adviceOnly && cleanupTargets(text);
+      if (targets) {
+        void handleApplyDetectedCuts(targets);
+        return;
+      }
+      if (shortcut && /^(?:please )?(?:auto[- ]?clean|clean up|auto[- ]?edit)(?: (?:my |the )?(?:video|footage|timeline|clip))?[.!?]*$/i.test(text.trim())) {
         void handleApplyDetectedCuts();
         return;
       }
 
       setIsAssistantThinking(true);
 
-      const buildLocalFallback = (): { reply: string; operations: HydrogenOperation[] } => {
-        const lower = text.toLowerCase();
-        const maxDur = Math.max(1, layout.totalEditDuration);
-        const parseTok = (tok: string) => {
-          if (tok.includes(":")) {
-            const [m, s] = tok.split(":");
-            return Number(m) * 60 + Number(s);
-          }
-          return Number(tok.replace(/s$/i, ""));
-        };
-        let s = selectedRange ? selectedRange.start : Math.max(0, Math.min(maxDur - 1, playheadSec));
-        let e = selectedRange ? selectedRange.end : Math.min(maxDur, s + 3.5);
-        const rm = lower.match(/(\d+:\d+(?:\.\d+)?|\d+(?:\.\d+)?s?)\s*(?:to|and|-|until)\s*(\d+:\d+(?:\.\d+)?|\d+(?:\.\d+)?s?)/i);
-        if (rm) {
-          const ps = parseTok(rm[1]);
-          const pe = parseTok(rm[2]);
-          if (Number.isFinite(ps) && Number.isFinite(pe) && pe > ps) {
-            s = Math.max(0, ps);
-            e = Math.min(maxDur, pe);
-          }
-        }
-        if (/\b(restore|undo)\b/.test(lower)) {
-          return { reply: "Restored pruned slices back onto your timeline.", operations: [{ tool: "restore_cut", all: true }] };
-        }
-        if (/\b(silence|pause|dead air)\b/.test(lower)) {
-          return { reply: "Trimmed dead-air pauses across your timeline.", operations: [{ tool: "auto_clean_dead_air", aggressiveness: "tight" }] };
-        }
-        if (/\b(speed|hyperlapse|fast|slow|2x|3x|4x)\b/.test(lower)) {
-          const m = lower.match(/(\d+(?:\.\d+)?)\s*x/);
-          const rate = m ? Math.max(0.5, Math.min(8, Number(m[1]))) : lower.includes("slow") ? 0.5 : 2;
-          return {
-            reply: `Set speed to ${rate}x from ${formatTimecode(s)} to ${formatTimecode(e)}.`,
-            operations: [{ tool: "set_speed", startSec: s, endSec: e, rate }],
-          };
-        }
-        if (/\b(caption|subtitle|hormozi|beast|neon|pill|editorial|clean|whisper|trailer|pinterest)\b/.test(lower)) {
-          const style: CaptionStyleId = lower.includes("beast")
-            ? "beast"
-            : lower.includes("neon")
-            ? "neon"
-            : lower.includes("pill")
-            ? "pill"
-            : lower.includes("editorial")
-            ? "editorial"
-            : lower.includes("clean")
-            ? "clean"
-            : lower.includes("whisper")
-            ? "whisper"
-            : lower.includes("trailer")
-            ? "trailer"
-            : lower.includes("pinterest")
-            ? "pinterest"
-            : "hormozi";
-          const hide = /\b(hide|off|remove caption)\b/.test(lower);
-          return {
-            reply: hide ? "Hidden captions on preview." : `Switched Caption Studio to ${style}.`,
-            operations: [{ tool: "update_captions", style, enabled: !hide }],
-          };
-        }
-        if (/\b(maya|vivix|multi[- ]?angle|side angle|camera angle|camera movement|orbit|dolly|over[- ]?the[- ]?shoulder|change.*background|replace.*background)\b/.test(lower)) {
-          const mode: "background" | "camera" | "multi_angle" = /\b(angle|side|close[- ]?up|over[- ]?the[- ]?shoulder|reframe)\b/.test(lower)
-            ? "multi_angle"
-            : /\b(orbit|dolly|camera|pan|tilt|handheld|pull[- ]?back|tracking|push[- ]?in)\b/.test(lower)
-            ? "camera"
-            : "background";
-          const mayaEnd = Math.min(maxDur, Math.max(s + 5, Math.min(s + 15, e < s + 4.5 ? s + 5 : e)));
-          return {
-            reply: `Starting Maya AI ${mode.replace("_", " ")} edit for ${formatTimecode(s)} to ${formatTimecode(mayaEnd)}.`,
-            operations: [{
-              tool: "maya_video_edit",
-              startSec: s,
-              endSec: mayaEnd,
-              mode,
-              prompt: text.replace(/^(please\s+)?(maya(\s+ai)?|vivix)\s*[:,-]?\s*/i, "").trim() || text,
-              label: mode === "multi_angle" ? "Multi-Angle" : mode === "camera" ? "Camera Move" : "AI Scene",
-            }],
-          };
-        }
-        if (/\b(background|backdrop|bg|color)\b/.test(lower)) {
-          const preset: SamBgPresetId = lower.includes("cream")
-            ? "soft_cream"
-            : lower.includes("emerald") || lower.includes("green")
-            ? "deep_emerald"
-            : lower.includes("warm") || lower.includes("espresso")
-            ? "warm_espresso"
-            : lower.includes("indigo") || lower.includes("blue")
-            ? "royal_indigo"
-            : lower.includes("none") || lower.includes("off")
-            ? "none"
-            : "midnight_slate";
-          return {
-            reply: preset === "none" ? "Removed background frame." : `Applied ${preset.replace("_", " ")} backdrop.`,
-            operations: [{ tool: "set_background_sam", startSec: 0, endSec: maxDur, preset }],
-          };
-        }
-        if (/\b(zoom|punch)\b/.test(lower)) {
-          return {
-            reply: `Added 1.18x zoom from ${formatTimecode(s)} to ${formatTimecode(e)}.`,
-            operations: [{ tool: "set_zoom", startSec: s, endSec: e, zoom: 1.18 }],
-          };
-        }
-        if (/\b(cut|remove|trim|delete)\b/.test(lower)) {
-          return {
-            reply: `Trimmed ${formatTimecode(s)} to ${formatTimecode(e)} from your timeline.`,
-            operations: [{ tool: "pinpoint_cut", startSec: s, endSec: e, reason: "Pinpoint Cut" }],
-          };
-        }
-        const spokenAtBeat = buildSpokenHeadlineAt(editedWords, s, "KEY HIGHLIGHT");
-        const matchedSug = motionSuggestions.find(
-          (sug) => Math.abs(sug.startSec - s) < 2.2
-        );
-        const tpl: AnimationTemplateId =
-          lower.includes("gold") || lower.includes("coin") || lower.includes("emblem") || (lower.includes("3d") && lower.includes("badge"))
-            ? "three_gold_badge"
-            : lower.includes("orbit") || lower.includes("ring") || lower.includes("gyro")
-            ? "three_orbit_rings"
-            : lower.includes("titanium") || lower.includes("plaque") || (lower.includes("3d") && lower.includes("stat"))
-            ? "three_titanium_card"
-            : lower.includes("chart") || lower.includes("bar")
-            ? "three_3d_bars"
-            : matchedSug
-            ? matchedSug.template
-            : lower.includes("3d") || lower.includes("motion")
-            ? "three_titanium_card"
-            : "callout_pill";
-        const useS = matchedSug && !lower.includes("3d") ? matchedSug.startSec : s;
-        const useE = matchedSug && !lower.includes("3d") ? matchedSug.endSec : e;
-        const defHeadline = matchedSug ? matchedSug.headline : spokenAtBeat.headline;
-        const defMetric = matchedSug ? matchedSug.metric : spokenAtBeat.metric;
-        return {
-          reply: `Added ${defHeadline} animation at ${formatTimecode(useS)} to ${formatTimecode(useE)}.`,
-          operations: [{
-            tool: "add_animation",
-            startSec: useS,
-            endSec: useE,
-            template: tpl,
-            headline: defHeadline,
-            metric: defMetric,
-            subtext: "Matched Point",
-            placement: "above_head",
-          }],
-        };
-      };
-
       try {
-        let wordsForChat = editedWords;
-        let chatSilences = silences;
-        if (!audioSyncComplete && runId && hasMedia) {
-          if (adviceOnly) {
-            // Advice can use speech without turning on captions or invalidating an export.
-            const analysis = await analyzeEditTableSpeech(runId, currentUserId).catch(() => null);
-            if (analysis) {
-              wordsForChat = mapWordsToEditedTimeline(analysis.words, layout.activeClips);
-              chatSilences = analysis.silences;
-            }
-          } else {
-            setStatusBanner("Syncing speech automatically before running your edit...");
-            const synced = await handleSyncAudioCaptions();
-            if (synced !== null) {
-              wordsForChat = mapWordsToEditedTimeline(latestRawWordsRef.current, layout.activeClips);
-            }
-          }
-          if (currentRunIdRef.current !== runId) return;
-        }
+        // Stage speech context without committing changes before the selected model responds.
+        const analysis = !audioSyncComplete && runId && hasMedia
+          ? await analyzeEditTableSpeech(runId, currentUserId).catch(() => null)
+          : null;
+        if (currentRunIdRef.current !== runId) return;
+        const wordsForChat = analysis ? mapWordsToEditedTimeline(analysis.words, layout.activeClips) : editedWords;
+        const chatSilences = analysis?.silences ?? silences;
         const res = await fetch(getApiUrl("/api/edit-table/hydrogen-agent"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2244,22 +2121,37 @@ export default function EditTableView({
             reasoningEffort: assistantEffort,
             playheadSec,
             editDuration: layout.totalEditDuration,
-            selectedRange,
-            clips: snapshot.clips,
+            selectedRange: chatRange,
+            clips: snapshot.clips.map(({ enabled }) => ({ enabled })),
             animations: snapshot.animations.map(({ id, template, headline, startSec, endSec }) => ({ id, template, headline, startSec, endSec })),
             backgrounds: snapshot.backgrounds,
             words: wordsForChat.map((w) => ({ word: w.word, start: w.editStart, end: w.editEnd })),
             silences: chatSilences,
             captionsEnabled: snapshot.captionsEnabled,
+            framingAnalysis,
           }),
         });
         const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.success) {
-          throw new Error(data?.error || `HTTP ${res.status}`);
+        if (currentRunIdRef.current !== runId) return;
+        if (!res.ok || !data?.success || data.localFallback || data.providerFallback) {
+          const label = { codex: "OpenAI", hydrogen: "Hydrogen", neon: "Neon", claude: "Claude" }[assistantEngine];
+          const message = data?.code === "EDITOR_MODEL_ERROR" ? data.error :
+            label + " could not answer. Try another model.";
+          useAppStore.getState().showToast(message, "error");
+          return false;
         }
         if (data.billing) recordEditTableBilling(data.billing);
-
-        if (currentRunIdRef.current !== runId) return;
+        if (analysis && !adviceOnly) {
+          const { words, cuts } = analysis;
+          latestRawWordsRef.current = words;
+          setSnapshot(prev => ({ ...prev, rawWords: words }));
+          setSilences(analysis.silences);
+          setDetectedEditorialCuts(cuts);
+          setAudioSyncComplete(true);
+          if (originalProject.current) {
+            originalProject.current = { snapshot: { ...originalProject.current.snapshot, rawWords: words }, cuts };
+          }
+        }
         const ops: HydrogenOperation[] = !adviceOnly && Array.isArray(data.operations) ? data.operations : [];
         const mayaOp = ops.find((o) => o.tool === "maya_video_edit");
         const overlayOp = ops.find((o) => o.tool === "generate_motion_overlays");
@@ -2273,7 +2165,7 @@ export default function EditTableView({
             o.tool !== "plan_elevenlabs_sfx"
         );
         if (standardOps.length > 0) {
-          commitSnapshot((prev) => applyHydrogenOperations(prev, standardOps, silences));
+          commitSnapshot((prev) => applyHydrogenOperations(prev, standardOps, chatSilences));
         }
 
         setChatMessages((prev) => [
@@ -2282,6 +2174,7 @@ export default function EditTableView({
             id: nextTableId("a"),
             role: "assistant",
             text: data.reply || "Updated your timeline.",
+            responseSource: data.modelUsed,
             timestamp: nowClockLabel(),
             operations: ops,
           },
@@ -2317,42 +2210,14 @@ export default function EditTableView({
             mode: mayaOp.mode || "background",
             resolution: "720p",
             durationSec: dur,
-            startSec: mayaOp.startSec,
-            endSec: mayaOp.endSec,
+            startSec: chatRange?.start ?? mayaOp.startSec,
+            endSec: chatRange?.end ?? mayaOp.endSec,
           });
         }
       } catch {
         if (currentRunIdRef.current !== runId) return;
-        const local = adviceOnly
-          ? { reply: "I couldn't get advice right now. Your timeline is unchanged.", operations: [] }
-          : buildLocalFallback();
-        const mayaOp = local.operations.find((o) => o.tool === "maya_video_edit");
-        const standardOps = local.operations.filter((o) => o.tool !== "maya_video_edit");
-        if (standardOps.length > 0) {
-          commitSnapshot((prev) => applyHydrogenOperations(prev, standardOps, silences));
-        }
-        setChatMessages((prev) => [
-          ...prev,
-          {
-            id: nextTableId("a"),
-            role: "assistant",
-            text: local.reply,
-            timestamp: nowClockLabel(),
-            operations: local.operations,
-          },
-        ]);
-        if (mayaOp && mayaOp.prompt) {
-          const span = Math.max(5, Number(mayaOp.endSec || 5) - Number(mayaOp.startSec || 0));
-          void handleRunMayaVideoEdit({
-            prompt: mayaOp.prompt,
-            label: mayaOp.label || "Maya AI",
-            mode: mayaOp.mode || "background",
-            resolution: "720p",
-            durationSec: span > 11 ? 15 : span > 6.5 ? 10 : 5,
-            startSec: mayaOp.startSec,
-            endSec: mayaOp.endSec,
-          });
-        }
+        useAppStore.getState().showToast("Chat request failed. Check your connection or try another model.", "error");
+        return false;
       } finally {
         setIsAssistantThinking(false);
       }
@@ -2370,9 +2235,11 @@ export default function EditTableView({
       layout.totalEditDuration,
       layout.activeClips,
       selectedRange,
+      selectedClipId,
       snapshot,
       editedWords,
       silences,
+      framingAnalysis,
       chatMessages,
       handleToggleBehindSpeaker,
       behindSpeakerEnabled,
@@ -2477,11 +2344,18 @@ export default function EditTableView({
   }, [snapshot.rawWords, sourceClips, commitSnapshot, silences]);
 
   // Export MP4 (bakes cuts, speed, zoom, backdrop color, callout cards, ElevenLabs SFX, 30ms fades, -14 LUFS & styled captions)
+  const exportVersion = React.useRef(0);
+  React.useLayoutEffect(() => {
+    exportVersion.current++;
+    setRenderedDownloadUrl(null);
+  }, [snapshot, aspectRatio, burnSubtitlesOnExport, runId]);
+
   const handleRenderAndExportMp4 = useCallback(async () => {
     if (!runId) {
       setStatusBanner("Please upload your video with the backend running to export MP4.");
       return;
     }
+    const version = exportVersion.current;
     setIsRenderingMp4(true);
     setExportProgress(5);
     setStatusBanner("Checking cloud video sync...");
@@ -2527,6 +2401,10 @@ export default function EditTableView({
       const dlUrl = /^https?:\/\//i.test(returnedDownloadUrl)
         ? returnedDownloadUrl
         : getApiUrl(returnedDownloadUrl);
+      if (version !== exportVersion.current) {
+        setStatusBanner("The timeline changed during export. Export again to include the latest changes.");
+        return;
+      }
       setRenderedDownloadUrl(dlUrl);
       setExportProgress(100);
       const qaTag = data?.qa
@@ -2626,93 +2504,7 @@ export default function EditTableView({
   ]);
 
   return (
-    <div className="w-full h-dvh pt-0 bg-[#0A0B0E] text-white flex flex-col overflow-hidden">
-      {/* Flush Top Header Bar (Zero Gap at Top) */}
-      <header className="relative hidden h-12 px-3.5 sm:px-5 border-b border-white/[0.08] bg-gradient-to-b from-[#161924] to-[#10131B] lg:flex items-center justify-between gap-3 shrink-0 shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
-        <div className="flex items-center gap-2.5 min-w-0">
-          {onBackToStudio && (
-            <EditorModeSwitch
-              mode="edit"
-              className="absolute left-1/2 -translate-x-1/2"
-              disabled={isRenderingMp4}
-              onChange={(next) => {
-                if (next === "animator") onBackToStudio();
-                if (next === "director") {
-                  window.dispatchEvent(new CustomEvent("zeroedits-switch-tab", { detail: "director" }));
-                }
-              }}
-            />
-          )}
-
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="size-7 rounded-xl border border-[#EAFF8A]/45 bg-gradient-to-b from-[#232938] to-[#141822] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] grid place-items-center shrink-0">
-              <Icon3DScissors className="size-3.5" />
-            </div>
-            <h1 className="text-sm font-extrabold tracking-tight text-white truncate">
-              Edit Table
-            </h1>
-            {hasMedia && (
-              <span className="hidden sm:inline-flex rounded-lg border border-white/[0.08] bg-[#0B0D13] px-2 py-0.5 mono tabular-nums text-[10px] font-bold text-[#C0C2B8]">
-                {sourceClips.length} {sourceClips.length === 1 ? "Clip" : "Clips"} ·{" "}
-                {formatTimecode(layout.totalEditDuration)}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Right Header Actions */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setMobilePane(mobilePane === "editor" ? "chat" : "editor")}
-            className="lg:hidden h-8 px-2.5 rounded-xl border border-white/[0.1] bg-[#181C26] inline-flex items-center gap-1.5 text-xs font-bold text-white cursor-pointer"
-          >
-            {mobilePane === "editor" ? (
-              <>
-                <MessageSquare className="size-3.5 text-[#D5FF40]" />
-                <span>Assistant</span>
-              </>
-            ) : (
-              <>
-                <Film className="size-3.5 text-[#D5FF40]" />
-                <span>Timeline</span>
-              </>
-            )}
-          </button>
-
-          {renderedDownloadUrl && (
-            <button
-              type="button"
-              disabled={isRenderingMp4}
-              onClick={() => void handleRenderAndExportMp4()}
-              title="Render the current timeline again"
-              className="h-8 px-2.5 rounded-xl border border-white/[0.1] bg-[#181C26] text-xs font-bold text-white/75 hover:text-white disabled:opacity-40"
-            >
-              Re-export
-            </button>
-          )}
-
-          <button
-            type="button"
-            disabled={!runId || !hasMedia || isIngesting || isApplyingRecipe || isRenderingMp4}
-            onClick={() => renderedDownloadUrl ? handleDownloadRenderedMp4() : void handleRenderAndExportMp4()}
-            className="h-8 px-4 rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-xs font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_2px_0_#597505] hover:brightness-105 active:translate-y-[1px] disabled:opacity-40 transition cursor-pointer"
-          >
-            {isRenderingMp4 ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" />
-                <span>Exporting</span>
-              </>
-            ) : (
-              <>
-                <Download className="size-3.5 stroke-[2.4]" />
-                <span>{renderedDownloadUrl ? "Download MP4" : "Export Video"}</span>
-              </>
-            )}
-          </button>
-        </div>
-      </header>
-
+    <div className="w-full min-w-0 h-full min-h-0 pt-0 bg-[#0A0B0E] text-white flex flex-col overflow-hidden">
       {/* Dedicated Mobile Top Bar (non-overlapping, crisp Assistant + Export controls) */}
       <div className="flex lg:hidden min-h-12 flex-wrap py-1 px-2 border-b border-white/[0.08] bg-[#11141E]/95 backdrop-blur-md items-center justify-between gap-2 shrink-0">
         {/* Segmented Editor / Assistant Switch */}
@@ -2769,7 +2561,7 @@ export default function EditTableView({
           )}
           <button
             type="button"
-            disabled={!runId || !hasMedia || isIngesting || isApplyingRecipe || isRenderingMp4}
+            disabled={!runId || !hasMedia || isIngesting || isApplyingRecipe || isApplyingAutoCuts || isRenderingMp4}
             onClick={() => renderedDownloadUrl ? handleDownloadRenderedMp4() : void handleRenderAndExportMp4()}
             className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] px-3.5 text-xs font-extrabold text-[#0A0B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_10px_rgba(213,255,64,0.22)] disabled:opacity-40 active:translate-y-[1px] transition cursor-pointer"
           >
@@ -2944,6 +2736,8 @@ export default function EditTableView({
           editedWords={editedWords}
           playheadSec={playheadSec}
           selectedRange={selectedRange}
+          selectedClip={layout.activeClips.find((clip) => clip.id === selectedClipId) || null}
+          timelineClips={layout.activeClips}
           onSeekTo={setPlayheadSec}
           recipeControl={
             appliedRecipe ? (
@@ -3061,10 +2855,59 @@ export default function EditTableView({
         {/* Center Stage + Timeline */}
         <div
           className={cn(
-            "flex-1 min-w-0 min-h-0 flex-col overflow-hidden",
+            "edit-preview-column isolate flex-1 min-w-0 min-h-0 flex-col overflow-hidden",
             mobilePane !== "editor" ? "hidden lg:flex" : "flex"
           )}
         >
+          <header className="edit-preview-header relative hidden min-h-12 flex-wrap px-2 py-2 border-b border-white/[0.08] bg-gradient-to-b from-[#161924] to-[#10131B] lg:flex items-center justify-between gap-2 shrink-0 shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {onBackToStudio && (
+                <EditorModeSwitch
+                  mode="edit"
+                  disabled={isRenderingMp4}
+                  onChange={(next) => {
+                    if (next === "animator") onBackToStudio();
+                    if (next === "director") {
+                      window.dispatchEvent(new CustomEvent("zeroedits-switch-tab", { detail: "director" }));
+                    }
+                  }}
+                />
+              )}
+
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {renderedDownloadUrl && (
+                <button
+                  type="button"
+                  disabled={isRenderingMp4}
+                  onClick={() => void handleRenderAndExportMp4()}
+                  title="Render the current timeline again"
+                  className="h-8 px-2.5 rounded-xl border border-white/[0.1] bg-[#181C26] text-xs font-bold text-white/75 hover:text-white disabled:opacity-40"
+                >
+                  Re-export
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={!runId || !hasMedia || isIngesting || isApplyingRecipe || isApplyingAutoCuts || isRenderingMp4}
+                onClick={() => renderedDownloadUrl ? handleDownloadRenderedMp4() : void handleRenderAndExportMp4()}
+                className="h-8 px-2 rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#E5FF6B] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-xs font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_2px_0_#597505] hover:brightness-105 active:translate-y-[1px] disabled:opacity-40 transition cursor-pointer"
+              >
+                {isRenderingMp4 ? (
+                  <>
+                    <Loader2 className="size-3.5 animate-spin" />
+                    <span>Exporting</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="size-3.5 stroke-[2.4]" />
+                    <span>{renderedDownloadUrl ? "Download MP4" : "Export Video"}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </header>
           <EditTableStageCanvas
             hasMedia={hasMedia}
             videoUrl={videoUrl}
@@ -3233,7 +3076,7 @@ export default function EditTableView({
               commitSnapshot((prev) => ({
                 ...prev,
                 clips: prev.clips.map((c) =>
-                  c.id === clipId ? { ...c, aiVideoUrl: undefined, aiVideoLabel: undefined } : c
+                  c.id === clipId ? { ...c, aiVideoUrl: undefined, aiVideoLabel: undefined, aiVideoSourceUrl: undefined, aiOffsetSec: undefined } : c
                 ),
               }))
             }
@@ -3278,6 +3121,9 @@ export default function EditTableView({
               hasAnimations: snapshot.animations.length > 0,
               hasSfx: snapshot.sfxCues.length > 0,
               hasTranscript: editedWords.length > 0,
+              hasFramingAnalysis: Boolean(framingAnalysis && framingAnalysis.sampledCount > 0),
+              framingPlacement: framingAnalysis?.recommendedPlacement,
+              framingSummary: framingAnalysis?.summaryNote,
               clipCount: snapshot.clips.length,
               totalDurationSec: layout.totalEditDuration,
               activeTab: leftDrawerTab,
@@ -3294,6 +3140,8 @@ export default function EditTableView({
         isGenerating={isGeneratingOverlays}
         onGenerateOverlays={(opts) => void handleGenerateHtmlOverlays(opts)}
       />
+
+
     </div>
   );
 }

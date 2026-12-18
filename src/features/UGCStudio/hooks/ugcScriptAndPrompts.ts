@@ -492,7 +492,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
       characterImg, productImg, locationImg, attachedRefImage, attachedRefImages, splitScenes, activeSplitTab, videoGenMode,
     } = ctxRef.current;
     const mappings: Record<string, string> = {};
-    const isTenRef = videoGenMode === 'magi-2' || videoGenMode === 'seedance-2.5';
+    const isTenRef = videoGenMode === 'magi-2' || videoGenMode === 'muse-video-2';
     const maxTotal = isTenRef ? 10 : 4;
 
     // Standardized Tag Contracts:
@@ -536,7 +536,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
     } = ctxRef.current;
     const imagesToConvert: { tag: string; url: string }[] = [];
     const refMappings = resolveRefTags(sceneRefImgUrl, sceneOverride, includeMultiRefs);
-    const isTenRef = videoGenMode === 'magi-2' || videoGenMode === 'seedance-2.5';
+    const isTenRef = videoGenMode === 'magi-2' || videoGenMode === 'muse-video-2';
     const maxTotal = isTenRef ? 10 : 4;
     const baseCount = [
       includeMultiRefs && characterImg?.url,
@@ -805,7 +805,7 @@ Return ONLY the final prompt text. No preamble, no explanation, no markdown quot
       const useAllRefs =
         videoOutputMode === 'multi-ref' ||
         ctxRef.current.videoGenMode === 'magi-2' ||
-        ctxRef.current.videoGenMode === 'seedance-2.5' ||
+        ctxRef.current.videoGenMode === 'muse-video-2' ||
         (ctxRef.current.attachedRefImages || []).length > 0;
       const { parts, instructions, refMappings } = await getMultimodalParts(
         videoOutputMode === 'multi-ref' ? null : sc.refImage,
@@ -910,7 +910,7 @@ Return ONLY the final prompt text. No preamble, no explanation, no markdown quot
         const includeSceneMultiRefs =
           multiRef ||
           ctxRef.current.videoGenMode === 'magi-2' ||
-          ctxRef.current.videoGenMode === 'seedance-2.5' ||
+          ctxRef.current.videoGenMode === 'muse-video-2' ||
           (ctxRef.current.attachedRefImages || []).length > 0;
         const { parts, instructions, refMappings } = await getMultimodalParts(multiRef ? null : sc.refImage, sc, includeSceneMultiRefs);
 

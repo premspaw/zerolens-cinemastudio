@@ -45,6 +45,45 @@ const TAGLINE_FONT_STYLES = [
 
 const PENDING_DOWNLOAD_KEY = 'zerolens_pending_template_download_v1';
 
+async function compressImageForUpload(file, maxDim = 1600, quality = 0.9) {
+  if (!file || !file.type?.startsWith('image/') || file.size <= 350 * 1024) {
+    return file;
+  }
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const image = new Image();
+      image.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(image);
+      };
+      image.onerror = (err) => {
+        URL.revokeObjectURL(url);
+        reject(err);
+      };
+      image.src = url;
+    });
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) return file;
+    const scale = Math.min(1, maxDim / Math.max(w, h));
+    const targetW = Math.max(2, Math.round(w * scale));
+    const targetH = Math.max(2, Math.round(h * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (!blob || blob.size >= file.size) return file;
+    const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '');
+    return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+  } catch (_) {
+    return file;
+  }
+}
+
 function GoogleGIcon({ className = 'w-4 h-4' }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
@@ -68,13 +107,18 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   }, [template]);
 
   const isMemoryCollage =
-    preset?.id === 'memory_zoom_collage' || preset?.id === 'infinite_memory_zoom';
+    preset?.id === 'memory_zoom_collage' ||
+    preset?.id === 'infinite_memory_zoom' ||
+    preset?.id === 'memory_grid_year_recap';
+  const isMemoryGrid = preset?.id === 'memory_grid_year_recap';
   const isInfiniteZoom = preset?.id === 'infinite_photo_zoom';
   const isHybridCapable =
     template?.engine_mode === 'hybrid' || preset?.engine_mode === 'hybrid';
 
   const [slotFiles, setSlotFiles] = useState({});
   const [audioFile, setAudioFile] = useState(null);
+  const [fullHD, setFullHD] = useState(false);
+  const supportsFullHD = isInfiniteZoom || preset?.id === 'memory_zoom_collage';
   const [aspectRatio, setAspectRatio] = useState('4:3');
   const [outroEnabled, setOutroEnabled] = useState(true);
   const [showTagline, setShowTagline] = useState(true);
@@ -102,9 +146,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const [showSignupGate, setShowSignupGate] = useState(false);
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
 
-  const batchInputRef = useRef(null);
+  const latestSlots = useRef({});
   const audioInputRef = useRef(null);
-  const slotInputRefs = useRef({});
   const resultVideoRef = useRef(null);
   const pollTimerRef = useRef(null);
   const uploadAbortRef = useRef(null);
@@ -221,12 +264,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   useEffect(() => {
     if (!template || !preset) return;
     stopPolling();
-    setSlotFiles((prev) => {
-      Object.values(prev).forEach((entry) => {
-        if (entry?.previewUrl) URL.revokeObjectURL(entry.previewUrl);
-      });
-      return {};
-    });
+    setSlotFiles({});
     setAudioFile(null);
     setAspectRatio(
       preset.id === 'infinite_memory_zoom'
@@ -240,10 +278,10 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     setFontStyle('editorial');
     setBpm(120);
     setBeatsPerZoom(4);
-    setTexts({
-      ...(preset.default_texts || {}),
-      ...(template.default_texts || {}),
-    });
+    const defaults = { ...preset.default_texts, ...template.default_texts };
+    delete defaults.brandText;
+    delete defaults.username;
+    setTexts(defaults);
     setGrade(template.default_grade || preset.default_grade || 'original');
     setUseAiEnhance(false);
     setOpenDropdown(null);
@@ -329,9 +367,16 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   }, [result?.outputUrl, result?.mediaType, template?.title]);
 
   useEffect(() => {
+    for (const [key, entry] of Object.entries(latestSlots.current)) {
+      if (entry !== slotFiles[key]) URL.revokeObjectURL(entry.previewUrl);
+    }
+    latestSlots.current = slotFiles;
+  }, [slotFiles]);
+
+  useEffect(() => {
     return () => {
       stopPolling();
-      Object.values(slotFiles).forEach((entry) => {
+      Object.values(latestSlots.current).forEach((entry) => {
         if (entry?.previewUrl) URL.revokeObjectURL(entry.previewUrl);
       });
     };
@@ -340,16 +385,19 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   if (!template || !preset) return null;
 
   const filledCount = preset.slots.filter((s) => Boolean(slotFiles[s.key]?.file)).length;
-  const canRender = filledCount >= preset.min_slots && !isRendering;
+  const remaining = preset.max_slots - filledCount;
+  const acceptsFile = file => file.type.startsWith('image/') ||
+    (preset.accept.includes('video/*') && file.type.startsWith('video/'));
+  const canRender = remaining >= 0 && filledCount >= preset.min_slots && !isRendering;
   const activeGradeLabel =
     COLOR_GRADE_OPTIONS.find((g) => g.id === grade)?.label || 'Original';
 
   const handleAssignSlotFile = (slotKey, file) => {
     if (!file) return;
+    if (!acceptsFile(file)) return setRenderError('Choose a supported photo.');
     const isVideo = file.type.startsWith('video/');
     const previewUrl = URL.createObjectURL(file);
     setSlotFiles((prev) => {
-      if (prev[slotKey]?.previewUrl) URL.revokeObjectURL(prev[slotKey].previewUrl);
       return {
         ...prev,
         [slotKey]: { file, previewUrl, isVideo },
@@ -359,46 +407,39 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   };
 
   const handleBatchPick = (fileList) => {
-    const picked = Array.from(fileList || []).filter(
-      (f) => f.type.startsWith('image/') || f.type.startsWith('video/')
-    );
+    const picked = Array.from(fileList || []);
     if (!picked.length) return;
-    setSlotFiles((prev) => {
-      const next = { ...prev };
-      let fileIdx = 0;
-      for (const slot of preset.slots) {
-        if (fileIdx >= picked.length) break;
-        if (!next[slot.key]) {
-          const f = picked[fileIdx++];
-          next[slot.key] = {
-            file: f,
-            previewUrl: URL.createObjectURL(f),
-            isVideo: f.type.startsWith('video/'),
-          };
-        }
-      }
-      if (fileIdx === 0) {
-        picked.slice(0, preset.slots.length).forEach((f, idx) => {
-          const key = preset.slots[idx].key;
-          if (next[key]?.previewUrl) URL.revokeObjectURL(next[key].previewUrl);
-          next[key] = {
-            file: f,
-            previewUrl: URL.createObjectURL(f),
-            isVideo: f.type.startsWith('video/'),
-          };
-        });
-      }
-      return next;
+    if (!picked.every(acceptsFile)) return setRenderError('Choose photos only for this template.');
+
+    const emptySlots = preset.slots.filter((s) => !slotFiles[s.key]?.file);
+    if (emptySlots.length === 0) {
+      setRenderError(`Maximum ${preset.max_slots} photos already selected. Remove a photo to replace it.`);
+      return;
+    }
+
+    const toAssign = picked.slice(0, Math.min(remaining, emptySlots.length));
+    const additions = {};
+    toAssign.forEach((file, index) => {
+      additions[emptySlots[index].key] = {
+        file, previewUrl: URL.createObjectURL(file), isVideo: file.type.startsWith('video/'),
+      };
     });
-    setRenderError('');
+    setSlotFiles(prev => ({ ...prev, ...additions }));
+
+    if (picked.length > emptySlots.length) {
+      setRenderError(`Limit is ${preset.max_slots} photos — added ${emptySlots.length} to fill the remaining slots.`);
+    } else {
+      setRenderError('');
+    }
   };
 
   const handleClearSlot = (slotKey, e) => {
     e?.preventDefault?.();
     e?.stopPropagation?.();
+    setRenderError('');
     setSlotFiles((prev) => {
       const next = { ...prev };
-      if (next[slotKey]?.previewUrl) URL.revokeObjectURL(next[slotKey].previewUrl);
+
       delete next[slotKey];
       return next;
     });
@@ -408,6 +449,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
     stopPolling();
     let cancelled = false;
     let lastProgress = -1;
+    let retries = 0;
     const pollAbort = new AbortController();
     pollTimerRef.current = {
       cancel: () => {
@@ -433,6 +475,10 @@ export function HybridTemplateStudioModal({ template, onClose }) {
           );
           if (cancelled) return;
           const json = await res.json().catch(() => ({}));
+          if ((res.status === 404 || res.status >= 500) && retries < 4) {
+            await new Promise(resolve => setTimeout(resolve, 500 * 2 ** retries++));
+            continue;
+          }
           if (!res.ok) {
             stopPolling();
             setIsRendering(false);
@@ -440,6 +486,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
             return;
           }
 
+          retries = 0;
           const nextProg = Number(json.progress) || 0;
           lastProgress = nextProg;
           setRenderProgress(nextProg);
@@ -489,20 +536,23 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       formData.append('aiEnhance', String(Boolean(isHybridCapable && useAiEnhance)));
       formData.append('grade', grade);
       formData.append('aspectRatio', aspectRatio);
+      if (supportsFullHD && fullHD) formData.append('quality', 'fullHD');
       formData.append('outroEnabled', String(outroEnabled));
       formData.append('showTagline', String(showTagline));
       formData.append('fontStyle', fontStyle);
       formData.append('creditCost', String(Number(template?.credit_cost) || 0));
-      formData.append('outroBrandText', texts?.brandText || '');
       formData.append('bpm', String(bpm));
       formData.append('beatsPerZoom', String(beatsPerZoom));
       formData.append('texts', JSON.stringify(texts));
 
-      for (const slot of preset.slots) {
-        const entry = slotFiles[slot.key];
-        if (entry?.file) {
-          formData.append('files', entry.file);
-        }
+      setRenderStageLabel('Optimizing & uploading photos...');
+      const entries = preset.slots.map(slot => slotFiles[slot.key]).filter(entry => entry?.file);
+      // Bound image decoding on phones while preserving slot order.
+      for (let i = 0; i < entries.length; i += 2) {
+        const batch = await Promise.all(entries.slice(i, i + 2).map(entry =>
+          entry.isVideo ? entry.file : compressImageForUpload(entry.file, supportsFullHD && fullHD ? 2160 : 1600, 0.9)
+        ));
+        for (const file of batch) formData.append('files', file);
       }
 
       if (audioFile) {
@@ -527,9 +577,12 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       });
       uploadAbortRef.current = null;
 
+      if (res.status === 413) {
+        throw new Error('Selected photos exceed upload size limit. Please try fewer or smaller photos.');
+      }
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Could not start video generation.');
+        throw new Error(json?.error || `Could not start video generation (HTTP ${res.status}).`);
       }
 
       if (json.async && json.jobId) {
@@ -852,7 +905,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                         </strong>{' '}
                         • Cost:{' '}
                         <strong className="text-[#D5FF40]">
-                          {result.creditsUsed > 0 ? `${result.creditsUsed} Shorts` : 'FREE'}
+                          {result.creditsUsed > 0 ? `${result.creditsUsed} Coins` : 'FREE'}
                         </strong>
                       </p>
                     </div>
@@ -897,32 +950,34 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                 {/* 1. Photo Slots */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-black uppercase tracking-wider text-white">
-                      1. Add Your Photos ({filledCount}/{preset.max_slots})
-                    </label>
-                    {preset.max_slots > 2 && (
-                      <>
-                        <input
-                          ref={batchInputRef}
-                          type="file"
-                          multiple
-                          accept={preset.accept || 'image/*'}
-                          className="hidden"
-                          onChange={(e) => {
-                            handleBatchPick(e.target.files);
-                            e.target.value = '';
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => batchInputRef.current?.click()}
-                          className="px-2.5 py-1 rounded-lg bg-[#D5FF40]/12 border border-[#D5FF40]/35 text-[11px] font-bold text-[#D5FF40] hover:bg-[#D5FF40]/20 transition cursor-pointer"
-                        >
-                          + Select Multiple
-                        </button>
-                      </>
-                    )}
+                    <span className="text-xs font-black uppercase tracking-wider text-white">1. Add your photos</span>
+                    <span aria-live="polite" className="text-sm font-bold text-white tabular-nums">
+                      {filledCount} / {preset.max_slots}
+                    </span>
                   </div>
+                  {preset.max_slots > 1 && (
+                    <label className={cn(
+                      'relative isolate flex min-h-[52px] w-full items-center justify-center gap-2 overflow-hidden rounded-xl px-4 py-3 text-sm font-bold touch-manipulation transition focus-within:ring-2 focus-within:ring-white',
+                      remaining > 0
+                        ? 'bg-[#D5FF40] text-black active:scale-[0.98] active:bg-[#bee634] hover:brightness-105'
+                        : 'bg-white/10 text-white/70'
+                    )}>
+                      {remaining > 0 ? <Upload size={19} /> : <Check size={19} />}
+                      {remaining <= 0 ? `All ${preset.max_slots} photos selected`
+                        : `Select ${preset.min_slots === preset.max_slots ? '' : 'up to '}${remaining} ${remaining === 1 ? 'photo' : 'photos'}`}
+                      <input
+                        type="file"
+                        multiple
+                        disabled={remaining <= 0}
+                        accept={preset.accept || 'image/*'}
+                        className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+                        onChange={event => {
+                          handleBatchPick(event.currentTarget.files);
+                          event.currentTarget.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
 
                   <div
                     className={cn(
@@ -930,85 +985,85 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                       preset.slots.length === 1
                         ? 'grid-cols-1 max-w-[220px] gap-2'
                         : isMemoryCollage
-                          ? 'grid-cols-5 gap-1.5 sm:gap-2'
+                          ? 'grid-cols-3 min-[420px]:grid-cols-4 sm:grid-cols-5 gap-2'
                           : 'grid-cols-3 sm:grid-cols-3 gap-2'
                     )}
                   >
                     {preset.slots.map((slot, slotIdx) => {
                       const entry = slotFiles[slot.key];
                       return (
-                        <div
-                          key={slot.key}
-                          onClick={() => slotInputRefs.current[slot.key]?.click()}
-                          className={cn(
-                            'relative rounded-lg sm:rounded-xl border border-dashed overflow-hidden transition cursor-pointer group touch-manipulation',
-                            isMemoryCollage ? 'aspect-square sm:aspect-[4/3]' : 'aspect-[4/3]',
-                            entry
-                              ? 'border-[#D5FF40]/70 bg-black'
-                              : 'border-[#2A2E3D] bg-[#12141C] hover:border-[#D5FF40]/50'
-                          )}
-                        >
-                          <input
-                            ref={(el) => {
-                              slotInputRefs.current[slot.key] = el;
-                            }}
-                            type="file"
-                            accept={slot.accept || preset.accept || 'image/*'}
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) handleAssignSlotFile(slot.key, f);
-                              e.target.value = '';
-                            }}
-                          />
+                        <div key={slot.key} className="min-w-0">
+                          <div
+                            className={cn(
+                              'relative isolate rounded-lg sm:rounded-xl border border-dashed overflow-hidden transition group touch-manipulation focus-within:border-white',
+                              isMemoryCollage ? 'aspect-square sm:aspect-[4/3]' : 'aspect-[4/3]',
+                              entry
+                                ? 'border-[#D5FF40]/70 bg-black'
+                                : 'border-[#2A2E3D] bg-[#12141C] hover:border-[#D5FF40]/50'
+                            )}
+                          >
+                            <input
+                              type="file"
+                              aria-label={`${entry ? 'Replace' : 'Add'} photo ${slotIdx + 1} - ${slot.label}`}
+                              accept={slot.accept || preset.accept || 'image/*'}
+                              className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) handleAssignSlotFile(slot.key, f);
+                                e.target.value = '';
+                              }}
+                            />
 
-                          {entry ? (
-                            <>
-                              {entry.isVideo ? (
-                                <video
-                                  src={entry.previewUrl}
-                                  muted
-                                  loop
-                                  autoPlay
-                                  playsInline
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <img
-                                  src={entry.previewUrl}
-                                  alt={slot.label}
-                                  className="w-full h-full object-cover"
-                                />
-                              )}
-                              <button
-                                type="button"
-                                onClick={(e) => handleClearSlot(slot.key, e)}
-                                className="absolute top-1 right-1 z-10 w-6 h-6 rounded-full bg-black/80 hover:bg-red-500 text-white flex items-center justify-center cursor-pointer touch-manipulation"
-                                title="Remove photo"
-                                aria-label={`Remove ${slot.label}`}
-                              >
-                                <X size={11} />
-                              </button>
-                              <div className="hidden sm:flex absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/90 to-transparent items-center">
-                                <span className="text-[9px] font-bold text-white truncate">
-                                  {slot.label}
+                            {entry ? (
+                              <>
+                                {entry.isVideo ? (
+                                  <video
+                                    src={entry.previewUrl}
+                                    muted
+                                    loop
+                                    autoPlay
+                                    playsInline
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <img
+                                    src={entry.previewUrl}
+                                    alt={slot.label}
+                                    className="w-full h-full object-cover"
+                                  />
+                                )}
+                                <div className="hidden sm:flex absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/90 to-transparent items-center">
+                                  <span className="text-[9px] font-bold text-white truncate">
+                                    {slot.label}
+                                  </span>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center p-1 sm:p-2 text-center gap-0.5 sm:gap-1">
+                                <div className="w-5 h-5 sm:w-7 sm:h-7 rounded-md sm:rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-[#D5FF40] group-hover:scale-105 transition">
+                                  {preset.media_type === 'image' ? (
+                                    <ImageIcon size={11} className="sm:w-3.5 sm:h-3.5" />
+                                  ) : (
+                                    <Upload size={11} className="sm:w-3.5 sm:h-3.5" />
+                                  )}
+                                </div>
+                                <span className="text-[9px] sm:text-[10px] font-bold text-white/85 leading-none">
+                                  <span className="sm:hidden">{slotIdx + 1}</span>
+                                  <span className="hidden sm:inline">{slot.label}</span>
                                 </span>
                               </div>
-                            </>
-                          ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center p-1 sm:p-2 text-center gap-0.5 sm:gap-1">
-                              <div className="w-5 h-5 sm:w-7 sm:h-7 rounded-md sm:rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-[#D5FF40] group-hover:scale-105 transition">
-                                {preset.media_type === 'image' ? (
-                                  <ImageIcon size={11} className="sm:w-3.5 sm:h-3.5" />
-                                ) : (
-                                  <Upload size={11} className="sm:w-3.5 sm:h-3.5" />
-                                )}
-                              </div>
-                              <span className="text-[9px] sm:text-[10px] font-bold text-white/85 leading-none">
-                                <span className="sm:hidden">{slotIdx + 1}</span>
-                                <span className="hidden sm:inline">{slot.label}</span>
-                              </span>
-                            </div>
+                            )}
+                          </div>
+                          {entry && (
+                            <button
+                              type="button"
+                              onClick={(event) => handleClearSlot(slot.key, event)}
+                              className="mt-1 flex min-h-[44px] w-full items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 text-[11px] font-semibold text-white/90 touch-manipulation hover:bg-red-500/20 active:bg-red-500/30"
+                              aria-label={`Remove photo ${slotIdx + 1} - ${slot.label}`}
+                            >
+                              <X size={15} aria-hidden="true" />
+                              Remove
+                            </button>
                           )}
                         </div>
                       );
@@ -1017,7 +1072,14 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                 </div>
 
                 {/* 2. Clean Visual Aspect Ratio Selector */}
-                {(isMemoryCollage || isInfiniteZoom) && (
+                {supportsFullHD && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={fullHD} disabled={isRendering}
+                      onChange={event => setFullHD(event.target.checked)} />
+                    Higher resolution (up to 1920 px, slower export)
+                  </label>
+                )}
+                {((isMemoryCollage && !isMemoryGrid) || isInfiniteZoom) && (
                   <div className="space-y-2">
                     <label className="text-xs font-black uppercase tracking-wider text-white block">
                       2. Aspect Ratio
@@ -1383,29 +1445,29 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                   </span>
                 </button>
               </div>
-            ) : isRendering ? (
-              <button
-                type="button"
-                onClick={handleCancelRender}
-                className="w-full py-3.5 px-5 rounded-2xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-200 text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer touch-manipulation"
-              >
-                <X size={15} />
-                <span>Cancel Render ({renderProgress}%)</span>
-              </button>
             ) : (
               <button
                 type="button"
                 data-zl-action="generate"
-                disabled={!canRender}
+                disabled={!canRender || isRendering}
                 onClick={handleRender}
-                className="w-full py-3.5 px-5 rounded-2xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer touch-manipulation"
+                className="w-full py-3.5 px-5 rounded-2xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer touch-manipulation disabled:opacity-60"
               >
-                <Film size={15} />
-                <span>
-                  {remainingNeeded > 0
-                    ? `Add ${remainingNeeded} More ${remainingNeeded === 1 ? 'Photo' : 'Photos'} to Generate`
-                    : 'Generate Video • Free'}
-                </span>
+                {isRendering ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>Rendering... ({renderProgress}%)</span>
+                  </>
+                ) : (
+                  <>
+                    <Film size={15} />
+                    <span>
+                      {remainingNeeded > 0
+                        ? `Add ${remainingNeeded} More ${remainingNeeded === 1 ? 'Photo' : 'Photos'} to Generate`
+                        : 'Generate Video • Free'}
+                    </span>
+                  </>
+                )}
               </button>
             )}
           </div>

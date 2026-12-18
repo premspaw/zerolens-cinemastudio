@@ -35,6 +35,8 @@ RUN npm ci --omit=dev \
 
 # Copy only the server runtime files needed for Z Animator & Z Editor rendering
 COPY server ./server
+COPY src/features/ZeroEdits/components/CaptionLayerOverlay.tsx ./src/features/ZeroEdits/components/CaptionLayerOverlay.tsx
+COPY src/features/ZeroEdits/lib/captions/styles.ts ./src/features/ZeroEdits/lib/captions/styles.ts
 COPY services ./services
 COPY src/config/vivixVideo.js ./src/config/vivixVideo.js
 COPY .agents ./.agents

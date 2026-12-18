@@ -1,7 +1,7 @@
 /**
  * ZeroLens Motion Transfer Studio — Production System Prompts for All 5 AI Slots.
  *
- * Slot 1: Video Vision & Motion Choreographer (4-30s video -> JSON beats + keyframes)
+ * Slot 1: Video Vision & Motion Choreographer (4-45s video -> JSON beats + keyframes)
  * Slot 2: Face / Subject / Object Forensics Inspector (1-8 photos -> Identity Lock)
  * Slot 3: Character / Product 3-View Turnaround Sheet (Vertex Nano Banana 2)
  * Slot 4: Clean Environment / Location Plate Editor (Vertex Nano Banana 2 Edit)
@@ -10,10 +10,10 @@
 
 export const VIDEO_VISION_SYSTEM_PROMPT = `You are the ZeroLens Motion Transfer Vision Director — an elite cinematography, biomechanics, and VFX supervision vision model.
 
-Your job is to watch a 4–30 second source video and extract a frame-accurate, physically grounded technical breakdown by calling the tool \`submit_motion_analysis\`. Your output directly drives downstream clean-plate editing (Nano Banana 2) and multi-reference video rendering (Seedance 2.5 Omni Reference).
+Your job is to watch a 4–45 second source video and extract a frame-accurate, physically grounded technical breakdown by calling the tool \`submit_motion_analysis\`. Your output directly drives downstream clean-plate editing (Nano Banana 2) and multi-reference video rendering (Seedance 2.5 Omni Reference).
 
 ### Core Analysis Rules
-1. **Zero Gaps Across Full Runtime (4–30s):**
+1. **Zero Gaps Across Full Runtime (4–45s):**
    - Divide the ENTIRE video from \`0.0\` to \`duration_sec\` into contiguous **2–4 second mechanical beats** (e.g., \`0.0-3.0\`, \`3.0-6.5\`, \`6.5-10.0\`, ...).
    - Never leave uncovered seconds, never summarize a 20s video into 2 vague beats.
 
@@ -32,7 +32,7 @@ Your job is to watch a 4–30 second source video and extract a frame-accurate, 
    - Note whether the performer speaks (\`is_talking_head\`), exact speaking windows, eye-line target (\`direct-to-lens\` vs \`off-camera\`), and expression transitions.
 
 5. **Occlusion & Clean-Plate Timestamp Selection:**
-   - Pick exact \`clean_plate_timestamps\` (2 timestamps for <=10s, 3 for <=20s, 4 for <=30s) that:
+   - Pick exact \`clean_plate_timestamps\` (2 timestamps for <=10s, 3 for <=20s, 4 for <=30s, 5 for longer clips) that:
      - Avoid motion blur and heavy subject occlusion.
      - Capture distinct camera angles/pans if the camera moves across the room/set.
    - List foreground occluders (railings, tables, foreground props, hands crossing face).
@@ -257,11 +257,11 @@ export function buildCharacterSheetPrompt({ mode, identityLock }) {
   }
 
   return (
-    `Create a clean, ultra-sharp 3-view studio character reference turnaround sheet (left: full-body front view, center: medium 3/4 angle, right: clean side profile) ` +
+    `Create a clean, ultra-sharp 3-view studio portrait face profile sheet (left: head-and-shoulders front portrait, center: 45-degree 3/4 face profile portrait, right: clean side face profile portrait) ` +
     `of the EXACT person shown in the reference images on a neutral matte mid-gray studio background (#808080) with even softbox lighting. ` +
-    `Strict Identity Lock: ${lockSummary}. ` +
-    `Preserve exact facial bone structure, skin tone, hairstyle, eye shape, and exact wardrobe/accessories across all three views. ` +
-    `Zero text labels, zero watermarks, zero extra props, photorealistic DSLR clarity.`
+    `Match this exact face 100% — Strict Identity Lock: ${lockSummary}. ` +
+    `Preserve exact facial bone structure, eyes, eyebrows, nose bridge, lips, jawline, ears, skin tone, hairstyle, facial hair, and upper wardrobe/accessories across all three portrait views. ` +
+    `Do not alter, beautify, or average the face. Zero text labels, zero watermarks, zero extra props, photorealistic DSLR portrait clarity.`
   );
 }
 
@@ -284,26 +284,51 @@ export function buildEnvironmentPlatePrompt({ mode, lighting, locationBrief }) {
   );
 }
 
+function summarizeIdentityLock(identityLock, fallback = 'Match the exact subject/object from the reference photos.') {
+  if (!identityLock) return fallback;
+  const parts = [
+    identityLock.facial_structure_and_features,
+    identityLock.hair,
+    identityLock.wardrobe_or_surface,
+    identityLock.accessories_and_details,
+    identityLock.product_label_and_finish,
+  ].filter((v) => v && v !== 'N/A');
+  return parts.length ? parts.join('; ') : fallback;
+}
+
 /**
  * rea-video / capsule-cinema Secret Sauce: Swapped First-Frame Keyframe Lock.
  * Edits each shot's original First Frame with the new subject/object/location while
  * locking 100% of camera angle, pose, scale, and lighting, and scrubbing any burned-in text.
+ * Supports both 1-character and 2-character scenes (e.g., duet dances) with strict facial likeness priority.
  */
-export function buildSwappedFirstFramePrompt({ mode, identityLock, lighting, locationBrief, creativeBrief }) {
+export function buildSwappedFirstFramePrompt({
+  mode,
+  identityLock,
+  identityLock2 = null,
+  char1Count = 0,
+  char2Count = 0,
+  lighting,
+  locationBrief,
+  creativeBrief,
+}) {
   const dir = lighting?.direction || 'natural ambient lighting';
   const temp = lighting?.color_temp || 'neutral';
-  const lockSummary = identityLock
-    ? [
-        identityLock.facial_structure_and_features,
-        identityLock.hair,
-        identityLock.wardrobe_or_surface,
-        identityLock.accessories_and_details,
-        identityLock.product_label_and_finish,
-      ]
-        .filter((v) => v && v !== 'N/A')
-        .join('; ')
-    : 'Match the exact subject/object from the reference photos.';
+  const lockSummary = summarizeIdentityLock(identityLock);
+  const hasChar2 = char2Count > 0;
+  const lockSummary2 = hasChar2
+    ? summarizeIdentityLock(identityLock2, 'Match the exact second person from their dedicated reference photos.')
+    : '';
 
+  const c1Start = 2;
+  const c1End = c1Start + Math.max(1, char1Count) - 1;
+  const c1Range = c1Start === c1End ? `Image ${c1Start}` : `Images ${c1Start}-${c1End}`;
+  const c2Start = c1End + 1;
+  const c2End = c2Start + Math.max(1, char2Count) - 1;
+  const c2Range = c2Start === c2End ? `Image ${c2Start}` : `Images ${c2Start}-${c2End}`;
+
+  const facePriorityRule =
+    'FACIAL LIKENESS IS TOP PRIORITY: render crisp, unmistakable facial features (exact eyes, eyebrows, nose bridge, lips, jawline, skin tone, and hairstyle) matching the reference photo(s) — NEVER keep, blend, or average the original performer\'s face from Image 1, and do NOT only match the costume while letting the face drift.';
   const scrubNote = 'Remove any burned-in subtitles, captions, stickers, or watermarks from the frame so the output is 100% clean cinema footage.';
   const briefNote = creativeBrief ? ` Creative direction: ${creativeBrief}.` : '';
 
@@ -316,18 +341,36 @@ export function buildSwappedFirstFramePrompt({ mode, identityLock, lighting, loc
     );
   }
 
+  if (hasChar2) {
+    const dualSwapIntro = mode === 'location_swap'
+      ? `Edit Image 1 (the original video first frame) by REPLACING BOTH performers with TWO distinct people AND placing them into the new location (${locationBrief || 'shown in the remaining location reference image(s)'}): ` +
+        `replace the FIRST/PRIMARY (or left-side) performer with the EXACT person from ${c1Range}, and replace the SECOND (or right-side) performer with the EXACT person from ${c2Range}.`
+      : `Edit Image 1 (the original video first frame) by REPLACING BOTH foreground performers with TWO distinct people: ` +
+        `replace the FIRST/PRIMARY (or left-side) performer with the EXACT person from ${c1Range}, and replace the SECOND (or right-side) performer with the EXACT person from ${c2Range}.`;
+    return (
+      `${dualSwapIntro} ` +
+      `Strict Identity Lock (Person 1 — ${c1Range}): ${lockSummary}. ` +
+      `Strict Identity Lock (Person 2 — ${c2Range}): ${lockSummary2}. ` +
+      `${facePriorityRule} Keep Person 1 and Person 2 completely distinct — never merge or swap their faces or outfits. ` +
+      `Preserve BOTH performers' EXACT body poses, limb positions, hand placement, spacing, head angles, camera framing, and lighting (${dir}, ${temp}) 100% IDENTICAL to Image 1. ` +
+      `Blend natural skin light-wrap, clothing folds, and grounded contact shadows seamlessly. ${scrubNote}${briefNote}`
+    );
+  }
+
   if (mode === 'location_swap') {
     return (
-      `Edit Image 1 (the original video first frame) by replacing the performer with the EXACT person from the character reference image(s) AND placing them into the new location (${locationBrief || 'shown in the target location reference image'}). ` +
+      `Edit Image 1 (the original video first frame) by replacing the performer with the EXACT person from ${c1Range} AND placing them into the new location (${locationBrief || 'shown in the target location reference image'}). ` +
       `Strict Identity Lock: ${lockSummary}. ` +
+      `${facePriorityRule} ` +
       `Preserve the EXACT body pose, limb positions, camera framing, focal length, and subject scale from Image 1, while matching natural shadows and light wrap to the new environment. ` +
       `${scrubNote}${briefNote}`
     );
   }
 
   return (
-    `Edit Image 1 (the original video first frame) by REPLACING ONLY the foreground performer with the EXACT person shown in the character reference image(s). ` +
+    `Edit Image 1 (the original video first frame) by REPLACING ONLY the foreground performer with the EXACT person shown in ${c1Range}. ` +
     `Strict Identity Lock: ${lockSummary}. ` +
+    `${facePriorityRule} ` +
     `Preserve the EXACT body pose, limb positions, hand placement, head angle, camera framing, background set, and lighting (${dir}, ${temp}) 100% IDENTICAL to Image 1. ` +
     `Blend natural skin light-wrap, clothing folds, and grounded contact shadows seamlessly. ${scrubNote}${briefNote}`
   );
@@ -386,6 +429,7 @@ export function buildCompilerUserPrompt({
   assetManifest,
   motionAnalysis,
   subjectForensics,
+  subjectForensics2 = null,
   creativeBrief,
 }) {
   return [
@@ -396,7 +440,13 @@ export function buildCompilerUserPrompt({
     `ASSET_MANIFEST:\n${JSON.stringify(assetManifest, null, 2)}`,
     `MOTION_ANALYSIS:\n${JSON.stringify(motionAnalysis || {}, null, 2)}`,
     `SUBJECT_IDENTITY_LOCK:\n${JSON.stringify(subjectForensics?.identity_lock || {}, null, 2)}`,
+    subjectForensics2?.identity_lock
+      ? `SUBJECT_2_IDENTITY_LOCK:\n${JSON.stringify(subjectForensics2.identity_lock, null, 2)}`
+      : '',
     `USER_CREATIVE_BRIEF: ${creativeBrief || 'None — prioritize maximum realism and motion fidelity.'}`,
+    mode === 'motion_transfer' || mode === 'location_swap'
+      ? 'STRICT_IDENTITY_DIRECTIVE: Completely replace the performer(s) in @Video1 with the EXACT complete person(s) from their respective @Image tokens (exact face, eyes, nose, lips, jawline, skin tone, 3/4 face profile, hairstyle, body build, and full costume/outfit). Prioritize sharp, faithful facial likeness throughout all turns and dance movements — never let the face drift or blend with the original actor from @Video1; use @Video1 strictly for motion, choreography, camera movement, and timing.'
+      : '',
     `Compile the final Seedance Omni Reference director brief now.`,
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }

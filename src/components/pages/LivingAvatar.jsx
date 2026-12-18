@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import CoinIcon from '../common/CoinIcon';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   UserFocus,
@@ -713,7 +714,7 @@ export default function LivingAvatar() {
               <span className="tabular-nums">2K · 16:9 · Close-Up + Full Body</span>
             </div>
 
-            <button
+            <button data-zl-action="generate"
               type="button"
               onClick={() => void s.handleGenerate()}
               disabled={s.generating}
@@ -835,10 +836,10 @@ export default function LivingAvatar() {
                 </span>
               </button>
 
-              <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]">
-                <Lightning weight="fill" className="size-4 text-[#D5FF40]" />
-                <span className="text-xs font-bold text-white tabular-nums">{s.userCredits}</span>
-                <span className="text-[11px] text-[#8E95A8] hidden sm:inline">Shorts</span>
+              <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#07090D] border border-amber-400/25 shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]">
+                <CoinIcon size={16} />
+                <span className="text-xs font-bold text-amber-200 tabular-nums">{s.userCredits}</span>
+                <span className="text-[11px] text-[#8E95A8] hidden sm:inline">Coins</span>
               </div>
             </div>
           </div>

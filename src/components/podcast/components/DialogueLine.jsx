@@ -108,7 +108,7 @@ export const DialogueLine = React.forwardRef(
           {/* Status badges */}
           <div className="flex items-center gap-1 ml-auto">
             {line.audioUrl && (
-              <button
+              <button data-zl-action="play"
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -187,7 +187,7 @@ export const DialogueLine = React.forwardRef(
         {/* Action row — only when active */}
         {isActive && (
           <div className="flex items-center gap-2 px-3 pb-3">
-            <button
+            <button data-zl-action="generate"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -205,7 +205,7 @@ export const DialogueLine = React.forwardRef(
               {isGenAudio ? 'Generating…' : 'Voice'}
             </button>
 
-            <button
+            <button data-zl-action="generate"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -220,11 +220,11 @@ export const DialogueLine = React.forwardRef(
               }}
             >
               {isGenVideo ? <Loader2 size={10} className="animate-spin" /> : <Video size={10} />}
-              {isGenVideo ? videoMsg || 'Generating…' : 'Produce Clip (93 Shorts)'}
+              {isGenVideo ? videoMsg || 'Generating…' : 'Produce Clip (93 Coins)'}
             </button>
 
             {line.videoUrl && (
-              <button
+              <button data-zl-action="play"
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();

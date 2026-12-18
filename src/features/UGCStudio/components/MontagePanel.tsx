@@ -147,7 +147,7 @@ export const MontagePanel: React.FC = () => {
     if (!isAdmin && !isGlobalAdmin) {
       const spendRes = await spend(montageSpendReason as any, unitCost as any);
       if (!spendRes || !spendRes.success) {
-        showToast(`Insufficient Credits: You need ${unitCost} Shorts to generate video.`, 'error');
+        showToast(`Insufficient Credits: You need ${unitCost} Coins to generate video.`, 'error');
         useAppStore.getState().setActiveTab('pricing');
         return;
       }
@@ -303,13 +303,13 @@ export const MontagePanel: React.FC = () => {
                 {/* Video Engine Selector Pill */}
                 <div className="relative shrink-0">
                   <select
-                    value={videoGenMode === 'seedance-fast' ? 'seedance-2.5' : (videoGenMode || 'omni-flash-1.2')}
+                    value={videoGenMode || 'muse-video-2'}
                     onChange={e => setVideoGenMode(e.target.value as any)}
                     className="appearance-none bg-cyan-500/10 border border-cyan-500/30 hover:border-cyan-500/60 rounded-lg pl-6 pr-5 py-1 text-[7.5px] font-mono text-cyan-300 uppercase tracking-wider cursor-pointer transition-all focus:outline-none"
                   >
+                    <option value="muse-video-2" className="bg-[#0c0c0c] text-white">✨ META MUSE 2 (4–30s)</option>
                     <option value="omni-flash-1.2" className="bg-[#0c0c0c] text-white">⚡ OMNI FLASH 1.2</option>
                     <option value="magi-2" className="bg-[#0c0c0c] text-white">✨ MAGI 2 (15s/30s)</option>
-                    <option value="seedance-2.5" className="bg-[#0c0c0c] text-white">✨ SEEDANCE 2.5 PRO (15s/30s)</option>
                   </select>
                   <Zap size={7} className="absolute left-1.5 top-1/2 -translate-y-1/2 text-cyan-400 pointer-events-none" />
                   <ChevronDown size={7} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-cyan-400/60 pointer-events-none" />
@@ -444,7 +444,7 @@ export const MontagePanel: React.FC = () => {
                         </div>
                       )}
 
-                      <button
+                      <button data-zl-action="generate"
                         type="button"
                         onClick={() => generateMontageReferenceImage({ ...selectedMontageOption, prompt: montagePrompt })}
                         disabled={!isMontageApproved || isGeneratingMontageImg || isGeneratingVideo}
@@ -515,7 +515,7 @@ export const MontagePanel: React.FC = () => {
                         </div>
                       )}
 
-                      <button
+                      <button data-zl-action="generate"
                         type="button"
                         onClick={() => generateMontageVideo({ ...selectedMontageOption, prompt: montagePrompt })}
                         disabled={!isMontageApproved || isGeneratingVideo || isGeneratingMontageImg}

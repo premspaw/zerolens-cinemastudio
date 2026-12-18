@@ -322,7 +322,7 @@ export default function StudioChatStream({
                               cost.shorts > SHORTS_PER_REEL ? " (includes edits)" : ""
                             }`}
                           >
-                            {cost.shorts} Shorts
+                            {cost.shorts} Coins
                           </span>
                         </>
                       )}
@@ -379,7 +379,7 @@ export default function StudioChatStream({
                         <span>Retry</span>
                       </button>
                     ) : (
-                      <button
+                      <button data-zl-action="play"
                         type="button"
                         onClick={() => {
                           setSelectedMessageId(message.id);

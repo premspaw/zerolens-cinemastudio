@@ -12,6 +12,7 @@ import {
   hasFreeGpt26TrialAvailable,
 } from '../../../utils/freeTierTracker';
 import { getApiUrl } from '../../../config/apiConfig';
+import { NANO3_SHORTS } from '../../../config/nano3Pricing';
 import { ensureSignedInOrRedirect } from '../../../utils/authRedirect';
 
 const STRICT_NO_TEXT_RULE =
@@ -159,6 +160,7 @@ export function useAvatarStudioState() {
   const isPaidPlan = isPaidPlanUser(userProfile, isAdmin);
   const hasFreeGpt26Trial = hasFreeGpt26TrialAvailable(userProfile, isAdmin);
   const [selectedEngine, setSelectedEngine] = useState('gemini-nano-banana-3');
+  const [imageSize, setImageSize] = useState('2K');
 
   useEffect(() => {
     if (!isPaidPlan && !canUseImageModelForPlan(selectedEngine, userProfile, isAdmin)) {
@@ -177,7 +179,7 @@ export function useAvatarStudioState() {
     ? 3.5
     : selectedEngine === 'gpt-image-2.6-flare'
     ? 2.5
-    : 2;
+    : NANO3_SHORTS[imageSize] || 2;
 
   const isUploading = Boolean(
     studio.uploadingRef ||
@@ -591,7 +593,7 @@ export function useAvatarStudioState() {
     if (!ensureSignedInOrRedirect({ userProfile, isAdmin, returnTab: 'avatar' })) return;
 
     const anyRefAttached = Boolean(
-      hasUploadedPhoto || studio.leftProfileRefUrl || studio.wardrobeRefUrl
+      hasUploadedPhoto || studio.leftProfileRefUrl || studio.leftProfileRefPreview || studio.wardrobeRefUrl || studio.wardrobeRefPreview
     );
     const rawDesc = wardrobeNotes.trim();
 
@@ -606,7 +608,7 @@ export function useAvatarStudioState() {
       useAppStore
         .getState()
         .showToast?.(
-          `Insufficient Credits: Need ${requiredCredits} Shorts (Balance: ${userCredits}).`,
+          `Insufficient Credits: Need ${requiredCredits} Coins (Balance: ${userCredits}).`,
           'error'
         );
       return;
@@ -622,14 +624,38 @@ export function useAvatarStudioState() {
         boardType: 'CHARACTER',
         model: selectedEngine,
         aspectRatio,
+        imageSize,
         isFreeTier: isFreeEligible,
         additionalContext: rawDesc,
         boardMeta: {
           rawPrompt: true,
         },
-        refImageUrl: studio.refImageUrl || '',
-        leftProfileRefUrl: studio.leftProfileRefUrl || '',
-        wardrobeRefUrl: studio.wardrobeRefUrl || '',
+        refImageUrl: studio.refImageUrl || studio.refPreview || '',
+        leftProfileRefUrl: studio.leftProfileRefUrl || studio.leftProfileRefPreview || '',
+        wardrobeRefUrl: studio.wardrobeRefUrl || studio.wardrobeRefPreview || '',
+        propRefUrl: '',
+      });
+      return;
+    }
+
+    // For Nano Banana 3 with attached image(s), use the server's dedicated 1-image / 2-image character sheet prompts
+    const isNano3 = selectedEngine === 'gemini-nano-banana-3' || selectedEngine === 'banana2';
+    if (isNano3 && characterSubjectType !== 'animal' && anyRefAttached) {
+      await studio.generateBoard({
+        boardType: 'CHARACTER',
+        model: selectedEngine,
+        aspectRatio,
+        imageSize,
+        isFreeTier: isFreeEligible,
+        additionalContext: rawDesc,
+        boardMeta: {
+          rawPrompt: false,
+          subjectType: characterSubjectType,
+          ...(characterName.trim() ? { name: characterName.trim() } : {}),
+        },
+        refImageUrl: studio.refImageUrl || studio.refPreview || '',
+        leftProfileRefUrl: studio.leftProfileRefUrl || studio.leftProfileRefPreview || '',
+        wardrobeRefUrl: studio.wardrobeRefUrl || studio.wardrobeRefPreview || '',
         propRefUrl: '',
       });
       return;
@@ -670,6 +696,7 @@ ${STRICT_NO_TEXT_RULE}`;
       boardType: 'CHARACTER',
       model: selectedEngine,
       aspectRatio,
+      imageSize,
       isFreeTier: isFreeEligible,
       additionalContext: cleanSheetPrompt,
       boardMeta: {
@@ -677,9 +704,9 @@ ${STRICT_NO_TEXT_RULE}`;
         subjectType: characterSubjectType,
         ...(characterName.trim() ? { name: characterName.trim() } : {}),
       },
-      refImageUrl: studio.refImageUrl || '',
-      leftProfileRefUrl: studio.leftProfileRefUrl || '',
-      wardrobeRefUrl: studio.wardrobeRefUrl || '',
+      refImageUrl: studio.refImageUrl || studio.refPreview || '',
+      leftProfileRefUrl: studio.leftProfileRefUrl || studio.leftProfileRefPreview || '',
+      wardrobeRefUrl: studio.wardrobeRefUrl || studio.wardrobeRefPreview || '',
       propRefUrl: '',
     });
   };
@@ -701,7 +728,7 @@ ${STRICT_NO_TEXT_RULE}`;
       useAppStore
         .getState()
         .showToast?.(
-          `Insufficient Credits: Need ${requiredCredits} Shorts (Balance: ${userCredits}).`,
+          `Insufficient Credits: Need ${requiredCredits} Coins (Balance: ${userCredits}).`,
           'error'
         );
       return;
@@ -786,7 +813,7 @@ ${STRICT_NO_TEXT_RULE}`;
       useAppStore
         .getState()
         .showToast?.(
-          `Insufficient Credits: Need ${requiredCredits} Shorts (Balance: ${userCredits}).`,
+          `Insufficient Credits: Need ${requiredCredits} Coins (Balance: ${userCredits}).`,
           'error'
         );
       return;
@@ -867,6 +894,8 @@ ${STRICT_NO_TEXT_RULE}`;
     setIsGalleryOpen,
     aspectRatio,
     setAspectRatio,
+    imageSize,
+    setImageSize,
     exactPromptMode,
     setExactPromptMode,
     characterSubjectType,

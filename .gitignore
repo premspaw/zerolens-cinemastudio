@@ -85,3 +85,9 @@ supabase/.temp/
 __pycache__/
 *.pyc
 zerolens-ai-studio-*.zip
+cloudrun-source-*.zip
+.cache/
+.temp/
+public/templates/ae_keyframe_zoom_*.mp4
+public/templates/parallax_3d_frozen_*.mp4
+public/templates/p3d_*/

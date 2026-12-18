@@ -276,6 +276,7 @@ export function createImageGenerationService(deps) {
                 extraMetadata
             );
 
+            req._onGeneratedImage?.(imageBuffer);
             res.json({
                 url,
                 ...(req._fallbackTriggered
@@ -777,6 +778,7 @@ export function createImageGenerationService(deps) {
                     error: 'Pipeline C image was generated, but could not be saved to durable user storage. Check R2 storage configuration and retry.',
                 });
             }
+            req._onGeneratedImage?.(imageBuffer);
             res.json({ url });
         } catch (err) {
             res.status(err.status || 500).json({ error: err.message });

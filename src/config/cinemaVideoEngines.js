@@ -5,10 +5,15 @@ import {
   VIVIX_MAX_REFERENCE_SECONDS,
   VIVIX_RESOLUTION,
 } from './vivixVideo.js';
+import {
+  applyCinemaAudioPreferences,
+  resolveEffectiveGenerateAudio,
+} from './cinemaAudioPrompt.js';
 
 export const MAGIC_VIDEO_MODEL = 'magi-2';
 export const HAPPYWAN_VIDEO_MODEL = 'happywan-prime';
 export const HAPPYWAN_STANDARD_VIDEO_MODEL = 'happywan-standard';
+export const MUSE_VIDEO_MODEL = 'muse-video-2';
 
 /* ────────────────────────────────────────────────────────────────────────────
  * MAYA (Vivix W1.2) — 5s / 10s / 15s clips at 720p, 1080p or 1440p.
@@ -45,6 +50,19 @@ export const HAPPYWAN_ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'];
 export const HAPPYWAN_REFERENCE_LIMITS = { images: 50, videos: 10, audios: 10 };
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * META MUSE VIDEO 2 (muse-video-2.0 via api.meta.ai/v1/videos)
+ * 4–30s at 720p across 16:9, 9:16, 1:1, 4:3, 3:4, 21:9.
+ * Supports up to 20 reference images (@Image1..), 5 reference videos (@Video1..,
+ * 4–30s each, 30s total), 5 reference audios (@Audio1..), and previous_video.
+ * ──────────────────────────────────────────────────────────────────────────── */
+export const MUSE_MIN_DURATION = 4;
+export const MUSE_MAX_DURATION = 30;
+export const MUSE_DURATIONS = [4, 5, 6, 8, 10, 12, 15, 20, 25, 30];
+export const MUSE_RESOLUTIONS = ['720p'];
+export const MUSE_ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
+export const MUSE_REFERENCE_LIMITS = { images: 20, videos: 5, audios: 5 };
+
+/* ────────────────────────────────────────────────────────────────────────────
  * REFERENCE CLIP LIMITS — how long a single reference video/audio clip may be,
  * and how much total reference footage an engine accepts.
  *
@@ -71,6 +89,11 @@ const CINEMA_REFERENCE_CLIP_LIMITS = {
     maxSeconds: HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS,
     maxTotalSeconds: HAPPYWAN_MAX_REFERENCE_VIDEO_SECONDS,
   },
+  muse: {
+    minSeconds: 4,
+    maxSeconds: MUSE_MAX_DURATION,
+    maxTotalSeconds: MUSE_MAX_DURATION,
+  },
 };
 
 function formatReferenceClipRange({ minSeconds, maxSeconds }) {
@@ -81,9 +104,11 @@ function formatReferenceClipRange({ minSeconds, maxSeconds }) {
 export function getCinemaReferenceClipLimits(engine) {
   const limits = isVivixVideoModel(engine)
     ? CINEMA_REFERENCE_CLIP_LIMITS.maya
-    : isHappyWanVideoModel(engine)
-      ? CINEMA_REFERENCE_CLIP_LIMITS.happywan
-      : CINEMA_REFERENCE_CLIP_LIMITS.magic;
+    : isMuseVideoModel(engine)
+      ? CINEMA_REFERENCE_CLIP_LIMITS.muse
+      : isHappyWanVideoModel(engine)
+        ? CINEMA_REFERENCE_CLIP_LIMITS.happywan
+        : CINEMA_REFERENCE_CLIP_LIMITS.magic;
   return { ...limits, label: formatReferenceClipRange(limits) };
 }
 
@@ -100,14 +125,33 @@ export function isMagicVideoModel(engine) {
   return engine === MAGIC_VIDEO_MODEL;
 }
 
+export function isMuseVideoModel(engine) {
+  return engine === MUSE_VIDEO_MODEL || engine === 'muse-video-2.0';
+}
+
 export function isCinemaVideoEngine(engine) {
-  return engine === MAGIC_VIDEO_MODEL || isHappyWanVideoModel(engine) || isVivixVideoModel(engine);
+  return engine === MAGIC_VIDEO_MODEL || isHappyWanVideoModel(engine) || isVivixVideoModel(engine) || isMuseVideoModel(engine);
+}
+
+/** Maximum seconds returned by one provider generation call for this engine. */
+export function getCinemaVideoGenerationMaxDuration(engine, resolution = '720p') {
+  const model = String(engine || '').trim().toLowerCase();
+  const res = String(resolution || '720p').trim().toLowerCase();
+  if (isMuseVideoModel(model) || model.includes('muse-video')) return MUSE_MAX_DURATION;
+  if (isHappyWanVideoModel(model) || model.includes('happywan')) return HAPPYWAN_MAX_DURATION;
+  if (isVivixVideoModel(model) || model === 'maya' || model.includes('vivix')) return 15;
+  if (isMagicVideoModel(model) || /^(magic|magic-2|magi2)$/.test(model)) {
+    return res === '720p' ? 15 : MAGIC_MAX_DURATION;
+  }
+  // Omni Flash and any future unclassified engine use the conservative 15s limit.
+  return 15;
 }
 
 export function cinemaVideoEngineLabel(engine) {
+  if (isMuseVideoModel(engine)) return 'Muse 2';
   if (isVivixVideoModel(engine)) return 'MAYA';
-  if (isHappyWanStandardModel(engine)) return 'HappyWan Std';
-  if (isHappyWanVideoModel(engine)) return 'HappyWan';
+  if (isHappyWanStandardModel(engine)) return 'HappyWan Standard';
+  if (isHappyWanVideoModel(engine)) return 'HappyWan Prime';
   return 'Magic';
 }
 
@@ -145,11 +189,36 @@ export function getHappyWanSettings({ duration, resolution, aspectRatio } = {}) 
   };
 }
 
+/** META MUSE VIDEO 2: 4–30s at 720p across 16:9, 9:16, 1:1, 4:3, 3:4, 21:9. */
+export function getMuseSettings({ duration, aspectRatio } = {}) {
+  const numericDuration = Math.round(Number(duration) || 10);
+  return {
+    duration: Math.max(MUSE_MIN_DURATION, Math.min(MUSE_MAX_DURATION, numericDuration)),
+    resolution: '720p',
+    aspectRatio: MUSE_ASPECT_RATIOS.includes(aspectRatio) ? aspectRatio : '16:9',
+  };
+}
+
 /**
  * Per-engine capability descriptor. The UI (mode tabs, parameter toggles,
  * reference deck) reads this so each toggle only offers what the model accepts.
  */
 export function getCinemaEngineCapabilities(engine) {
+  if (isMuseVideoModel(engine)) {
+    return {
+      label: 'Muse 2',
+      durations: MUSE_DURATIONS,
+      resolutions: MUSE_RESOLUTIONS,
+      aspectRatios: MUSE_ASPECT_RATIOS,
+      maxDuration: MUSE_MAX_DURATION,
+      supportsText: true,
+      supportsImageFrames: true,
+      supportsReferences: true,
+      supportsAudio: true,
+      referenceLimits: MUSE_REFERENCE_LIMITS,
+      referenceClipLimits: getCinemaReferenceClipLimits(engine),
+    };
+  }
   if (isVivixVideoModel(engine)) {
     return {
       label: 'MAYA',
@@ -195,30 +264,109 @@ export function getCinemaEngineCapabilities(engine) {
   };
 }
 
+export async function prepareStudioVideoRequest(engine, prompt, options, upload) {
+  const label = cinemaVideoEngineLabel(engine);
+  const stage = async (items = [], kind) => {
+    if (!items.length) return [];
+    const urls = await upload(items, kind, label);
+    if (urls.length !== items.length || urls.some(url => !/^https:\/\//i.test(url))) {
+      throw new Error(`Please reattach the ${kind} reference. Upload failed.`);
+    }
+    return urls;
+  };
+  const images = await stage(options.image_urls, 'image');
+  const clips = options.video_urls || [];
+  const videos = (await stage(clips, 'video')).map((url, index) => {
+    const duration = Number(clips[index]?.duration);
+    return isHappyWanVideoModel(engine) && duration > 0 ? { url, duration } : url;
+  });
+  const audios = await stage(options.audio_urls, 'audio');
+  const frame = async source => source ? (await stage([source], 'image'))[0] : undefined;
+  return buildCinemaVideoRequest(engine, prompt, {
+    ...options,
+    ...(engine === MAGIC_VIDEO_MODEL ? getMagicSettings(options) : {}),
+    images, videos, audios,
+    firstFrame: await frame(options.firstFrame),
+    lastFrame: await frame(options.lastFrame),
+  });
+}
+
 export function buildCinemaVideoRequest(engine, prompt, {
-  sceneId, duration, resolution, aspectRatio, generateAudio, seed, projectId,
+  sceneId, duration, resolution, aspectRatio, generateAudio, generateMusic = false, seed, projectId,
   firstFrame, lastFrame,
   images = [], videos = [], audios = [], inputVideoDuration,
+  previousVideo, userId, creditCost,
 }) {
   if (!isCinemaVideoEngine(engine)) throw new Error('Select a supported Cinema engine.');
   const hasReferences = images.length > 0 || videos.length > 0 || audios.length > 0;
+  const effectiveAudio = resolveEffectiveGenerateAudio({
+    generateAudio: generateAudio !== false,
+    generateMusic,
+  });
+  const applyAudioPrompt = (text) => applyCinemaAudioPreferences(text, {
+    generateAudio: generateAudio !== false,
+    generateMusic,
+  });
+  if (isMuseVideoModel(engine)) {
+    const muse = getMuseSettings({ duration, aspectRatio });
+    const frameImages = [firstFrame, lastFrame].filter(Boolean);
+    const frameOffset = frameImages.length;
+    const referenceImages = [...frameImages, ...images].slice(0, MUSE_REFERENCE_LIMITS.images);
+    // Meta Muse Video 2 requires case-sensitive @Image1, @Video1, @Audio1 tags.
+    let normalizedPrompt = String(prompt || '')
+      .replace(/@image(\d+)\b/gi, (_, index) => `@Image${Number(index) + frameOffset}`)
+      .replace(/@video(\d+)\b/gi, (_, index) => `@Video${Number(index)}`)
+      .replace(/@audio(\d+)\b/gi, (_, index) => `@Audio${Number(index)}`);
+    if (firstFrame) {
+      normalizedPrompt = normalizedPrompt.replace(/<START_FRAME>/gi, '@Image1');
+    }
+    if (lastFrame) {
+      normalizedPrompt = normalizedPrompt.replace(/<END_FRAME>/gi, frameImages.length > 1 ? '@Image2' : '@Image1');
+    }
+    return {
+      path: '/api/muse-video/generate',
+      body: {
+        model: 'muse-video-2.0',
+        prompt: applyAudioPrompt(normalizedPrompt),
+        duration: muse.duration,
+        ratio: muse.aspectRatio,
+        aspectRatio: muse.aspectRatio,
+        resolution: '720p',
+        folder: 'cinema',
+        projectId: projectId || 'default',
+        engineLabel: 'Muse 2',
+        ...(userId ? { userId } : {}),
+        ...(Number.isFinite(Number(creditCost)) && Number(creditCost) > 0 ? { creditCost: Math.round(Number(creditCost)) } : {}),
+        ...(referenceImages.length ? { referenceImages } : {}),
+        ...(videos.length ? { referenceVideos: videos.slice(0, MUSE_REFERENCE_LIMITS.videos) } : {}),
+        ...(audios.length ? { referenceAudios: audios.slice(0, MUSE_REFERENCE_LIMITS.audios) } : {}),
+        ...(previousVideo ? { previousVideo } : {}),
+      },
+    };
+  }
   if (isVivixVideoModel(engine)) {
     if (firstFrame) {
+      const normalizedPrompt = prompt
+        .replace(/<START_FRAME>|@Image1\b/gi, 'the opening frame')
+        .replace(/<END_FRAME>|@Image2\b/gi, 'the closing frame');
       return {
         path: '/api/cinema/vivix/jobs',
         body: {
           sceneId, model: engine, duration, resolution, aspectRatio, seed,
-          prompt: prompt.replace(/<START_FRAME>|@Image1\b/gi, 'the opening frame').replace(/<END_FRAME>|@Image2\b/gi, 'the closing frame'),
+          prompt: applyAudioPrompt(normalizedPrompt),
           firstFrame,
           ...(lastFrame ? { lastFrame } : {}),
         },
       };
     }
+    const normalizedPrompt = hasReferences
+      ? prompt.replace(/@(image|video|audio)(\d+)\b/gi, (_, type, index) => `reference ${type.toLowerCase()} ${index}`)
+      : prompt;
     return {
       path: '/api/cinema/vivix/jobs',
       body: {
         sceneId, model: engine, duration, resolution, aspectRatio, seed,
-        prompt: hasReferences ? prompt.replace(/@(image|video|audio)(\d+)\b/gi, (_, type, index) => `reference ${type.toLowerCase()} ${index}`) : prompt,
+        prompt: applyAudioPrompt(normalizedPrompt),
         ...(images.length ? { referenceImages: images } : {}),
         ...(videos.length ? { referenceVideos: videos } : {}),
         ...(audios.length ? { referenceAudios: audios } : {}),
@@ -242,11 +390,12 @@ export function buildCinemaVideoRequest(engine, prompt, {
         // Preserve the selected tier (prime vs standard) — the server prices each separately.
         model: engine,
         mode,
-        prompt,
+        prompt: applyAudioPrompt(prompt),
         duration: happy.duration,
         resolution: happy.resolution,
         aspect_ratio: happy.aspectRatio,
-        generate_audio: generateAudio,
+        generate_audio: effectiveAudio,
+        generate_music: Boolean(generateMusic),
         projectId,
         ...(firstFrame ? { first_frame_image: firstFrame } : {}),
         ...(lastFrame ? { last_frame_image: lastFrame } : {}),
@@ -269,7 +418,11 @@ export function buildCinemaVideoRequest(engine, prompt, {
     body: {
       model: MAGIC_VIDEO_MODEL,
       mode,
-      prompt, duration, resolution, aspect_ratio: aspectRatio, generate_audio: generateAudio, projectId,
+      prompt: applyAudioPrompt(prompt),
+      duration, resolution, aspect_ratio: aspectRatio,
+      generate_audio: effectiveAudio,
+      generate_music: Boolean(generateMusic),
+      projectId,
       ...(firstFrame ? { first_frame_image: firstFrame } : {}),
       ...(lastFrame ? { last_frame_image: lastFrame } : {}),
       ...(hasReferences ? { images, videos, audios, inputVideoDuration } : {}),

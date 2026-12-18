@@ -168,16 +168,16 @@ export default function createRouter(deps) {
                 : 'gpt-image-2';
             const isRawPrompt = boardType === 'CUSTOM' || Boolean(boardMeta?.rawPrompt);
             const requiredCredits = isSeedream
-                ? 4
-                : isBananaPro
-                ? 5
-                : isGpt26Sunburst
-                ? 3.5
-                : isGpt26Flare
-                ? 2.5
-                : isBanana2
                 ? 2
-                : 3;
+                : isBananaPro
+                ? 2.5
+                : isGpt26Sunburst
+                ? 1.75
+                : isGpt26Flare
+                ? 1.25
+                : isBanana2
+                ? 1
+                : 1.5;
 
             const seedreamRefs = [refImageUrl, leftProfileRefUrl, rightProfileRefUrl, wardrobeRefUrl, propRefUrl]
                 .filter((u) => u && !['null', 'undefined', 'none'].includes(String(u).trim().toLowerCase()));
@@ -239,8 +239,24 @@ export default function createRouter(deps) {
                                isValidImageUrl(wardrobeRefUrl) || 
                                isValidImageUrl(propRefUrl);
 
+            // Compute exact 1-based image tokens matching the urlsToFetch order below
+            let nextImgIdx = 1;
+            const faceToken = isValidImageUrl(refImageUrl) ? `[IMAGE_${nextImgIdx++}]` : '[IMAGE_1]';
+            const leftSideToken = isValidImageUrl(leftProfileRefUrl) && (boardType === 'CHARACTER' || boardType === 'CUSTOM') ? `[IMAGE_${nextImgIdx++}]` : null;
+            const rightSideToken = isValidImageUrl(rightProfileRefUrl) && (boardType === 'CHARACTER' || boardType === 'CUSTOM') ? `[IMAGE_${nextImgIdx++}]` : null;
+            const sideToken = leftSideToken || rightSideToken || '[IMAGE_2]';
+            const outfitToken = isValidImageUrl(wardrobeRefUrl) && (boardType === 'CHARACTER' || boardType === 'CUSTOM') ? `[IMAGE_${nextImgIdx++}]` : '[IMAGE_2]';
+
             // 2. Build the master prompt
-            let prompt = buildBoardPrompt(boardType, additionalContext, model, boardMeta);
+            let prompt = buildBoardPrompt(boardType, additionalContext, model, {
+                ...(boardMeta || {}),
+                hasRefImage: isValidImageUrl(refImageUrl),
+                hasSideProfileRef: Boolean(leftSideToken || rightSideToken),
+                hasWardrobeRef: isValidImageUrl(wardrobeRefUrl),
+                faceToken,
+                sideToken,
+                outfitToken,
+            });
             if (!hasRefImage && !isRawPrompt) {
                 // Remove reference image requirements/mentions in prompt templates
                 prompt = prompt
@@ -433,36 +449,76 @@ export default function createRouter(deps) {
                     ? 'gemini-3.1-flash-lite-image'
                     : NANO_3;
                 const useNano3Rest = activeModel === NANO_3;
-                const targetImageSize = isLiteModel ? '1K' : '2K';
+                const requestedSize = String(req.body?.imageSize || req.body?.resolution || '').trim().toUpperCase();
+                const targetImageSize = isLiteModel
+                    ? '1K'
+                    : ['1K', '2K', '4K'].includes(requestedSize)
+                        ? requestedSize
+                        : '2K';
                 const resolvedAspectRatio = ['1:1', '16:9', '9:16', '3:4', '4:3'].includes(aspectRatio)
                     ? aspectRatio
                     : '16:9';
 
                 const imageParts = [];
                 const urlsToFetch = [];
-                if (refImageUrl) urlsToFetch.push({ type: boardType === 'LOCATION' ? 'location atmosphere' : boardType === 'OBJECT' ? 'prop reference' : 'character likeness', url: refImageUrl });
-                if (leftProfileRefUrl && (boardType === 'CHARACTER' || boardType === 'CUSTOM')) urlsToFetch.push({ type: 'left profile likeness', url: leftProfileRefUrl });
-                if (rightProfileRefUrl && (boardType === 'CHARACTER' || boardType === 'CUSTOM')) urlsToFetch.push({ type: 'right profile likeness', url: rightProfileRefUrl });
-                if (wardrobeRefUrl && (boardType === 'CHARACTER' || boardType === 'CUSTOM')) urlsToFetch.push({ type: 'wardrobe reference', url: wardrobeRefUrl });
-                if (propRefUrl) urlsToFetch.push({ type: 'prop reference', url: propRefUrl });
+                if (refImageUrl) {
+                    urlsToFetch.push({
+                        type: boardType === 'LOCATION' ? 'location atmosphere' : boardType === 'OBJECT' ? 'prop reference' : 'character likeness',
+                        label: boardType === 'CHARACTER'
+                            ? `=== ${faceToken} FACE & IDENTITY REFERENCE ONLY (copy ONLY this person's exact face, eyes, nose, lips, skin tone, expression, and hair; ignore the clothing in ${faceToken}${wardrobeRefUrl ? ` because the outfit comes strictly from ${outfitToken}` : ''}) ===`
+                            : '',
+                        url: refImageUrl,
+                    });
+                }
+                if (leftProfileRefUrl && (boardType === 'CHARACTER' || boardType === 'CUSTOM')) {
+                    urlsToFetch.push({
+                        type: 'left profile likeness',
+                        label: `=== ${leftSideToken || '[IMAGE_2]'} SIDE PROFILE FACE REFERENCE ONLY (copy this person's exact side face profile) ===`,
+                        url: leftProfileRefUrl,
+                    });
+                }
+                if (rightProfileRefUrl && (boardType === 'CHARACTER' || boardType === 'CUSTOM')) {
+                    urlsToFetch.push({
+                        type: 'right profile likeness',
+                        label: `=== ${rightSideToken || '[IMAGE_2]'} RIGHT SIDE PROFILE FACE REFERENCE ONLY ===`,
+                        url: rightProfileRefUrl,
+                    });
+                }
+                if (wardrobeRefUrl && (boardType === 'CHARACTER' || boardType === 'CUSTOM')) {
+                    urlsToFetch.push({
+                        type: 'wardrobe reference',
+                        label: `=== ${outfitToken} OUTFIT / COSTUME ONLY REFERENCE (EXTRACT AND COPY ONLY THE EXACT CLOTHING, GARMENTS, FABRIC PATTERN, COLORS, DRAPE, FOOTWEAR, AND ACCESSORIES FROM THIS IMAGE — COMPLETELY IGNORE ANY PERSON, FACE, BODY, OR BACKGROUND IN THIS IMAGE) ===`,
+                        url: wardrobeRefUrl,
+                    });
+                }
+                if (propRefUrl) urlsToFetch.push({ type: 'prop reference', label: '', url: propRefUrl });
 
-                await Promise.all(urlsToFetch.map(async (item) => {
+                const resolvedImageParts = await Promise.all(urlsToFetch.map(async (item) => {
                     try {
                         console.log(`[Avatar Board] Resolving ${item.type} to pass to Gemini: ${String(item.url).slice(0, 120)}`);
                         const resolved = await resolveImageToBuffer(item.url);
                         if (!resolved?.buffer) {
                             throw new Error('Resolved image buffer was empty');
                         }
-                        imageParts.push({
-                            inlineData: {
-                                mimeType: resolved.mimeType || 'image/png',
-                                data: resolved.buffer.toString('base64')
+                        return {
+                            label: item.label,
+                            inlinePart: {
+                                inlineData: {
+                                    mimeType: resolved.mimeType || 'image/png',
+                                    data: resolved.buffer.toString('base64')
+                                }
                             }
-                        });
+                        };
                     } catch (fetchErr) {
                         console.warn(`[Avatar Board] Warning: Failed to resolve ${item.type} image for Gemini:`, fetchErr.message);
+                        return null;
                     }
                 }));
+                for (const entry of resolvedImageParts) {
+                    if (!entry) continue;
+                    if (entry.label) imageParts.push({ text: entry.label });
+                    imageParts.push(entry.inlinePart);
+                }
 
                 if (urlsToFetch.length > 0 && imageParts.length === 0) {
                     throw new Error('Failed to load the uploaded reference image(s). Please re-upload your reference photo and try again.');
@@ -476,10 +532,10 @@ export default function createRouter(deps) {
                     } else if (boardType === 'OBJECT') {
                         if (propRefUrl || refImageUrl) multiRefNotes += `- The reference image is the EXACT prop/object to reproduce. Analyze its exact silhouette, proportions, materials, colors, and details, remove all background clutter/hands/distractions, and isolate it cleanly on a pure seamless white studio background.\n`;
                     } else {
-                        if (refImageUrl) multiRefNotes += `- The main face image represents the character's facial likeness, identity, and features from the front.\n`;
-                        if (leftProfileRefUrl) multiRefNotes += `- The left profile image represents the character's facial likeness and features from the left profile side.\n`;
-                        if (rightProfileRefUrl) multiRefNotes += `- The right profile image represents the character's facial likeness and features from the right profile side.\n`;
-                        if (wardrobeRefUrl) multiRefNotes += `- The wardrobe reference image represents the wardrobe/outfit styling, garments, and details.\n`;
+                        if (refImageUrl) multiRefNotes += `- ${faceToken} (main face image) represents the character's exact facial likeness, identity, skin tone, expression, and hair.\n`;
+                        if (leftSideToken) multiRefNotes += `- ${leftSideToken} (side profile image) represents the character's EXACT side face profile — use it strictly for the side face profile.\n`;
+                        if (rightSideToken) multiRefNotes += `- ${rightSideToken} (right side profile image) represents the character's EXACT right side face profile.\n`;
+                        if (wardrobeRefUrl) multiRefNotes += `- ${outfitToken} (outfit image) is STRICTLY the outfit/costume ONLY — copy ONLY the garments, fabric pattern, colors, drape, footwear, and accessories; completely ignore any person, face, or background inside ${outfitToken}.\n`;
                         if (propRefUrl) multiRefNotes += `- The prop reference image represents key prop/accessory design and detailing.\n`;
                     }
 
@@ -539,18 +595,28 @@ export default function createRouter(deps) {
                 // 1. Primary: Vertex AI global REST for Nano Banana 3, or Vertex AI SDK for Pro/Lite
                 if (useNano3Rest) {
                     const nb3Ep = nano3Endpoint(VERTEX_PROJECT_ID, tokenCheck);
-                    console.log(`[Avatar Board] [Vertex AI NB3 PRIMARY] Calling ${nb3Ep.url} (aspectRatio: ${resolvedAspectRatio}, imageSize: ${targetImageSize})`);
-                    const nb3Resp = await fetch(nb3Ep.url, {
-                        method: 'POST',
-                        headers: nb3Ep.headers,
-                        body: generationBody
-                    });
-                    const nb3Json = await nb3Resp.json().catch(() => ({}));
-                    result = nb3Json;
-                    if (nb3Resp.ok) {
-                        b64 = nb3Json?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData && !p.thought)?.inlineData?.data || null;
-                    } else {
-                        console.warn(`[Avatar Board] [Vertex AI NB3] HTTP ${nb3Resp.status}:`, JSON.stringify(nb3Json).slice(0, 300));
+                    const maxNb3Attempts = 4;
+                    for (let attempt = 1; attempt <= maxNb3Attempts; attempt++) {
+                        console.log(`[Avatar Board] [Vertex AI NB3 PRIMARY] Calling ${nb3Ep.url} (attempt ${attempt}/${maxNb3Attempts}, aspectRatio: ${resolvedAspectRatio}, imageSize: ${targetImageSize})`);
+                        const nb3Resp = await fetch(nb3Ep.url, {
+                            method: 'POST',
+                            headers: nb3Ep.headers,
+                            body: generationBody,
+                            signal: routeController.signal,
+                        });
+                        const nb3Json = await nb3Resp.json().catch(() => ({}));
+                        result = nb3Json;
+                        if (nb3Resp.ok) {
+                            b64 = nb3Json?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData && !p.thought)?.inlineData?.data || null;
+                            break;
+                        }
+                        console.warn(`[Avatar Board] [Vertex AI NB3] HTTP ${nb3Resp.status} (attempt ${attempt}/${maxNb3Attempts}):`, JSON.stringify(nb3Json).slice(0, 300));
+                        if ((nb3Resp.status === 429 || nb3Resp.status === 503) && attempt < maxNb3Attempts && !routeController.signal.aborted) {
+                            const waitMs = Math.min(8000, 2000 * Math.pow(2, attempt - 1)) + Math.floor(Math.random() * 500);
+                            await new Promise((r) => setTimeout(r, waitMs));
+                            continue;
+                        }
+                        break;
                     }
                 } else if (canUseVertex && VERTEX_PROJECT_ID) {
                     try {
@@ -970,7 +1036,7 @@ Limit the entire description to under 300 words. Do not refer to the images as "
             aiTimedOut = true;
             aiController.abort(new Error('AI Influencer generation timed out after 200s'));
         }, 200000);
-        const REQUIRED_CREDITS = 2;
+        const REQUIRED_CREDITS = 1;
 
         const ensureAiRefund = async () => {
             if (aiRefundedOnce || creditsCharged <= 0 || !userId) return;

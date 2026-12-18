@@ -70,14 +70,23 @@ import { useUGCGallery } from './useUGCGallery';
 
 export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<UGCInternalCtx>) {
   // ─────────────────────────────────────────────────────────────────────────
+  let lastVideoGenerateAt = 0;
+  const UGC_GENERATE_COOLDOWN_MS = 7000;
 
   const generateVideo = async (overridePrompt?: string, referenceImageUrl?: string, targetDuration?: number) => {
     const {
-      spend, refund, currentUserId, isGlobalAdmin, isAdmin, activeTab, setActiveTab, getApiKey, characterImg, productImg, locationImg, thPersonImg, thProductImg, thLocationImg, podcastHost1Img, podcastHost2Img, podcastProductImg, productTags, productDetails, script, videoPrompt, scenes, activeSceneIndex, showToast, handleApiError, voice, thGeneratedImg, thEngine, thDuration, thAspectRatio, voiceSampleFile, imageStyle, aspectRatio, durationSeconds, includeAudio, videoResolution, selectedVideoStyle, selectedSceneStyle, generatedImg, setGeneratedVideo, gallery, addToGallery, updateGalleryItem, setFreeVideoActive, setMobileTab, isMobile, attachedRefImage, attachedRefImages, splitScenes, activeSplitTab, selectedCameraPreset, videoGenMode, setIsGeneratingVideo, setVideoProgressMsg, setVideoError, setVideoTimedOut, fetchImageAsBlob, getCurrentCost, generateMontageReferenceImage,
+      spend, refund, currentUserId, isGlobalAdmin, isAdmin, activeTab, setActiveTab, getApiKey, characterImg, productImg, locationImg, thPersonImg, thProductImg, thLocationImg, podcastHost1Img, podcastHost2Img, podcastProductImg, productTags, productDetails, script, videoPrompt, scenes, activeSceneIndex, showToast, handleApiError, voice, thGeneratedImg, thEngine, thDuration, thAspectRatio, voiceSampleFile, audioData, language, refVideoFile, refVideoDuration, imageStyle, aspectRatio, durationSeconds, includeAudio, videoResolution, selectedVideoStyle, selectedSceneStyle, generatedImg, setGeneratedVideo, gallery, addToGallery, updateGalleryItem, setFreeVideoActive, setMobileTab, isMobile, attachedRefImage, attachedRefImages, splitScenes, activeSplitTab, selectedCameraPreset, videoGenMode, setIsGeneratingVideo, setVideoProgressMsg, setVideoError, setVideoTimedOut, fetchImageAsBlob, getCurrentCost, generateMontageReferenceImage,
     } = ctxRef.current;
     if (!ensureSignedInOrRedirect({ isAdmin: isAdmin || isGlobalAdmin, returnTab: 'ugc' })) {
       return;
     }
+    const now = Date.now();
+    if (now - lastVideoGenerateAt < UGC_GENERATE_COOLDOWN_MS) {
+      const remainingSec = Math.ceil((UGC_GENERATE_COOLDOWN_MS - (now - lastVideoGenerateAt)) / 1000);
+      showToast(`Please wait ${remainingSec}s before starting another generation.`, 'info');
+      return;
+    }
+    lastVideoGenerateAt = now;
 
     const unitCost = getCurrentCost(false, targetDuration);
     const spendReason = getUgcVideoSpendReason(videoGenMode);
@@ -85,7 +94,7 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
       !isAdmin &&
       !isGlobalAdmin &&
       hasFreeVideoAvailable(currentUserId, ctxRef.current.userProfile) &&
-      videoGenMode === 'omni-flash-1.2';
+      (videoGenMode === 'muse-video-2' || videoGenMode === 'omni-flash-1.2');
     if (!isAdmin && !isGlobalAdmin) {
       if (isFreeVideoEligible) {
         consumeFreeVideo(currentUserId);
@@ -94,7 +103,7 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
       } else {
         const spendRes = await spend(spendReason as any, unitCost as any);
         if (!spendRes || !spendRes.success) {
-          showToast(`Insufficient Credits: You need ${unitCost} Shorts to generate video.`, 'error');
+          showToast(`Insufficient Credits: You need ${unitCost} Coins to generate video.`, 'error');
           useAppStore.getState().setActiveTab('pricing');
           return;
         }
@@ -104,14 +113,30 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
     setIsGeneratingVideo(true);
     setVideoError('');
     setVideoTimedOut(false);
-    const initialProgressMsg = videoGenMode === 'magi-2'
+    const initialProgressMsg = videoGenMode === 'muse-video-2'
+      ? '✨ Your model is getting ready (Meta Muse 2)…'
+      : videoGenMode === 'magi-2'
       ? '✨ Your model is getting ready (Magi 2)…'
-      : videoGenMode === 'seedance-2.5'
-      ? '✨ Your model is getting ready (Seedance 2.5)…'
       : '✨ Your model is getting ready on set…';
     setVideoProgressMsg(initialProgressMsg);
     const placeholderVideoId = `vid-pending-${Date.now()}`;
     addToGallery({ id: placeholderVideoId, type: 'video', url: '', loading: true });
+    try {
+      useAppStore.getState().addActiveGenerationJob({
+        id: placeholderVideoId,
+        kind: 'ugc',
+        sourceStudio: 'ugc',
+        type: 'video',
+        prompt: overridePrompt || videoPrompt || script || 'Creator Studio Video',
+        engine: getUgcVideoEngineLabel(videoGenMode),
+        aspectRatio: '9:16',
+        status: 'generating',
+        statusLabel: initialProgressMsg,
+        startedAt: Date.now(),
+      });
+    } catch (_) {
+      /* ignore */
+    }
     if (isMobile) setMobileTab('gallery');
     try {
       let stylePrompt = '';
@@ -271,7 +296,7 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
       setVideoProgressMsg('🎬 Making camera & dialogue ready…');
       const resolvedAspectRatio = activeTab === 'talking-head' ? thAspectRatio : (aspectRatio === '1:1' ? '9:16' : aspectRatio as any);
       const rawDuration = targetDuration || (activeTab === 'talking-head' ? parseInt(thDuration) : parseInt(durationSeconds));
-      const resolvedDuration = isFreeVideoEligible ? Math.min(10, rawDuration || 10) : rawDuration;
+      const resolvedDuration = isFreeVideoEligible ? Math.min(15, rawDuration || 15) : rawDuration;
       const resolvedResolution = isFreeVideoEligible ? '720p' : videoResolution;
       const resolvedIncludeAudio = activeTab === 'talking-head' ? true : includeAudio;
 
@@ -329,8 +354,15 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
       const customB64s = resolvedList.slice(3);
 
       const isExternalEngine = isExternalUgcVideoEngine(engine);
-      const maxTotalVisualInputs = isExternalEngine ? 10 : 4;
+      const maxTotalVisualInputs = engine === 'muse-video-2' ? 20 : isExternalEngine ? 10 : 4;
       const maxAdditionalRefs = Math.max(0, maxTotalVisualInputs - (imageToSend ? 1 : 0));
+
+      // Build ordered visual roles for Meta Muse 2 (@Image1 = Person, @Image2 = Product, @Image3 = Stage)
+      const labeledEntries: Array<{ url: string; role: string }> = [];
+      if (charBase64) labeledEntries.push({ url: charBase64, role: 'person' });
+      if (prodBase64) labeledEntries.push({ url: prodBase64, role: 'product' });
+      if (locBase64) labeledEntries.push({ url: locBase64, role: 'stage' });
+      customB64s.forEach((u) => { if (u) labeledEntries.push({ url: u, role: 'ref' }); });
 
       const allRefs = (isCompiledBrollMontage || isExternalEngine)
         ? [charBase64, prodBase64, locBase64, ...customB64s].filter((val): val is string => !!val && val !== imageToSend)
@@ -338,8 +370,14 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
           ? [...customB64s, charBase64, prodBase64, locBase64].filter((val): val is string => !!val && val !== imageToSend)
           : [charBase64, prodBase64, locBase64].filter((val): val is string => !!val && val !== imageToSend);
 
-      // Deduplicate references while preserving slot order and enforcing engine cap (4 for Omni Flash, 10 for Magi 2 / Seedance 2.5)
+      // Deduplicate references while preserving slot order and enforcing engine cap (4 Omni Flash, 10 Magi 2, 20 Muse 2)
       const uniqueRefs = Array.from(new Set(allRefs)).slice(0, maxAdditionalRefs);
+      const roleLookup = new Map<string, string>();
+      labeledEntries.forEach((e) => { if (!roleLookup.has(e.url)) roleLookup.set(e.url, e.role); });
+      const orderedImageRoles = [
+        ...(imageToSend ? [explicitSceneStartFrame ? 'start' : (roleLookup.get(imageToSend) || 'person')] : []),
+        ...uniqueRefs.map((u) => roleLookup.get(u) || 'ref'),
+      ];
       const refImagesList = uniqueRefs.map(url => ({ url }));
 
       const headers: any = { 'Content-Type': 'application/json' };
@@ -360,6 +398,11 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
         } catch (e) {
           console.error('Failed to convert voice sample to base64', e);
         }
+      } else if (engine === 'muse-video-2' && audioData && !isSilentBrollOrAsmr) {
+        // Use the Gemini TTS WAV generated from the Script tab's Language + Voice dropdown
+        audioToSend = audioData.startsWith('data:')
+          ? audioData
+          : `data:audio/wav;base64,${audioData}`;
       }
       
       // Direct single-clip generation also obeys the selected camera treatment (unless compiled B-roll montage already set shot cuts).
@@ -386,20 +429,39 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
       const maxVisualPromptChars = 3500 - audioMixDirective.length - 1;
       const cleanedMotionPrompt = `${visualPromptForModel.slice(0, Math.max(0, maxVisualPromptChars))} ${audioMixDirective}`;
 
+      let refVideoToSend: string | undefined = undefined;
+      if (engine === 'muse-video-2' && refVideoFile) {
+        try {
+          const vb64 = await fileToBase64(refVideoFile);
+          const vmime = refVideoFile.type || 'video/mp4';
+          refVideoToSend = vb64.startsWith('data:') ? vb64 : `data:${vmime};base64,${vb64}`;
+        } catch (e) {
+          console.error('Failed to convert motion reference video to base64', e);
+        }
+      }
+
       if (isExternalUgcVideoEngine(engine)) {
+        const motionMatchedDuration =
+          engine === 'muse-video-2' && refVideoToSend && Number(refVideoDuration) >= 4
+            ? Math.min(30, Math.max(4, Math.round(Number(refVideoDuration))))
+            : resolvedDuration;
+
         const finalVideoUrl = await runUgcExternalVideoEngine({
           engine,
           prompt: cleanedMotionPrompt,
           firstFrame: imageToSend || undefined,
           lockFirstFrame: Boolean(explicitSceneStartFrame && imageToSend),
           referenceImages: uniqueRefs,
+          referenceImageRoles: orderedImageRoles,
           referenceAudios: audioToSend ? [audioToSend] : [],
-          duration: resolvedDuration,
+          referenceVideos: refVideoToSend ? [refVideoToSend] : [],
+          language,
+          duration: motionMatchedDuration,
           aspectRatio: resolvedAspectRatio,
           resolution: resolvedResolution,
           userId: currentUserId,
           generateAudio: resolvedIncludeAudio,
-          creditCost: unitCost,
+          creditCost: isFreeVideoEligible ? 0 : unitCost,
           headers,
           onProgress: setVideoProgressMsg,
         });
@@ -410,6 +472,18 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
           loading: false,
           prompt: promptText.substring(0, 1000)
         });
+        try {
+          useAppStore.getState().addUnifiedAsset({
+            id: placeholderVideoId,
+            type: 'video',
+            url: finalVideoUrl,
+            prompt: promptText.substring(0, 1000),
+            engine: getUgcVideoEngineLabel(videoGenMode),
+            folder: 'ugc',
+            category: 'ugc',
+          });
+          useAppStore.getState().removeActiveGenerationJob(placeholderVideoId);
+        } catch (_) { /* ignore */ }
         if (currentUserId && currentUserId !== 'local_user' && currentUserId !== 'anon') {
           void useAppStore.getState().fetchBalance(currentUserId);
         }
@@ -438,7 +512,7 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
         })
       });
 
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data?.error || 'Creator Studio could not create your video. Please try again.');
       if (!data.videoUrl) throw new Error('Creator Studio could not create your video. Please try again.');
 
@@ -448,6 +522,18 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
         loading: false,
         prompt: promptText.substring(0, 1000)
       });
+      try {
+        useAppStore.getState().addUnifiedAsset({
+          id: placeholderVideoId,
+          type: 'video',
+          url: data.videoUrl,
+          prompt: promptText.substring(0, 1000),
+          engine: 'Omni Flash 1.2',
+          folder: 'ugc',
+          category: 'ugc',
+        });
+        useAppStore.getState().removeActiveGenerationJob(placeholderVideoId);
+      } catch (_) { /* ignore */ }
       if (currentUserId && currentUserId !== 'local_user' && currentUserId !== 'anon') {
         void useAppStore.getState().fetchBalance(currentUserId);
       }
@@ -463,11 +549,14 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
         }
         refund(spendReason as any, unitCost as any);
       }
-      const engineContext = videoGenMode === 'magi-2' ? 'magi-2' : videoGenMode.startsWith('seedance') ? 'seedance' : 'google-omni';
+      const engineContext = videoGenMode === 'muse-video-2' ? 'muse-video-2' : videoGenMode === 'magi-2' ? 'magi-2' : 'google-omni';
       handleApiError(e, engineContext);
       const displayError = sanitizeUserErrorMessage(e, engineContext);
       setVideoError(displayError);
       updateGalleryItem(placeholderVideoId, { loading: false, error: displayError });
+      try {
+        useAppStore.getState().removeActiveGenerationJob(placeholderVideoId);
+      } catch (_) { /* ignore */ }
     }
     setIsGeneratingVideo(false);
     setVideoProgressMsg('');

@@ -481,7 +481,7 @@ export const SyncKieVideoManager = ({ setStatus }) => {
 
                                 <div>
                                     <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">
-                                        Deduct Shorts (⚡)
+                                        Deduct Coins (⚡)
                                     </label>
                                     <input
                                         type="number"
@@ -500,7 +500,7 @@ export const SyncKieVideoManager = ({ setStatus }) => {
                         <div className="flex items-center justify-between p-3.5 rounded-2xl bg-black/30 border border-white/5">
                             <div className="flex items-center gap-2">
                                 <Zap size={15} className="text-[#c8f135]" />
-                                <span className="text-xs text-gray-300 font-semibold">Automatic Shorts Deduction</span>
+                                <span className="text-xs text-gray-300 font-semibold">Automatic Coins Deduction</span>
                                 <span className="text-[10px] text-gray-500">
                                     (Standard rate for {engine}: <strong className="text-white">{detectedCost}⚡</strong>)
                                 </span>

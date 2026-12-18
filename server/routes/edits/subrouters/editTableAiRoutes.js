@@ -9,12 +9,12 @@
 
 import fs from 'fs';
 import path from 'path';
-import { callUnifiedDirectorLLM } from '../shared/llm.js';
+import { callEditorModel, editorModelError } from './editTableModel.js';
 import { extractJsonObject } from '../shared/llmParsers.js';
 import { generateSceneImageNanoBanana } from '../shared/imageEngine.js';
+import { calculateVertexShortsCost, VERTEX_MARGIN_MULTIPLIER } from '../../../lib/vertexTokenPricing.js';
 import {
   HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT,
-  parseFallbackHydrogenOps,
   validateAndSanitizeHydrogenResponse,
 } from './editTableHydrogenBrain.js';
 import {
@@ -26,6 +26,48 @@ import { selectBestTakesAcrossClips } from './editTablePowerFeatures.js';
 import { generateBeatMatchedHtmlOverlays } from './editTableHtmlOverlays.js';
 import { planAndGenerateEditTableSfx } from './editTableSfxEngine.js';
 
+function sanitizeFramingAnalysis(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const sampledCount = Number(raw.sampledCount) || 0;
+  if (sampledCount <= 0) return null;
+  const allowedPlacements = new Set(['above_head', 'below_chin', 'behind_hero', 'fullscreen']);
+  const allowedTypes = new Set(['close_up', 'medium_closeup', 'wide', 'no_face']);
+  const samples = Array.isArray(raw.samples)
+    ? raw.samples.slice(0, 8).map((s) => ({
+        editSec: +Number(s?.editSec || 0).toFixed(2),
+        faceDetected: Boolean(s?.faceDetected),
+        headroomPct: s?.headroomPct === null || s?.headroomPct === undefined ? null : Math.round(Number(s.headroomPct)),
+        belowChinPct: s?.belowChinPct === null || s?.belowChinPct === undefined ? null : Math.round(Number(s.belowChinPct)),
+        faceTopPct: s?.faceTopPct === null || s?.faceTopPct === undefined ? null : Math.round(Number(s.faceTopPct)),
+        faceBottomPct: s?.faceBottomPct === null || s?.faceBottomPct === undefined ? null : Math.round(Number(s.faceBottomPct)),
+        recommendedPlacement: allowedPlacements.has(s?.recommendedPlacement) ? s.recommendedPlacement : 'fullscreen',
+      }))
+    : [];
+  return {
+    sampledCount,
+    faceDetectedRatio: +Math.max(0, Math.min(1, Number(raw.faceDetectedRatio) || 0)).toFixed(2),
+    framingType: allowedTypes.has(raw.framingType) ? raw.framingType : 'medium_closeup',
+    avgHeadroomPct: Math.round(Number(raw.avgHeadroomPct) || 0),
+    avgBelowChinPct: Math.round(Number(raw.avgBelowChinPct) || 0),
+    avgFaceTopPct: Math.round(Number(raw.avgFaceTopPct) || 0),
+    avgFaceBottomPct: Math.round(Number(raw.avgFaceBottomPct) || 0),
+    avgFaceCenterXPct: Math.round(Number(raw.avgFaceCenterXPct) || 50),
+    avgFaceHeightPct: Math.round(Number(raw.avgFaceHeightPct) || 0),
+    recommendedPlacement: allowedPlacements.has(raw.recommendedPlacement) ? raw.recommendedPlacement : 'above_head',
+    cutoutRecommended: Boolean(raw.cutoutRecommended),
+    safeZones: raw.safeZones && typeof raw.safeZones === 'object'
+      ? {
+          aboveHead: Boolean(raw.safeZones.aboveHead),
+          belowChin: Boolean(raw.safeZones.belowChin),
+          behindSpeaker: Boolean(raw.safeZones.behindSpeaker),
+          captionOverlapRisk: Boolean(raw.safeZones.captionOverlapRisk),
+        }
+      : undefined,
+    summaryNote: String(raw.summaryNote || '').slice(0, 220),
+    samples,
+  };
+}
+
 export function mountEditTableAiRoutes(router, { deps, consumeCredits, runsRoot }) {
   /**
    * POST /api/edit-table/hydrogen-agent
@@ -36,6 +78,9 @@ export function mountEditTableAiRoutes(router, { deps, consumeCredits, runsRoot 
       const {
         runId,
         message,
+        engine = 'hydrogen',
+        reasoningEffort = 'low',
+        userId: bodyUserId,
         playheadSec = 0,
         editDuration = 30,
         selectedRange = null,
@@ -44,6 +89,8 @@ export function mountEditTableAiRoutes(router, { deps, consumeCredits, runsRoot 
         backgrounds = [],
         words = [],
         silences = [],
+        captionsEnabled = true,
+        framingAnalysis = null,
       } = req.body || {};
 
       const promptText = String(message || '').trim();
@@ -52,11 +99,18 @@ export function mountEditTableAiRoutes(router, { deps, consumeCredits, runsRoot 
       }
 
       const packedPhrases = buildPackedTranscriptMarkdown(Array.isArray(words) ? words : [], 0.5);
+      const safeFraming = sanitizeFramingAnalysis(framingAnalysis);
 
+      const adviceOnly = req.body.mode === 'ask';
+      const history = Array.isArray(req.body.history) ? req.body.history.slice(-6).map(entry => ({
+        role: entry?.role === 'assistant' ? 'assistant' : 'user',
+        text: String(entry?.text || '').slice(0, 500),
+      })) : [];
       const contextPayload = JSON.stringify({
         editDuration: +Number(editDuration || 0).toFixed(2),
         playheadSec: +Number(playheadSec || 0).toFixed(2),
         selectedRange,
+        history,
         activeClipCount: Array.isArray(clips) ? clips.filter((c) => c.enabled !== false).length : 0,
         prunedClipCount: Array.isArray(clips) ? clips.filter((c) => c.enabled === false).length : 0,
         animations: (Array.isArray(animations) ? animations : []).map((a) => ({
@@ -73,38 +127,38 @@ export function mountEditTableAiRoutes(router, { deps, consumeCredits, runsRoot 
           preset: b.preset,
         })),
         detectedSilencesCount: Array.isArray(silences) ? silences.length : 0,
+        captionsEnabled: Boolean(captionsEnabled),
+        captionsOwner: captionsEnabled ? 'caption_studio' : 'none',
+        ...(safeFraming ? { framingAnalysis: safeFraming } : {}),
         packedPhrases: packedPhrases || '(No speech transcript yet; use timestamps, selectedRange, or playheadSec)',
       });
 
-      let parsed = null;
-      let modelUsed = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
-
-      try {
-        const llmRes = await callUnifiedDirectorLLM({
-          deps,
-          role: 'wonder',
-          engine: 'hydrogen',
-          preferGemini: true,
-          jsonMode: true,
-          systemInstruction: HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT,
+      const selectedEngine = String(engine || 'hydrogen').trim().toLowerCase();
+      const safeEffort = ['low', 'medium', 'high'].includes(String(reasoningEffort || '').toLowerCase())
+        ? String(reasoningEffort).toLowerCase()
+        : 'low';
+      const chatMaxTokens = safeEffort === 'high' ? 4000 : safeEffort === 'medium' ? 2400 : 1400;
+      const llmRes = await callEditorModel({
+          deps, engine: selectedEngine,
+          systemInstruction: HYDROGEN_EDIT_TABLE_SYSTEM_PROMPT + (adviceOnly
+            ? '\nASK MODE: Give advice only. Return operations: []. Never claim to have edited.'
+            : ''),
           userPrompt: `TIMELINE CONTEXT:\n${contextPayload}\n\nUSER INSTRUCTION:\n${promptText}`,
-          maxOutputTokens: 900,
-          reasoningEffort: 'low',
+          maxOutputTokens: chatMaxTokens,
+          reasoningEffort: safeEffort,
           temperature: 0.25,
-          timeoutMs: 18000,
+          timeoutMs: 45000,
         });
-        parsed = extractJsonObject(llmRes?.text || '');
-        if (llmRes?.modelUsed) modelUsed = llmRes.modelUsed;
-      } catch (_) {}
-
-      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.operations)) {
-        parsed = parseFallbackHydrogenOps(promptText, { editDuration, playheadSec, selectedRange, words });
-      } else {
-        parsed = validateAndSanitizeHydrogenResponse(parsed, promptText, { editDuration });
-        if (!parsed) {
-          parsed = parseFallbackHydrogenOps(promptText, { editDuration, playheadSec, selectedRange, words });
-        }
+      const { modelUsed, usage: llmUsage } = llmRes;
+      const response = extractJsonObject(llmRes.text);
+      if (!response || typeof response.reply !== 'string' || !response.reply.trim() ||
+          (!adviceOnly && !Array.isArray(response.operations))) {
+        throw editorModelError(selectedEngine, Error('Invalid response'));
       }
+      const parsed = adviceOnly
+        ? { reply: response.operations?.length ? 'Your timeline is unchanged. Ask for advice only.' : response.reply, operations: [] }
+        : validateAndSanitizeHydrogenResponse(response, promptText, { editDuration });
+      if (!parsed) throw editorModelError(selectedEngine, Error('Invalid response'));
 
       for (const op of parsed.operations) {
         if (op?.tool === 'pinpoint_cut' && Array.isArray(words) && words.length > 0) {
@@ -141,14 +195,44 @@ export function mountEditTableAiRoutes(router, { deps, consumeCredits, runsRoot 
         }
       }
 
+      const inputTokens = Number(llmUsage?.promptTokens) || 0;
+      const outputTokens = Number(llmUsage?.completionTokens) || 0;
+      const cachedTokens = Number(llmUsage?.cachedTokens) || 0;
+      const totalTokens = Number(llmUsage?.totalTokens) || (inputTokens + outputTokens);
+      let billing = null;
+      if (totalTokens > 0) {
+        const cost = calculateVertexShortsCost({
+          model: modelUsed,
+          inputTokens,
+          cachedTokens,
+          outputTokens,
+          marginMultiplier: VERTEX_MARGIN_MULTIPLIER,
+          minShorts: 1,
+        });
+        const uid = req.headers['x-user-id'] || bodyUserId;
+        if (uid && uid !== 'guest' && consumeCredits) {
+          try { await consumeCredits(uid, cost.shortsDeducted, `edit_table_chat_${safeEffort}`); } catch {}
+        }
+        billing = {
+          inputTokens,
+          outputTokens,
+          cachedTokens,
+          totalTokens,
+          shortsBilled: cost.shortsDeducted,
+          effort: safeEffort,
+          estimated: Boolean(llmUsage?.estimated),
+        };
+      }
+
       return res.json({
         success: true,
         modelUsed,
+        billing,
         reply: String(parsed.reply || 'Applied pinpoint update to your timeline.'),
         operations: parsed.operations,
       });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
+      return res.status(err.status || 500).json({ success: false, code: err.code, error: err.message });
     }
   });
 
@@ -241,6 +325,12 @@ export function mountEditTableAiRoutes(router, { deps, consumeCredits, runsRoot 
         targetStartSec = null,
         targetEndSec = null,
         userInstruction = '',
+        engine = 'codex',
+        reasoningEffort = 'low',
+        behindSpeaker = false,
+        captionsEnabled = true,
+        framingAnalysis = null,
+        userId: bodyUserId,
       } = req.body || {};
 
       const result = await generateBeatMatchedHtmlOverlays({
@@ -248,16 +338,29 @@ export function mountEditTableAiRoutes(router, { deps, consumeCredits, runsRoot 
         runsRoot,
         runId,
         words: Array.isArray(words) ? words : [],
+        aspectRatio: req.body.aspectRatio === "16:9" ? "16:9" : "9:16",
         durationSec: Number(durationSec) || 20,
         templateId,
         targetStartSec: targetStartSec !== null && targetStartSec !== undefined ? Number(targetStartSec) : null,
         targetEndSec: targetEndSec !== null && targetEndSec !== undefined ? Number(targetEndSec) : null,
         userInstruction: String(userInstruction || '').trim(),
+        engine: String(engine || 'codex').trim().toLowerCase(),
+        reasoningEffort: String(reasoningEffort || 'low').trim().toLowerCase(),
+        behindSpeaker: Boolean(behindSpeaker),
+        titleStyle: req.body.titleStyle,
+        titleText: req.body.titleText,
+        captionsEnabled: Boolean(captionsEnabled),
+        framingAnalysis: sanitizeFramingAnalysis(framingAnalysis),
       });
+
+      const uid = req.headers['x-user-id'] || bodyUserId;
+      if (uid && uid !== 'guest' && consumeCredits && result?.billing?.shortsBilled > 0) {
+        try { await consumeCredits(uid, result.billing.shortsBilled, `edit_table_animation_${result.billing.effort || 'low'}`); } catch {}
+      }
 
       return res.json({ success: true, ...result });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || 'Overlay generation failed.' });
+      return res.status(err.status || 500).json({ success: false, code: err.code, error: err?.message || 'Overlay generation failed.' });
     }
   });
 
@@ -280,6 +383,7 @@ export function mountEditTableAiRoutes(router, { deps, consumeCredits, runsRoot 
         runsRoot,
         words: Array.isArray(words) ? words : [],
         animations: Array.isArray(animations) ? animations : [],
+        aspectRatio: req.body.aspectRatio === "16:9" ? "16:9" : "9:16",
         durationSec: Number(durationSec) || 20,
         userInstruction: String(userInstruction || '').trim(),
       });

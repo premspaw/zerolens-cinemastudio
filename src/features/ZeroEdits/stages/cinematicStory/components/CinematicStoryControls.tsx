@@ -61,7 +61,7 @@ export const CinematicStoryControls: React.FC<CinematicStoryControlsProps> = ({
 
       <div className="flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-1">
-          <button
+          <button data-zl-action="play"
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? "Pause" : "Play"}

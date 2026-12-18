@@ -146,7 +146,7 @@ export default function SettingsHistoryTab({
                           : tx.action_type || tx.reason || 'Shorts'}
                       </td>
                       <td className={cn('py-3 font-mono font-bold tabular-nums', meta.amtClass)}>
-                        {isCredit ? `+${tx.amount}` : tx.amount} Shorts
+                        {isCredit ? `+${tx.amount}` : tx.amount} Coins
                       </td>
                       <td className="py-3 text-right">
                         <span className={cn('rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold', meta.badgeClass)}>

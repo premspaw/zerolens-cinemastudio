@@ -192,10 +192,9 @@ export function useTalkingHeadStudio({
   }, [isLocalBlobSource, rawCleanSource, serverCleanUrl, resolvedCleanUrl, serverFinalUrl, finalVideoUrl]);
 
   const effectiveSfxUrl = soundEffectsEnabled
-    ? (soundEffectsUrl ||
-        (editPlan as any)?.soundEffectsTrack?.url ||
-        (editPlan as any)?.soundEffectsUrl ||
-        (runId ? `/api/pipeline-b/media/${runId}/sfx` : undefined))
+    ? soundEffectsUrl ||
+      (editPlan as any)?.soundEffectsTrack?.url ||
+      (editPlan as any)?.soundEffectsUrl
     : undefined;
   const sfxReadyRef = useRef(false);
   const firedWebSfxRef = useRef<Set<number>>(new Set());

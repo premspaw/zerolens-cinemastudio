@@ -10,6 +10,20 @@ import createMotionTransferRouter from '../routes/motionTransferRoutes.js';
 import { createMotionTransferAdapter } from '../services/motionTransferAdapter.js';
 import { createVivixVideoService, vivixCdnUrl } from '../services/vivixVideoService.js';
 
+test('Happy Magic keeps its original 1080p pricing and uses one continuous prompt', async () => {
+  const engine = 'magi_2';
+  assert.deepEqual(MOTION_TRANSFER_ENGINES[engine].supportedResolutions, ['1080p']);
+  assert.equal(getMotionTransferOutputDuration(engine, 45), 30);
+  assert.equal(estimateMotionTransferShorts({ engine, durationSec: 15 }), 257);
+  assert.equal(estimateMotionTransferShorts({ engine, durationSec: 30 }), 500);
+  const prompt = await createMotionTransferAdapter().compileSeedancePrompt({
+    engine, durationSec: 30, creativeBrief: 'Keep the jacket.',
+    motionAnalysis: { beats: [{ start_sec: 0, end_sec: 10 }, { start_sec: 10, end_sec: 30 }] },
+  });
+  assert.match(prompt, /Keep the jacket/);
+  assert.doesNotMatch(prompt, /beat|10s|10\.0s/);
+});
+
 test('Film and the existing renderers have independent resolution, timing and billing', () => {
   const film = MOTION_TRANSFER_ENGINES.vivix_film;
   assert.equal(film.modelSlug(), 'vivix-w1.2-auto');
@@ -18,13 +32,122 @@ test('Film and the existing renderers have independent resolution, timing and bi
   assert.equal(getMotionTransferOutputDuration('vivix_film', 30), 15);
   assert.deepEqual(film.supportedResolutions.map(resolution => estimateMotionTransferShorts({
     engine: film.id, durationSec: 15, resolution,
-  })), [120, 240, 606]);
+  })), [60, 120, 303]);
   assert.deepEqual([5, 10, 15].map(durationSec => estimateMotionTransferShorts({
     engine: film.id, durationSec, resolution: '1440p',
-  })), [222, 414, 606]);
+  })), [111, 207, 303]);
   assert.equal(estimateMotionTransferShorts({
     engine: 'seedance_pro', durationSec: 30, resolution: '1080p',
-  }), 2090);
+  }), 1045);
+  assert.deepEqual(['480p', '720p', '1080p'].map(resolution => estimateMotionTransferShorts({
+    engine: 'happywan_standard', durationSec: 5, resolution,
+  })), [24, 47, 94]);
+});
+
+test('Happy sends the motion driver and character references to Tein Standard and returns its MP4', async (t) => {
+  const previousKey = process.env.TEIN_API_KEY;
+  process.env.TEIN_API_KEY = 'test-tein-key';
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.TEIN_API_KEY;
+    else process.env.TEIN_API_KEY = previousKey;
+  });
+
+  const request = { url: '', options: null };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url) === 'https://api.tein.ai/v1/generate') {
+      request.url = String(url);
+      request.options = options;
+      return Response.json({ id: 'happy-job-1' }, { status: 202 });
+    }
+    if (String(url) === 'https://api.tein.ai/v1/jobs/happy-job-1') {
+      return Response.json({ status: 'succeeded', data: [{ url: 'https://media.tein.ai/g/happy-job-1.mp4' }] });
+    }
+    if (String(url) === 'https://media.tein.ai/g/happy-job-1.mp4') {
+      return new Response(Buffer.from('fake-mp4-output'), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const adapter = createMotionTransferAdapter();
+  const result = await adapter.renderWithHappyWanStandard({
+    prompt: 'Transfer the exact motion from video 1 onto image 1.',
+    referenceImageUrls: ['https://cdn.zerolens.in/character.jpg'],
+    referenceVideoUrl: 'https://cdn.zerolens.in/motion.mp4',
+    durationSec: 12,
+    resolution: '1080p',
+    aspectRatio: '9:16',
+  });
+
+  assert.equal(request.url, 'https://api.tein.ai/v1/generate');
+  assert.equal(request.options.headers.Authorization, 'Bearer test-tein-key');
+  assert.deepEqual(JSON.parse(request.options.body), {
+    model: 'happywan-standard',
+    mode: 'multi_reference',
+    prompt: 'Transfer the exact motion from video 1 onto image 1.',
+    images: ['https://cdn.zerolens.in/character.jpg'],
+    videos: ['https://cdn.zerolens.in/motion.mp4'],
+    duration: 12,
+    resolution: '1080p',
+    aspect_ratio: '9:16',
+    purpose: 'motion_control',
+  });
+  assert.equal(result.taskId, 'happy-job-1');
+  assert.equal(result.rawRenderUrl, 'https://media.tein.ai/g/happy-job-1.mp4');
+  assert.equal(result.videoBuffer.toString(), 'fake-mp4-output');
+});
+
+test('Happy falls back to Topview HappyWan with the documented reference payload', async (t) => {
+  const previousTeinKey = process.env.TEIN_API_KEY;
+  const previousTopviewKey = process.env.TOPVIEW_API_PLATFORM_KEY;
+  delete process.env.TEIN_API_KEY;
+  process.env.TOPVIEW_API_PLATFORM_KEY = 'test-topview-key';
+  t.after(() => {
+    if (previousTeinKey === undefined) delete process.env.TEIN_API_KEY;
+    else process.env.TEIN_API_KEY = previousTeinKey;
+    if (previousTopviewKey === undefined) delete process.env.TOPVIEW_API_PLATFORM_KEY;
+    else process.env.TOPVIEW_API_PLATFORM_KEY = previousTopviewKey;
+  });
+
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    if (String(url) === 'https://platform-backend.topview.ai/api/v1/models/alibaba/happywan/reference-to-video/predictions') {
+      return Response.json({ code: 200, data: { id: 'topview-happy-1', outputs: ['https://media.topview.ai/happy.mp4'], status: 'completed' } });
+    }
+    if (String(url) === 'https://media.topview.ai/happy.mp4') return new Response(Buffer.from('topview-mp4'), { status: 200 });
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const adapter = createMotionTransferAdapter();
+  const result = await adapter.renderWithHappyWanStandard({
+    prompt: 'Apply the motion from video 1 to image 1.',
+    referenceImageUrls: ['https://cdn.zerolens.in/person.png'],
+    referenceVideoUrl: 'https://cdn.zerolens.in/driver.mp4',
+    durationSec: 8,
+    resolution: '480p',
+    aspectRatio: '9:16',
+  });
+  const topviewCall = calls[0];
+  assert.equal(topviewCall.url, 'https://platform-backend.topview.ai/api/v1/models/alibaba/happywan/reference-to-video/predictions');
+  assert.equal(topviewCall.options.headers.Authorization, 'Bearer test-topview-key');
+  assert.deepEqual(JSON.parse(topviewCall.options.body), {
+    prompt: 'Apply the motion from video 1 to image 1.',
+    resolution: '480P',
+    duration: 8,
+    reference_task_type: 'reference',
+    reference_images: ['https://cdn.zerolens.in/person.png'],
+    reference_videos: ['https://cdn.zerolens.in/driver.mp4'],
+    aspect_ratio: '9:16',
+    generate_audio: false,
+  });
+  assert.equal(result.provider, 'topview');
+  assert.equal(result.taskId, 'topview-happy-1');
+  assert.equal(result.rawRenderUrl, 'https://media.topview.ai/happy.mp4');
+  assert.equal(result.videoBuffer.toString(), 'topview-mp4');
 });
 
 test('Film passes the uploaded reference in a 15-second Vivix job and resumes its existing task', async () => {
@@ -244,4 +367,89 @@ test('POST /vivix/import-job imports a succeeded Vivix job directly into user ga
   assert.equal(json.job.render_task_id, 'job_69b55d9d29cc0ef4fecd42cf8d512396');
   assert.equal(json.job.final_export_url, 'https://cdn.vivix.ai/videos/imported.mp4');
   assert.equal(saved.length, 1);
+});
+
+test('Motion API tiers submit one continuous prompt at the full reference duration', async t => {
+  const originalFetch = globalThis.fetch;
+  const key = process.env.TEIN_API_KEY;
+  process.env.TEIN_API_KEY = 'mock';
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (key === undefined) delete process.env.TEIN_API_KEY;
+    else process.env.TEIN_API_KEY = key;
+  });
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    if (url === 'https://api.tein.ai/v1/generate') {
+      requests.push(JSON.parse(options.body));
+      return Response.json({ url: 'https://media.tein.ai/output.mp4' });
+    }
+    assert.equal(url, 'https://media.tein.ai/output.mp4');
+    return new Response('video');
+  };
+  const adapter = createMotionTransferAdapter();
+  for (const engine of ['happywan_standard', 'happywan_prime']) {
+    for (const seconds of [15, 45]) {
+      const durationSec = getMotionTransferOutputDuration(engine, seconds);
+      const prompt = await adapter.compileSeedancePrompt({
+        engine, durationSec, creativeBrief: 'Keep the hat.',
+        motionAnalysis: { beats: [{ start_sec: 0, end_sec: 10 }, { start_sec: 10, end_sec: seconds }] },
+      });
+      assert.match(prompt, /Keep the hat/);
+      assert.doesNotMatch(prompt, /beat|10s|10\.0s/);
+      const before = requests.length;
+      await adapter.renderWithHappyWanStandard({
+        job: { engine }, durationSec, prompt,
+        referenceImageUrls: ['https://cdn.example.com/photo.jpg'],
+        referenceVideoUrl: 'https://cdn.example.com/motion.mp4',
+      });
+      assert.equal(requests.length, before + 1);
+      assert.equal(requests.at(-1).duration, seconds);
+      assert.equal(requests.at(-1).model, engine.replace('_', '-'));
+      assert.equal(requests.at(-1).prompt, prompt);
+    }
+  }
+});
+
+test('Happy Standard binds separate Character 1 and Character 2 face refs and forensic traits', async () => {
+  const { buildSwappedFirstFramePrompt } = await import('../services/motionTransferPrompts.js');
+  const adapter = createMotionTransferAdapter();
+
+  const assetManifest = {
+    '@Video1': 'Source reference video (motion, camera trajectory, and base footage)',
+    '@Image1': 'Swapped First-Frame Keyframe Lock (exact starting pose, camera framing, lighting, and subject scale for Frame 1)',
+    '@Image2': 'Character 1 (first/left performer) — User uploaded original close-up face & subject reference photo (primary facial likeness lock)',
+    '@Image3': 'Character 1 (first/left performer) — 3-view turnaround character/object reference sheet (body & wardrobe lock)',
+    '@Image4': 'Character 2 (second/right performer) — User uploaded original close-up face & subject reference photo (primary facial likeness lock)',
+    '@Image5': 'Character 2 (second/right performer) — 3-view turnaround character reference sheet (body & wardrobe lock)',
+  };
+
+  const prompt = await adapter.compileSeedancePrompt({
+    mode: 'motion_transfer',
+    engine: 'happywan_standard',
+    durationSec: 10,
+    assetManifest,
+    subjectForensics: { identity_lock: { facial_structure_and_features: 'oval face, dark almond eyes, sharp jawline' } },
+    subjectForensics2: { identity_lock: { facial_structure_and_features: 'square jaw, thick eyebrows, warm tan skin' } },
+    creativeBrief: 'Synchronized duet dance',
+  });
+
+  assert.match(prompt, /@Image2 and @Image3/);
+  assert.match(prompt, /@Image4 and @Image5/);
+  assert.match(prompt, /oval face, dark almond eyes, sharp jawline/);
+  assert.match(prompt, /square jaw, thick eyebrows, warm tan skin/);
+  assert.match(prompt, /FACIAL LIKENESS IS TOP PRIORITY/);
+  assert.match(prompt, /Use @Image1 as the opening frame/);
+
+  const firstFramePrompt = buildSwappedFirstFramePrompt({
+    mode: 'motion_transfer',
+    identityLock: { facial_structure_and_features: 'oval face, dark almond eyes' },
+    identityLock2: { facial_structure_and_features: 'square jaw, thick eyebrows' },
+    char1Count: 2,
+    char2Count: 2,
+    lighting: { direction: 'front-left key', color_temp: 'warm' },
+  });
+  assert.match(firstFramePrompt, /Images 2-3/);
+  assert.match(firstFramePrompt, /Images 4-5/);
+  assert.match(firstFramePrompt, /FACIAL LIKENESS IS TOP PRIORITY/);
 });

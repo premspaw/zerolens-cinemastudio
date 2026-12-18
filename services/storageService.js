@@ -73,6 +73,8 @@ if (R2_CONFIGURED) {
     console.log('[R2] CDN Base:', CDN_BASE);
 
     // Ensure R2 Bucket permits CORS for local dev and web client streaming
+    // Test imports must never rewrite live bucket policies.
+    if (!process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'test' && process.env.R2_SKIP_BUCKET_SETUP !== '1') {
     r2Client.send(new PutBucketCorsCommand({
         Bucket: R2_BUCKET,
         CORSConfiguration: {
@@ -92,7 +94,8 @@ if (R2_CONFIGURED) {
         console.warn('[R2] ⚠️ Could not verify CORS rules:', corsErr.message);
     });
 
-    // Ensure 30-day auto-expiry lifecycle rules ONLY on large editing-video prefixes (never on saved images/assets)
+    // Ensure auto-expiry lifecycle rules ONLY on large editing-video prefixes (never on saved images/assets)
+    const VIDEO_RETENTION_DAYS = Math.max(1, Number(process.env.R2_VIDEO_RETENTION_DAYS) || 10);
     const ensureR2ExpiryRules = async (bucketName, wantedRules) => {
         try {
             const existing = await r2Client.send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucketName }))
@@ -100,9 +103,18 @@ if (R2_CONFIGURED) {
             let rules = Array.isArray(existing?.Rules) ? existing.Rules : [];
             let changed = false;
             const wantedIds = new Set(wantedRules.map((rule) => rule.ID));
-            const filteredRules = rules.filter((rule) =>
-                !String(rule.ID || '').startsWith('zeroedits-uploads-7d-expiry') || wantedIds.has(rule.ID)
-            );
+            const supersededIds = new Set([
+                'pipeline-b-30d-expiry',
+                'zeroedits-uploads-30d-expiry',
+                'zeroedits-exports-30d-expiry',
+            ]);
+            const filteredRules = rules.filter((rule) => {
+                const id = String(rule.ID || '');
+                if (wantedIds.has(id)) return true;
+                if (id.startsWith('zeroedits-uploads-7d-expiry')) return false;
+                if (supersededIds.has(id)) return false;
+                return true;
+            });
             if (filteredRules.length !== rules.length) {
                 rules = filteredRules;
                 changed = true;
@@ -128,15 +140,15 @@ if (R2_CONFIGURED) {
             console.warn(`[R2] ⚠️ Could not verify lifecycle rules on ${bucketName}:`, lcErr.message);
         }
     };
-    const videoExpiryRule = (id, prefix, days = 30) => ({ ID: id, Filter: { Prefix: prefix }, Status: 'Enabled', Expiration: { Days: days } });
+    const videoExpiryRule = (id, prefix, days = VIDEO_RETENTION_DAYS) => ({ ID: id, Filter: { Prefix: prefix }, Status: 'Enabled', Expiration: { Days: days } });
     ensureR2ExpiryRules(R2_BUCKET, [
-        videoExpiryRule('pipeline-b-30d-expiry', 'pipeline-b/', 30),
-        videoExpiryRule('zeroedits-uploads-30d-expiry', 'zeroedits/uploads/', 30),
-        videoExpiryRule('zeroedits-exports-30d-expiry', 'zeroedits/exports/', 30),
+        videoExpiryRule(`pipeline-b-${VIDEO_RETENTION_DAYS}d-expiry`, 'pipeline-b/', VIDEO_RETENTION_DAYS),
+        videoExpiryRule(`zeroedits-uploads-${VIDEO_RETENTION_DAYS}d-expiry`, 'zeroedits/uploads/', VIDEO_RETENTION_DAYS),
+        videoExpiryRule(`zeroedits-exports-${VIDEO_RETENTION_DAYS}d-expiry`, 'zeroedits/exports/', VIDEO_RETENTION_DAYS),
     ]);
     if (REELS_PRIVATE_R2_BUCKET) {
         ensureR2ExpiryRules(REELS_PRIVATE_R2_BUCKET, [
-            videoExpiryRule('zeroedits-uploads-30d-expiry', 'zeroedits/uploads/', 30),
+            videoExpiryRule(`zeroedits-uploads-${VIDEO_RETENTION_DAYS}d-expiry`, 'zeroedits/uploads/', VIDEO_RETENTION_DAYS),
         ]);
     }
     if (REELS_PRIVATE_R2_BUCKET) {
@@ -156,6 +168,7 @@ if (R2_CONFIGURED) {
             },
         })).then(() => console.log('[R2] Private Reels bucket CORS rules verified/active'))
             .catch((corsErr) => console.warn('[R2] Could not verify private Reels bucket CORS:', corsErr.message));
+    }
     }
 } else {
     console.log('[R2] ⚠️  R2 not configured — falling back to GCS');
@@ -539,6 +552,25 @@ export async function abortPhoneMultipart(upload) {
 }
 
 export const isReelsPrivateR2Configured = () => Boolean(r2Client && REELS_PRIVATE_R2_BUCKET);
+
+/**
+ * Generates a short-lived presigned R2 GET URL with Content-Disposition: attachment
+ * so large videos stream straight from Cloudflare R2 to the browser (bypassing Cloud Run's
+ * 32 MiB response limit and avoiding JS Blob RAM buffering).
+ */
+export async function getR2SignedDownloadUrl(key, filename = '', expiresInSec = 600) {
+    if (!r2Client || !key) return null;
+    const cleanKey = String(key).replace(/^\/+/, '');
+    if (!cleanKey) return null;
+    const safeName = String(filename || cleanKey.split('/').pop() || 'download.mp4')
+        .replace(/["\\\r\n]/g, '_');
+    const cmd = new GetObjectCommand({
+        Bucket: R2_BUCKET,
+        Key: cleanKey,
+        ResponseContentDisposition: `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+    });
+    return getSignedUrl(r2Client, cmd, { expiresIn: expiresInSec });
+}
 
 /**
  * List assets (R2 first, GCS fallback).

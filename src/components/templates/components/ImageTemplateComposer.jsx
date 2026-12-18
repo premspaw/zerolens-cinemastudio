@@ -568,7 +568,7 @@ export function ImageTemplateComposer({
           </div>
         )}
 
-        {/* Right-aligned Utility Actions above the Chat Bar (New Chat, Shorts Balance, / Prompts) */}
+        {/* Right-aligned Utility Actions above the Chat Bar (New Chat, Coins balance, / Prompts) */}
         {(onClearChat || (typeof shorts === 'number' && onTopUpShorts) || slashScope) && (
           <div className="ml-auto flex items-center gap-1.5 shrink-0">
             {onClearChat && (
@@ -588,16 +588,16 @@ export function ImageTemplateComposer({
                 type="button"
                 onClick={() => redirectToAuthForGeneration({ returnTab: activeTab || 'image', silentToast: true })}
                 className="h-7 px-2.5 rounded-lg bg-[#D5FF40] hover:bg-[#e2ff66] text-black text-[11px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                title="Sign in for 60 Free Shorts (3+ free NB2 2.1 images)"
+                title="Sign in for 30 Free Coins (3+ free NB2 2.1 images)"
               >
-                <span>Sign In · 60⚡ Free</span>
+                <span>Sign In · 30 Coins Free</span>
               </button>
             ) : typeof shorts === 'number' && onTopUpShorts ? (
               <button
                 type="button"
                 onClick={onTopUpShorts}
                 className="h-7 px-2 sm:px-2.5 rounded-lg bg-[#14161D] hover:border-[#D5FF40]/60 border border-white/[0.1] text-[11px] sm:text-xs font-mono font-bold text-[#D5FF40] flex items-center gap-0.5 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0"
-                title="Shorts balance"
+                title="Coins balance"
               >
                 <span>{shorts}⚡</span>
               </button>

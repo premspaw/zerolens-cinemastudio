@@ -33,6 +33,7 @@ import {
   type AnimationTemplateId,
   type CapsuleMotionTelemetry,
   type CaptionStyleId,
+  type ComputedTimelineClip,
   type EditedCaptionWord,
   type PinpointRange,
   type SamBgPresetId,
@@ -69,6 +70,8 @@ interface EditTableLeftDrawerProps {
   editedWords: EditedCaptionWord[];
   playheadSec: number;
   selectedRange: PinpointRange | null;
+  selectedClip: ComputedTimelineClip | null;
+  timelineClips: ComputedTimelineClip[];
   onSeekTo: (sec: number) => void;
   recipeControl?: React.ReactNode;
   onAddToLibrary: (files: File[]) => void;
@@ -289,6 +292,8 @@ export default function EditTableLeftDrawer({
   editedWords,
   playheadSec,
   selectedRange,
+  selectedClip,
+  timelineClips,
   onSeekTo,
   recipeControl,
   onAddToLibrary,
@@ -482,7 +487,7 @@ export default function EditTableLeftDrawer({
       </div>
 
       {/* Tab Content */}
-      <div key={activeTab} className="edit-panel-enter flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+      <div key={activeTab} className="edit-panel-enter flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto p-3 space-y-3">
         {activeTab === "history" && (
           <section className="space-y-2">
             <div><h3 className="text-xs font-extrabold text-white">Recent footage</h3><p className="mt-1 text-[10px] leading-relaxed text-[#8E93A4]">Click a saved Edit Table run to load its footage and timeline.</p></div>
@@ -493,6 +498,10 @@ export default function EditTableLeftDrawer({
         )}
         {activeTab === "clips" && (
           <>
+            <div className="rounded-xl border border-[#D5FF40]/25 bg-[#D5FF40]/5 p-3 text-xs leading-relaxed text-white/80 break-words">
+              <strong className="block text-[#D5FF40]">Export and download within 10 days</strong>
+              Uploads, exports and edit logs are automatically deleted after 10 days.
+            </div>
             <section className="space-y-2">
               {localRawClips.length > 0 && (
                 <div className="flex items-center justify-between gap-2">
@@ -536,8 +545,8 @@ export default function EditTableLeftDrawer({
                     }} className="rounded-xl border border-white/[0.08] bg-[#11151F] p-2.5 cursor-grab active:cursor-grabbing">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="truncate text-[10px] font-semibold text-white">{clip.name || "Raw clip"}</div>
-                          <div className="mt-0.5 text-[9px] text-[#8E93A4]">{formatTimecode(clip.duration)}</div>
+                          <div title={clip.name} className="truncate text-xs font-semibold text-white">{clip.name || "Raw clip"}</div>
+                          <div className="mt-0.5 text-[11px] tabular-nums text-[#C0C2B8]">{formatTimecode(clip.duration)}</div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
                           <button
@@ -608,7 +617,7 @@ export default function EditTableLeftDrawer({
                         onClick={() => onSeekTo(clip.rawStart)}
                         className="flex-1 min-w-0 text-left cursor-pointer"
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-x-2">
                           <span className="mono text-[10px] font-extrabold text-[#D5FF40]">
                             CLIP {i + 1}
                           </span>
@@ -867,6 +876,8 @@ export default function EditTableLeftDrawer({
             onRunHappyVideoEdit={onRunHappyVideoEdit}
             happyJob={happyJob}
             sourceVideoUrl={sourceVideoUrl}
+            selectedClip={selectedClip}
+            timelineClips={timelineClips}
             timelineDuration={timelineDuration}
             inputVideoDuration={inputVideoDuration}
             playheadSec={playheadSec}

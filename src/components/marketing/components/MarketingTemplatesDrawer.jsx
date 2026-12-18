@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import {
-  Plus, X, Image as ImageIcon, Check, Loader2, Expand, ArrowLeft, Search, Layers, ChevronLeft, ChevronRight
+  Plus, X, Check, Loader2, Expand, ArrowLeft, Search, ChevronLeft, ChevronRight
 } from 'lucide-react';
+import { MarketingTemplateTabs } from './MarketingTemplateTabs';
 import { cn } from '../../../lib/utils';
 import {
   CATEGORIES,
@@ -143,54 +144,25 @@ export function MarketingTemplatesDrawer({ studio }) {
   return (
     <div
       className={cn(
-        "border-l border-white/[0.08] flex-col bg-neutral-950 transition-colors duration-200 shrink-0 relative h-full z-30 shadow-2xl",
+        "marketing-drawer border-l border-white/[0.08] flex-col bg-neutral-950 transition-colors duration-200 shrink-0 relative h-full z-30 shadow-2xl",
         showTemplatePanel
           ? "flex w-full md:w-[340px] lg:w-[370px] xl:w-[400px]"
           : "hidden"
       )}
     >
       {/* Single Compact Header Bar: Back/Close + Inline Image/Video Toggle + Search + Add */}
-      <div className="h-11 px-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 bg-neutral-950/95 backdrop-blur-md">
+      <div className="h-[61px] px-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 bg-neutral-950/95 backdrop-blur-md">
         <button
           type="button"
           onClick={handleClose}
           aria-label="Close Templates"
-          className="h-8 px-2 rounded-lg text-neutral-300 hover:text-white hover:bg-white/[0.07] transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
+          className="size-9 justify-center rounded-lg text-neutral-300 hover:text-white hover:bg-white/[0.07] transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
         >
           <ArrowLeft className="size-3.5 md:hidden" />
           <X className="size-3.5 hidden md:block" />
-          <span className="md:hidden">Back</span>
         </button>
 
-        {/* Inline Compact Templates / Carousels Switcher */}
-        <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-neutral-900 border border-white/[0.08]">
-          <button
-            type="button"
-            onClick={() => setTemplateTab('image')}
-            className={cn(
-              'flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]',
-              templateTab !== 'carousel'
-                ? 'bg-white/[0.14] text-white'
-                : 'text-neutral-400 hover:text-neutral-100'
-            )}
-          >
-            <ImageIcon className="size-3" />
-            <span>Templates</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTemplateTab('carousel')}
-            className={cn(
-              'flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]',
-              templateTab === 'carousel'
-                ? 'bg-[#c8f135] text-black font-bold'
-                : 'text-neutral-400 hover:text-neutral-100'
-            )}
-          >
-            <Layers className="size-3" />
-            <span>Carousels</span>
-          </button>
-        </div>
+        <MarketingTemplateTabs compact activeTab={templateTab} onSelect={setTemplateTab} />
 
         <div className="flex items-center gap-1 shrink-0">
           <button

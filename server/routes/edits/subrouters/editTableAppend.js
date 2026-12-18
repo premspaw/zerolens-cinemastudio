@@ -87,8 +87,10 @@ export function mountEditTableAppendRoute(router, { runsRoot, tableUpload }) {
               }).catch(() => null);
               if (oldKeys.length && !proxy?.r2Key) throw new Error('Could not save the expanded video to cloud storage.');
               fs.renameSync(combinedPath, rawPath);
+              fs.rmSync(path.join(runFolder, 'speaker_cutout.webm'), { force: true });
               const nextState = {
                 ...initialState,
+                speakerCutoutUrl: null,
                 metadata: { ...initialState.metadata, duration: merged.totalDuration, width: merged.width, height: merged.height, fps: merged.fps, hasAudio: merged.hasAudio },
                 sourceClips: [...existingSources, ...addedSources],
                 clips: [...(initialState.clips || []), ...addedClips],

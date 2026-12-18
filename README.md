@@ -1,5 +1,9 @@
 # CINEMAAI-STUDIO
 
+## Deploy to Google Cloud Run
+
+Follow the [Cloud Run deployment runbook](docs/CLOUD_RUN_DEPLOYMENT.md) for the local deploy command, IAM setup, and recovery steps.
+
 ## Real Estate Studio video
 
 Real Estate Studio uses standard Vivix W1.2 (`vivix-w1.2`) by default. Set `VIVIX_API_KEY` in the backend environment and restart the API server. The Vivix workspace needs a W credit balance and access to the selected model. W1.2 Auto requires access to `vivix-w1.2-auto`. Keep the key out of the browser and `VITE_*` variables.

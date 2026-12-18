@@ -67,7 +67,7 @@ export default function StoryBankGreetingCard({
 
         {/* Action Pills Row */}
         <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
-          <button
+          <button data-zl-action="generate"
             type="button"
             onClick={handleRegenerateAngle}
             className="px-3 py-1.5 rounded-full bg-[#0C0C0E] hover:bg-[#14161D] border border-[#2A2E3D] hover:border-[#D5FF40]/60 text-white text-[11px] mono font-semibold flex items-center gap-1.5 transition active:scale-95 shadow-2xs cursor-pointer"

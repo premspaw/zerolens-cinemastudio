@@ -10,7 +10,7 @@ export const PENDING_CHECKOUT_KEY = 'zerolens_pending_checkout';
  *   happen without a linked account.
  * - If the user IS signed in, opens the Razorpay payment page with `client_id`
  *   (and prefilled `email` when available) so the webhook always credits their
- *   Shorts balance reliably.
+ *   Coins balance reliably.
  */
 export function openRazorpayCheckout(link, { userProfile, fallbackUserId, fallbackEmail } = {}) {
   if (!link) return false;
@@ -27,7 +27,7 @@ export function openRazorpayCheckout(link, { userProfile, fallbackUserId, fallba
       console.debug('[Payment] pending checkout save:', e);
     }
     store.showToast?.(
-      'Please sign in first so your Shorts credits are added to your account.',
+      'Please sign in first so your Coins are added to your account.',
       'info'
     );
     store.setActiveTab?.('auth');
