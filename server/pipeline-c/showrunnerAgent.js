@@ -478,9 +478,9 @@ export async function gatherAgentProductKnowledge({
   resolvedRefParts = [],
   templateId = null,
   duration = 15,
-  videoEngine = 'omni-flash-1.2',
+  videoEngine = 'muse-video-2',
   videoResolution = '720p',
-  maxClipDurationSec = 15,
+  maxClipDurationSec = 30,
   aspectRatio = '9:16',
   language = 'en',
   userId = 'zerolens-ai-studio',
@@ -699,9 +699,9 @@ export async function gatherAgentProductKnowledge({
 }
 
 export function buildAgentSystemPrompt(templateId, baseTemplatePrompt = '', agentBrief = null, {
-  videoEngine = 'omni-flash-1.2',
+  videoEngine = 'muse-video-2',
   videoResolution = '720p',
-  maxClipDurationSec = 15,
+  maxClipDurationSec = 30,
 } = {}) {
   const generationRule = `SELECTED VIDEO MODEL: ${videoEngine} at ${videoResolution}. Each provider call can generate at most ${maxClipDurationSec}s. Keep chronological beats inside their assigned clips; do not make a separate video per beat. Use the fewest calls possible and preserve the requested total duration.`;
   if (agentBrief?.deployedAgentOutput) {

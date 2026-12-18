@@ -14,7 +14,9 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { MEDIA_MIME, mediaResource, imagePreview } from './ui/mediaResult.js';
+import { MENU_URI, editMenuTool, editMenuResource, editChoices, menuChoices } from './ui/editMenu.js';
 import { emitMcpJobEvent } from './mcpLiveBus.js';
+import { executeStudioTool, getStudioToolDefinitions } from './tools/studioTools.js';
 
 import { getImageToolDefinitions, executeGenerateImage } from './tools/imageTools.js';
 import { OMNI_DESCRIPTION, getVideoToolDefinitions, executeGenerateVideo } from './tools/videoTools.js';
@@ -32,6 +34,7 @@ import {
   getSkillToolDefinitions,
   executeListCreativeSkills,
   executeLoadCreativeSkill,
+  prepareAnimation,
   executeListTemplates
 } from './tools/skillTools.js';
 import {
@@ -82,7 +85,19 @@ const TOOL_ANNOTATION_DEFAULTS = {
   ffmpeg_probe_video: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   ffmpeg_edit_video: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
 };
+// Chat clients can display these titles while keeping tool identifiers stable.
+const EDIT_TOOL_TITLES = {
+  ffmpeg_probe_video: 'Check Clip Details',
+  ffmpeg_edit_video: 'Edit Video',
+  render_motion_video: 'Create Animation',
+  stitch_movie_clips: 'Combine Clips',
+  transcribe_audio: 'Transcribe Speech',
+  check_generation: 'Check Progress',
+};
 const TOOL_REQUIRED_SCOPES = {
+  edit_video: 'generate_video', split_footage: 'generate_video', create_animation: 'generate_video',
+  show_edit_menu: 'search',
+  prepare_animation: 'search',
   cinema_generate_video: 'generate_video', cinema_generate_image: 'generate_image',
   cinema_get_task_status: 'check_generation', cinema_list_user_assets: 'search',
   search: 'search', fetch: 'fetch', generate_image: 'generate_image', generate_video: 'generate_video',
@@ -98,6 +113,8 @@ const TOOL_REQUIRED_SCOPES = {
  */
 export function getAllMcpTools() {
   const tools = [
+    editMenuTool,
+    ...getStudioToolDefinitions(),
     ...getSearchToolDefinitions(),
     ...getImageToolDefinitions(),
     ...getVideoToolDefinitions(),
@@ -125,6 +142,7 @@ export function getAllMcpTools() {
 
     return {
       ...tool,
+      ...(EDIT_TOOL_TITLES[tool.name] ? { title: EDIT_TOOL_TITLES[tool.name] } : {}),
       _meta: {
         ...tool._meta,
         ...(tool._meta?.ui?.resourceUri ? { 'openai/outputTemplate': tool._meta.ui.resourceUri } : {}),
@@ -151,6 +169,14 @@ const LIVE_MEDIA_TOOLS = new Map([
 
 async function executeMcpToolInternal(name, args, user, deps) {
   switch (name) {
+    case 'show_edit_menu':
+      return menuChoices(args?.section);
+
+    case 'edit_video':
+    case 'split_footage':
+    case 'create_animation':
+      return executeStudioTool(name, args, user, deps);
+
     case 'search':
       return await executeSearch(args, user, deps);
 
@@ -192,6 +218,9 @@ async function executeMcpToolInternal(name, args, user, deps) {
 
     case 'list_templates':
       return await executeListTemplates(args);
+
+    case 'prepare_animation':
+      return prepareAnimation(args);
 
     case 'generate_voiceover':
       return await executeGenerateVoiceover(args, user, deps);
@@ -299,6 +328,7 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
   server.setRequestHandler(ListResourcesRequestSchema, async () => {
     return {
       resources: [
+        { uri: MENU_URI, name: 'ZeroLens Editing Shortcuts', mimeType: MEDIA_MIME },
         {
           uri: 'ui://zerolens/image-result.html',
           name: 'ZeroLens Image Preview Widget',
@@ -319,6 +349,7 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
   // Read resource content
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const { uri } = request.params;
+    if (uri === MENU_URI) return { contents: [editMenuResource()] };
     const guideText = readGuideResource(uri);
     if (guideText) {
       return {
@@ -361,6 +392,7 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
   server.setRequestHandler(ListPromptsRequestSchema, async () => {
     return {
       prompts: [
+        ...editChoices.map(({ id, label, text }) => ({ name: id, title: label, description: text, arguments: [] })),
         ...PRODUCTION_PROMPT_DEFINITIONS,
         {
           name: 'create_video',
@@ -428,6 +460,13 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
   // Get specific prompt content
   server.setRequestHandler(GetPromptRequestSchema, async (request) => {
     const { name, arguments: promptArgs } = request.params;
+    const shortcut = editChoices.find(item => item.id === name);
+    if (shortcut) {
+      return {
+        description: shortcut.label,
+        messages: [{ role: 'user', content: { type: 'text', text: shortcut.text } }]
+      };
+    }
 
     const productionPrompt = buildProductionPromptMessage(name, promptArgs);
     if (productionPrompt) {
@@ -539,20 +578,22 @@ Then plan the title, slide content, and invoke ZeroLens generate_image for each 
       const result = await dispatchMcpToolCall(name, args || {}, activeUser, toolDeps);
       // Raw website widget markup wastes model context. MCP Apps fetch a
       // standalone resource and receive the structured fields separately.
-      const { preview_html, ...structuredContent } = result;
+      const { preview_html, widget_html, ...structuredContent } = result;
       const response = {
         structuredContent,
         content: [{ type: 'text', text: formatToolCallResponseText(name, structuredContent) }, ...previews]
       };
 
       // Attach UI resource metadata according to OpenAI MCP Apps standard
-      if (name === 'generate_image') {
+      if (name === 'show_edit_menu') {
+        response._meta = { ui: { resourceUri: MENU_URI } };
+      } else if (name === 'generate_image') {
         response._meta = {
           ui: {
             resourceUri: 'ui://zerolens/image-result.html'
           }
         };
-      } else if (name === 'generate_video' || name === 'render_motion_video' || name === 'stitch_movie_clips') {
+      } else if (['generate_video', 'render_motion_video', 'stitch_movie_clips', 'ffmpeg_edit_video', 'edit_video', 'create_animation'].includes(name)) {
         response._meta = {
           ui: {
             resourceUri: 'ui://zerolens/video-result.html'
@@ -587,6 +628,28 @@ export function formatToolCallResponseText(name, result) {
     return typeof result === 'string' ? result : JSON.stringify(result, null, 2);
   }
 
+  if (name === 'prepare_animation') {
+    return `[Open ${result.template} in ZeroLens](${result.draft_url}) · ${result.duration_sec}s · ${result.aspect_ratio}\nReview your brief in Generate Motion. No credits spent. Anyone with this link can read the brief.`;
+  }
+
+  if (result.status === 'awaiting_approval') {
+    return `${result.action} costs ${result.credits_required} Shorts credits in total. Nothing started. Ask for approval before proceeding.`;
+  }
+  if (name === 'split_footage') {
+    return [
+      result.message || `Splitting your video at ${result.split_sec} seconds.`,
+      ...result.clips.map((clip, i) => `Part ${i + 1} · ${clip.start_sec}–${clip.end_sec}s · Job ${clip.generation_id}`),
+      `Total charged · ${result.credits_used} Shorts credits. Check progress on each job for its download link.`,
+    ].join('\n');
+  }
+
+  if (name === 'show_edit_menu') {
+    if (result.section === 'animations') {
+      return ['Choose an animation style, then describe your idea. Ask for a video or an editable brief in ZeroLens.', ...result.templates.map(item => item.label)].join('\n');
+    }
+    return ['Choose an edit or describe it in your own words.', ...result.shortcuts.map(item => item.shortcut + '  ' + item.label)].join('\n');
+  }
+
   if (name === 'generate_image') {
     const rawList = result.urls?.length ? result.urls : (result.url ? [result.url] : (result.raw_cdn_url ? [result.raw_cdn_url] : []));
     const cleanUrls = rawList.filter(u => typeof u === 'string' && u.startsWith('http') && !u.includes('/api/proxy-image'));
@@ -617,19 +680,18 @@ export function formatToolCallResponseText(name, result) {
     ].join('\n');
   }
 
-  if (name === 'render_motion_video' || name === 'stitch_movie_clips') {
-    const label = name === 'render_motion_video' ? 'HyperFrames Motion Render' : 'Movie Stitch & Assembly';
+  if (['render_motion_video', 'stitch_movie_clips', 'ffmpeg_edit_video', 'edit_video', 'create_animation'].includes(name)) {
+    const label = ['render_motion_video', 'create_animation'].includes(name) ? 'Animation' : name === 'stitch_movie_clips' ? 'Combining clips' : 'Video edit';
     return [
       `### 🎬 ${label} Started — ZeroLens Studio`,
       ``,
       `* **Status:** \`${result.status || 'processing'}\``,
-      `* **Engine:** \`${result.engine || name}\``,
       `* **Aspect Ratio:** \`${result.aspect_ratio || '9:16'}\``,
       ...(result.clip_count ? [`* **Clips:** \`${result.clip_count}\``] : []),
       `* **Shorts Credits Deducted:** \`${result.credits_used ?? 0}\``,
       `* **Job ID:** \`${result.generation_id || ''}\``,
       ``,
-      `> ${result.message || 'Poll check_generation with the Job ID above for the final MP4 URL.'}`,
+      'Ask “Is my video ready?” in this chat to get the download link.',
       ``,
       `---`,
       `*Created with [ZeroLens Studio](https://zerolens.in)*`

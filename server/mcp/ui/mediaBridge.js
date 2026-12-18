@@ -29,7 +29,14 @@ export function mediaBridge(kind) {
     if (!data || finished || (generationId && data.generation_id && generationId !== data.generation_id)) return;
     generationId ||= data.generation_id;
     if (data.prompt) byId('prompt-display').textContent = data.prompt;
-    if (data.model || data.engine) byId('model-badge').textContent = data.model || data.engine;
+    const engine = data.model || data.engine;
+    if (engine) byId('model-badge').textContent = engine === 'ffmpeg-editor' ? 'Video edit'
+      : ['hyperframes-motion', 'template-animation'].includes(engine) ? 'Animation' : engine;
+    if (data.status === 'awaiting_approval') {
+      status.textContent = 'Awaiting approval';
+      byId('prompt-display').textContent = data.action + ' · ' + data.credits_required + ' Shorts credits. No credits spent.';
+      return;
+    }
     if (data.aspect_ratio) byId('aspect-tag').textContent = data.aspect_ratio;
     if (data.credits_used != null) byId('credits-tag').textContent = data.credits_used + ' coins';
     if (kind === 'video') {

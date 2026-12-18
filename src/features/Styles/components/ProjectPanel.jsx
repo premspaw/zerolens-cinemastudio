@@ -1,4 +1,5 @@
 import { usesSceneKeyframes } from '../filmWorkflow.js';
+import { getCinemaVideoGenerationMaxDuration } from '../../../config/cinemaVideoEngines.js';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -267,10 +268,7 @@ export default function ProjectPanel({
             ? 'Plan ready'
             : 'Ready to start';
 
-  const maxShotSec =
-    String(settings.engine || '').startsWith('happywan')
-      ? 45
-      : settings.engine === 'magi-2' && settings.resolution === '1080p' ? 30 : 15;
+  const maxShotSec = getCinemaVideoGenerationMaxDuration(settings.engine, settings.resolution);
   const uniqueShotUrls = new Set(timedBeats.map((b) => b.videoUrl).filter(Boolean));
   const plannedShotCount =
     settings.template === 'collageBroll'
@@ -366,15 +364,13 @@ export default function ProjectPanel({
               {onSelectVideoEngine && (
                 <select
                   aria-label="Video model for resume"
-                  value={videoEngine || workspace?.videoEngine || 'happywan-standard'}
+                  value={videoEngine || workspace?.videoEngine || 'muse-video-2'}
                   onChange={(e) => onSelectVideoEngine(e.target.value)}
                   className="h-8 max-w-[138px] rounded-xl border border-white/15 bg-[#0B0E17] px-2 text-[11.5px] font-semibold text-white outline-none focus:border-[#D5FF40]/60 cursor-pointer"
                 >
-                  <option value="happywan-standard">HappyWan Std (45s)</option>
-                  <option value="happywan-prime">HappyWan Prime (45s)</option>
-                  <option value="magi-2">Magic (30s)</option>
+                  <option value="muse-video-2">Muse 2 (30s)</option>
+                  <option value="happywan-standard">HappyWan (45s)</option>
                   <option value="maya">MAYA (15s)</option>
-                  <option value="omni-flash-1.2">Omni Flash (15s)</option>
                 </select>
               )}
               <button

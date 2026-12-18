@@ -12,7 +12,7 @@ import { renderWidgetHtml } from '../ui/widgetRenderer.js';
 const execFileAsync = promisify(execFile);
 
 const MAX_HTML_CHARS = 250_000;
-const MOTION_RENDER_COST = 10;
+export const MOTION_RENDER_COST = 10;
 const STITCH_MOVIE_COST = 5;
 
 const ASPECT_DIMENSIONS = {
@@ -282,14 +282,7 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
     throw new Error('Authentication required: user context missing.');
   }
 
-  const {
-    html,
-    title = 'ZeroLens Motion Video',
-    aspect_ratio = '9:16',
-    fps = 30,
-    audio_url,
-    project_id = 'default'
-  } = args || {};
+  const html = args?.html;
 
   if (!html || typeof html !== 'string' || !html.trim()) {
     throw new Error('Missing or empty html parameter.');
@@ -302,6 +295,13 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
       'HTML must be a valid HyperFrames composition containing data-composition-id and timing attributes (data-start / data-duration). Read zerolens://guides/hyperframes-contract for the exact template.'
     );
   }
+  const renderer = deps.renderHyperframesHtmlWithFallback || renderHyperframesHtmlWithFallback;
+  return startMotionJob(args, user, deps, 'hyperframes-motion', options => renderer({ ...options, html }));
+}
+
+// Template and custom animations use one billing, audio, storage and refund path.
+export async function startMotionJob(args, user, deps, engine, render) {
+  const { title, aspect_ratio, fps, audio_url, project_id = 'default' } = args;
   if (audio_url && (typeof audio_url !== 'string' || !/^https:\/\//i.test(audio_url.trim()))) {
     throw new Error('audio_url must be a valid public HTTPS URL.');
   }
@@ -311,7 +311,7 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
   const safeTitle = String(title || 'ZeroLens Motion Video').slice(0, 140);
 
   if (deps.consumeCredits) {
-    await deps.consumeCredits(user.id, MOTION_RENDER_COST, `MCP Motion Render (${safeAspect} @ ${safeFps}fps)`);
+    await deps.consumeCredits(user.id, MOTION_RENDER_COST, `MCP Animation (${safeAspect} @ ${safeFps}fps)`);
   }
 
   const generationId = `gen_mot_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -320,7 +320,7 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
     await deps.updateJobStatus(generationId, 'processing', {
       userId: user.id,
       type: 'video',
-      engine: 'hyperframes-motion',
+      engine,
       prompt: safeTitle,
       aspectRatio: safeAspect,
       progress: 10,
@@ -328,15 +328,13 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
     });
   }
 
-  const rendererFn = deps.renderHyperframesHtmlWithFallback || renderHyperframesHtmlWithFallback;
   const fetchSafe = deps.fetchAllowedProxyResource || defaultFetchAllowed;
 
   const runAsync = async () => {
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zl-mcp-motion-'));
     try {
       const rawOutPath = path.join(workDir, 'motion_raw.mp4');
-      const result = await rendererFn({
-        html,
+      const result = await render({
         outputPath: rawOutPath,
         fps: safeFps,
         quality: 'looks',
@@ -345,7 +343,7 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
       });
 
       if (!result?.rendered || !result?.outputPath || !fs.existsSync(result.outputPath)) {
-        throw new Error(result?.reason || 'HyperFrames render failed to produce MP4.');
+        throw new Error(result?.reason || 'The animation did not produce a video.');
       }
 
       let finalMp4Path = result.outputPath;
@@ -369,7 +367,7 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
       const videoUrl = await persistMp4Result(mp4Buffer, user, {
         aspectRatio: safeAspect,
         title: safeTitle,
-        engine: 'hyperframes-motion',
+        engine,
         projectId: project_id,
         deps
       });
@@ -378,7 +376,7 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
         await deps.updateJobStatus(generationId, 'completed', {
           userId: user.id,
           type: 'video',
-          engine: 'hyperframes-motion',
+          engine,
           prompt: safeTitle,
           aspectRatio: safeAspect,
           url: videoUrl,
@@ -394,7 +392,7 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
         await deps.updateJobStatus(generationId, 'failed', {
           userId: user.id,
           type: 'video',
-          engine: 'hyperframes-motion',
+          engine,
           prompt: safeTitle,
           progress: 0
         }, msg);
@@ -412,11 +410,11 @@ export async function executeRenderMotionVideo(args, user, deps = {}) {
   return {
     generation_id: generationId,
     status: 'processing',
-    engine: 'hyperframes-motion',
+    engine,
     aspect_ratio: safeAspect,
     fps: safeFps,
     credits_used: MOTION_RENDER_COST,
-    message: `Started HyperFrames motion render (${safeAspect} @ ${safeFps}fps). Poll check_generation with generation_id "${generationId}" to retrieve the final MP4 URL.`,
+    message: 'Your animation has started. Check progress for the finished video.',
     widget_html: renderWidgetHtml({
       generationId,
       type: 'video',

@@ -20,7 +20,7 @@ const ALL_OAUTH_SCOPES = [
 export function generateOpenAPISpec(baseUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in')) {
   const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
 
-  // Expose the unified ZeroLens MCP toolset (19 tools — well within ChatGPT's 30-operation Custom GPT Action limit)
+  // Expose the unified ZeroLens MCP toolset.
   // including all creative skills, templates, voiceover, SFX, transcription, FFmpeg, motion rendering, and media generation.
   const allTools = getAllMcpTools();
 
@@ -35,6 +35,11 @@ export function generateOpenAPISpec(baseUrl = (process.env.PUBLIC_APP_URL || 'ht
   const paths = {};
 
   const TOOL_HINTS = {
+    edit_video: { readOnlyHint: false, openWorldHint: true, destructiveHint: false, consequential: true },
+    split_footage: { readOnlyHint: false, openWorldHint: true, destructiveHint: false, consequential: true },
+    create_animation: { readOnlyHint: false, openWorldHint: true, destructiveHint: false, consequential: true },
+    show_edit_menu: { readOnlyHint: true, openWorldHint: false, destructiveHint: false, consequential: false },
+    prepare_animation: { readOnlyHint: true, openWorldHint: false, destructiveHint: false, consequential: false },
     search: { readOnlyHint: true, openWorldHint: true, destructiveHint: false, consequential: false },
     fetch: { readOnlyHint: true, openWorldHint: true, destructiveHint: false, consequential: false },
     generate_image: { readOnlyHint: false, openWorldHint: true, destructiveHint: false, consequential: true },

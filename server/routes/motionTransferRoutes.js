@@ -376,7 +376,18 @@ export default function createMotionTransferRouter(deps = {}) {
     const engineSpec = MOTION_TRANSFER_ENGINES[engine];
     if (engineSpec.retired) {
       cleanupUploadedDiskFiles(req.files);
-      return res.status(400).json({ ok: false, error: 'Seedance Fast is no longer available in Remix. Choose another model.' });
+      return res.status(400).json({ ok: false, error: `${engineSpec.label} is no longer available in Remix. Choose Muse or another model.` });
+    }
+    const isMuse = engine === 'muse_2';
+    const hasMuseKey = Boolean(
+      process.env.META_MUSE_VIDEO_API_KEY?.trim() ||
+      process.env.MUSE_API_KEY?.trim() ||
+      process.env.MODEL_API_KEY?.trim() ||
+      process.env.META_API_KEY?.trim()
+    );
+    if (isMuse && !hasMuseKey) {
+      cleanupUploadedDiskFiles(req.files);
+      return res.status(503).json({ ok: false, error: 'Muse is unavailable because Meta Muse API key is not configured.' });
     }
     const isFilm = engine === 'vivix_film';
     if (isMotionApi(engine) && !hasMotionProvider(engine)) {
@@ -765,7 +776,7 @@ export default function createMotionTransferRouter(deps = {}) {
       if (job.final_export_url && job.status === 'completed') {
         return res.json({ ok: true, job });
       }
-      if (!['vivix_film', 'seedance_pro', 'seedance_lite', 'happywan_standard', 'happywan_prime'].includes(job.engine)) {
+      if (!['muse_2', 'vivix_film', 'seedance_pro', 'seedance_lite', 'happywan_standard', 'happywan_prime'].includes(job.engine)) {
         return res.status(400).json({ ok: false, error: 'This model does not support recovering an existing render task.' });
       }
       if (job.engine === 'vivix_film' && !process.env.VIVIX_API_KEY?.trim()) {

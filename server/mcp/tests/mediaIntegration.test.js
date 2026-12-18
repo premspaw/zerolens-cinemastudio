@@ -1,6 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { once } from 'node:events';
 import express from 'express';
@@ -18,6 +20,7 @@ import createMcpRouter from '../../routes/mcpRoutes.js';
 import { processMcpVideoJob, MCP_VIDEO_JOB } from '../videoJobs.js';
 import { renderMcpVideo } from '../tools/videoTools.js';
 import { getOmniFlashQuote, OMNI_ENGINE, OMNI_MODEL } from '../../../src/config/omniFlash.js';
+import { CURATED_TEMPLATE_ORDER, readAnimationDraft } from '../../../src/config/animationTemplates.js';
 
 const previousSecret = process.env.ZEROLENS_MCP_SECRET;
 before(() => { process.env.ZEROLENS_MCP_SECRET = randomUUID(); });
@@ -157,9 +160,9 @@ async function integration(t, useRedis = false) {
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
   t.after(() => { server.closeAllConnections(); server.close(); });
-  async function connect(sub) {
+  async function connect(sub, name = 'zerolens-test') {
     const token = generateAccessToken({ sub });
-    const client = new Client({ name: 'zerolens-test', version: '1.0' });
+    const client = new Client({ name, version: '1.0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(base + '/api/mcp'), {
       requestInit: { headers: { Authorization: 'Bearer ' + token } }
     }));
@@ -196,7 +199,38 @@ test('Streamable MCP account, discovery, inline images, voiceover and SFX', asyn
   assert.equal(usage.user_id, owner);
   assert.equal(usage.shorts_balance, 200);
   const { tools } = await client.listTools();
-  assert.equal(new Set(tools.map(tool => tool.name)).size, 19);
+  assert.equal(new Set(tools.map(tool => tool.name)).size, tools.length);
+  assert.equal(tools.find(tool => tool.name === 'ffmpeg_edit_video').title, 'Edit Video');
+  assert.equal(tools.find(tool => tool.name === 'render_motion_video').title, 'Create Animation');
+  const picker = tools.find(tool => tool.name === 'show_edit_menu');
+  assert.equal(picker.annotations.readOnlyHint, true);
+  const menu = await call('show_edit_menu', {});
+  assert.equal(menu._meta.ui.resourceUri, picker._meta['openai/outputTemplate']);
+  assert.match(menu.content[0].text, /\/split  Split Footage/);
+  const panel = (await client.readResource({ uri: menu._meta.ui.resourceUri })).contents[0];
+  assert.match(panel.text, /ui\/message/);
+  const styles = (await call('show_edit_menu', { section: 'animations' })).structuredContent.templates;
+  assert.deepEqual(styles.map(t => t.id), CURATED_TEMPLATE_ORDER);
+  const featured = (await call('list_templates', { category: 'featured' })).structuredContent;
+  assert.deepEqual(featured.templates.map(t => t.id), CURATED_TEMPLATE_ORDER);
+  const clay = (await call('list_templates', { template_id: 'clay3d' })).structuredContent.template;
+  assert.ok(clay.direction.length > 20);
+  const brief = 'A coffee bean rolls into a cup & becomes a latte.';
+  const handoff = await call('prepare_animation', { template_id: 'clay3d', brief, duration_sec: 10, aspect_ratio: '16:9' });
+  const opened = readAnimationDraft(new URL(handoff.structuredContent.draft_url));
+  assert.ok(handoff.content[0].text.includes(handoff.structuredContent.draft_url));
+  assert.equal(opened.brief, brief);
+  assert.equal(opened.seconds, 10);
+  assert.equal(opened.aspect, '16:9');
+  assert.equal(opened.template.id, 'clay3d');
+  assert.equal(handoff.structuredContent.credits_used, 0);
+  assert.equal(profile.shorts_balance, 200);
+  const prompts = (await client.listPrompts()).prompts;
+  assert.ok(prompts.some(item => item.name === 'split' && item.title === 'Split Footage'));
+  for (const name of ['split', 'edit', 'animate', 'templates', 'draft', 'edit_video_director', 'create_motion_animation']) {
+    const prompt = await client.getPrompt({ name, arguments: {} });
+    assert.doesNotMatch(prompt.messages[0].content.text, /ffmpeg|hyperframes|render_motion_video|check_generation|stitch_movie_clips/i);
+  }
   const video = tools.find(tool => tool.name === 'generate_video');
   assert.ok(video.inputSchema.properties.engine.enum.includes(OMNI_ENGINE));
   assert.match(video.description, /720p = 4/);
@@ -236,6 +270,76 @@ test('Streamable MCP account, discovery, inline images, voiceover and SFX', asyn
   assert.equal((await client.callTool({ name: 'generate_voiceover', arguments: { text: 'Hello' } })).isError, true);
   assert.equal(profile.shorts_balance, 195);
   assert.deepEqual(txs.slice(-2).map(tx => tx.amount), [-1, 1]);
+});
+
+test('ChatGPT and Claude clients discover the same tools, quote, approve, and retrieve results', async t => {
+  const { connect, base, deps, poll, txs, profile } = await integration(t);
+  const chat = await connect(owner, 'ChatGPT');
+  const claude = await connect(owner, 'Claude');
+  const names = ({ tools }) => tools.map(tool => tool.name).sort();
+  const tools = names(await chat.listTools());
+  assert.deepEqual(names(await claude.listTools()), tools);
+  assert.deepEqual(names(await (await fetch(base + '/api/mcp/tools')).json()), tools);
+  const spec = await (await fetch(base + '/api/mcp/openapi.json')).json();
+  assert.deepEqual(Object.values(spec.paths).map(p => p.post.operationId).sort(), tools);
+  const request = (client, name, args) => client.callTool({ name, arguments: args });
+  const video_url = 'https://cdn.zerolens.in/video.mp4';
+  const animation = {
+    template_id: 'kineticType', duration_sec: 5, aspect_ratio: '16:9',
+    scenes: [{ headline: 'First step', end_sec: 2 }, { headline: 'Keep going', end_sec: 5 }],
+  };
+  const fetches = [], renders = [], edits = [];
+  deps.fetchAllowedProxyResource = async url => { fetches.push(url); return { buffer: Buffer.from('clip') }; };
+  deps.probeVideo = async () => ({ duration_sec: 8, width: 1280, height: 720, has_audio: true });
+  deps.runFfmpeg = async args => { edits.push(args); fs.writeFileSync(args.at(-1), 'mock edit'); };
+  deps.renderTemplateVideo = async args => {
+    renders.push(args);
+    const outMp4Path = path.join(args.outDir, 'test.mp4');
+    fs.writeFileSync(outMp4Path, 'mock animation');
+    return { outMp4Path };
+  };
+  for (const client of [chat, claude]) {
+    for (const [name, args, cost] of [
+      ['edit_video', { video_url, operation: 'mute' }, 3],
+      ['split_footage', { video_url }, 6],
+      ['create_animation', animation, 10],
+    ]) {
+      const quote = await request(client, name, args);
+      assert.equal(quote.structuredContent?.status, 'awaiting_approval', quote.content[0].text);
+      assert.equal(quote.structuredContent.credits_required, cost);
+      assert.equal(spec.paths['/api/mcp/action/' + name].post['x-openai-isConsequential'], true);
+    }
+  }
+  assert.equal((await request(claude, 'create_animation', { ...animation, user_confirmed: 'true' })).isError, true);
+  assert.equal((await request(chat, 'edit_video', { video_url, operation: 'mix', user_confirmed: true })).isError, true);
+  assert.deepEqual(fetches, []);
+  assert.deepEqual(txs, []);
+  assert.equal((await request(chat, 'split_footage', { video_url, split_sec: 8, user_confirmed: true })).isError, true);
+  assert.deepEqual(txs, []);
+  fetches.length = 0;
+  const split = await request(claude, 'split_footage', { video_url, split_sec: 3, user_confirmed: true });
+  assert.equal(split.structuredContent?.clips.length, 2, split.content[0].text);
+  const parts = split.structuredContent.clips;
+  assert.notEqual(parts[0].generation_id, parts[1].generation_id);
+  assert.deepEqual(parts.map(p => [p.start_sec, p.end_sec]), [[0, 3], [3, 8]]);
+  for (const part of parts) {
+    const result = await poll(part.generation_id);
+    assert.equal(result.structuredContent.status, 'completed');
+    assert.match(result.content[0].text, /Download/);
+  }
+  assert.deepEqual(fetches, [video_url]);
+  assert.equal(edits.length, 2);
+  const edit = await request(chat, 'edit_video', { video_url, operation: 'mute', user_confirmed: true });
+  await poll(edit.structuredContent.generation_id);
+  assert.ok(edits[2].includes('-an'));
+  const result = await request(claude, 'create_animation', { ...animation, user_confirmed: true });
+  assert.ok(result.structuredContent?.generation_id, result.content[0].text);
+  assert.equal((await poll(result.structuredContent.generation_id)).structuredContent.status, 'completed');
+  assert.equal(renders[0].storyboard.format, 'kineticType');
+  assert.equal(renders[0].width, 1280);
+  assert.ok(renders[0].sparkCode.includes('First step'));
+  assert.deepEqual(txs.map(tx => tx.amount), [-6, -3, -10]);
+  assert.equal(profile.shorts_balance, 181);
 });
 
 for (const useRedis of [false, true]) {

@@ -22,6 +22,9 @@ import {
   estimateScriptDurationSec,
   getTemplateById,
   TEMPLATES,
+  isMuseEngine,
+  isHappyWanVideoModel,
+  MUSE_REFERENCE_LIMITS,
   videoEngineDisplayName,
   videoResolutionDisplayLabel,
 } from './stylesHelpers';
@@ -1030,7 +1033,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     z3dVoiceoverName,
   ]);
 
-  const remainingImages = Math.max(0, 8 - uploadedRefImages.length
+  const maxRefImages = isMuseEngine(videoEngine) ? MUSE_REFERENCE_LIMITS.images : isHappyWanVideoModel(videoEngine) ? 50 : 8;
+  const remainingImages = Math.max(0, maxRefImages - uploadedRefImages.length
     - (workspace.reusableCharacters?.length || 0) - Number(Boolean(storyboardImageFile)) - Number(Boolean(productPhotoFile)));
   const attachImages = useCallback((event, referenceType) => {
     const files = Array.from(event.target.files || []);
@@ -1038,12 +1042,12 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     if (files.length > remainingImages || files.some(file => !file.type.startsWith('image/'))) {
       event.target.value = '';
       setError(files.length > remainingImages
-        ? `You selected ${files.length} images. There are ${remainingImages} slots left out of 8, including saved characters. Choose fewer images or remove a reference.`
+        ? `You selected ${files.length} images. There are ${remainingImages} slots left out of ${maxRefImages}, including saved characters. Choose fewer images or remove a reference.`
         : 'Choose image files only. Use Script for text or Extract Audio for video.');
       return;
     }
     return addReference(event, { referenceType });
-  }, [addReference, remainingImages, setError]);
+  }, [addReference, maxRefImages, remainingImages, setError]);
 
   // Drag-and-drop file router onto chat
   const handleDropFilesOnChat = useCallback(

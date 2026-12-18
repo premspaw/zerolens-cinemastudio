@@ -1,4 +1,5 @@
 import { continuityInputs, usesSceneKeyframes, retrySource, matchesRender, previousClipHandoff } from '../filmWorkflow.js';
+import { buildMusePipelineClipPrompt } from '../musePromptBuilder.js';
 import { chatContext } from './chatContext.js';
 import { resolveReferenceRoles } from './referenceRoles.js';
 import { getApiUrl } from '../../../config/apiConfig';
@@ -14,9 +15,11 @@ import {
   TEMPLATES,
   normalizeTemplateId,
   normalizeVideoEngine,
+  isMuseEngine,
   isMayaEngine,
   isMagi2Engine,
   isHappyWanVideoModel,
+  MUSE_REFERENCE_LIMITS,
   sanitizeEngineResolution,
   videoEngineDisplayName,
   videoResolutionDisplayLabel,
@@ -30,6 +33,7 @@ import {
   computeStoryVoiceSeed,
   resolveGooglePrebuiltVoice,
   resolveVoiceTempoWpm,
+  runMusePipelineClip,
   runMagi2PipelineClip,
   runMayaPipelineClip,
   beatDurationsFor,
@@ -133,6 +137,7 @@ export function createStylesProductionActions(ctxRef) {
     const priorChat = options.userOverrides?.priorChat ?? chatContext(currentWorkspace, storyId, plannerInput);
     const activeAspectRatio = options.aspectRatio || videoAspectRatio || '9:16';
     const activeVideoEngine = normalizeVideoEngine(options.videoEngine || videoEngine || currentWorkspace.videoEngine);
+    const useMuse = isMuseEngine(activeVideoEngine);
     const useMaya = isMayaEngine(activeVideoEngine);
     const useMagi2 = isMagi2Engine(activeVideoEngine);
     const useHappyWan = isHappyWanVideoModel(activeVideoEngine);
@@ -340,7 +345,7 @@ export function createStylesProductionActions(ctxRef) {
         && (options.contentSource === 'script' || options.inputType === 'verbatim_script');
       const effectiveVoiceMode = forceScriptVoiceover
         ? 'tts'
-        : (useMagi2 || useMaya || useHappyWan)
+        : (useMuse || useMagi2 || useMaya || useHappyWan)
           ? 'native'
           : (options.voiceMode || voiceMode || (activeTemplate === 'collageBroll' && (options.contentSource === 'script' || options.inputType === 'verbatim_script') ? 'tts' : 'native'));
       let ttsAudioPayload = options.audio || (earlyVoiceReference ? { role: 'voice', url: earlyVoiceReference, ...(knownAudioDurationSec > 0 ? { durationSec: knownAudioDurationSec } : {}) } : null);
@@ -523,7 +528,7 @@ export function createStylesProductionActions(ctxRef) {
       // Post-planning Master Google TTS synthesis for Topic/Brief mode (Google Omni Flash ONLY):
       // Synthesizes the entire planned script ONCE with locked Google prebuilt voice, WPM tempo, and seed
       // so Clip 1, Clip 2, Clip 3... share one unbroken Google TTS track with 0% voice slipping!
-      if (!useMagi2 && !useMaya && effectiveVoiceMode === 'tts' && plannerVoiceEnabled && !ttsAudioPayload?.url && !earlyVoiceReference && !options.stopAfterReferences) {
+      if (!useMuse && !useMagi2 && !useMaya && !useHappyWan && effectiveVoiceMode === 'tts' && plannerVoiceEnabled && !ttsAudioPayload?.url && !earlyVoiceReference && !options.stopAfterReferences) {
         const plannedTtsScript = String(
           plan.voiceover ||
           beats.flatMap((b) => (b.spokenLines || []).map((l) => l.text)).filter(Boolean).join(' ')
@@ -850,6 +855,7 @@ export function createStylesProductionActions(ctxRef) {
         stage: 'shots',
       }, { replaceType: true });
       const clips = new Array(segments.length);
+      const clipMetaVideoIds = new Array(segments.length);
       for (let index = 0; index < segments.length; index += 1) {
         throwIfStopped();
         const segmentPlan = segments[index];
@@ -866,6 +872,7 @@ export function createStylesProductionActions(ctxRef) {
         }) : null;
         if (existingSegment?.url) {
           clips[index] = existingSegment.url;
+          if (existingSegment.metaVideoId) clipMetaVideoIds[index] = existingSegment.metaVideoId;
           updateWorkspace({ stageMessage: `Restored saved video section ${index + 1} of ${segments.length}.` });
           continue;
         }
@@ -961,10 +968,10 @@ export function createStylesProductionActions(ctxRef) {
               || currentStoryAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload');
             if (locationAsset && omniReferences.length < 2) omniReferences.push({ url: locationAsset.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `location ${locationId}` });
           }
-          const engineMaxRefsForBeatFrames = useHappyWan
-            ? 10
-            : useMagi2
-              ? (activeResolution === '1080p' ? 10 : 9)
+          const engineMaxRefsForBeatFrames = useMuse
+            ? MUSE_REFERENCE_LIMITS.images
+            : useHappyWan
+              ? 10
               : useMaya
                 ? 8
                 : 4;
@@ -975,9 +982,13 @@ export function createStylesProductionActions(ctxRef) {
         }
         // Always capture the exact last frame of the preceding provider-sized clip across Auto, Manual, and Agent modes
         // so Clip N+1 starts seamlessly from Clip N's ending frame with zero jump or gap (except Collage B-Roll,
-        // where each beat intentionally opens on its own pure flat semantic #HEX color field).
+        // where each beat intentionally opens on its own pure flat semantic #HEX color field, and except Muse 2
+        // native previous_video continuations where Meta's skill forbids attaching the previous clip's last frame).
+        const prevMuseVideoId = useMuse && activeTemplate !== 'collageBroll' && index > 0
+          ? clipMetaVideoIds[index - 1] || null
+          : null;
         let continuationFrame = null;
-        if (activeTemplate !== 'collageBroll' && priorHandoff?.type !== 'intentional_cut' && index > 0 && clips[index - 1]) {
+        if (!prevMuseVideoId && activeTemplate !== 'collageBroll' && priorHandoff?.type !== 'intentional_cut' && index > 0 && clips[index - 1]) {
           updateWorkspace({ stageMessage: `Capturing last frame of section ${index} for seamless continuation into section ${index + 1}...` });
           try {
             const frameResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-ending-frame'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ videoUrl: clips[index - 1], storyId, clipIndex: index }) });
@@ -1028,11 +1039,11 @@ export function createStylesProductionActions(ctxRef) {
         }
         const filteredOmniRefs = omniReferences.filter((r) => r?.url && r.url !== startKeyframeUrl && r.url !== endKeyframeUrl);
 
-        // Per-engine visual reference budget (HappyWan up to 50 -> cap 10 for crisp direction, Magic 9-10, MAYA 8, Omni Flash 4).
-        const engineTotalRefBudget = useHappyWan
-          ? 10
-          : useMagi2
-            ? (activeResolution === '1080p' ? 10 : 9)
+        // Per-engine visual reference budget (Muse 2 up to 20, HappyWan up to 50 -> cap 10 for crisp direction, MAYA 8).
+        const engineTotalRefBudget = useMuse
+          ? MUSE_REFERENCE_LIMITS.images
+          : useHappyWan
+            ? 10
             : useMaya
               ? 8
               : 4;
@@ -1141,11 +1152,72 @@ export function createStylesProductionActions(ctxRef) {
         }
 
         let videoUrl = restoredFromCheckpoint?.videoUrl || '';
+        let segmentMetaVideoId = restoredFromCheckpoint?.metaVideoId || null;
         let segmentCredits = Number(restoredFromCheckpoint?.creditsCharged) || 0;
         let finalUsedPrompt = baseMotionPrompt;
 
         if (restoredFromCheckpoint) {
           updateWorkspace({ stageMessage: `Restored checkpointed video section ${index + 1} of ${segments.length} (no re-billing).` });
+        } else if (useMuse) {
+          throwIfStopped();
+          const museHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
+          const { data: { session: museSession } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
+          const museRefEntries = [];
+          if (startKeyframeUrl && !prevMuseVideoId) {
+            museRefEntries.push({ url: startKeyframeUrl, role: 'opening frame composition' });
+          }
+          for (const ref of sortedOmniRefs) {
+            if (!ref?.url || museRefEntries.some((item) => item.url === ref.url)) continue;
+            museRefEntries.push(ref);
+            if (museRefEntries.length >= MUSE_REFERENCE_LIMITS.images) break;
+          }
+          if (endKeyframeUrl && !museRefEntries.some((item) => item.url === endKeyframeUrl) && museRefEntries.length < MUSE_REFERENCE_LIMITS.images) {
+            museRefEntries.push({ url: endKeyframeUrl, role: 'closing frame composition' });
+          }
+          const clampedMuseDur = Math.max(4, Math.min(30, Math.round(segmentPlan.duration)));
+          finalUsedPrompt = buildMusePipelineClipPrompt({
+            segmentFrames,
+            references: museRefEntries,
+            durationSec: clampedMuseDur,
+            styleSummary: isCustomMode ? customStyleSummary : (template.settings?.visualStyle || ''),
+            topic: effectiveTopic,
+            hasPreviousVideo: Boolean(prevMuseVideoId),
+            previousHandoffType: priorHandoff?.type || 'continuation',
+            hasClonedAudio: false,
+            voiceEnabled: effectiveVoiceEnabled,
+            isExternalVoiceTrack,
+            soundEffectsEnabled: options.soundEffectsEnabled !== false,
+            singleTake: clampedMuseDur >= 20 && segmentFrames.length <= 3,
+          });
+          const museRes = await runMusePipelineClip({
+            prompt: finalUsedPrompt,
+            referenceImages: museRefEntries.map((r) => r.url),
+            previousVideo: prevMuseVideoId ? { video_id: prevMuseVideoId } : null,
+            duration: clampedMuseDur,
+            aspectRatio: activeAspectRatio,
+            userId: museSession?.user?.id || null,
+            headers: museHeaders,
+            signal: productionController.signal,
+            onProgress: (msg) => updateWorkspace({ stageMessage: `Section ${index + 1}/${segments.length} · ${msg}` }),
+          });
+          videoUrl = museRes.videoUrl;
+          segmentMetaVideoId = museRes.metaVideoId || null;
+          segmentCredits = museRes.creditsCharged;
+          refreshShorts?.();
+
+          void fetch(getApiUrl('/api/ugc/pipeline-c/clip-checkpoint'), {
+            method: 'POST',
+            headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              key: clipIdempotencyKey,
+              storyId,
+              clipIndex: index + 1,
+              videoUrl,
+              metaVideoId: segmentMetaVideoId,
+              durationSec: segmentPlan.duration,
+              creditsCharged: segmentCredits,
+            }),
+          }).catch(() => {});
         } else if (useMaya) {
           throwIfStopped();
           const mayaHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
@@ -1179,10 +1251,10 @@ export function createStylesProductionActions(ctxRef) {
               creditsCharged: segmentCredits,
             }),
           }).catch(() => {});
-        } else if (useMagi2 || useHappyWan) {
+        } else {
           throwIfStopped();
           const magiHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
-          const magiMaxSide = useHappyWan ? 48 : activeResolution === '1080p' ? 8 : 7;
+          const magiMaxSide = useHappyWan ? 48 : 8;
           const magiSideUrls = sortedOmniRefs.slice(0, magiMaxSide).map((r) => r.url).filter(Boolean);
           const magiMaxDur = getCinemaVideoGenerationMaxDuration(activeVideoEngine, activeResolution);
           const magiRes = await runMagi2PipelineClip({
@@ -1191,7 +1263,7 @@ export function createStylesProductionActions(ctxRef) {
             firstFrame: startKeyframeUrl,
             lastFrame: endKeyframeUrl,
             referenceImages: magiSideUrls,
-            duration: Math.max(useHappyWan ? 1 : 4, Math.min(magiMaxDur, Math.round(segmentPlan.duration))),
+            duration: Math.max(1, Math.min(magiMaxDur, Math.round(segmentPlan.duration))),
             aspectRatio: activeAspectRatio,
             resolution: activeResolution,
             generateAudio: shouldGenerateClipAudio,
@@ -1215,100 +1287,14 @@ export function createStylesProductionActions(ctxRef) {
               creditsCharged: segmentCredits,
             }),
           }).catch(() => {});
-        } else {
-          const clipExpectedScript = segmentFrames
-            .flatMap(({ beat }) => (beat.spokenLines || []).map((l) => l.text))
-            .filter(Boolean)
-            .join(' ')
-            .trim();
-          const enforceVerbatimGate = (plan.inputClassification?.contentSource === 'script' || options.inputType === 'verbatim_script')
-            && !isExternalVoiceTrack
-            && effectiveVoiceEnabled
-            && Boolean(clipExpectedScript);
-          const MAX_VERBATIM_ATTEMPTS = enforceVerbatimGate ? 3 : 1; // 1 initial + up to 2 retries
-          let safetyRewordUsed = false;
-
-          for (let attempt = 1; attempt <= MAX_VERBATIM_ATTEMPTS; attempt += 1) {
-            throwIfStopped();
-            const attemptPrompt = attempt > 1
-              ? `${finalUsedPrompt}\n[VERBATIM SPEECH RETRY ${attempt - 1}: Speak EVERY word of the exact script clearly and verbatim without paraphrasing, skipping, or mispronouncing: "${clipExpectedScript}"]`
-              : finalUsedPrompt;
-            const response = await fetch(getApiUrl('/api/omni-i2v'), {
-              method: 'POST',
-              headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
-              signal: productionController.signal,
-              body: JSON.stringify({
-                model: 'gemini-omni-1.2-flash',
-                task,
-                image: startKeyframeUrl,
-                ...(endKeyframeUrl ? { lastFrameImage: endKeyframeUrl } : {}),
-                voice: selectedVoiceId,
-                voiceName: googlePrebuiltVoice,
-                tempoWpm: voiceTempoWpm,
-                seed: storyVoiceSeed,
-                ref_images: cappedOmniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })),
-                multiReferenceMode: cappedOmniReferences.length > 0,
-                prompt: attemptPrompt,
-                motionPrompt: attemptPrompt,
-                duration: segmentPlan.duration,
-                aspectRatio: activeAspectRatio,
-                resolution: activeResolution,
-                generateAudio: shouldGenerateClipAudio,
-                storyId,
-                assetRole: 'omni-segment',
-                assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`,
-                clipIndex: index + 1,
-                finalCut: segments.length === 1 && !isExternalVoiceTrack,
-                beatIds: segmentFrames.map((item) => item.beat.id),
-                nodeId: `pipeline_c_${activeTemplate || 'custom'}_${Date.now()}_${index}`,
-              }),
-            });
-            const data = await response.json().catch(() => ({}));
-
-            // First-class provider safety block: server already refunded; reword to emotion-only phrasing and retry once
-            if (!response.ok && data.errorCode === 'SAFETY_BLOCK' && !safetyRewordUsed) {
-              safetyRewordUsed = true;
-              finalUsedPrompt = rewordPromptForSafetyClient(finalUsedPrompt);
-              updateWorkspace({ stageMessage: `Section ${index + 1} hit a safety filter.${data.refunded ? ' Credits refunded.' : ''} Rewording to emotion-only phrasing and retrying once...` });
-              attempt -= 1;
-              continue;
-            }
-
-            const candidateUrl = data.videoUrl || data.url || data.urls?.[0];
-            if (!response.ok || !candidateUrl) {
-              const generationFailure = new Error(data.error || `Could not create video section ${index + 1}.`);
-              generationFailure.status = response.status;
-              generationFailure.errorCode = data.errorCode;
-              throw generationFailure;
-            }
-            videoUrl = candidateUrl;
-            const resLower = String(activeResolution).toLowerCase();
-            const fallbackRate = resLower === '1080p' ? 13 : (resLower === '360p' || resLower === '320p') ? 2.7 : 8;
-            segmentCredits = Number(data.creditsCharged) || Math.ceil(fallbackRate * segmentPlan.duration);
-            refreshShorts?.();
-            break;
-          }
-
-          // Persist per-clip checkpoint to R2 for zero-rebill resume on later clip failures
-          void fetch(getApiUrl('/api/ugc/pipeline-c/clip-checkpoint'), {
-            method: 'POST',
-            headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({
-              key: clipIdempotencyKey,
-              storyId,
-              clipIndex: index + 1,
-              videoUrl,
-              durationSec: segmentPlan.duration,
-              creditsCharged: segmentCredits,
-            }),
-          }).catch(() => {});
         }
 
         clips[index] = videoUrl;
+        if (segmentMetaVideoId) clipMetaVideoIds[index] = segmentMetaVideoId;
         const segmentBadge = segments.length === 1 && !isExternalVoiceTrack
           ? (`FINAL CUT · ${videoEngineDisplayName(activeVideoEngine)}`)
           : `${videoEngineDisplayName(activeVideoEngine)} ${activeResLabel} · AUDIO`;
-        addAsset({ kind: 'Videos', title: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1} · ${segmentPlan.duration}s`, url: videoUrl, prompt: finalUsedPrompt, beatId: leadFrame.beat.id, beatIds: segmentFrames.map((item) => item.beat.id), badge: segmentBadge, assetRole: 'omni-segment', clipIndex: index + 1, renderId: plan.renderId, videoEngine: activeVideoEngine, resolution: activeResolution, finalCut: segments.length === 1 && !isExternalVoiceTrack, duration: segmentPlan.duration, creditsCharged: segmentCredits, nativeAudio: true });
+        addAsset({ kind: 'Videos', title: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1} · ${segmentPlan.duration}s`, url: videoUrl, prompt: finalUsedPrompt, beatId: leadFrame.beat.id, beatIds: segmentFrames.map((item) => item.beat.id), badge: segmentBadge, assetRole: 'omni-segment', clipIndex: index + 1, renderId: plan.renderId, videoEngine: activeVideoEngine, resolution: activeResolution, finalCut: segments.length === 1 && !isExternalVoiceTrack, duration: segmentPlan.duration, creditsCharged: segmentCredits, nativeAudio: true, ...(segmentMetaVideoId ? { metaVideoId: segmentMetaVideoId } : {}) });
         for (const sf of segmentFrames) {
           ctxRef.current.studioProject?.recordBeatVersion?.({
             beatId: sf.beat.id,
@@ -1703,6 +1689,7 @@ export function createStylesProductionActions(ctxRef) {
       if (!beatCastAssets.length && castAsset) beatCastAssets.push(castAsset);
       const beatKeyframe = storyAssets.find((asset) => asset.kind === 'Images' && asset.beatId === beat.id);
       const recreateEng = normalizeVideoEngine(current.videoEngine || ctxRef.current.videoEngine);
+      const recreateUseMuse = isMuseEngine(recreateEng);
       const recreateUseMaya = isMayaEngine(recreateEng);
       const recreateUseMagi2 = isMagi2Engine(recreateEng);
       const recreateRes = sanitizeEngineResolution(recreateEng, current.resolution || videoResolution || '720p');
@@ -1804,7 +1791,42 @@ export function createStylesProductionActions(ctxRef) {
           ? (dramaReferences.length ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
           : 'image_to_video';
       let videoUrl = '';
-      if (recreateUseMaya) {
+      if (recreateUseMuse) {
+        const museHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
+        const { data: { session: museSession } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
+        const museRefs = [];
+        const museFirst = isCollageRecreate ? (collageRecreateStartFrame || keyframe) : (usesRefToVideoRecreate ? continuationFrame : keyframe);
+        if (museFirst) museRefs.push({ url: museFirst, role: 'opening frame composition' });
+        for (const r of (isCollageRecreate ? [] : dramaRefs)) {
+          if (r?.url && !museRefs.some((x) => x.url === r.url) && museRefs.length < MUSE_REFERENCE_LIMITS.images) {
+            museRefs.push(r);
+          }
+        }
+        if (isCollageRecreate && collageRecreateStartFrame && keyframe && museRefs.length < MUSE_REFERENCE_LIMITS.images) {
+          museRefs.push({ url: keyframe, role: 'closing frame composition' });
+        }
+        const museDur = Math.max(4, Math.min(30, Math.round(segmentDuration)));
+        const musePrompt = buildMusePipelineClipPrompt({
+          segmentFrames: [{ beat }],
+          references: museRefs,
+          durationSec: museDur,
+          styleSummary: isCustomMode ? (current.plan?.styleBible?.look || '') : (template.settings?.visualStyle || ''),
+          topic: current.topic || beat.text || '',
+          voiceEnabled: current.voiceEnabled !== false && !hasSavedVoiceRef,
+          isExternalVoiceTrack: hasSavedVoiceRef,
+          soundEffectsEnabled: current.soundEffectsEnabled !== false,
+          changeRequest,
+        });
+        const museResult = await runMusePipelineClip({
+          prompt: musePrompt,
+          referenceImages: museRefs.map((r) => r.url),
+          duration: museDur,
+          aspectRatio: current.aspectRatio || videoAspectRatio || '9:16',
+          userId: museSession?.user?.id || null,
+          headers: museHeaders,
+        });
+        videoUrl = museResult.videoUrl;
+      } else if (recreateUseMaya) {
         const mayaHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
         const mayaFirst = isCollageRecreate ? (collageRecreateStartFrame || keyframe) : (usesRefToVideoRecreate ? continuationFrame : keyframe);
         const mayaLast = isCollageRecreate && collageRecreateStartFrame ? keyframe : undefined;
@@ -1820,7 +1842,7 @@ export function createStylesProductionActions(ctxRef) {
           headers: mayaHeaders,
         });
         videoUrl = mayaResult.videoUrl;
-      } else if (recreateUseMagi2 || isHappyWanVideoModel(recreateEng)) {
+      } else {
         const magiHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
         const magiResult = await runMagi2PipelineClip({
           engine: recreateEng,
@@ -1828,18 +1850,13 @@ export function createStylesProductionActions(ctxRef) {
           firstFrame: isCollageRecreate ? (collageRecreateStartFrame || keyframe) : (usesRefToVideoRecreate ? continuationFrame : keyframe),
           lastFrame: isCollageRecreate && collageRecreateStartFrame ? keyframe : undefined,
           referenceImages: isCollageRecreate ? [] : (usesRefToVideoRecreate ? dramaReferences.map((r) => r.url) : []),
-          duration: Math.max(recreateUseMagi2 ? 4 : 1, Math.round(segmentDuration)),
+          duration: Math.max(1, Math.round(segmentDuration)),
           aspectRatio: current.aspectRatio || videoAspectRatio || '9:16',
           resolution: recreateRes,
-          generateAudio: recreateUseMagi2 ? !hasSavedVoiceRef && current.soundEffectsEnabled !== false : recreateGenerateAudio,
+          generateAudio: recreateGenerateAudio,
           headers: magiHeaders,
         });
         videoUrl = magiResult.videoUrl;
-      } else {
-        const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: isCollageRecreate ? (collageRecreateStartFrame || keyframe) : (usesRefToVideoRecreate ? continuationFrame : keyframe), ...(isCollageRecreate && collageRecreateStartFrame ? { lastFrameImage: keyframe } : {}), voice: selectedRecreateVoiceId, voiceName: recreateGoogleVoice, tempoWpm: recreateTempoWpm, seed: recreateVoiceSeed, ref_images: isCollageRecreate ? [] : (usesRefToVideoRecreate ? dramaReferences : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : []), multiReferenceMode: isCollageRecreate ? false : (usesRefToVideoRecreate ? dramaReferences.length > 0 : Boolean(beatCastAssets.length && continuityLocked)), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: Math.max(3, segmentDuration), aspectRatio: current.aspectRatio || videoAspectRatio || '9:16', resolution: recreateRes, generateAudio: recreateGenerateAudio, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate || 'custom'}_segment_${beat.id}_${Date.now()}` }) });
-        const videoData = await videoResponse.json().catch(() => ({}));
-        videoUrl = videoData.videoUrl || videoData.url || videoData.urls?.[0];
-        if (!videoResponse.ok || !videoUrl) throw new Error(videoData.error || 'Could not recreate this scene motion.');
       }
       const newSegmentAsset = { storyId: current.activeStoryId, kind: 'Videos', title: `${template.name} scene ${beat.id} · ${segmentDuration}s`, url: videoUrl, prompt: finalMotionPrompt, beatId: beat.id, beatIds: [beat.id], badge: `${videoEngineDisplayName(recreateEng)} · AUDIO · UPDATED`, duration: segmentDuration, nativeAudio: true };
       addBeatAsset(newSegmentAsset);

@@ -12,12 +12,23 @@ import {
   Zap,
 } from "lucide-react";
 import { cn } from "../../../../lib/utils";
-
+import McpSticker from "../../components/McpSticker";
+import EditShortcutField from "../../../../components/common/EditShortcutField";
 import {
   type HydrogenChatMessage,
   type PinpointRange,
   formatTimecode,
 } from "./editTableTypes";
+
+const timelineCommands = [
+  { id: "split", label: "Split Footage", text: "Split the clip at the playhead." },
+  { id: "edit", label: "Edit Video", text: "Tighten the pauses, add clear captions and zoom in gently on key moments." },
+  { id: "clean", label: "Remove Pauses", text: "Remove long pauses and keep natural breaks." },
+  { id: "captions", label: "Add Captions", text: "Add clean, easy-to-read captions." },
+  { id: "zoom", label: "Zoom In", text: "Zoom in gently for the next three seconds." },
+  { id: "speed", label: "Change Speed", text: "Speed up this section to 1.5×." },
+  { id: "animate", label: "Animate Text", text: "Add an animated title here that says “Watch this”." },
+];
 
 export type AssistantEngineId = "hydrogen" | "neon" | "codex" | "claude";
 export type AssistantEffortId = "low" | "medium" | "high";
@@ -315,7 +326,7 @@ export default function EditTableHydrogenChat({
 
   const submit = async () => {
     const clean = draft.trim();
-    if (!clean || isThinking || !hasMedia) return;
+    if (!clean || (mode === "edit" && clean.startsWith("/")) || isThinking || !hasMedia) return;
     setDraft("");
     if (await onSendMessage(clean, mode) === false) setDraft(current => current || clean);
   };
@@ -358,6 +369,7 @@ export default function EditTableHydrogenChat({
             )}
           </div>
         </div>
+        <McpSticker className="mt-2 hidden w-full lg:inline-flex" />
       </header>
 
       {/* Active Selected Range Pill (only shown when a range is selected) */}
@@ -428,6 +440,8 @@ export default function EditTableHydrogenChat({
                       const friendlyLabel =
                         op.tool === "pinpoint_cut"
                           ? "Trimmed"
+                          : op.tool === "split_at"
+                          ? "Split Footage"
                           : op.tool === "set_speed"
                           ? `${op.rate || 2}x Speed`
                           : op.tool === "set_camera_preset"
@@ -562,13 +576,15 @@ export default function EditTableHydrogenChat({
         )}
 
         <div className="rounded-[20px] border border-white/[0.11] bg-[#0B0E16] focus-within:border-[#D5FF40]/70 focus-within:shadow-[0_0_0_3px_rgba(213,255,64,0.08)] px-3.5 pt-3 pb-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_24px_rgba(0,0,0,0.4)] transition-all">
-          <textarea
-            ref={inputRef}
+          <EditShortcutField
+            inputRef={inputRef}
+            commands={hasMedia && mode === "edit" ? timelineCommands : []}
+            onPick={id => setDraft(timelineCommands.find(item => item.id === id)?.text || "")}
             aria-label={mode === "ask" ? "Ask about your video" : "Describe an edit"}
             rows={2}
             value={draft}
             disabled={!hasMedia || isThinking}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={setDraft}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -577,7 +593,7 @@ export default function EditTableHydrogenChat({
             }}
             placeholder={
               hasMedia
-                ? mode === "ask" ? "Ask a question without changing the timeline" : selectedRange ? "Describe a change to this selection" : "Describe an edit or include a time range"
+                ? mode === "ask" ? "Ask a question without changing the timeline" : selectedRange ? "Describe a change or type /" : "Describe an edit or type / for shortcuts"
                 : "Upload a video to start"
             }
             className="w-full max-h-32 bg-transparent font-['Inter',_'Poppins',_system-ui,_sans-serif] text-[13px] text-white placeholder:text-[#767C90] resize-none focus:outline-none leading-relaxed"
@@ -708,7 +724,7 @@ export default function EditTableHydrogenChat({
               type="button"
               aria-label={mode === "ask" ? "Send question" : "Send edit"}
               title="Send (Enter)"
-              disabled={!hasMedia || isThinking || !draft.trim()}
+              disabled={!hasMedia || isThinking || !draft.trim() || (mode === "edit" && draft.trimStart().startsWith("/"))}
               onClick={submit}
               className="group h-9 px-3 rounded-full border border-[#F0FF9E]/85 bg-gradient-to-b from-[#E9FF7A] via-[#D5FF40] to-[#9BC412] text-[#0A0B0E] inline-flex items-center gap-1.5 text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_4px_14px_rgba(213,255,64,0.3)] hover:brightness-105 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_6px_18px_rgba(213,255,64,0.42)] active:scale-[0.97] disabled:opacity-35 disabled:shadow-none transition-all shrink-0 cursor-pointer"
             >

@@ -56,6 +56,7 @@ const loadSkillContent = (relativeSkillPath) => {
 };
 
 export const PRODUCT_AD_SKILL_PROMPT = loadSkillContent('.agents/skills/product-ad-commercial-director/SKILL.md');
+export const META_MUSE_DIRECTOR_SKILL_PROMPT = loadSkillContent('.agents/skills/meta-muse-ugc-director/SKILL.md');
 const FILM_STORYTELLER_SKILL_PROMPT = loadSkillContent('.agents/skills/film-storyteller/SKILL.md');
 const COLLAGE_BROLL_SKILL_PROMPT = [
   loadSkillContent('.agents/skills/zerolens-collage-broll/SKILL.md'),
@@ -81,11 +82,15 @@ export const PIPELINE_C_ARGON_SYSTEM_PROMPT = PIPELINE_C_PROMPTS.baseSystemPromp
 export const getPipelineCArgonSystemPrompt = (templateId, { contentSource = 'brief', isStoryboardMode = false, includeCineDirector = false, effectiveDuration, videoEngine, videoResolution = '720p', maxClipDurationSec } = {}) => {
   const normalized = normalizePipelineCTemplateId(templateId);
   const engineWasSpecified = Boolean(String(videoEngine || '').trim());
+  const useMuseDirector = /muse/i.test(String(videoEngine || ''));
   const useOmniDirector = !engineWasSpecified || /omni|flash/i.test(String(videoEngine));
   const shouldIncludeCineDirector = (includeCineDirector || normalized === 'microDrama' || contentSource === 'storyboard' || isStoryboardMode) && useOmniDirector;
-  const providerMaxDuration = Number(maxClipDurationSec) || getCinemaVideoGenerationMaxDuration(videoEngine || 'happywan-standard', videoResolution);
+  const providerMaxDuration = Number(maxClipDurationSec) || getCinemaVideoGenerationMaxDuration(videoEngine || 'muse-video-2', videoResolution);
   const generationRule = videoEngine
-    ? `SELECTED VIDEO MODEL: ${videoEngine} at ${videoResolution}. One provider generation may be at most ${providerMaxDuration} seconds. The requested finished video is ${Number(effectiveDuration) || 0} seconds. Treat every beat as a timed moment inside its generated clip, not as a separate video. Use the fewest provider calls allowed by the selected model's duration cap; split only at that cap, keep all beat directions in chronological order, and preserve exact total duration.${normalized === 'collageBroll' ? ' Collage B-Roll is the explicit template exception: follow its per-beat Gate 3 assembly workflow.' : ''}`
+    ? `SELECTED VIDEO MODEL: ${videoEngine} at ${videoResolution}. One provider generation may be at most ${providerMaxDuration} seconds. The requested finished video is ${Number(effectiveDuration) || 0} seconds. Treat every beat as a timed moment inside its generated clip, not as a separate video. Use the fewest provider calls allowed by the selected model's duration cap; split only at that cap, keep all beat directions in chronological order, and preserve exact total duration.${useMuseDirector ? ' META MUSE 2 RULES: Plan 4-30s shots (30s per shot max; e.g., 30s = 1 shot, 60s = 2x30s shots). Up to 20 reference images (@Image1..@Image20, case-sensitive). Write positive visual-and-audio-only scene prose with zero production notes, zero negative checklists, and ~2.2 words/sec dialogue pacing (~66 words max per 30s shot). Bind locations with "The whole scene takes place in @ImageN." and lock product lettering as already printed.' : ''}${normalized === 'collageBroll' ? ' Collage B-Roll is the explicit template exception: follow its per-beat Gate 3 assembly workflow.' : ''}`
+    : '';
+  const museBlock = useMuseDirector && META_MUSE_DIRECTOR_SKILL_PROMPT
+    ? `=== AUTHORITATIVE VIDEO MODEL SKILL: META MUSE VIDEO 2 (muse-video-2.0) ===\n${META_MUSE_DIRECTOR_SKILL_PROMPT}`
     : '';
   const cineBlock = normalized !== 'collageBroll' && shouldIncludeCineDirector
     ? buildCineDirectorOmniSkillPrompt({
@@ -102,6 +107,7 @@ export const getPipelineCArgonSystemPrompt = (templateId, { contentSource = 'bri
         ? [`=== AUTHORITATIVE SKILL SET: FILM STORYTELLER (adapt story craft to the selected visual references and brief) ===\n${FILM_STORYTELLER_SKILL_PROMPT}`]
         : []),
       ...(generationRule ? [generationRule] : []),
+      ...(museBlock ? [museBlock] : []),
       ...(cineBlock ? [cineBlock] : []),
       ...(effectiveDuration ? [
       // Planning guidance adapted from make-the-film (JamesDimachkie, Apache-2.0,
@@ -123,6 +129,7 @@ export const getPipelineCArgonSystemPrompt = (templateId, { contentSource = 'bri
       : []),
     ...(normalized === 'collageBroll' && COLLAGE_BROLL_SKILL_PROMPT ? [`=== AUTHORITATIVE SKILL SET: ZEROLENS COLLAGE B-ROLL ===\n${COLLAGE_BROLL_SKILL_PROMPT}`] : []),
     ...(generationRule ? [generationRule] : []),
+    ...(museBlock ? [museBlock] : []),
     ...(cineBlock ? [cineBlock] : []),
   ].join('\n\n');
 };
@@ -318,7 +325,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     throw fail(`Unknown Pipeline C template ID: ${normalizedTemplateId}`, 400);
   }
   const template = normalizedTemplateId ? PIPELINE_C_TEMPLATES[normalizedTemplateId] : PIPELINE_C_NULL_TEMPLATE;
-  const selectedVideoEngine = String(userOverrides?.videoEngine || 'happywan-standard');
+  const selectedVideoEngine = String(userOverrides?.videoEngine || 'muse-video-2');
   const selectedVideoResolution = String(userOverrides?.resolution || '720p');
   const maxClipDurationSec = getCinemaVideoGenerationMaxDuration(selectedVideoEngine, selectedVideoResolution);
 
@@ -664,13 +671,15 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     aspectRatio,
     durationSec: effectiveDuration,
     clipSchedule: schedule.clips,
-    referenceBudgetMax: /happywan/i.test(selectedVideoEngine)
-      ? 10
-      : /magi|magic/i.test(selectedVideoEngine)
-        ? (selectedVideoResolution === '1080p' ? 10 : 9)
-        : /maya|vivix/i.test(selectedVideoEngine)
-          ? 8
-          : 4,
+    referenceBudgetMax: /muse/i.test(selectedVideoEngine)
+      ? 20
+      : /happywan/i.test(selectedVideoEngine)
+        ? 10
+        : /magi|magic/i.test(selectedVideoEngine)
+          ? (selectedVideoResolution === '1080p' ? 10 : 9)
+          : /maya|vivix/i.test(selectedVideoEngine)
+            ? 8
+            : 4,
     dynamicBeatPacing: true,
     beatDurationRule: userTimestampCues.hasExplicitTimestamps
       ? `Explicit userTimestampCues were provided by the user. Honor their timestamp windows and transitions faithfully. Split only at the selected model's ${maxClipDurationSec}s provider-call boundaries; beats remain timed moments within each generated clip.`

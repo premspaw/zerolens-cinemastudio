@@ -148,7 +148,7 @@ export function getCinemaVideoGenerationMaxDuration(engine, resolution = '720p')
 }
 
 export function cinemaVideoEngineLabel(engine) {
-  if (isMuseVideoModel(engine)) return 'Muse 2';
+  if (isMuseVideoModel(engine)) return 'Muse';
   if (isVivixVideoModel(engine)) return 'MAYA';
   if (isHappyWanStandardModel(engine)) return 'HappyWan Standard';
   if (isHappyWanVideoModel(engine)) return 'HappyWan Prime';
@@ -206,7 +206,7 @@ export function getMuseSettings({ duration, aspectRatio } = {}) {
 export function getCinemaEngineCapabilities(engine) {
   if (isMuseVideoModel(engine)) {
     return {
-      label: 'Muse 2',
+      label: 'Muse',
       durations: MUSE_DURATIONS,
       resolutions: MUSE_RESOLUTIONS,
       aspectRatios: MUSE_ASPECT_RATIOS,
@@ -334,7 +334,7 @@ export function buildCinemaVideoRequest(engine, prompt, {
         resolution: '720p',
         folder: 'cinema',
         projectId: projectId || 'default',
-        engineLabel: 'Muse 2',
+        engineLabel: 'Muse',
         ...(userId ? { userId } : {}),
         ...(Number.isFinite(Number(creditCost)) && Number(creditCost) > 0 ? { creditCost: Math.round(Number(creditCost)) } : {}),
         ...(referenceImages.length ? { referenceImages } : {}),

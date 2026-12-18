@@ -1,6 +1,6 @@
 import { calculateHappyWanQuote } from './happyWanPricing.js';
 export const isMotionApi = engine => engine === 'happywan_standard' || engine === 'happywan_prime';
-export const usesFullMotionClip = engine => isMotionApi(engine) || engine === 'magi_2';
+export const usesFullMotionClip = engine => isMotionApi(engine) || engine === 'magi_2' || engine === 'muse_2';
 import { VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_SECONDS, VIVIX_REFERENCE_LIMITS, VIVIX_VIDEO_QUALITIES } from '../../src/config/vivixVideo.js';
 
 /**
@@ -36,8 +36,20 @@ const SEEDANCE_PRO_30_SECOND_TOTALS = {
 };
 
 export const MOTION_TRANSFER_ENGINES = Object.freeze({
+  muse_2: {
+    id: 'muse_2',
+    label: 'Muse',
+    tagline: 'Best quality',
+    minDurationSec: 4,
+    maxDurationSec: 30,
+    maxReferenceImages: 20,
+    supportedResolutions: ['720p'],
+    defaultResolution: '720p',
+    modelSlug: () => process.env.MT_MODEL_RENDER_MUSE || 'muse-video-2.0',
+  },
   magi_2: {
     id: 'magi_2',
+    retired: true,
     label: 'Happy Magic',
     maxDurationSec: 30,
     maxReferenceImages: 10,
@@ -146,7 +158,8 @@ export function getMotionTransferModelMap() {
     // Slot 5: Seedance 2.5 / Omni 1.2 / Magi 2 Director-Brief prompt compiler (Google AI Studio LLM Brain)
     promptCompiler: process.env.MT_MODEL_PROMPT_COMPILER || 'gemini-4-neon',
 
-    // Slot 6: Video renderers (Tein Magic 2 / Topview Seedance 2.5 / Vertex Gemini Omni 1.2 / Seedance Fast)
+    // Slot 6: Video renderers (Meta Muse 2 / Tein HappyWan / Vivix MAYA / Seedance / Omni)
+    renderMuse: MOTION_TRANSFER_ENGINES.muse_2.modelSlug(),
     renderMagi2: MOTION_TRANSFER_ENGINES.magi_2.modelSlug(),
     renderFilm: MOTION_TRANSFER_ENGINES.vivix_film.modelSlug(),
     renderPro: MOTION_TRANSFER_ENGINES.seedance_pro.modelSlug(),
@@ -166,6 +179,17 @@ export function estimateMotionTransferShorts({ engine = 'seedance_pro', duration
   const spec = MOTION_TRANSFER_ENGINES[engine] || MOTION_TRANSFER_ENGINES.seedance_pro;
   const clampedDur = getMotionTransferOutputDuration(engine, durationSec);
   const resKey = spec.supportedResolutions.includes(resolution) ? resolution : spec.defaultResolution;
+  if (engine === 'muse_2') {
+    // Meta Muse Video 2 (muse-video-2.0) Video-to-Video / Remix:
+    // Meta bills BOTH input video seconds + output video seconds at $0.08/s (e.g. 15s clip -> 30s billed, 20s -> 40s, 30s -> 60s).
+    // Uses realized ₹1.7392/Coin and 30% true gross margin (+20% base + 10% Remix uplift) + flat Vertex prep fee.
+    const sourceSeconds = Number(motionSeconds) > 0 ? Math.min(30, Math.ceil(Number(motionSeconds))) : clampedDur;
+    const billableSeconds = sourceSeconds + clampedDur;
+    const apiCostInr = billableSeconds * 0.08 * 96; // ₹7.68 per billable second
+    const sellingInr = apiCostInr / (1 - 0.30);     // 30% true gross margin
+    const realizedInrPerCoin = 1.7392;
+    return Math.max(1, Math.ceil(sellingInr / realizedInrPerCoin + MOTION_TRANSFER_PREP_FEE));
+  }
   if (engine === 'vivix_film') {
     // Motion Control MAYA pricing (+20% margin, 1 Coin = ₹2):
     // 720p: 5s = 20, 10s = 40, 15s = 60

@@ -3,6 +3,7 @@
 import React from "react";
 import { MessageSquare, Film } from "lucide-react";
 import EditorModeSwitch from "./components/EditorModeSwitch";
+import McpSticker from "./components/McpSticker";
 import AppleDockNav from "./components/AppleDockNav";
 import ZeeView from "./views/ZeeView";
 import YouView from "./views/YouView";
@@ -31,10 +32,11 @@ import StudioCreditNotification from "./components/StudioCreditNotification";
 import TemplateHouseModal from "./components/TemplateHouseModal";
 import CapsuleMotionLabModal from "./components/CapsuleMotionLabModal";
 import { useZeroEditsStudio } from "./hooks/useZeroEditsStudio";
-import { PROMPT_SUGGESTIONS, TEMPLATES, type FormatType } from "./types";
+import { PROMPT_SUGGESTIONS, TEMPLATES, TIMING_OPTIONS, type FormatType } from "./types";
 import { useZeeBrain } from "./lib/zee-brain";
 import { useAppStore } from "../../store";
 import { getApiUrl } from "../../config/apiConfig";
+import { readAnimationDraft } from "../../config/animationTemplates";
 import { loadPhoneTakeFromCache, deletePhoneTakeFromCache } from "./lib/phoneTakeCache";
 
 export interface ZeroEditsPageProps {
@@ -44,6 +46,23 @@ export interface ZeroEditsPageProps {
 export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPageProps = {}) {
   const { recordPageActivity } = useZeeBrain();
   const studio = useZeroEditsStudio();
+  React.useEffect(() => {
+    if (!isPageVisible) return;
+    const url = new URL(window.location.href);
+    const draft = readAnimationDraft(url);
+    if (!draft) return;
+    const timing = TIMING_OPTIONS.find(item => item.id === draft.seconds + "s");
+    if (!timing) return;
+    studio.setActiveHeaderTab("animator");
+    studio.setStudioMode("create");
+    studio.setFormat(draft.template.id as FormatType);
+    studio.setAspectRatio(draft.aspect === "16:9" ? "16:9" : "9:16");
+    studio.setTiming(timing.id);
+    studio.setInput(draft.brief);
+    // Consume the brief once so returning to this tab preserves subsequent edits.
+    url.hash = "";
+    window.history.replaceState(window.history.state, "", url);
+  }, [isPageVisible, studio.setActiveHeaderTab, studio.setStudioMode, studio.setFormat, studio.setAspectRatio, studio.setTiming, studio.setInput]);
   const wasVisible = React.useRef(isPageVisible);
   React.useLayoutEffect(() => {
     if (isPageVisible && !wasVisible.current) studio.setActiveHeaderTab("edit");
@@ -595,8 +614,10 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
         />
       </div>
 
-      {/* The floating Apple dock is intentionally hidden. Workspace navigation now
-          lives in the centered Prompt → Animator → Editor switcher. */}
+      {(studio.activeHeaderTab === "edit" || studio.activeHeaderTab === "animator") &&
+        !mobileKeyboardViewport.open && !storeIsMobileKeyboardOpen && (
+          <McpSticker className="mx-2 my-1 lg:hidden" />
+        )}
 
       {/* Edit Table keep-alive host. `contents` keeps the exact previous layout when the
           workspace is on screen (no extra box in the fixed studio flex column); `hidden`
@@ -822,12 +843,13 @@ export default function ZeroEditsPage({ isPageVisible = true }: ZeroEditsPagePro
             }}
           />
 
-          <div className="relative mx-auto hidden min-h-12 w-full max-w-[1600px] shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] bg-[#0B0C0E] px-2.5 sm:justify-center lg:flex">
-            <div className="hidden lg:block">
+          <div className="mx-auto hidden min-h-12 w-full max-w-[1600px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 border-b border-white/[0.07] bg-[#0B0C0E] px-2.5 lg:grid">
+            <div className="col-start-2 row-start-1">
               <EditorModeSwitch mode="animator" onChange={studio.setActiveHeaderTab} />
             </div>
+            <McpSticker className="col-start-3 row-start-1 justify-self-end" />
             {editTimelinePill && (
-              <span className="absolute left-3 hidden max-w-[26%] truncate text-xs text-neutral-400 lg:block">
+              <span className="col-start-1 row-start-1 truncate text-xs text-neutral-400">
                 {editTimelinePill.recipeLabel ? `${editTimelinePill.recipeLabel} · ` : ""}
                 {editTimelinePill.cutCount} cuts · {editTimelinePill.clock}
               </span>

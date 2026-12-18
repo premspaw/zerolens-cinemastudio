@@ -40,6 +40,16 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
   const mockAssets = [];
   const mockJobStatuses = new Map();
 
+  async function waitForRender(jobId) {
+    const deadline = Date.now() + 3000;
+    let job = await mockDeps.getJobStatus(jobId);
+    while (job?.state === 'processing' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      job = await mockDeps.getJobStatus(jobId);
+    }
+    return job;
+  }
+
   const mockDeps = {
     supabaseAdmin: {
       from: (tableName) => ({
@@ -539,8 +549,7 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
     assert.equal(res.credits_used, 10);
     assert.ok(res.generation_id.startsWith('gen_mot_'));
 
-    await new Promise(r => setTimeout(r, 40));
-    const status = await mockDeps.getJobStatus(res.generation_id);
+    const status = await waitForRender(res.generation_id);
     assert.equal(status?.state, 'completed');
     assert.equal(status?.videoUrl, 'https://cdn.zerolens.in/generated/motion_test.mp4');
   });
@@ -575,8 +584,7 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
     assert.equal(res.credits_used, 5);
     assert.equal(res.clip_count, 2);
 
-    await new Promise(r => setTimeout(r, 40));
-    const status = await mockDeps.getJobStatus(res.generation_id);
+    const status = await waitForRender(res.generation_id);
     assert.equal(status?.state, 'completed');
     assert.equal(status?.videoUrl, 'https://cdn.zerolens.in/generated/stitched_movie.mp4');
   });
@@ -839,11 +847,13 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
       /playback_rate must be a number between 0\.25 and 4\.0/
     );
 
+    let editArgs;
     const editDeps = {
       ...mockDeps,
       fetchAllowedProxyResource: async () => ({ buffer: Buffer.from('fake-mp4'), contentType: 'video/mp4' }),
       probeVideo: async () => ({ duration_sec: 6.5, width: 1080, height: 1920, has_audio: true, aspect_ratio: '9:16' }),
       runFfmpeg: async (args) => {
+        editArgs = args;
         const outPath = args[args.length - 1];
         fs.writeFileSync(outPath, Buffer.from('edited-mp4-bytes'));
       },
@@ -853,6 +863,8 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
     const editRes = await dispatchMcpToolCall('ffmpeg_edit_video', {
       video_url: 'https://cdn.zerolens.in/users/u1/rive.mp4',
       title: 'Rive Polish Pass',
+      audio_url: 'https://cdn.zerolens.in/users/u1/music.mp3',
+      audio_mix_mode: 'mix',
       start_sec: 0.2,
       end_sec: 5.0,
       aspect_ratio: '9:16',
@@ -865,11 +877,11 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
     assert.equal(editRes.credits_used, 3);
     assert.ok(editRes.generation_id.startsWith('gen_ff_'));
 
-    // Wait briefly for setImmediate worker to finish with mock deps
-    await new Promise((r) => setTimeout(r, 80));
-    const status = await mockDeps.getJobStatus(editRes.generation_id);
+    const status = await waitForRender(editRes.generation_id);
     assert.equal(status.state, 'completed');
     assert.equal(status.videoUrl, 'https://cdn.zerolens.in/generated/rive_edited.mp4');
+    assert.equal(editArgs.filter(arg => arg === '-i').length, 2);
+    assert.deepEqual(editArgs.slice(0, editArgs.indexOf('-i')), ['-y', '-ss', '0.200', '-t', '4.800']);
   });
 
 });

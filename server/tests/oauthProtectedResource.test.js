@@ -258,11 +258,16 @@ test('OAuth supports confidential provided client without PKCE, trailing-slash r
     }
 });
 
-test('OpenAPI spec exposes all 19 unified MCP tools and skills within ChatGPT 30-operation limit', () => {
+test('OpenAPI spec exposes editing and animation tools within the 30-operation budget', () => {
     const spec = generateOpenAPISpec('https://zerolens.in');
     const paths = Object.keys(spec.paths || {});
-    assert.ok(paths.length >= 19 && paths.length <= 30, `Expected 19-30 operations, got ${paths.length}`);
+    assert.ok(paths.length >= 24 && paths.length <= 30, `Expected 24-30 operations, got ${paths.length}`);
     for (const requiredTool of [
+        'show_edit_menu',
+        'edit_video',
+        'split_footage',
+        'prepare_animation',
+        'create_animation',
         'list_creative_skills',
         'load_creative_skill',
         'list_templates',

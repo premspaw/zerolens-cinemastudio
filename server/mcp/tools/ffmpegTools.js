@@ -17,7 +17,7 @@ import { buildCameraMotionScaleCropFilter } from '../../routes/edits/subrouters/
 
 const execFileAsync = promisify(execFile);
 
-const FFMPEG_EDIT_COST = 3; // 3 Shorts credits flat per FFmpeg edit pass
+export const FFMPEG_EDIT_COST = 3; // 3 Shorts credits flat per edit pass
 const MAX_MEDIA_BYTES = 180 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
 
@@ -360,6 +360,39 @@ export async function executeFfmpegProbeVideo(args, user, deps = {}) {
   }
 }
 
+// Fetch the source once so both parts use the same bytes and exact split point.
+// Reserve the combined price before starting either job. Each worker refunds
+// its own part on render failure. Refund unstarted parts here if enqueue fails.
+export async function splitFootage({ video_url, split_sec, title, project_id }, user, deps) {
+  const fetchSafe = deps.fetchAllowedProxyResource || defaultFetchAllowed;
+  const source = await fetchSafe(video_url, { maxBytes: MAX_MEDIA_BYTES });
+  const cached = { ...deps, fetchAllowedProxyResource: async () => source };
+  const probe = await executeFfmpegProbeVideo({ video_url }, user, cached);
+  const duration = probe.duration_sec;
+  if (!Number.isFinite(duration) || !probe.width || !probe.height) throw new Error('Choose a video with a readable duration.');
+  const cut = split_sec === undefined ? Math.round(duration * 500) / 1000 : split_sec;
+  if (!Number.isFinite(cut) || cut < 0.25 || duration - cut < 0.25) {
+    throw new Error('Choose a split point leaving at least a quarter second in each clip.');
+  }
+  const cost = 2 * FFMPEG_EDIT_COST;
+  await deps.consumeCredits(user.id, cost, 'MCP Split Footage (two clips)');
+  const prepaid = { ...cached, consumeCredits: undefined, probeVideo: async () => probe };
+  const clips = [];
+  try {
+    for (const range of [{ start_sec: 0, end_sec: cut }, { start_sec: cut, end_sec: duration }]) {
+      const job = await executeFfmpegEditVideo({
+        video_url, project_id, ...range, title: String(title || 'Split footage').slice(0, 125) + ' · Part ' + (clips.length + 1)
+      }, user, prepaid);
+      clips.push({ ...range, generation_id: job.generation_id });
+    }
+  } catch (err) {
+    await refundUserCredits(user, (2 - clips.length) * FFMPEG_EDIT_COST, 'Split footage job could not start', deps);
+    if (!clips.length) throw err;
+    return { status: 'partial', clips, credits_used: FFMPEG_EDIT_COST, message: 'Only the first clip started. The second clip could not start.' };
+  }
+  return { status: 'processing', clips, credits_used: cost, split_sec: cut };
+}
+
 export async function executeFfmpegEditVideo(args, user, deps = {}) {
   if (!user || !user.id) {
     throw new Error('Authentication required: user context missing.');
@@ -367,7 +400,7 @@ export async function executeFfmpegEditVideo(args, user, deps = {}) {
 
   const {
     video_url,
-    title = 'ZeroLens FFmpeg Edit',
+    title = 'ZeroLens Video Edit',
     start_sec,
     end_sec,
     playback_rate = 1.0,
@@ -410,7 +443,7 @@ export async function executeFfmpegEditVideo(args, user, deps = {}) {
   const safeFadeIn = Math.max(0, Math.min(5, Number(fade_in_sec) || 0));
   const safeFadeOut = Math.max(0, Math.min(5, Number(fade_out_sec) || 0));
   const safeMixMode = audio_mix_mode === 'mix' ? 'mix' : 'replace';
-  const safeTitle = String(title || 'ZeroLens FFmpeg Edit').slice(0, 140);
+  const safeTitle = String(title || 'ZeroLens Video Edit').slice(0, 140);
 
   if (deps.consumeCredits) {
     await deps.consumeCredits(user.id, FFMPEG_EDIT_COST, `MCP FFmpeg Edit (${safeAspect}, ${safeMotion})`);
@@ -508,10 +541,11 @@ export async function executeFfmpegEditVideo(args, user, deps = {}) {
       if (startSec !== null && startSec > 0) {
         ffArgs.push('-ss', startSec.toFixed(3));
       }
-      ffArgs.push('-i', inVideoPath);
+      // Limit the source clip before speed filters or a second input for audio.
       if (endSec !== null) {
         ffArgs.push('-t', clippedDur.toFixed(3));
       }
+      ffArgs.push('-i', inVideoPath);
       if (inAudioPath) {
         ffArgs.push('-i', inAudioPath);
       }

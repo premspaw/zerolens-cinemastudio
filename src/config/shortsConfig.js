@@ -341,10 +341,37 @@ export function calculateEngineCredits(engineId, options = {}) {
         return Math.max(1, ceilDiv(sellingMicro, creditValueMicro));
     }
 
-    // 4.38. Meta Muse Video 2 (muse-video-2 / muse-video-2.0 — 720p, 4–30s; aligned with UGC Muse Pro rate)
-    if (engLower === 'muse-video-2' || engLower === 'muse-video-2.0' || engLower.includes('muse-video')) {
+    // 4.38. Meta Muse Video 2 (muse-video-2 / muse-video-2.0 — 720p, 4–30s)
+    // Wholesale: $0.08/sec output + $0.08/sec input video @ ₹96/USD, realized ₹1.7392/Coin (matches happyWanPricing.js).
+    // True gross margin formula: sellingInr = apiCostInr / (1 - marginPct / 100); credits = ceil(sellingInr / 1.7392).
+    // Cinema default: +15% gross margin (5.195 Coins/billable sec). AI Studio passes marginPct: 20 (5.520 Coins/billable sec).
+    if (engLower === 'muse-video-2' || engLower === 'muse-video-2.0' || engLower.includes('muse-video') || engLower === 'muse_2') {
         const museDur = Math.max(4, Math.min(30, Math.round(dur || 10)));
-        return Math.ceil(getOmniFlashRatePerSec('720p') * museDur);
+        const marginPct = Number.isFinite(Number(options.marginPct)) ? Number(options.marginPct) : 15;
+        const rawVids = [
+            ...(Array.isArray(options.magi2Videos) ? options.magi2Videos : []),
+            ...(Array.isArray(options.video_urls) ? options.video_urls : []),
+            ...(Array.isArray(options.videos) ? options.videos : []),
+            ...(Array.isArray(options.refVideos) ? options.refVideos : []),
+            ...(Array.isArray(options.reference_video_urls) ? options.reference_video_urls : []),
+        ].filter(Boolean);
+        let inputVideoSec = 0;
+        if (rawVids.length > 0) {
+            for (const item of rawVids.slice(0, 5)) {
+                const s = Number(typeof item === 'object' ? (item.duration ?? item.seconds ?? 5) : 5);
+                if (Number.isFinite(s) && s > 0) inputVideoSec += Math.ceil(Math.min(30, s));
+            }
+        } else if (Number(options.inputVideoDuration) > 0) {
+            inputVideoSec = Math.ceil(Math.min(30, Number(options.inputVideoDuration)));
+        }
+        if (Number(options.previousVideoDuration) > 0) {
+            inputVideoSec += Math.ceil(Math.min(30, Number(options.previousVideoDuration)));
+        }
+        const billableSeconds = museDur + inputVideoSec;
+        const apiCostInr = billableSeconds * 0.08 * 96; // $0.08/s × ₹96/USD = ₹7.68/s
+        const sellingInr = apiCostInr / (1 - Math.min(80, Math.max(0, marginPct)) / 100);
+        const realizedInrPerCoin = 1.7392;
+        return Math.max(1, Math.ceil(sellingInr / realizedInrPerCoin));
     }
 
     // 4.4. Magic 2 (Tein AI Starter Tier + 40% margin @ ₹96/USD, 24 fps; images/audio/SFX add 0)

@@ -10,7 +10,12 @@ import { usesFullMotionClip } from '../config/motionTransferModels.js';
  */
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import crypto from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+const execFileAsync = promisify(execFile);
 import { Storage } from '@google-cloud/storage';
 import { GoogleGenAI } from '@google/genai';
 import { GoogleAuth } from 'google-auth-library';
@@ -1627,6 +1632,224 @@ export function createMotionTransferAdapter(deps = {}) {
     throw new Error('Video scan returned invalid JSON.');
   }
 
+  async function renderWithMuse2({
+    modelSlug = 'muse-video-2.0',
+    prompt,
+    referenceImageUrls = [],
+    referenceVideoPath = null,
+    referenceVideoUrl = null,
+    durationSec = 10,
+    aspectRatio = '9:16',
+    existingTaskId = null,
+    onTaskId = null,
+  }) {
+    const apiKey = (
+      process.env.META_MUSE_VIDEO_API_KEY ||
+      process.env.MUSE_API_KEY ||
+      process.env.MODEL_API_KEY ||
+      process.env.META_API_KEY ||
+      ''
+    ).trim();
+    if (!apiKey) {
+      throw new Error('Muse is not configured on this server (missing META_MUSE_VIDEO_API_KEY / MODEL_API_KEY).');
+    }
+    const baseUrl = (
+      process.env.META_BASE_URL ||
+      process.env.MODEL_API_BASE_URL ||
+      'https://api.meta.ai/v1'
+    ).trim().replace(/\/+$/, '');
+
+    const ratioSizes = {
+      '16:9': { w: 1280, h: 720 },
+      '9:16': { w: 720, h: 1280 },
+      '4:3': { w: 960, h: 720 },
+      '3:4': { w: 720, h: 960 },
+      '1:1': { w: 720, h: 720 },
+      '21:9': { w: 1680, h: 720 },
+    };
+    const safeRatio = ratioSizes[aspectRatio] ? aspectRatio : '9:16';
+    const size = ratioSizes[safeRatio];
+    const clampedDur = Math.max(4, Math.min(30, Math.round(Number(durationSec) || 10)));
+
+    let taskId = existingTaskId || null;
+
+    if (!taskId) {
+      // 1. Normalize the driving motion video to Meta Muse 2's strict rules (padded 720p, 24fps, rotate=0, stereo AAC, <=30s)
+      // and upload via Meta Files API to obtain a clean file_id for reference_videos (@Video1).
+      const tmpId = `mt_muse_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const inPath = path.join(os.tmpdir(), `${tmpId}_in.mp4`);
+      const outPath = path.join(os.tmpdir(), `${tmpId}_out.mp4`);
+      let videoFileId = null;
+
+      try {
+        let inputBuf = null;
+        if (referenceVideoPath && fs.existsSync(referenceVideoPath)) {
+          inputBuf = await fs.promises.readFile(referenceVideoPath);
+        } else if (referenceVideoUrl && /^https?:\/\//i.test(referenceVideoUrl)) {
+          const vResp = await fetch(referenceVideoUrl, { signal: AbortSignal.timeout(45000) });
+          if (!vResp.ok) throw new Error(`Failed to fetch source video for Muse (${vResp.status})`);
+          inputBuf = Buffer.from(await vResp.arrayBuffer());
+        }
+        if (!inputBuf || !inputBuf.length) {
+          throw new Error('Muse motion transfer requires a driving source video.');
+        }
+
+        await fs.promises.writeFile(inPath, inputBuf);
+        const vf = `scale=${size.w}:${size.h}:force_original_aspect_ratio=decrease,pad=${size.w}:${size.h}:(ow-iw)/2:(oh-ih)/2:black,fps=24,setsar=1`;
+        await execFileAsync('ffmpeg', [
+          '-y',
+          '-i', inPath,
+          '-t', String(clampedDur),
+          '-vf', vf,
+          '-c:v', 'libx264',
+          '-pix_fmt', 'yuv420p',
+          '-preset', 'fast',
+          '-crf', '20',
+          '-c:a', 'aac',
+          '-ac', '2',
+          '-ar', '48000',
+          '-b:a', '128k',
+          '-movflags', '+faststart',
+          '-metadata:s:v:0', 'rotate=0',
+          outPath,
+        ], { timeout: 90000 });
+
+        const outBuf = await fs.promises.readFile(outPath);
+        const form = new FormData();
+        form.append('purpose', 'user_data');
+        form.append('file', new Blob([outBuf], { type: 'video/mp4' }), `${tmpId}.mp4`);
+        const fileResp = await fetch(`${baseUrl}/files`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}` },
+          body: form,
+          signal: AbortSignal.timeout(60000),
+        });
+        const fileData = await fileResp.json().catch(() => ({}));
+        if (!fileResp.ok || !fileData?.id) {
+          throw new Error(fileData?.error?.message || `Muse video upload failed (${fileResp.status})`);
+        }
+        videoFileId = fileData.id;
+      } finally {
+        await fs.promises.unlink(inPath).catch(() => {});
+        await fs.promises.unlink(outPath).catch(() => {});
+      }
+
+      // 2. Prepare up to 20 reference images (@Image1..@Image20)
+      const preparedImages = [];
+      for (const rawUrl of (referenceImageUrls || []).filter(Boolean).slice(0, 20)) {
+        if (String(rawUrl).startsWith('data:')) {
+          preparedImages.push({ image_url: rawUrl });
+          continue;
+        }
+        if (/^https?:\/\//i.test(String(rawUrl))) {
+          try {
+            const imgResp = await fetch(rawUrl, { signal: AbortSignal.timeout(20000) });
+            if (imgResp.ok) {
+              const mime = (imgResp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+              const buf = Buffer.from(await imgResp.arrayBuffer());
+              if (buf.length <= 12 * 1024 * 1024) {
+                preparedImages.push({ image_url: `data:${mime};base64,${buf.toString('base64')}` });
+                continue;
+              }
+            }
+          } catch {
+            // Fall back to public URL
+          }
+          preparedImages.push({ image_url: rawUrl });
+        }
+      }
+
+      // 3. Build Meta Muse 2 motion-control / restyle prompt (meta-muse-ugc-director SKILL.md Section 8)
+      const normalizedDirection = String(prompt || '')
+        .replace(/@image(\d+)\b/gi, (_, n) => {
+          const idx = Number(n);
+          return idx >= 1 && idx <= preparedImages.length ? `@Image${idx}` : '';
+        })
+        .replace(/@video(\d+)\b/gi, (_, n) => (Number(n) === 1 ? '@Video1' : ''))
+        .replace(/@audio\d+\b/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
+      const musePrompt = [
+        'Restyle @Video1, do not continue it. Recreate the exact body motion, hand gestures, facial energy, pacing, framing, and camera movement from @Video1.',
+        preparedImages.length > 0 && !/@Image1\b/.test(normalizedDirection)
+          ? `Use @Image1 for the primary subject's exact face, hair, proportions, and wardrobe.`
+          : '',
+        normalizedDirection,
+        "Keep @Video1's original audio unchanged.",
+      ].filter(Boolean).join(' ').trim();
+
+      const payload = {
+        model: modelSlug || 'muse-video-2.0',
+        prompt: musePrompt,
+        duration: clampedDur,
+        ratio: safeRatio,
+        resolution: '720p',
+        reference_videos: [{ file_id: videoFileId }],
+        ...(preparedImages.length > 0 ? { reference_images: preparedImages } : {}),
+      };
+
+      const submitResp = await fetch(`${baseUrl}/videos`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(45000),
+      });
+      const submitData = await submitResp.json().catch(() => ({}));
+      if (!submitResp.ok || !submitData?.id) {
+        throw new Error(submitData?.error?.message || `Muse video request failed (${submitResp.status})`);
+      }
+      taskId = submitData.id;
+      if (typeof onTaskId === 'function') await onTaskId(taskId, 'meta-muse-2');
+    }
+
+    // 4. Poll GET /v1/videos/{id} until completed
+    const pollStart = Date.now();
+    const maxPollMs = 20 * 60 * 1000;
+    let completed = false;
+    while (Date.now() - pollStart < maxPollMs) {
+      await delay(5000);
+      const pollResp = await fetch(`${baseUrl}/videos/${encodeURIComponent(taskId)}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(20000),
+      });
+      const pollData = await pollResp.json().catch(() => ({}));
+      if (!pollResp.ok) {
+        if (pollResp.status === 404 || pollResp.status === 401) {
+          throw new Error(pollData?.error?.message || `Muse status check failed (${pollResp.status})`);
+        }
+        continue;
+      }
+      if (pollData.status === 'completed') {
+        completed = true;
+        break;
+      }
+      if (pollData.status === 'failed' || pollData.status === 'canceled') {
+        throw new Error(pollData?.error?.message || 'Muse motion transfer generation failed.');
+      }
+    }
+    if (!completed) {
+      throw new Error(`Muse task ${taskId} timed out while waiting for completion.`);
+    }
+
+    // 5. Download MP4 content
+    const contentResp = await fetch(`${baseUrl}/videos/${encodeURIComponent(taskId)}/content`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(120000),
+    });
+    if (!contentResp.ok) {
+      throw new Error(`Failed to download completed Muse video (${contentResp.status})`);
+    }
+    const videoBuffer = Buffer.from(await contentResp.arrayBuffer());
+    if (!videoBuffer.length) {
+      throw new Error('Muse returned an empty video buffer.');
+    }
+    return { videoBuffer, rawRenderUrl: '', taskId, provider: 'meta-muse-2' };
+  }
+
   return {
     quickScanSourceVideo,
     analyzeSourceVideo,
@@ -1640,6 +1863,7 @@ export function createMotionTransferAdapter(deps = {}) {
     pollTopviewPrediction,
     renderWithGeminiOmni,
     renderWithMagi2,
+    renderWithMuse2,
     renderWithHappyWanStandard,
     renderWithVivix,
   };

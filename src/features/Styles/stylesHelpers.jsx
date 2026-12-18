@@ -24,10 +24,18 @@ import {
   VIVIX_AUTO_MODEL_ID,
   VIVIX_MODEL_ID,
 } from '../../config/vivixVideo';
-import { cinemaVideoEngineLabel, isHappyWanVideoModel } from '../../config/cinemaVideoEngines.js';
+import {
+  HAPPYWAN_STANDARD_VIDEO_MODEL,
+  MUSE_REFERENCE_LIMITS,
+  MUSE_VIDEO_MODEL,
+  cinemaVideoEngineLabel,
+  isHappyWanVideoModel,
+  isMuseVideoModel,
+} from '../../config/cinemaVideoEngines.js';
+import { calculateEngineCredits } from '../../config/shortsConfig.js';
 import { getCachedHappyWanCredits } from '../../config/happyWanQuoteCache';
 import { editorMayaCredits, editorHappyWanCredits, estimateHappyWanClip as defaultHappyWanClip } from '../../config/pipelineCVideoPricing.js';
-export { isHappyWanVideoModel };
+export { isHappyWanVideoModel, isMuseVideoModel, MUSE_VIDEO_MODEL, MUSE_REFERENCE_LIMITS };
 import { supabase } from '../../lib/supabase';
 import { useShorts } from '../../hooks/useShorts';
 
@@ -45,23 +53,26 @@ export const VOICE_MODE_KEY = 'zerolens.pipeline-c.voice-mode.v1';
 export const FILTERS = ['All assets', 'Images', 'Videos', 'Audio'];
 export const normalizeVideoEngine = (engineId) => {
   const raw = String(engineId || '').trim().toLowerCase();
-  if (isHappyWanVideoModel(raw)) return raw;
-  if (!raw || raw === 'maya' || raw === 'vivix' || raw === 'vivix-w1.2' || raw === 'vivix-w1.2-auto') {
+  if (!raw || isMuseVideoModel(raw) || raw === 'muse' || raw === 'muse-2' || raw === 'muse-pro') {
+    return MUSE_VIDEO_MODEL;
+  }
+  if (isHappyWanVideoModel(raw) || raw === 'happywan') {
+    return HAPPYWAN_STANDARD_VIDEO_MODEL;
+  }
+  if (raw === 'maya' || raw === 'vivix' || raw === 'vivix-w1.2' || raw === 'vivix-w1.2-auto') {
     return 'maya';
   }
-  if (raw === 'magi-2' || raw === 'magi2' || raw === 'magic' || raw === 'magic-2') {
-    return 'magi-2';
-  }
-  return 'omni-flash-1.2';
+  return MUSE_VIDEO_MODEL;
 };
+export const isMuseEngine = (engineId) => normalizeVideoEngine(engineId) === MUSE_VIDEO_MODEL;
 export const isMayaEngine = (engineId) => normalizeVideoEngine(engineId) === 'maya';
-export const isMagi2Engine = (engineId) => normalizeVideoEngine(engineId) === 'magi-2';
+export const isMagi2Engine = () => false;
 export const videoEngineDisplayName = (engineId) => {
   const norm = normalizeVideoEngine(engineId);
-  if (isHappyWanVideoModel(norm)) return cinemaVideoEngineLabel(norm);
+  if (isMuseVideoModel(norm)) return 'Muse';
+  if (isHappyWanVideoModel(norm)) return 'HappyWan';
   if (norm === 'maya') return 'MAYA';
-  if (norm === 'magi-2') return 'Magic';
-  return 'Omni Flash';
+  return cinemaVideoEngineLabel(norm);
 };
 export const normalizeMayaResolution = (resolution = '720p') => {
   const r = String(resolution || '720p').trim().toLowerCase();
@@ -87,17 +98,14 @@ export const resolvePlayableMediaUrl = (rawUrl = '', useProxy = false) => {
 export const sanitizeEngineResolution = (engineId, resolution = '720p') => {
   const norm = normalizeVideoEngine(engineId);
   const r = String(resolution || '720p').trim().toLowerCase();
+  if (isMuseVideoModel(norm)) return '720p';
   if (isHappyWanVideoModel(norm)) return r === '480p' ? r : ['1080p', '1440p', '2k'].includes(r) ? '1080p' : '720p';
   if (norm === 'maya') return normalizeMayaResolution(r);
-  if (norm === 'magi-2') return r === '1080p' || r === '1440p' || r === '2k' ? '1080p' : '720p';
-  if (r === '1440p' || r === '2k') return '1080p';
-  if (r === '360p' || r === '320p') return '360p';
-  if (r === '1080p') return '1080p';
   return '720p';
 };
-export const buildClientClipIdempotencyKey = (storyId = 'story', clipIndex = 1, promptText = '', engineId = 'maya') => {
+export const buildClientClipIdempotencyKey = (storyId = 'story', clipIndex = 1, promptText = '', engineId = MUSE_VIDEO_MODEL) => {
   const safeStory = String(storyId || 'story').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
-  const safeEngine = isHappyWanVideoModel(engineId) ? engineId : isMayaEngine(engineId) ? 'maya' : isMagi2Engine(engineId) ? 'magic' : 'omni12';
+  const safeEngine = isMuseEngine(engineId) ? 'muse2' : isHappyWanVideoModel(engineId) ? engineId : 'maya';
   let hash = 2166136261;
   const input = `${safeEngine}:${String(promptText || '')}`;
   for (let i = 0; i < input.length; i += 1) {
@@ -183,7 +191,7 @@ export const userFacingAssetBadge = (badge = '') => {
   if (value.includes('collage still')) return 'Collage frame';
   if (value.includes('keyframe')) return 'Scene image';
   if (value.includes('nano banana') || value === 'nano banana') return 'Visual guide';
-  if (value.includes('omni flash') || value.includes('omni audio') || value.includes('magi 2') || value.includes('magic') || value.includes('maya') || value.includes('collage assembly')) return 'Video clip';
+  if (value.includes('muse') || value.includes('happywan') || value.includes('omni flash') || value.includes('omni audio') || value.includes('magi 2') || value.includes('magic') || value.includes('maya') || value.includes('collage assembly')) return 'Video clip';
   if (value === 'uploaded') return 'Uploaded';
   if (value.startsWith('saved')) return 'Saved';
   return badge || 'Asset';
@@ -810,23 +818,109 @@ export async function runMayaPipelineClip({
   return { videoUrl: finalVideoUrl, creditsCharged: creditCost, durationSec: clampedDur };
 }
 
+export async function runMusePipelineClip({
+  prompt,
+  referenceImages = [],
+  referenceAudios = [],
+  previousVideo = null,
+  duration = 10,
+  aspectRatio = '9:16',
+  userId = null,
+  headers = { 'Content-Type': 'application/json' },
+  signal,
+  onProgress,
+}) {
+  const clampedDur = Math.max(4, Math.min(30, Math.round(Number(duration) || 10)));
+  const resolvedRatio = ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9'].includes(aspectRatio) ? aspectRatio : '9:16';
+  const cleanImages = Array.from(new Set((referenceImages || []).filter(Boolean))).slice(0, MUSE_REFERENCE_LIMITS.images);
+  const cleanAudios = Array.from(new Set((referenceAudios || []).filter(Boolean))).slice(0, MUSE_REFERENCE_LIMITS.audios);
+  const creditCost = calculateEngineCredits(MUSE_VIDEO_MODEL, { duration: clampedDur, resolution: '720p', marginPct: 20 });
+
+  const payload = {
+    prompt,
+    duration: clampedDur,
+    ratio: resolvedRatio,
+    aspectRatio: resolvedRatio,
+    resolution: '720p',
+    folder: 'z3d-style',
+    projectId: 'z3d-style',
+    engineLabel: 'Muse',
+    creditCost,
+    ...(userId ? { userId } : {}),
+    ...(cleanImages.length ? { referenceImages: cleanImages } : {}),
+    ...(cleanAudios.length ? { referenceAudios: cleanAudios } : {}),
+    ...(previousVideo ? { previousVideo } : {}),
+  };
+
+  const submitRes = await fetch(getApiUrl('/api/muse-video/generate'), {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify(payload),
+  });
+  const submitData = await submitRes.json().catch(() => ({}));
+  if (!submitRes.ok || !submitData.jobId) {
+    throw new Error(submitData.error || 'Muse 2 (720p) request failed.');
+  }
+
+  const jobId = submitData.jobId;
+  let finalVideoUrl = submitData.videoUrl || submitData.url || '';
+  const startTime = Date.now();
+  const maxPollMs = 20 * 60 * 1000;
+
+  while (!finalVideoUrl && Date.now() - startTime < maxPollMs) {
+    await new Promise((resolve, reject) => {
+      const t = window.setTimeout(resolve, 4000);
+      if (signal) {
+        signal.addEventListener('abort', () => {
+          window.clearTimeout(t);
+          reject(new DOMException('Generation stopped by user.', 'AbortError'));
+        }, { once: true });
+      }
+    });
+    const elapsedSec = Math.round((Date.now() - startTime) / 1000);
+    onProgress?.(`Rendering on Muse 2 (720p · ${elapsedSec}s)...`);
+    const pollRes = await fetch(getApiUrl(`/api/muse-video/status/${encodeURIComponent(jobId)}`), {
+      headers,
+      signal,
+    });
+    const pollData = await pollRes.json().catch(() => ({}));
+    if (!pollRes.ok) {
+      if (pollRes.status === 404 || pollRes.status === 401) {
+        throw new Error(pollData.error || 'Muse 2 status check failed.');
+      }
+      continue;
+    }
+    if (pollData.status === 'completed' && (pollData.videoUrl || pollData.url)) {
+      finalVideoUrl = pollData.videoUrl || pollData.url;
+      break;
+    }
+    if (pollData.status === 'failed' || pollData.status === 'canceled') {
+      throw new Error(pollData.error || 'Muse 2 video generation failed.');
+    }
+  }
+
+  if (!finalVideoUrl) {
+    throw new Error('Muse 2 video generation timed out or returned no video URL.');
+  }
+  return { videoUrl: finalVideoUrl, metaVideoId: jobId, creditsCharged: creditCost, durationSec: clampedDur };
+}
+
 function estimateHappyWanClip(model, resolution, seconds) {
   const quote = getCachedHappyWanCredits(model, resolution, seconds);
   return quote ? editorHappyWanCredits(quote) : defaultHappyWanClip(model, resolution, seconds);
 }
 
-export function videoRatePerSecondShorts(engine = 'maya', resolution = '720p') {
+export function videoRatePerSecondShorts(engine = MUSE_VIDEO_MODEL, resolution = '720p') {
   const resNorm = String(resolution || '720p').toLowerCase();
+  if (isMuseEngine(engine)) {
+    return calculateEngineCredits(MUSE_VIDEO_MODEL, { duration: 10, resolution: '720p', marginPct: 20 }) / 10;
+  }
   if (isMayaEngine(engine)) {
     if (resNorm === '1440p' || resNorm === '2k') return 300 / 15;
     return editorMayaCredits(resNorm, 1);
   }
   if (isHappyWanVideoModel(engine)) return estimateHappyWanClip(engine, resolution, 15) / 15;
-  if (isMagi2Engine(engine)) {
-    return resNorm === '1080p' ? 18 : 6.5;
-  }
-  if (resNorm === '1080p') return 13;
-  if (resNorm === '360p' || resNorm === '320p') return 2.7;
   return 8;
 }
 
@@ -834,14 +928,18 @@ export function estimateProjectShortsCost({
   durationSec = 10,
   beatCount = 0,
   mode = 'auto',
-  engine = 'maya',
+  engine = MUSE_VIDEO_MODEL,
   resolution = '720p',
   templateId = null,
 } = {}) {
   const safeDur = Math.max(4, Math.min(60, Number(durationSec) || 10));
   const resolvedBeats = beatCount > 0 ? beatCount : Math.max(1, Math.ceil(safeDur / 5));
   let videoCost = 0;
-  if (isMayaEngine(engine)) {
+  if (isMuseEngine(engine)) {
+    for (const seconds of plannedClipLengths(safeDur, engine, '720p')) {
+      videoCost += calculateEngineCredits(MUSE_VIDEO_MODEL, { duration: Math.max(4, seconds), resolution: '720p', marginPct: 20 });
+    }
+  } else if (isMayaEngine(engine)) {
     const mayaRes = normalizeMayaResolution(resolution);
     for (const seconds of plannedClipLengths(safeDur, engine, resolution)) {
       videoCost += editorMayaCredits(mayaRes, Math.max(5, seconds));
@@ -863,12 +961,15 @@ export function estimateProjectShortsCost({
 export function estimateSingleBeatShortsCost({
   durationSec = 5,
   mode = 'auto',
-  engine = 'maya',
+  engine = MUSE_VIDEO_MODEL,
   resolution = '720p',
   templateId = null,
 } = {}) {
-  const safeDur = Math.max(3, Math.min(15, Number(durationSec) || 5));
+  const safeDur = Math.max(3, Math.min(30, Number(durationSec) || 5));
   const usesKeyframes = usesSceneKeyframes(templateId, mode === 'agent');
+  if (isMuseEngine(engine)) {
+    return calculateEngineCredits(MUSE_VIDEO_MODEL, { duration: Math.max(4, Math.round(safeDur)), resolution: '720p', marginPct: 20 }) + (usesKeyframes ? 1 : 0);
+  }
   if (isMayaEngine(engine)) {
     const mayaRes = normalizeMayaResolution(resolution);
     return editorMayaCredits(mayaRes, Math.max(5, Math.round(safeDur))) + (usesKeyframes ? 1 : 0);

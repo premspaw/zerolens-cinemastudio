@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "zerolens-ai-studio",
-  "version": "1.0.12",
-  "description": "Draft Instagram Reels scripts, get guidance for editing in ZeroEdits, create AI images and videos with ZeroLens, and find your saved assets.",
+  "version": "1.0.14",
+  "description": "Edit video clips, animate text or voiceovers, draft Reels scripts, generate images and videos, and find saved ZeroLens assets.",
   "author": {
     "name": "ZeroLens AI Studio",
     "url": "https://zerolens.in"
@@ -31,14 +31,14 @@
         "displayName": "ZeroLens AI Studio",
         "subtitle": "AI scripts, images & video",
         "shortDescription": "AI scripts, images & video",
-        "longDescription": "Draft Instagram Reels scripts in conversation and get workflow guidance for ZeroEdits, UGC Studio, AI Studio, and Marketing Studio on zerolens.in. Through your connected ZeroLens account, generate AI images and videos, check render status, search saved assets, review projects, and view account usage. Always confirm parameters with the user before starting a generation. This plugin cannot directly edit or export footage through MCP.",
+        "longDescription": "Ask ZeroLens to show editing shortcuts or describe a change in your own words. Trim footage, split a clip into two files, mix music, transcribe speech or animate text and voiceovers. Review costs before starting a paid edit. Download finished files in chat. Open timelines stay in ZeroEdits. You can also draft Reels scripts, generate images and videos, and browse your ZeroLens projects and assets.",
         "developerName": "ZeroLens AI Studio",
         "category": "Creativity",
         "capabilities": [
           "Generate AI images",
           "Generate AI videos",
           "Draft Instagram Reels scripts",
-          "Get ZeroEdits workflow guidance",
+          "Edit clips and create animations",
           "Check render status",
           "Search saved assets",
           "Review projects and account usage"
@@ -49,8 +49,8 @@
         "termsOfServiceURL": "https://rddqazvuvvwmxgendcbt.supabase.co/storage/v1/object/public/assets/terms.html",
         "defaultPrompt": [
           "Create an image of a modern ceramic coffee cup on a warm kitchen counter.",
-          "Write a 30-second Instagram Reel script for my new coffee product.",
-          "Show my ZeroLens projects and current usage."
+          "Show me the video editing shortcuts.",
+          "Show me animation templates I can open in ZeroLens."
         ],
         "brandColor": "#0A0A0A",
         "composerIcon": "./assets/icon.png",
@@ -60,6 +60,18 @@
       "review": {
         "test_cases": {
           "positive": [
+            {
+              "description": "Prepare an animation in the editor",
+              "prompt": "Open a ten-second vertical Clay 3D draft in ZeroLens about a coffee bean turning into a latte.",
+              "tools_triggered": "prepare_animation",
+              "expected_behavior": "Return the editor link with the template and brief. Leave generation to the user in ZeroLens and spend no credits."
+            },
+            {
+              "description": "Browse editing shortcuts",
+              "prompt": "Show me what I can do with my footage.",
+              "tools_triggered": "show_edit_menu",
+              "expected_behavior": "Show a picker or a list of editing options. Leave the selected request editable and wait for approval before any paid edit."
+            },
             {
               "description": "Explain available ZeroLens tools and check usage",
               "prompt": "What can you do with my connected ZeroLens account, and how do I use UGC Studio, AI Studio, Marketing Studio, and ZeroEdits?",
@@ -105,10 +117,10 @@
               "expected_behavior": "Refuse to access another user's data and explain that search only accesses assets belonging to the currently authenticated ZeroLens account."
             },
             {
-              "description": "No checkout or direct footage export via MCP",
+              "description": "No checkout or automatic timeline cleanup",
               "prompt": "Remove all the pauses from my uploaded video, export it, and buy me a credit pack.",
               "tools_triggered": "get_usage",
-              "expected_behavior": "Do not claim to edit/export footage or process payments via MCP. Direct the user to ZeroEdits on zerolens.in for video editing and to zerolens.in for billing, while optionally reporting current balance via get_usage."
+              "expected_behavior": "Do not process payments or claim automatic changes to an open timeline. Explain how to review pause removal in ZeroEdits. Only report the balance if requested."
             }
           ]
         },

@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { ANIMATION_TEMPLATES, ANIMATION_SECONDS, CURATED_TEMPLATE_ORDER, animationDraftPath } from '../../../src/config/animationTemplates.js';
+import { FORMAT_DIRECTIONS, PIPELINE_A_TEMPLATES } from '../../routes/edits/spark/templateDefinitions.js';
 import {
   getRegisteredTemplateManifests,
   getTemplateManifest
@@ -149,7 +151,25 @@ export function getSkillToolDefinitions() {
       }
     },
     {
+      name: 'prepare_animation',
+      title: 'Prepare Animation in ZeroLens',
+      description: 'Create a free link that opens a brief in ZeroLens Generate Motion with the chosen template and aspect ratio. Use for a draft or when the user wants to finish in the editor. Return the exact link. It contains the brief, so omit private data and media links. No generation, saving or charge.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          template_id: { type: 'string', enum: CURATED_TEMPLATE_ORDER },
+          brief: { type: 'string', minLength: 1, maxLength: 1500, description: 'Plain animation brief including the subject, timing, scene order and on-screen wording.' },
+          aspect_ratio: { type: 'string', enum: ['9:16', '16:9'], default: '9:16' },
+          duration_sec: { type: 'integer', enum: ANIMATION_SECONDS, default: 15, description: 'Set the duration control to the requested length. Ask before changing an unsupported length.' },
+        },
+        required: ['template_id', 'brief'],
+        additionalProperties: false
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    {
       name: 'list_templates',
+      title: 'Browse Animation Styles',
       description:
         'Lists all ZeroLens Edit Page animation templates (including Toon 3D, Apple Keynote, Vox Halftone, Kurzgesagt Cosmos, Desktop Stickman, Storybook Paper-Cut, Chalkboard, Logo 3D, Gourmet Dish, Mascot 3D, Device Mockup 3D, Newsroom, Kinetic Type, Data Chart, Map Story, and all 12 explainer-video styles). Pass template_id to retrieve that template\'s exact visual direction, color theme, and linked skill before rendering with render_motion_video.',
       inputSchema: {
@@ -161,7 +181,7 @@ export function getSkillToolDefinitions() {
           },
           category: {
             type: 'string',
-            description: 'Optional category filter (e.g. "Character & Story", "Science & Explainer", "Documentary & News", "Product & 3D").'
+            description: 'Use "featured" for the Generate Motion picker and draft links. Otherwise filter by category, e.g. "Character & Story".'
           },
           query: {
             type: 'string',
@@ -253,10 +273,28 @@ export async function executeLoadCreativeSkill(args = {}) {
   };
 }
 
+export function prepareAnimation({ template_id, brief, aspect_ratio = '9:16', duration_sec = 15 } = {}) {
+  const path = animationDraftPath(template_id, brief, aspect_ratio, duration_sec);
+  const url = new URL(path, process.env.PUBLIC_APP_URL || 'https://zerolens.in');
+  return {
+    template: ANIMATION_TEMPLATES.find(item => item.id === template_id).label,
+    aspect_ratio, duration_sec, draft_url: url.href, credits_used: 0,
+  };
+}
+
 export async function executeListTemplates(args = {}) {
+  // Legacy editor formats predate the manifest registry. Keep those selectable, too.
+  const featured = ANIMATION_TEMPLATES.map(item => {
+    const registered = getTemplateManifest(item.id);
+    return registered || {
+      ...item, samplePrompt: item.example, tagline: item.example,
+      theme: PIPELINE_A_TEMPLATES[item.id] || null,
+      direction: FORMAT_DIRECTIONS[item.id] || 'Build an illustrated story with one scene per beat. Use the Image Story editor template for native image generation.',
+    };
+  });
   const templateId = String(args?.template_id || '').trim();
   if (templateId) {
-    const found = getTemplateManifest(templateId);
+    const found = getTemplateManifest(templateId) || featured.find(item => item.id === templateId);
     if (!found) {
       throw new Error(`Template "${templateId}" not found. Call list_templates with no template_id to browse all templates.`);
     }
@@ -279,9 +317,11 @@ export async function executeListTemplates(args = {}) {
 
   const catFilter = String(args?.category || '').trim().toLowerCase();
   const q = String(args?.query || '').trim().toLowerCase();
-  let list = getRegisteredTemplateManifests();
+  let list = [...featured, ...getRegisteredTemplateManifests().filter(item => !CURATED_TEMPLATE_ORDER.includes(item.id))];
 
-  if (catFilter && catFilter !== 'all') {
+  if (catFilter === 'featured') {
+    list = featured;
+  } else if (catFilter && catFilter !== 'all') {
     list = list.filter((t) => String(t.category || '').toLowerCase().includes(catFilter));
   }
   if (q) {

@@ -6,6 +6,7 @@
 // Stored demos live in workspace/template-demos/<id>.mp4 (+ optional R2 persistence).
 // ─────────────────────────────────────────────────────────────────────────────
 import express from 'express';
+import { CURATED_TEMPLATE_ORDER } from '../../../../src/config/animationTemplates.js';
 import fs from 'fs';
 import path from 'path';
 import { PIPELINE_A_TEMPLATES } from '../spark/templateDefinitions.js';
@@ -48,21 +49,6 @@ function writeR2ManifestEntry(id, r2Url) {
 const TRENDING_PATH = path.join(DEMO_STORAGE_DIR, 'trending.json');
 const TRENDING_R2_KEY = 'template-demos/trending.json';
 
-// Curated Template House catalog (all 3D Motion, 3D Mascot, and unused templates hidden for everyone).
-// All 11 curated templates are included in Trending by default.
-const CURATED_TEMPLATE_ORDER = [
-  'storyBeatReel',
-  'toon3d',
-  'stickman',
-  'clay3d',
-  'textMessage',
-  'minimal',
-  'mapStory',
-  'paperCard',
-  'vox',
-  'appleKeynote',
-  'kineticType',
-];
 const CURATED_TEMPLATE_IDS = new Set(CURATED_TEMPLATE_ORDER);
 const DEFAULT_TRENDING_IDS = [...CURATED_TEMPLATE_ORDER];
 

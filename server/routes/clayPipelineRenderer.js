@@ -667,6 +667,7 @@ export async function getSharedRenderBrowser() {
   const { chromium } = await import('playwright');
   _sharedRenderBrowser = await chromium.launch({
     headless: true,
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
     args: getChromiumLaunchArgs({ extraArgs: ['--js-flags=--max-old-space-size=512'] }),
   });
   return _sharedRenderBrowser;

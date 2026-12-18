@@ -1,8 +1,8 @@
-import { HAPPYWAN_STANDARD_VIDEO_MODEL, getCinemaVideoGenerationMaxDuration } from '../../config/cinemaVideoEngines.js';
+import { MUSE_VIDEO_MODEL, getCinemaVideoGenerationMaxDuration } from '../../config/cinemaVideoEngines.js';
 
 export const NEW_VIDEO_DEFAULTS = Object.freeze({
   templateId: null, templateName: 'No Template', studioMode: 'manual',
-  agentMode: false, videoEngine: HAPPYWAN_STANDARD_VIDEO_MODEL,
+  agentMode: false, videoEngine: MUSE_VIDEO_MODEL,
 });
 
 export function videoPromptInfo(value) {

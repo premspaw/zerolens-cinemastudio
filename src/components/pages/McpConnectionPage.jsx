@@ -1,15 +1,10 @@
-import React, { useState } from 'react';
-import {
-  Copy,
-  Check,
-  ChevronDown,
-  Sparkles,
-  CheckCircle2,
-  ExternalLink,
-  MessageSquare,
-} from 'lucide-react';
-import { useAppStore } from '../../store';
+import React, { useEffect, useRef, useState } from 'react';
+import { AudioLines, Check, Copy, ExternalLink, Film, Loader2, PlugZap, Upload, X } from 'lucide-react';
+import { getApiUrl } from '../../config/apiConfig';
 import { cn } from '../../lib/utils';
+import EditShortcutField from '../common/EditShortcutField';
+import { templateChoices } from '../../config/editShortcuts';
+import { buildMcpPrompts, getMcpServerUrl, MEDIA_FORMATS, MCP_UPLOAD_MB, uploadMcpMedia } from './mcpMedia';
 
 // Official brand logos (crisp inline SVGs — always sharp on mobile & desktop)
 function ClaudeLogo({ className = 'w-5 h-5' }) {
@@ -67,403 +62,279 @@ function AntigravityGoogleLogo({ className = 'w-5 h-5' }) {
   );
 }
 
+const linkStyle = 'inline-flex items-center gap-1 font-semibold text-[#D5FF40] hover:underline focus-visible:ring-2 focus-visible:ring-[#D5FF40]';
 const WORKING_PROMPTS = [
+  { label: 'Balance Prompt', prompt: 'Check my ZeroLens credit balance and account usage.' },
+  { label: 'Image Prompt', prompt: 'Plan a 9:16 cinematic photo of a sunlit mountain highway road trip with ZeroLens. Ask before spending credits.' },
+  { label: 'Video Prompt', prompt: 'Plan a 5-second ZeroLens video of ocean waves at golden hour. Ask before spending credits.' },
+];
+
+const CLIENTS = [
   {
-    label: 'Check Balance',
-    prompt: 'Check my ZeroLens Coins balance and account usage.',
+    id: 'chatgpt', label: 'ChatGPT', Logo: ChatGptLogo,
+    steps: <>
+      On ChatGPT web, open <a className={linkStyle} href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">Plugins <ExternalLink size={12} /></a> → + → <strong>Add custom MCP server</strong>. Name it ZeroLens, paste the URL, choose OAuth and create the plugin. Install it and sign in with the same ZeroLens account.
+    </>,
+    note: <>Missing that option? Custom servers require an eligible workspace and permission. Ask your admin or use an available ZeroLens plugin. <a className={linkStyle} href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt" target="_blank" rel="noopener noreferrer">Check access <ExternalLink size={12} /></a></>,
   },
   {
-    label: 'Generate Image',
-    prompt: 'Use ZeroLens to generate a 9:16 cinematic photo of a sunlit mountain highway road trip.',
+    id: 'claude', label: 'Claude', Logo: ClaudeLogo,
+    steps: <>In Claude, go to Connectors → + Add → <strong>Add custom connector</strong>. Paste this URL and continue. Select Connect and sign in with your ZeroLens account.</>,
+    note: <>On a managed workspace, an owner may need to add the connector first. <a className={linkStyle} href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" target="_blank" rel="noopener noreferrer">Claude setup guide <ExternalLink size={12} /></a></>,
   },
   {
-    label: 'Generate Video',
-    prompt: 'Use ZeroLens to generate a 5-second cinematic video of ocean waves at golden hour.',
-  },
-  {
-    label: 'List Projects',
-    prompt: 'Show my recent ZeroLens projects.',
+    id: 'antigravity', label: 'Antigravity', Logo: AntigravityGoogleLogo,
+    steps: <>Open Antigravity → MCP Servers → Manage MCP Servers → <strong>View raw config</strong>. Merge the ZeroLens entry into your config, refresh and sign in with your ZeroLens account.</>,
   },
 ];
 
-export default function McpConnectionPage() {
-  const [activeClient, setActiveClient] = useState('claude'); // 'claude' | 'chatgpt' | 'antigravity'
-  const [copiedKey, setCopiedKey] = useState(null);
-  const [openStep, setOpenStep] = useState(1);
+const TEST_PROMPT = 'Show me my recent ZeroLens projects without spending any credits.';
+const MENU_PROMPT = 'ZeroLens, show me the video editing shortcuts.';
 
-  const showToast = useAppStore((state) => state.showToast);
-
-  const baseOrigin =
-    typeof window !== 'undefined' &&
-    window.location.hostname !== 'localhost' &&
-    window.location.hostname !== '127.0.0.1'
-      ? window.location.origin
-      : 'https://zerolens.in';
-
-  const mcpConnectorUrl = `${baseOrigin}/mcp`;
-  const openApiUrl = `${baseOrigin}/openapi.json`;
-
-  const antigravityConfig = JSON.stringify(
-    {
-      mcpServers: {
-        zerolens: {
-          serverUrl: mcpConnectorUrl,
-        },
-      },
-    },
-    null,
-    2
+function CopyButton({ text, label, primary = false, disabled = false }) {
+  const [state, setState] = useState('idle');
+  useEffect(() => {
+    if (state !== 'copied') return;
+    const timer = setTimeout(() => setState('idle'), 2000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState('copied');
+    } catch {
+      setState('manual');
+    }
+  }
+  return (
+    <div className="min-w-0 shrink-0">
+      <button type="button" disabled={disabled} onClick={copy} aria-live="polite" className={cn(
+        'inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-3.5 text-xs font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-white active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40',
+        primary ? 'border-[#D5FF40] bg-[#D5FF40] text-[#0A0B0E] hover:bg-[#C0EC2B]' : 'border-white/15 bg-white/5 text-white hover:border-[#D5FF40]/60'
+      )}>
+        {state === 'copied' ? <Check size={15} /> : <Copy size={15} />}
+        {state === 'copied' ? 'Copied' : label}
+      </button>
+      {state === 'manual' && (
+        <label className="mt-2 block text-xs text-[#C0C2B8]">
+          Select and copy manually
+          <textarea readOnly value={text} autoFocus onFocus={e => e.target.select()} className="mt-1 block w-full rounded-lg bg-black p-2 text-white" />
+        </label>
+      )}
+    </div>
   );
+}
 
-  const copyText = (text, key, toastLabel = 'Copied!') => {
-    if (!text) return;
-    navigator.clipboard.writeText(text).catch(() => {});
-    setCopiedKey(key);
-    showToast?.(toastLabel, 'success');
-    setTimeout(() => setCopiedKey(null), 2200);
-  };
+function Step({ number, title, children }) {
+  return (
+    <section className="grid min-w-0 grid-cols-[28px_minmax(0,1fr)] gap-3 sm:gap-4">
+      <span className="grid size-7 place-items-center rounded-full bg-[#D5FF40]/10 text-sm font-bold tabular-nums text-[#D5FF40]">{number}</span>
+      <div className="min-w-0 space-y-3">
+        <h2 className="text-base font-bold leading-7 text-white">{title}</h2>
+        {children}
+      </div>
+    </section>
+  );
+}
 
-  const clientTabs = [
-    {
-      id: 'claude',
-      label: 'Claude',
-      badge: 'Live',
-      Logo: ClaudeLogo,
-    },
-    {
-      id: 'chatgpt',
-      label: 'ChatGPT',
-      badge: 'MCP Live',
-      Logo: ChatGptLogo,
-    },
-    {
-      id: 'antigravity',
-      label: 'Antigravity',
-      badge: 'Google',
-      Logo: AntigravityGoogleLogo,
-    },
-  ];
+function MediaPicker({ kind, media, onChange }) {
+  const input = useRef(null);
+  const request = useRef(null);
+  const busy = media?.busy;
+  const [error, setError] = useState('');
+  useEffect(() => () => request.current?.abort(), []);
 
-  const stepsByClient = {
-    claude: [
-      {
-        num: 1,
-        title: 'Copy the ZeroLens Connector Link',
-        body: 'Tap the Copy Link button above to copy your ZeroLens MCP URL (https://zerolens.in/mcp).',
-      },
-      {
-        num: 2,
-        title: 'Add Connector inside Claude',
-        body: 'Open Claude (web or desktop app) → go to Settings → Connectors → click Add Custom Connector. Give it the name "ZeroLens" and paste the copied link.',
-      },
-      {
-        num: 3,
-        title: 'Sign in with ZeroLens & Start Creating',
-        body: 'Click Connect, sign in with your ZeroLens account, and approve access. You can now generate images, videos, and check your projects directly inside Claude.',
-      },
-    ],
-    chatgpt: [
-      {
-        num: 1,
-        title: 'Copy the ZeroLens MCP Connector URL',
-        body: 'Tap Copy Link above to copy https://zerolens.in/mcp. Do NOT paste /openapi.json into ChatGPT MCP Connectors — /openapi.json is only for legacy Custom GPT Actions.',
-      },
-      {
-        num: 2,
-        title: 'Add ZeroLens in ChatGPT Apps & Connectors',
-        body: 'In ChatGPT, open Settings → Apps & Connectors (or Developer Mode → Create App / Connector), enter name "ZeroLens", paste https://zerolens.in/mcp as the MCP Server URL, and choose OAuth authentication.',
-      },
-      {
-        num: 3,
-        title: 'Sign in with ZeroLens & Use All Tools + Skills',
-        body: 'Click Create / Connect and sign in with your ZeroLens account. ChatGPT immediately gets all 19 ZeroLens tools and 50+ studio creative skills (filmmaking, ads, UGC, Rive/HyperFrames motion graphics, voiceover, SFX, and FFmpeg editing).',
-      },
-    ],
-    antigravity: [
-      {
-        num: 1,
-        title: 'Copy the MCP Server Config',
-        body: 'Copy the ZeroLens server config snippet above (uses https://zerolens.in/mcp — no local setup required).',
-      },
-      {
-        num: 2,
-        title: 'Paste in Antigravity MCP Settings',
-        body: 'In Google Antigravity, open MCP Servers → Manage MCP Servers → View raw config (mcp_config.json) → paste the snippet and save.',
-      },
-      {
-        num: 3,
-        title: 'Sign in & Use ZeroLens Tools',
-        body: 'Click Refresh in Antigravity and sign in with your ZeroLens account when prompted. All ZeroLens image, video, and project tools will appear automatically.',
-      },
-    ],
-  };
+  const isVideo = kind === 'video';
+  const Icon = isVideo ? Film : AudioLines;
+  const formats = Object.keys(MEDIA_FORMATS[kind]);
+  const label = isVideo ? 'Video' : 'Audio';
 
-  const activeSteps = stepsByClient[activeClient] || stepsByClient.claude;
+  async function upload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setError('');
+    onChange({ busy: true });
+    try {
+      const url = await uploadMcpMedia(kind, file, getApiUrl('/api/upload-asset'), controller.signal);
+      if (!controller.signal.aborted) onChange({ name: file.name, url });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      onChange(null);
+      setError(err instanceof TypeError ? 'Upload failed. Check your connection and retry.' : err.message);
+    }
+  }
 
   return (
-    <div className="w-full h-full min-h-screen bg-[#0A0B0E] text-white px-4 py-6 sm:p-8 pb-28 overflow-y-auto custom-scrollbar">
-      <div className="max-w-3xl mx-auto space-y-6">
-        {/* ── CLEAN HEADER ── */}
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D5FF40]/12 border border-[#D5FF40]/30 text-[#D5FF40] text-[10px] font-black uppercase tracking-wider">
-            <Sparkles size={11} />
-            <span>Free for All Users</span>
+    <div className="min-w-0">
+      <input hidden ref={input} type="file" aria-label={label + ' file'} accept={formats.map(ext => '.' + ext).join(',')} onChange={upload} />
+      {media?.url ? (
+        <div className="flex items-center justify-between gap-1 rounded-xl border border-[#D5FF40]/35 bg-[#D5FF40]/5 py-2 pl-3 pr-1">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#D5FF40]" role="status"><Check size={14} />{label} uploaded</div>
+            <a className="mt-1 block truncate text-xs text-white underline underline-offset-2" href={media.url} target="_blank" rel="noopener noreferrer">{media.name}</a>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-            Connect ZeroLens MCP
-          </h1>
-          <p className="text-xs sm:text-sm text-[#A1A1AA] leading-relaxed">
-            Copy one link, paste it in Claude, ChatGPT, or Google Antigravity, sign in with your ZeroLens account, and create images &amp; videos directly from chat.
-          </p>
+          <button type="button" className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl text-neutral-300 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#D5FF40]" aria-label={'Remove ' + kind + ' from prompts'} title="Remove from prompts" onClick={() => onChange(null)}><X size={17} /></button>
+        </div>
+      ) : (
+        <button type="button" disabled={busy} aria-busy={busy} aria-label={(busy ? 'Uploading ' : 'Upload ') + label}
+          aria-description={formats.join(', ').toUpperCase() + ', up to ' + MCP_UPLOAD_MB + ' MB'}
+          onClick={() => input.current?.click()} className="flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed border-white/25 bg-white/[0.03] px-3 text-left hover:border-[#D5FF40] hover:bg-[#D5FF40]/5 focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:cursor-wait">
+          <Icon className="size-5 shrink-0 text-[#D5FF40]" />
+          <span className="flex-1" aria-live="polite">
+            <span className="block text-sm font-bold text-white">{busy ? 'Uploading ' + kind : 'Upload ' + label}</span>
+            <span className="text-[11px] uppercase text-neutral-400">{formats.join(' · ')}</span>
+          </span>
+          {busy ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Upload size={15} />}
+        </button>
+      )}
+      {error && <p role="alert" className="mt-1 text-xs text-rose-300">{error}</p>}
+    </div>
+  );
+}
+
+export default function McpConnectionPage() {
+  const [client, setClient] = useState(CLIENTS[0]);
+  const [media, setMedia] = useState({});
+  const [selection, setSelection] = useState(null);
+  const [templateId, setTemplateId] = useState('');
+  const [draft, setDraft] = useState(null);
+  const uploading = media.video?.busy || media.audio?.busy;
+  const prompts = buildMcpPrompts({ video: media.video?.url, audio: media.audio?.url });
+  const command = prompts.find(prompt => prompt.id === selection) || prompts[0];
+  const animation = ['animate', 'templates', 'draft', 'voiceover'].includes(command.id);
+  const template = animation && templateChoices.find(item => item.id === templateId);
+  const suggested = !template ? command.text
+    : command.id === 'voiceover' ? 'Use the ZeroLens ' + template.label + ' style. ' + command.text
+    : command.id === 'draft' ? template.draft : template.text;
+  const message = draft ?? suggested;
+  const copyText = [message.trim(), ...command.links].join('\n');
+  const isConfig = client.id === 'antigravity';
+  const isChatGPT = client.id === 'chatgpt';
+  const serverUrl = getMcpServerUrl(window.location);
+  const connection = isConfig ? JSON.stringify({ mcpServers: { zerolens: { serverUrl } } }, null, 2) : serverUrl;
+
+  return (
+    <div className="min-h-dvh bg-[#0A0B0E] px-4 pb-28 pt-6 text-white sm:px-8 sm:pt-9">
+      <main className="mx-auto max-w-3xl space-y-6">
+        <header className="space-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#D5FF40]">
+            <PlugZap size={16} /> MCP Settings
+          </div>
+          <h1 className="text-balance text-2xl font-black tracking-tight sm:text-3xl">Connect to MCP</h1>
+          <p className="text-pretty text-sm text-[#C0C2B8]">Edit a clip or make an animation with {client.label}. Get a video in chat or open an animation brief in ZeroLens. Your open editing timeline stays unchanged.</p>
+        </header>
+
+        <div role="group" aria-label="Choose your chat app" className="grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-[#12141C] p-1">
+          {CLIENTS.map(item => (
+            <button key={item.id} type="button" aria-pressed={client.id === item.id} onClick={() => setClient(item)} className={cn(
+              'flex min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border p-2 text-xs font-bold focus-visible:ring-2 focus-visible:ring-[#D5FF40] sm:flex-row sm:gap-2',
+              item.id === client.id ? 'border-[#D5FF40]/50 bg-[#D5FF40]/10 text-white' : 'border-transparent text-[#C0C2B8] hover:bg-white/5'
+            )}>
+              <item.Logo className="size-5 shrink-0" />{item.label}
+            </button>
+          ))}
         </div>
 
-        {/* ── CLIENT SELECTOR TABS (Claude / ChatGPT / Antigravity) ── */}
-        <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-[#12141C] border border-white/[0.08]">
-          {clientTabs.map(({ id, label, badge, Logo }) => {
-            const active = activeClient === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setActiveClient(id);
-                  setOpenStep(1);
-                }}
-                className={cn(
-                  'py-2.5 px-2 sm:px-3 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer border',
-                  active
-                    ? 'bg-[#D5FF40]/12 border-[#D5FF40]/50 text-white shadow-sm'
-                    : 'bg-transparent border-transparent text-[#A1A1AA] hover:text-white hover:bg-white/[0.04]'
-                )}
-              >
-                <Logo className="w-5 h-5 shrink-0" />
-                <div className="text-left min-w-0">
-                  <span className="text-xs font-black block leading-tight truncate">{label}</span>
-                  <span
-                    className={cn(
-                      'text-[9px] font-mono uppercase tracking-wider hidden sm:block',
-                      active ? 'text-[#D5FF40]' : 'text-white/40'
+        <div className="space-y-6 text-pretty text-[13px] leading-relaxed text-[#C0C2B8] [&_strong]:text-white">
+          <Step number="1" title={'Connect ZeroLens to ' + client.label}>
+            <div className={cn('flex flex-col gap-2', !isConfig && 'sm:flex-row sm:items-center')}>
+              <pre className="min-w-0 flex-1 select-all overflow-x-auto rounded-xl border border-white/10 bg-[#12141C] p-3 font-mono text-xs leading-5 text-[#D5FF40]">{connection}</pre>
+              <CopyButton key={client.id} text={connection} label={isConfig ? 'Copy Config' : 'Copy Server URL'} primary />
+            </div>
+            <p>{client.steps}</p>
+            {client.note && <p className="text-xs leading-5 text-neutral-400">{client.note}</p>}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p>Already connected? Ask {client.label} to list your ZeroLens projects.</p>
+              <CopyButton text={TEST_PROMPT} label="Copy Test Prompt" />
+            </div>
+          </Step>
+
+          <Step number="2" title="Upload Your Media Here">
+            <p>Choose a clip to edit, a voiceover to animate or both to mix sound. Skip this step for a text animation. We add the file links to the prompts below.</p>
+            <p id="mcp-link-privacy" className="text-xs leading-5"><strong>Anyone with the link can open your upload.</strong> Use shareable files only, up to {MCP_UPLOAD_MB} MB each. Removing a link from a prompt leaves the upload online.</p>
+            <div className="grid gap-2.5 sm:grid-cols-2" role="group" aria-describedby="mcp-link-privacy" aria-label="Upload media">
+              {['video', 'audio'].map(kind => (
+                <MediaPicker key={kind} kind={kind} media={media[kind]} onChange={value => {
+                  setMedia(previous => ({ ...previous, [kind]: value }));
+                  // Preserve a user's chosen shortcut and wording while files attach.
+                  if (draft?.trimStart().startsWith('/')) setDraft(null);
+                }} />
+              ))}
+            </div>
+          </Step>
+
+          <Step number="3" title={'Send a Prompt in ' + client.label}>
+            <p>Type <strong>/</strong> below to choose an edit. Adjust the wording, then copy the message. {isChatGPT ? 'In ChatGPT, type @, select ZeroLens and paste it.' : 'Enable ZeroLens in your chat and paste it.'} Check the cost before approving.</p>
+            {uploading ? <p role="status">Preparing your prompt with the uploaded links.</p> : (
+              <div className="space-y-3 rounded-2xl border border-white/10 bg-[#12141C] p-3 focus-within:border-[#D5FF40]/50">
+                {animation && (
+                  <div className="space-y-2 border-b border-white/10 pb-3">
+                    <label className="flex flex-wrap items-center gap-2 font-semibold text-white">
+                      Animation Template
+                      <select value={templateId} className="min-h-11 min-w-0 flex-auto cursor-pointer rounded-lg border border-white/15 bg-[#0A0B0E] px-2 text-sm focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                        onChange={event => {
+                          setTemplateId(event.target.value);
+                          if (command.id === 'templates' && event.target.value) setSelection('animate');
+                          setDraft(null);
+                        }}>
+                        <option value="">Choose a style</option>
+                        {templateChoices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                      </select>
+                    </label>
+                    {command.id !== 'voiceover' && (
+                      <label className="flex min-h-9 cursor-pointer items-center gap-2">
+                        <input type="checkbox" className="size-4 accent-[#D5FF40]" checked={command.id === 'draft'}
+                          onChange={event => { setSelection(event.target.checked ? 'draft' : 'animate'); setDraft(null); }} />
+                        Get a draft link to finish in ZeroLens
+                      </label>
                     )}
-                  >
-                    {badge}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* ── PRIMARY COPY CARD ── */}
-        <div className="p-4 sm:p-5 rounded-3xl bg-[#12141C] border border-white/[0.08] space-y-4">
-          {activeClient === 'claude' && (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ClaudeLogo className="w-6 h-6 shrink-0" />
-                  <div>
-                    <h2 className="text-sm sm:text-base font-black text-white">
-                      Claude Connector URL
-                    </h2>
-                    <p className="text-[11px] text-[#A1A1AA]">
-                      Paste this link in Claude → Settings → Connectors
+                    <p className="text-xs leading-5 text-neutral-400">
+                      {command.id === 'draft' ? 'The link opens Generate Motion without spending credits. Anyone with it can read the brief.' : 'Choose a style first, then replace the example with your idea.'}
                     </p>
                   </div>
+                )}
+                <EditShortcutField
+                  aria-label="Editing request" commands={prompts} value={message}
+                  suggested={draft === null} onChange={setDraft}
+                  onPick={id => { setSelection(id); setDraft(null); if (id === 'templates') setTemplateId(''); }}
+                  rows={4} placeholder="Describe your edit or type /"
+                  className="resize-y bg-transparent text-sm leading-6 text-white focus-visible:outline-none"
+                />
+                {command.missing && <p className="text-xs text-[#C0C2B8]">Upload {command.missing} above or use a file already shared in chat.</p>}
+                {command.links.map(link => <p key={link} className="select-all text-xs text-[#C0C2B8] [overflow-wrap:anywhere]">{link}</p>)}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
+                  <span className="text-xs font-semibold text-[#D5FF40]">{command.label}</span>
+                  <CopyButton key={copyText} text={copyText} disabled={!message.trim() || message.trimStart().startsWith('/')} label="Copy Prompt" primary />
                 </div>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold shrink-0">
-                  <CheckCircle2 size={11} /> Working
-                </span>
               </div>
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                <div className="flex-1 px-3.5 py-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] font-mono text-xs sm:text-sm text-[#D5FF40] select-all truncate">
-                  {mcpConnectorUrl}
-                </div>
-                <button
-                  type="button"
-                  data-zl-action="generate"
-                  onClick={() => copyText(mcpConnectorUrl, 'claude_url', 'Connector link copied!')}
-                  className="px-5 py-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-                >
-                  {copiedKey === 'claude_url' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedKey === 'claude_url' ? 'Copied!' : 'Copy Link'}</span>
-                </button>
+            )}
+            {!isConfig && (
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="min-w-[12rem] flex-1">In <a href={isChatGPT ? 'https://chatgpt.com/' : 'https://claude.ai/new'} target="_blank" rel="noopener noreferrer" className={linkStyle}>{client.label} <ExternalLink size={13} /></a>, ask “{MENU_PROMPT}” Use / inside the ZeroLens panel or choose from the list in chat.</p>
+                <CopyButton text={MENU_PROMPT} label="Copy Menu Request" />
               </div>
-            </>
-          )}
+            )}
+          </Step>
 
-          {activeClient === 'chatgpt' && (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ChatGptLogo className="w-6 h-6 shrink-0" />
-                  <div>
-                    <h2 className="text-sm sm:text-base font-black text-white">
-                      ChatGPT MCP Connector URL
-                    </h2>
-                    <p className="text-[11px] text-[#A1A1AA]">
-                      Paste this link in ChatGPT → Settings → Apps &amp; Connectors (same tools &amp; skills as Claude)
-                    </p>
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold shrink-0">
-                  <CheckCircle2 size={11} /> Working
-                </span>
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                <div className="flex-1 px-3.5 py-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] font-mono text-xs sm:text-sm text-[#D5FF40] select-all truncate">
-                  {mcpConnectorUrl}
-                </div>
-                <button
-                  type="button"
-                  data-zl-action="generate"
-                  onClick={() => copyText(mcpConnectorUrl, 'gpt_mcp', 'ChatGPT MCP link copied!')}
-                  className="px-5 py-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-                >
-                  {copiedKey === 'gpt_mcp' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedKey === 'gpt_mcp' ? 'Copied!' : 'Copy Link'}</span>
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-[#A1A1AA]">
-                <span>Legacy Custom GPT Actions (OpenAPI only): <code className="text-white/85">{openApiUrl}</code></span>
-                <button
-                  type="button"
-                  onClick={() => copyText(openApiUrl, 'gpt_openapi', 'OpenAPI link copied!')}
-                  className="text-[#D5FF40] font-bold hover:underline shrink-0 cursor-pointer"
-                >
-                  {copiedKey === 'gpt_openapi' ? 'Copied' : 'Copy OpenAPI'}
-                </button>
-              </div>
-            </>
-          )}
-
-          {activeClient === 'antigravity' && (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <AntigravityGoogleLogo className="w-6 h-6 shrink-0" />
-                  <div>
-                    <h2 className="text-sm sm:text-base font-black text-white">
-                      Google Antigravity MCP Config
-                    </h2>
-                    <p className="text-[11px] text-[#A1A1AA]">
-                      Paste into Antigravity → MCP Servers → Raw Config
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  data-zl-action="generate"
-                  onClick={() => copyText(antigravityConfig, 'agy_cfg', 'Antigravity config copied!')}
-                  className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shrink-0 cursor-pointer"
-                >
-                  {copiedKey === 'agy_cfg' ? <Check size={13} /> : <Copy size={13} />}
-                  <span>{copiedKey === 'agy_cfg' ? 'Copied!' : 'Copy Config'}</span>
-                </button>
-              </div>
-
-              <pre className="p-3.5 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] font-mono text-xs text-[#D5FF40] overflow-x-auto leading-relaxed">
-                {antigravityConfig}
-              </pre>
-            </>
-          )}
+          <Step number="4" title="Get Your Result">
+            <p>Open a draft link to review the brief in <strong>Generate Motion</strong>. Transcripts appear in chat. For video, ask in the same chat for the MP4 link. Download it and use <strong>AI Reel Editor → Edit Your Footage → Choose Raw Videos</strong> to edit it further.</p>
+            <CopyButton text={prompts.find(item => item.id === 'status').text} label="Copy Status Prompt" />
+          </Step>
         </div>
 
-        {/* ── EXPANDABLE STEP-BY-STEP GUIDE ── */}
-        <div className="space-y-2.5">
-          <h3 className="text-xs font-black uppercase tracking-wider text-[#A1A1AA] px-1">
-            Step-by-Step Setup
-          </h3>
-          <div className="space-y-2">
-            {activeSteps.map((step) => {
-              const isOpen = openStep === step.num;
-              return (
-                <div
-                  key={step.num}
-                  className={cn(
-                    'rounded-2xl border transition overflow-hidden',
-                    isOpen
-                      ? 'bg-[#12141C] border-[#D5FF40]/40'
-                      : 'bg-[#12141C]/60 border-white/[0.07] hover:border-white/15'
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setOpenStep(isOpen ? null : step.num)}
-                    className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={cn(
-                          'w-6 h-6 rounded-full text-[11px] font-black flex items-center justify-center shrink-0',
-                          isOpen
-                            ? 'bg-[#D5FF40] text-[#0A0B0E]'
-                            : 'bg-white/10 text-white/80'
-                        )}
-                      >
-                        {step.num}
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-white truncate">
-                        {step.title}
-                      </span>
-                    </div>
-                    <ChevronDown
-                      size={15}
-                      className={cn(
-                        'text-[#94A3B8] shrink-0 transition-transform',
-                        isOpen && 'rotate-180 text-[#D5FF40]'
-                      )}
-                    />
-                  </button>
-                  {isOpen && (
-                    <div className="px-4 pb-4 pl-[52px] text-xs sm:text-sm text-[#A1A1AA] leading-relaxed">
-                      {step.body}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* ── BASIC WORKING COMMANDS (TAP TO COPY) ── */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-xs font-black uppercase tracking-wider text-[#A1A1AA] flex items-center gap-1.5">
-              <MessageSquare size={12} className="text-[#D5FF40]" />
-              <span>Try These Prompts After Connecting</span>
-            </h3>
-            <span className="text-[10px] text-white/40">Tap to copy</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {WORKING_PROMPTS.map((item, idx) => {
-              const key = `prompt_${idx}`;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => copyText(item.prompt, key, 'Prompt copied!')}
-                  className="p-3.5 rounded-2xl bg-[#12141C] border border-white/[0.08] hover:border-[#D5FF40]/45 text-left space-y-1.5 transition cursor-pointer group"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-[#D5FF40]">
-                      {item.label}
-                    </span>
-                    <span className="text-[10px] text-white/50 group-hover:text-white flex items-center gap-1">
-                      {copiedKey === key ? <Check size={11} className="text-[#D5FF40]" /> : <Copy size={11} />}
-                      {copiedKey === key ? 'Copied' : 'Copy'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-white/85 leading-relaxed">
-                    &ldquo;{item.prompt}&rdquo;
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+        <details className="border-t border-white/10 pt-4 text-sm">
+          <summary className="cursor-pointer py-2 font-bold focus-visible:ring-2 focus-visible:ring-[#D5FF40]">More ZeroLens Prompts</summary>
+          {WORKING_PROMPTS.map(item => (
+            <div key={item.label} className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 py-3">
+              <p className="min-w-[12rem] flex-1 text-xs leading-5 text-[#C0C2B8]">{item.prompt}</p>
+              <CopyButton text={item.prompt} label={'Copy ' + item.label} />
+            </div>
+          ))}
+        </details>
+      </main>
     </div>
   );
 }

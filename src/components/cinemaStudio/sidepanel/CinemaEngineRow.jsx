@@ -19,12 +19,12 @@ import { CinemaEngineIcon } from '../components/CinemaEngineIcon';
 const CINEMA_ENGINE_OPTIONS = [
   {
     id: MUSE_VIDEO_MODEL,
-    label: 'Muse 2',
-    tier: 'Top Quality',
-    badge: '4–30s · 720p',
-    result: 'Best cinematic realism, lip-sync & up to 20 refs',
+    label: 'Muse',
+    tier: 'Best Quality',
+    badge: '720p only · 4–30s',
+    result: 'Best quality cinematic realism, lip-sync & up to 20 refs',
     qualityScore: 5,
-    qualityLabel: 'Ultra',
+    qualityLabel: 'Best Quality',
     barFill: 'bg-gradient-to-r from-violet-400 to-fuchsia-400',
     accentText: 'text-violet-300',
     activeBorder: 'border-violet-400/45 bg-violet-500/14',

@@ -42,15 +42,16 @@ import { canAccessStudioFeature, FEATURE_MIN_TIER } from '../../config/planTiers
 const ENABLE_VIVIX_REMIX_ENGINE = false;
 
 const REMIX_ENGINE_OPTIONS = [
+  ['muse_2', 'Best quality — 720p only, up to 30s with natural motion & audio.'],
   ['happywan_standard', 'Good for everyday clips with natural movement.'],
   ['happywan_prime', 'Best for subtle expressions and fine details.'],
-  ['magi_2', 'Works well for simple movements in clips up to 30 seconds.'],
   ...(ENABLE_VIVIX_REMIX_ENGINE
     ? [['vivix_film', 'Budget-friendly cinema motion transfer for 5–15s clips (720p / 1080p / 2K).']]
     : []),
 ].map(([id, subtext]) => ({
   id,
   label: MOTION_TRANSFER_ENGINES[id].label,
+  tagline: MOTION_TRANSFER_ENGINES[id].tagline || '',
   subtext,
   resolutions: MOTION_TRANSFER_ENGINES[id].supportedResolutions,
 }));
@@ -142,7 +143,7 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
   const [isCharacterSheet, setIsCharacterSheet] = useState(false);
   const [showSecondPerson, setShowSecondPerson] = useState(false);
 
-  const [engine, setEngine] = useState('happywan_standard');
+  const [engine, setEngine] = useState('muse_2');
   const [engineMenuOpen, setEngineMenuOpen] = useState(false);
   const [resolution, setResolution] = useState('720p');
   const [resMenuOpen, setResMenuOpen] = useState(false);
@@ -1376,7 +1377,14 @@ export default function MotionTransferStudio({ initialMode = 'motion' } = {}) {
                         >
                           <div className="min-w-0 flex-1 text-left">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-white">{opt.label}</span>
+                              <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                                <span>{opt.label}</span>
+                                {opt.tagline && (
+                                  <span className="rounded-full border border-[#D5FF40]/35 bg-[#D5FF40]/12 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[#D5FF40]">
+                                    {opt.tagline}
+                                  </span>
+                                )}
+                              </span>
                               <span className="text-[10px] font-mono text-zinc-400">
                                 up to {getMotionTransferMaxDuration(opt.id)}s
                               </span>

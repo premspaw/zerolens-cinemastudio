@@ -65,7 +65,7 @@ export function buildInitialUnderstoodSummary({
   uploadedRefCount = 0,
   templateId = null,
   studioMode = 'auto',
-  videoEngine = 'maya',
+  videoEngine = 'muse-video-2',
   resolution = '720p',
   aspectRatio = '9:16',
   durationLabel = '10 sec',

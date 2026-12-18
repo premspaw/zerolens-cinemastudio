@@ -11,7 +11,7 @@ export function buildMcpServerCard(baseOrigin = MCP_ISSUER) {
             name: 'zerolens-app',
             version: '2.0.0'
         },
-        description: 'ZeroLens AI Studio MCP server for generating AI images, product ads, UGC reels, and cinematic videos, managing projects, and tracking Shorts credits.',
+        description: 'Edit or split footage, mix audio, browse animation templates, prepare editor drafts and create animations with ZeroLens. Generate images and videos, manage projects and check credits.',
         url: `${origin}/api/mcp`,
         transport: {
             type: 'streamable-http',

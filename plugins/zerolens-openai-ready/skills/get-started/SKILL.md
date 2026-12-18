@@ -9,6 +9,8 @@ Use the connected ZeroLens tools only for actions the user asks for. The account
 
 ## Available operations
 
+- Use `show_edit_menu` when users want to browse edits or shortcuts. Use the zeroedits-workflow skill for ordinary editing requests. Keep tool names and arguments out of suggested messages.
+- For animation styles, open `show_edit_menu` with section `animations`. For an editable brief use `prepare_animation` and share the returned link. For an approved finished animation use `render_motion_video` with the chosen style direction.
 - `generate_image`: start an image render.
 - `generate_video`: start a video render.
 - `check_generation`: check an image or video render using its generation ID.

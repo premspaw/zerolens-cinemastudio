@@ -1,19 +1,18 @@
 ---
 name: zeroedits-workflow
-description: Explain how to use the ZeroEdits workspace for script, video-editing, silence-analysis, and export workflows without claiming the ChatGPT MCP plugin performed an edit.
+description: Help users choose editing shortcuts, split or trim clips, mix music, transcribe speech and animate text or voiceovers with ZeroLens.
 ---
 
-# ZeroEdits workflow guidance
+# Editing with ZeroLens
 
-Use this skill when the user asks about editing footage, removing pauses, reviewing cuts, or exporting from ZeroLens.
+Answer in everyday language. Choose the tools internally. When asked to show editing options, call `show_edit_menu` if available. Otherwise list a few examples in chat. The slash search belongs to the ZeroLens panel. A user can also describe the edit in the conversation.
 
-The ZeroEdits workspace is part of the ZeroLens web app at `https://zerolens.in/edits`. Its interface has Script, Edit, and Post stages. The editing source includes an FFmpeg-based acoustic-silence analyzer and a code-based renderer. Acoustic silence detection identifies low-audio intervals; it does not determine whether a pause is semantically unnecessary. The app also has AI-assisted transcript and cut-planning workflows. Explain which mode is being discussed and do not describe an AI-assisted mode as fully non-AI.
-
-This ChatGPT MCP package does not expose an editing, silence-analysis, cut-approval, or export tool. Therefore:
-
-- Do not claim to have opened, analyzed, trimmed, or exported the user's footage.
-- Direct the user to open ZeroLens, go to **ZeroEdits**, import the footage, review the proposed edit, and use the app's own export controls.
-- Explain that edits should be reviewed before export; acoustic silence alone can include intentional breathing or dramatic pauses.
-- Do not promise that every silence or filler can be safely removed.
-- If asked to perform editing from ChatGPT, state plainly that the connected MCP does not currently provide that operation.
+- Use the selected clip from this chat or a confirmed project asset. If needed, ask the user to upload a shareable file at https://zerolens.in/mcp-connection and copy the prepared message with its links. Anyone with a media link can open it.
+- Inspect the duration with `ffmpeg_probe_video`. Combine trim, crop, speed, zoom and music changes in one `ffmpeg_edit_video` call where possible. For two separate clips, confirm the split time and the total cost of two trims, then export each range separately.
+- For animation templates use `show_edit_menu` with section `animations`. Use `list_templates` with category `featured` to find editor styles and look up the chosen style by ID.
+- For an editor draft call `prepare_animation` with the selected template, aspect ratio, `duration_sec` and a short animation brief including the timing and text. Return the exact draft link. Anyone with it can read the brief, so omit private data and media URLs. Opening the link does not spend credits or generate a video.
+- For a finished video in chat use the style direction and motion guide to compose an animation, then call `render_motion_video` after approval. For narrated animation use the original audio and time each phrase to the transcript from `transcribe_audio`. Offer a draft link for the actual Generate Motion template.
+- Explain the plan and total credit cost. Wait for explicit approval before any paid action. Selecting an example does not authorize a purchase or render.
+- Follow each approved job with `check_generation` and share its download link only on success. Report any partial failure separately. A status request never starts another edit.
+- The ZeroEdits timeline remains separate. For timeline-only actions such as automatic pause removal, direct the user to https://zerolens.in/edits. Check that the connected tools support a requested action before promising it.
 

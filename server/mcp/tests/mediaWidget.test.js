@@ -2,6 +2,59 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { mediaResource } from '../ui/mediaResult.js';
+import { editMenuResource } from '../ui/editMenu.js';
+
+test('the shortcut panel drafts a plain-language edit and sends only when requested', {
+  skip: !process.env.MCP_TEST_BROWSER ? 'Set MCP_TEST_BROWSER to a Chromium executable' : false
+}, async t => {
+  const browser = await chromium.launch({ executablePath: process.env.MCP_TEST_BROWSER, headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto('https://host.invalid/');
+  await page.evaluate(html => {
+    const iframe = document.createElement('iframe');
+    iframe.sandbox = 'allow-scripts';
+    iframe.srcdoc = html;
+    window.sent = [];
+    window.onmessage = ({ data, source }) => {
+      if (data.method === 'ui/message' || data.method === 'tools/call') window.sent.push(data);
+      if (data.id) source.postMessage({ jsonrpc: '2.0', id: data.id, result: {} }, '*');
+    };
+    document.body.append(iframe);
+  }, editMenuResource().text);
+  const frame = page.frameLocator('iframe');
+  const search = frame.getByRole('combobox');
+  await search.fill('/spl');
+  assert.equal(await frame.getByRole('option').count(), 1);
+  await search.press('Enter');
+  const draft = frame.getByLabel('Your message');
+  assert.match(await draft.inputValue(), /Split my footage in half/);
+  assert.deepEqual(await page.evaluate(() => window.sent), []);
+  await draft.fill('Split my video at 10 seconds.');
+  await frame.getByRole('button', { name: 'Send to Chat' }).click();
+  await frame.getByText('Sent to chat.').waitFor();
+  const sent = await page.evaluate(() => window.sent);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].method, 'ui/message');
+  assert.equal(sent[0].params.content[0].text, 'Split my video at 10 seconds.');
+  await search.fill('/templates');
+  await search.press('Enter');
+  assert.equal(await frame.getByRole('option').count(), 11);
+  await frame.getByLabel('Get a draft link to finish in ZeroLens').check();
+  await search.fill('clay');
+  await search.press('Enter');
+  assert.match(await draft.inputValue(), /Clay 3D template/);
+  assert.match(await draft.inputValue(), /without generating/);
+  assert.equal(await page.evaluate(() => window.sent.length), 1);
+  await frame.getByLabel('Get a draft link to finish in ZeroLens').uncheck();
+  await search.fill('kinetic');
+  await search.press('Enter');
+  assert.match(await draft.inputValue(), /Kinetic Typography style/);
+  assert.match(await draft.inputValue(), /approval/);
+  assert.equal(await page.evaluate(() => window.sent.length), 1);
+});
 
 test('MCP Apps iframe shows images, preserves links and polls video through the host', {
   skip: !process.env.MCP_TEST_BROWSER ? 'Set MCP_TEST_BROWSER to a Chromium executable' : false

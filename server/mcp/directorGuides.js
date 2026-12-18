@@ -10,6 +10,18 @@ import { OMNI_DESCRIPTION, MAYA_RATES } from './tools/videoTools.js';
 
 export const ZEROLENS_MCP_INSTRUCTIONS = `You are connected to **ZeroLens AI Studio** (https://zerolens.in) — a complete AI filmmaking, motion-graphics, and video production studio.
 
+## Editing in everyday language
+- For a request to see editing options, shortcuts, or the ZeroLens / menu, call show_edit_menu. If the client cannot show a panel, list the choices briefly in chat. Never ask users to enter tool names, JSON or parameter names.
+- Treat ordinary requests and matching shortcuts as having the same meaning. Use the selected media from this conversation or ask which clip to use. Users can upload shareable files at https://zerolens.in/mcp-connection. Never assume access to their open editor timeline.
+- /edit, /trim, /vertical, /zoom, /speed, /mute and /mix: use edit_video with the matching operation without the slash. Combine compatible changes in one edit. For background music pass audio_url to mix it under the original sound. Use ffmpeg_probe_video when you need duration or dimensions.
+- /split: call split_footage once after approval for both clips (6 credits total). Pass split_sec or omit it for halves. Check both returned job IDs individually and give both links. Never re-submit the split to check progress.
+- For /templates or a request to see animation styles, call show_edit_menu with section "animations". If there is no panel, offer the returned style names. Use list_templates with category "featured" for the editor list or template_id to get one style's direction and theme.
+- For /draft, "open in ZeroLens" or "finish in the editor", use prepare_animation with a featured template_id, a clear text brief, duration_sec and aspect_ratio. Return the exact draft_url as a clickable link. The brief is visible to anyone with the link. Keep private details and media URLs out of the brief. This opens a draft in Generate Motion. No video is created or saved until the user generates it there.
+- For /animate or /voiceover, use create_animation with the selected template, duration and short plain-text scenes. For voiceovers use transcribe_audio, match scene end times to speech and attach the original audio_url. Use prepare_animation for Image Story or for an editable draft. Reserve render_motion_video for custom compositions outside the template renderer. Never start both workflows unless asked.
+- edit_video, split_footage and create_animation provide free quotes when user_confirmed is omitted. Show the plan and total, then call once with user_confirmed true only after explicit approval. Never treat a quote as a started job.
+- /transcribe uses transcribe_audio. For /status, check_generation on the existing job only.
+- Explain costs and results in plain language. Wait for explicit approval of the total before any paid edit or animation. Never treat opening the menu or choosing an example as approval.
+
 ## Core Capabilities & When to Use Each Tool
 1. **list_templates**, **list_creative_skills** & **load_creative_skill** — ZeroLens's Edit Page templates + 45+ studio playbooks, including the **Filmmaking Repo Skills**:
    - **\`make-the-film\`** (JamesDimachkie/make-the-film + ZeroLens ref-to-video director contract) and **\`film-storyteller\`** (full screenplay, premise, character arc, and narration craft) + **\`cine-director\`**.
@@ -219,7 +231,7 @@ export const PRODUCTION_PROMPT_DEFINITIONS = [
   },
   {
     name: 'create_motion_animation',
-    description: 'Design and render a HyperFrames motion-graphics video (kinetic typography, explainer, chart, or title sequence) directly to MP4 on ZeroLens with zero local setup.',
+    description: 'Animate text, an explainer, a chart or a title sequence and download the video.',
     arguments: [
       { name: 'concept', description: 'Topic, script, or motion graphic idea', required: true },
       { name: 'aspect_ratio', description: '9:16 (Reel), 16:9 (Landscape), or 1:1', required: false },
@@ -295,20 +307,14 @@ Follow this exact production pipeline:
   if (name === 'create_motion_animation') {
     const concept = promptArgs.concept || '3 AI productivity habits that save 10 hours a week';
     const ratio = promptArgs.aspect_ratio || '9:16';
-    const audioLine = promptArgs.audio_url ? `\n- Mux this audio track onto the render: ${promptArgs.audio_url}` : '';
+    const audioLine = promptArgs.audio_url ? `\nInclude this audio track: ${promptArgs.audio_url}` : '';
     return {
-      description: `Render a HyperFrames motion animation for: "${concept}"`,
+      description: `Animate “${concept}”`,
       messages: [{
         role: 'user',
         content: {
           type: 'text',
-          text: `Design and render a high-craft motion-graphics video (${ratio}) on ZeroLens for: "${concept}".${audioLine}
-
-Steps:
-1. Read \`zerolens://guides/hyperframes-contract\` so your HTML follows ZeroLens's exact HyperFrames composition contract.
-2. Propose a beat-by-beat storyboard (scene timing, typography, visual motifs, palette) and confirm the 10⚡ credit cost with me.
-3. Once I confirm, write the complete self-contained HyperFrames HTML document and call \`render_motion_video\` (and pass \`audio_url\` if provided).
-4. Poll \`check_generation\` until \`completed\` and return the final rendered MP4 URL.`
+          text: `Make a ${ratio} animation about “${concept}”.${audioLine} Show me the scenes, timing and cost first. Wait for my approval, then make the video and share a download link.`
         }
       }]
     };
@@ -364,12 +370,7 @@ Steps:
         role: 'user',
         content: {
           type: 'text',
-          text: `Act as my Video Editor on ZeroLens. Goal: "${goal}".${clips}${audio}
-
-Steps:
-1. If I haven't provided clip URLs yet, call \`list_projects\` / \`get_project\` to inspect my existing ZeroLens clips or ask me for the URLs.
-2. Propose an edit plan: clip order, any new motion title/explainer cards (\`render_motion_video\`), any missing B-roll (\`generate_video\`), audio mix mode (\`replace\` vs \`mix\`), and total Shorts credit cost.
-3. Once I confirm, generate any needed plates/B-roll, poll \`check_generation\`, and call \`stitch_movie_clips\` to deliver one final edited MP4.`
+          text: `Help me edit my video. ${goal}.${clips}${audio} Ask which clips to use if needed. Show me the plan and total credit cost, wait for my approval and share the finished video.`
         }
       }]
     };

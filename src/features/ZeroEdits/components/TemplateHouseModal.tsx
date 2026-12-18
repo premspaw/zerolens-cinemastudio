@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { X, Check, Film, Loader2, Sparkles, RefreshCw, Play, Search } from "lucide-react";
 import type { FormatType } from "../types";
+import { CURATED_TEMPLATE_ORDER } from "../../../config/animationTemplates";
 import { getApiUrl } from "../../../config/apiConfig";
 import { useAppStore } from "../../../store";
 import { createSparkPreviewDocument } from "./spark-preview-document";
@@ -128,20 +129,6 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
 }`;
 
 const CATEGORIES = ["Trending", "Character & Story", "Editorial & Minimal", "High Impact"];
-
-const CURATED_TEMPLATE_ORDER = [
-  "storyBeatReel",
-  "toon3d",
-  "stickman",
-  "clay3d",
-  "textMessage",
-  "minimal",
-  "mapStory",
-  "paperCard",
-  "vox",
-  "appleKeynote",
-  "kineticType",
-] as const;
 
 const CURATED_TEMPLATE_IDS = new Set<string>(CURATED_TEMPLATE_ORDER);
 
@@ -550,8 +537,8 @@ export default function TemplateHouseModal({
           .filter((t) => CURATED_TEMPLATE_IDS.has(String(t.id)))
           .sort(
             (a, b) =>
-              CURATED_TEMPLATE_ORDER.indexOf(String(a.id) as any) -
-              CURATED_TEMPLATE_ORDER.indexOf(String(b.id) as any)
+              CURATED_TEMPLATE_ORDER.indexOf(String(a.id)) -
+              CURATED_TEMPLATE_ORDER.indexOf(String(b.id))
           );
         const serverUpdatedMs = json.data?.trendingUpdatedAt
           ? Date.parse(String(json.data.trendingUpdatedAt))

@@ -657,6 +657,23 @@ export function createMotionTransferWorker(deps = {}) {
     const engineSpec = MOTION_TRANSFER_ENGINES[engine] || MOTION_TRANSFER_ENGINES.seedance_pro;
     const clampedImages = referenceImageUrls.filter(Boolean).slice(0, engineSpec.maxReferenceImages);
 
+    if (engine === 'muse_2') {
+      const { videoBuffer, rawRenderUrl, taskId, provider } = await adapter.renderWithMuse2({
+        modelSlug: models.renderMuse,
+        prompt,
+        referenceImageUrls: clampedImages,
+        referenceVideoPath: referenceVideoPath && fs.existsSync(referenceVideoPath) ? referenceVideoPath : null,
+        referenceVideoUrl,
+        durationSec: getMotionTransferOutputDuration(engine, durationSec),
+        aspectRatio: job.aspect_ratio === 'auto' ? job.source_meta?.aspectRatio : job.aspect_ratio,
+        existingTaskId,
+        onTaskId: async (tid, providerName) => onTaskId?.(tid, tid, providerName),
+      });
+      if (taskId && typeof onTaskId === 'function') await onTaskId(taskId, taskId, provider || 'meta-muse-2');
+      fs.writeFileSync(outMp4Path, videoBuffer);
+      return { rawRenderUrl, taskId, provider: provider || 'meta-muse-2' };
+    }
+
     if (engine === 'magi_2') {
       const safeRefVideoUrl = await ensureProviderSafeVideoUrl({
         job,

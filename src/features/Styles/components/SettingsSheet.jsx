@@ -20,7 +20,7 @@ import { useHappyWanQuote } from '../../../components/cinemaStudio/sidepanel/hoo
 import {
   TEMPLATES,
   estimateProjectShortsCost,
-  isMagi2Engine,
+  isMuseEngine,
   isHappyWanVideoModel,
   isMayaEngine,
   normalizeVideoEngine,
@@ -73,7 +73,6 @@ export default function SettingsSheet({
   onBranchSettingsChange,
   onRerenderAllResolution,
 }) {
-  const [pendingMagiConfirm, setPendingMagiConfirm] = useState(false);
   const [voiceSearch, setVoiceSearch] = useState('');
   const [openDropdown, setOpenDropdown] = useState(null);
   const [dropupStyle, setDropupStyle] = useState(null);
@@ -127,8 +126,8 @@ export default function SettingsSheet({
   }, [open, anchorRef, onClose, openDropdown]);
 
   const normEngine = normalizeVideoEngine(videoEngine);
+  const isMuse = isMuseEngine(normEngine);
   const isMaya = isMayaEngine(normEngine);
-  const isMagi = isMagi2Engine(normEngine);
   const isHappyWan = isHappyWanVideoModel(normEngine);
   const currentDurSec = parseInt(duration, 10) || 10;
   const [firstClip, lastClip] = plannedClipLengths(currentDurSec, normEngine, videoResolution);
@@ -137,31 +136,20 @@ export default function SettingsSheet({
     engine: normEngine, resolution: videoResolution, duration: lastClip,
     enabled: Boolean(open && isHappyWan && lastClip && firstClip !== lastClip),
   });
-  const resolutionOptions = isHappyWanVideoModel(normEngine)
-    ? ['480p', '720p', '1080p'].map(id => ({ id, label: id, sub: 'Dynamic rate' }))
-    : isMaya
-    ? [
-        { id: '1080p', label: '1080p', sub: '6 Coins/s' },
-        { id: '1080p', label: '1080p', sub: ' Coins/s' },
-        { id: '1440p', label: '2K', sub: '300⚡/15s' },
-      ]
-    : isMagi
-      ? [
-          { id: '720p', label: '720p', sub: '6.5⚡/s' },
-          { id: '1080p', label: '1080p', sub: '18⚡/s' },
-        ]
+  const resolutionOptions = isMuse
+    ? [{ id: '720p', label: '720p', sub: '5.5⚡/s · 720p only' }]
+    : isHappyWan
+      ? ['480p', '720p', '1080p'].map(id => ({ id, label: id, sub: 'Dynamic rate' }))
       : [
-          { id: '360p', label: '360p', sub: '2.7⚡/s' },
-          { id: '720p', label: '720p', sub: '8⚡/s' },
-          { id: '1080p', label: '1080p', sub: '13⚡/s' },
+          { id: '720p', label: '720p', sub: '2.5⚡/s' },
+          { id: '1080p', label: '1080p', sub: '3⚡/s' },
+          { id: '1440p', label: '2K', sub: '20⚡/s' },
         ];
 
   const ENGINE_OPTIONS = [
-    { id: 'maya', label: 'MAYA', shortLabel: 'MAYA', sub: '720p to 2K / 15s per clip' },
-    { id: 'happywan-standard', label: 'HappyWan Standard', shortLabel: 'HappyWan Std', sub: '480p to 1080p / Up to 45s per clip' },
-    { id: 'happywan-prime', label: 'HappyWan Prime', shortLabel: 'HappyWan Prime', sub: '480p to 1080p / Up to 45s per clip' },
-    { id: 'omni-flash-1.2', label: 'Omni Flash 1.2', shortLabel: 'Omni Flash', sub: '360p to 1080p / 15s per clip' },
-    { id: 'magi-2', label: 'Magic', shortLabel: 'Magic', sub: '15s at 720p / 30s at 1080p' },
+    { id: 'muse-video-2', label: 'Muse', shortLabel: 'Muse', sub: 'Best quality · 720p only / Up to 30s' },
+    { id: 'happywan-standard', label: 'HappyWan', shortLabel: 'HappyWan', sub: '480p to 1080p / Up to 45s per clip' },
+    { id: 'maya', label: 'MAYA', shortLabel: 'MAYA', sub: '720p to 2K / 15s per clip · Budget' },
   ];
 
   const prebuiltVoice = resolveGooglePrebuiltVoice(z3dVoice);
@@ -227,11 +215,6 @@ export default function SettingsSheet({
   const handleEnginePick = (engId) => {
     const nextNorm = normalizeVideoEngine(engId);
     if (nextNorm === normEngine) return;
-    if (isMagi2Engine(nextNorm) && hasExistingShots && !hasUploadedVoice && !pendingMagiConfirm) {
-      setPendingMagiConfirm(true);
-      return;
-    }
-    setPendingMagiConfirm(false);
     onSelectVideoEngine?.(nextNorm);
   };
 
@@ -477,37 +460,6 @@ export default function SettingsSheet({
             </div>
           </div>
 
-          {pendingMagiConfirm && (
-            <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-[12px] text-amber-100">
-              <div className="flex items-center gap-1.5 font-semibold">
-                <AlertTriangle size={14} className="text-amber-300" />
-                <span>Switch to Magic?</span>
-              </div>
-              <p className="mt-1 text-white/75">
-                Built-in voice speaker is on MAYA &amp; Omni Flash. Magic uses SFX or uploaded voiceover.
-              </p>
-              <div className="mt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPendingMagiConfirm(false)}
-                  className="rounded-lg px-2.5 py-1 text-white/65 hover:text-white cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingMagiConfirm(false);
-                    onSelectVideoEngine?.('magi-2');
-                  }}
-                  className="rounded-lg bg-[#D5FF40] px-3 py-1 font-bold text-[#0A0B0E] cursor-pointer"
-                >
-                  Switch to Magic
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* ROW 2: Resolution | Ratio | Duration (each opens only its own small drop-up) */}
           <div className="grid grid-cols-3 gap-2">
             {/* Resolution */}
@@ -689,9 +641,9 @@ export default function SettingsSheet({
           <div className="border-t border-white/[0.08] pt-3">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                {isHappyWan ? 'Model Audio' : isMagi ? 'Audio & SFX' : 'Voice'}
+                {isHappyWan ? 'Model Audio' : isMuse ? 'Muse 2 Audio' : 'Voice'}
               </span>
-              {!isMagi && !isHappyWan && z3dVoiceEnabled && (
+              {!isHappyWan && !isMuse && z3dVoiceEnabled && (
                 <span className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-slate-300">
                   {prebuiltVoice} / {voiceWpm} WPM
                 </span>
@@ -702,21 +654,23 @@ export default function SettingsSheet({
               <p className="rounded-xl border border-white/[0.09] bg-[#0B0E17]/90 px-3 py-2 text-[12px] leading-5 text-white/75">
                 HappyWan handles sound in the generated video. Upload a voiceover to use your own recording.
               </p>
-            ) : isMagi ? (
-              <div className="flex min-h-[40px] items-center justify-between rounded-xl border border-white/[0.09] bg-[#0B0E17]/90 px-3 py-1.5">
-                <span className="text-[12.5px] font-medium text-white">Sound Effects (SFX)</span>
+            ) : isMuse ? (
+              <div className="flex min-h-[40px] items-center justify-between gap-2 rounded-xl border border-white/[0.09] bg-[#0B0E17]/90 px-3 py-2">
+                <span className="text-[12px] leading-4 text-white/75">
+                  Muse 2 generates native dialogue &amp; sound in each 30s shot (or upload your own voiceover).
+                </span>
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={Boolean(soundEffectsEnabled)}
-                  onClick={() => onSelectSoundEffects?.(!soundEffectsEnabled)}
-                  className={`inline-flex h-7 items-center rounded-lg px-3 text-[11.5px] font-extrabold transition cursor-pointer ${
-                    soundEffectsEnabled
+                  aria-checked={Boolean(z3dVoiceEnabled)}
+                  onClick={() => onSelectVoiceEnabled?.(!z3dVoiceEnabled)}
+                  className={`inline-flex h-7 shrink-0 items-center rounded-lg px-3 text-[11.5px] font-extrabold transition cursor-pointer ${
+                    z3dVoiceEnabled
                       ? 'bg-[#D5FF40] text-[#0A0B0E]'
                       : 'border border-white/[0.12] bg-white/[0.05] text-slate-400 hover:text-white'
                   }`}
                 >
-                  {soundEffectsEnabled ? 'ON' : 'OFF'}
+                  {z3dVoiceEnabled ? 'SPEECH ON' : 'SILENT'}
                 </button>
               </div>
             ) : (
