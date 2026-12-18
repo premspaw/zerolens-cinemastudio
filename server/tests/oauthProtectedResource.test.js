@@ -13,6 +13,7 @@ import {
     verifyAccessToken,
 } from '../mcp/auth/oauthHandler.js';
 import { protectedResourceChallengeMiddleware } from '../mcp/auth/mcpAuthMiddleware.js';
+import { generateOpenAPISpec } from '../mcp/openapiSpec.js';
 
 test('getProtectedResourceMetadata conforms to RFC 9728 for root and /api/mcp resources', () => {
     const rootPrm = getProtectedResourceMetadata(MCP_ISSUER);
@@ -233,11 +234,53 @@ test('OAuth supports confidential provided client without PKCE, trailing-slash r
             },
         }, legacyNoPkce);
         assert.equal(legacyNoPkce.code, 400);
+
+        // 6. Legacy cached OpenAI DCR client_id (zl_client_<timestamp>_<hex>) works with ChatGPT connector redirect + S256 PKCE
+        const legacyTimestampId = 'zl_client_1790102201455_125b2a83';
+        const legacyTimestampOk = makeRes();
+        await handleAuthorizeGet({
+            query: {
+                client_id: legacyTimestampId,
+                redirect_uri: 'https://chatgpt.com/connector/oauth/veu5oGxlSqnf',
+                response_type: 'code',
+                code_challenge: challenge,
+                code_challenge_method: 'S256',
+                resource: MCP_RESOURCE,
+                state: 'chatgpt_scheme__oauth_test',
+            },
+        }, legacyTimestampOk);
+        assert.equal(legacyTimestampOk.code, 200);
     } finally {
         for (const [k, v] of Object.entries(prev)) {
             if (v === undefined) delete process.env[k];
             else process.env[k] = v;
         }
+    }
+});
+
+test('OpenAPI spec exposes all 19 unified MCP tools and skills within ChatGPT 30-operation limit', () => {
+    const spec = generateOpenAPISpec('https://zerolens.in');
+    const paths = Object.keys(spec.paths || {});
+    assert.ok(paths.length >= 19 && paths.length <= 30, `Expected 19-30 operations, got ${paths.length}`);
+    for (const requiredTool of [
+        'list_creative_skills',
+        'load_creative_skill',
+        'list_templates',
+        'generate_image',
+        'generate_video',
+        'render_motion_video',
+        'stitch_movie_clips',
+        'generate_voiceover',
+        'generate_sfx',
+        'transcribe_audio',
+        'ffmpeg_probe_video',
+        'ffmpeg_edit_video',
+    ]) {
+        assert.ok(spec.paths[`/api/mcp/action/${requiredTool}`], `Missing OpenAPI action for ${requiredTool}`);
+    }
+    const scopes = Object.keys(spec.components.securitySchemes.OAuth2.flows.authorizationCode.scopes);
+    for (const requiredScope of ['search', 'fetch', 'get_project', 'generate_image', 'generate_video']) {
+        assert.ok(scopes.includes(requiredScope), `Missing OAuth scope ${requiredScope}`);
     }
 });
 

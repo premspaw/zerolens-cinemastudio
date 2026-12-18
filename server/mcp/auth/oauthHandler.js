@@ -111,9 +111,10 @@ function verifyClientId(id){
   if(typeof id!=='string'||!id.startsWith('zl_')||id.length>4096)return null;
   const dot=id.indexOf('.',3);
   if(dot<0){
-    // Legacy unsigned DCR client IDs (zl_<32-byte-base64url>) cached by OpenAI before stateless signed DCR.
-    // Treated as public clients: still strictly bound to OpenAI HTTPS redirects + S256 PKCE.
-    if(/^zl_[A-Za-z0-9_-]{43}$/.test(id))return {clientId:id,clientSecret:null,redirects:new Set()};
+    // Legacy unsigned DCR client IDs cached by OpenAI before stateless signed DCR
+    // (both zl_<43-char-base64url> and zl_client_<timestamp>_<hex>).
+    // Treated as public clients: still strictly bound to trusted HTTPS redirects + S256 PKCE.
+    if(/^zl_[A-Za-z0-9_-]{43}$/.test(id) || /^zl_client_\d+_[a-f0-9]{6,32}$/i.test(id))return {clientId:id,clientSecret:null,redirects:new Set()};
     return null;
   }
   const payload=id.slice(3,dot),sig=id.slice(dot+1);
@@ -352,8 +353,17 @@ export async function handleTokenPost(req,res){
           && constantEqual(crypto.createHash('sha256').update(p.code_verifier).digest('base64url'),data.challenge))
         : Boolean(client.clientSecret);
       if(!data||data.expiresAt<=Date.now()||data.clientId!==client.clientId||data.redirectUri!==p.redirect_uri
-        ||(data.resource&&reqResource&&data.resource!==reqResource)||!pkceValid)
+        ||(data.resource&&reqResource&&data.resource!==reqResource)||!pkceValid){
+        console.warn('[MCP OAuth] Token exchange (authorization_code) rejected:', {
+          hasData: Boolean(data),
+          expired: Boolean(data && data.expiresAt<=Date.now()),
+          clientMatch: Boolean(data && data.clientId===client.clientId),
+          redirectMatch: Boolean(data && data.redirectUri===p.redirect_uri),
+          resourceMatch: !(data?.resource&&reqResource&&data.resource!==reqResource),
+          pkceValid,
+        });
         return res.status(400).json({error:'invalid_grant'});
+      }
       await deleteGrant(authCodes,'code',key);
       await markSpent('code',key,AUTH_CODE_TTL_SEC);
       return await issueTokens(res,data,client.clientId);

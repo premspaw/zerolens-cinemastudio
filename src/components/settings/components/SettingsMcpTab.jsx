@@ -28,11 +28,11 @@ export default function SettingsMcpTab({ handleCopyMcp, copiedMcpKey }) {
 
         <button
           type="button"
-          onClick={() => handleCopyMcp(`${host}/api/mcp/openapi.json`, 'all_openapi')}
+          onClick={() => handleCopyMcp(`${host}/mcp`, 'all_mcp')}
           className="px-4 py-2.5 rounded-xl bg-[#D5FF40] hover:bg-[#e4ff70] text-black font-black text-xs uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(213,255,64,0.3)] active:scale-95 cursor-pointer flex items-center gap-2 shrink-0"
         >
-          {copiedMcpKey === 'all_openapi' ? <Check size={14} /> : <Copy size={14} />}
-          <span>{copiedMcpKey === 'all_openapi' ? 'Copied Link!' : 'Copy ChatGPT Link'}</span>
+          {copiedMcpKey === 'all_mcp' ? <Check size={14} /> : <Copy size={14} />}
+          <span>{copiedMcpKey === 'all_mcp' ? 'Copied Link!' : 'Copy MCP Connector Link'}</span>
         </button>
       </div>
 
@@ -87,11 +87,11 @@ export default function SettingsMcpTab({ handleCopyMcp, copiedMcpKey }) {
           <div className="p-3.5 sm:p-4 rounded-2xl bg-white/[0.02] border border-white/[0.08] space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-black uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
-                <span>🚀</span> Streamable HTTP MCP Endpoint
+                <span>🚀</span> ChatGPT &amp; Claude MCP Connector
               </span>
               <button
                 type="button"
-                onClick={() => handleCopyMcp(`${host}/api/mcp`, 'streamable_url')}
+                onClick={() => handleCopyMcp(`${host}/mcp`, 'streamable_url')}
                 className="text-[10px] font-bold text-[#D5FF40] hover:underline flex items-center gap-1 cursor-pointer"
               >
                 {copiedMcpKey === 'streamable_url' ? <Check size={11} /> : <Copy size={11} />}
@@ -99,9 +99,9 @@ export default function SettingsMcpTab({ handleCopyMcp, copiedMcpKey }) {
               </button>
             </div>
             <code className="block p-2 rounded-lg bg-black/60 text-cyan-300 font-mono text-[10px] sm:text-[11px] truncate select-all">
-              {host}/api/mcp
+              {host}/mcp
             </code>
-            <p className="text-[10px] text-[#C0C2B8]">Standard MCP 2.0 streamable endpoint for OpenAI Apps and modern MCP clients.</p>
+            <p className="text-[10px] text-[#C0C2B8]">Use this URL for ChatGPT Apps &amp; Connectors, Claude Connectors, and Antigravity (all 19 tools + 50+ skills).</p>
           </div>
 
           {/* 4. Direct REST Action API */}

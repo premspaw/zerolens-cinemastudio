@@ -1,8 +1,8 @@
 /**
  * ZeroLens AI Studio MCP Director Instructions, Guide Resources, and Production Prompts.
- * Automatically teaches Claude (and any connected MCP client) how to direct movies,
+ * Automatically teaches ChatGPT, Claude, and any connected MCP client how to direct movies,
  * product ads, UGC reels, motion-graphics animations (HyperFrames), and video edits
- * using ZeroLens's backend rendering engines.
+ * using ZeroLens's backend rendering engines and creative skills.
  */
 
 export const ZEROLENS_MCP_INSTRUCTIONS = `You are connected to **ZeroLens AI Studio** (https://zerolens.in) — a complete AI filmmaking, motion-graphics, and video production studio.

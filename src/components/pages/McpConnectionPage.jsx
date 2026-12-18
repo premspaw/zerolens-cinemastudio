@@ -133,7 +133,7 @@ export default function McpConnectionPage() {
     {
       id: 'chatgpt',
       label: 'ChatGPT',
-      badge: 'Custom GPT',
+      badge: 'MCP Live',
       Logo: ChatGptLogo,
     },
     {
@@ -165,18 +165,18 @@ export default function McpConnectionPage() {
     chatgpt: [
       {
         num: 1,
-        title: 'Copy the OpenAPI Action Link',
-        body: 'Tap Copy OpenAPI Link above to copy https://zerolens.in/openapi.json (or use https://zerolens.in/mcp if your ChatGPT workspace supports MCP Connectors).',
+        title: 'Copy the ZeroLens MCP Connector URL',
+        body: 'Tap Copy Link above to copy https://zerolens.in/mcp. Do NOT paste /openapi.json into ChatGPT MCP Connectors — /openapi.json is only for legacy Custom GPT Actions.',
       },
       {
         num: 2,
-        title: 'Create or Edit a Custom GPT',
-        body: 'In ChatGPT, open Explore GPTs → Create → Configure → scroll to Actions → click Create new action → click Import from URL and paste the copied link.',
+        title: 'Add ZeroLens in ChatGPT Apps & Connectors',
+        body: 'In ChatGPT, open Settings → Apps & Connectors (or Developer Mode → Create App / Connector), enter name "ZeroLens", paste https://zerolens.in/mcp as the MCP Server URL, and choose OAuth authentication.',
       },
       {
         num: 3,
-        title: 'Save & Authorize with ZeroLens',
-        body: 'Save your Custom GPT. When you send your first prompt, ChatGPT will ask you to sign in with your ZeroLens account once, and then run tools automatically.',
+        title: 'Sign in with ZeroLens & Use All Tools + Skills',
+        body: 'Click Create / Connect and sign in with your ZeroLens account. ChatGPT immediately gets all 19 ZeroLens tools and 50+ studio creative skills (filmmaking, ads, UGC, Rive/HyperFrames motion graphics, voiceover, SFX, and FFmpeg editing).',
       },
     ],
     antigravity: [
@@ -293,41 +293,46 @@ export default function McpConnectionPage() {
 
           {activeClient === 'chatgpt' && (
             <>
-              <div className="flex items-center gap-2.5">
-                <ChatGptLogo className="w-6 h-6 shrink-0" />
-                <div>
-                  <h2 className="text-sm sm:text-base font-black text-white">
-                    ChatGPT Custom GPT Action URL
-                  </h2>
-                  <p className="text-[11px] text-[#A1A1AA]">
-                    Import this OpenAPI URL in Custom GPT → Actions
-                  </p>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <ChatGptLogo className="w-6 h-6 shrink-0" />
+                  <div>
+                    <h2 className="text-sm sm:text-base font-black text-white">
+                      ChatGPT MCP Connector URL
+                    </h2>
+                    <p className="text-[11px] text-[#A1A1AA]">
+                      Paste this link in ChatGPT → Settings → Apps &amp; Connectors (same tools &amp; skills as Claude)
+                    </p>
+                  </div>
                 </div>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold shrink-0">
+                  <CheckCircle2 size={11} /> Working
+                </span>
               </div>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 <div className="flex-1 px-3.5 py-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] font-mono text-xs sm:text-sm text-[#D5FF40] select-all truncate">
-                  {openApiUrl}
+                  {mcpConnectorUrl}
                 </div>
                 <button
                   type="button"
                   data-zl-action="generate"
-                  onClick={() => copyText(openApiUrl, 'gpt_openapi', 'OpenAPI link copied!')}
+                  onClick={() => copyText(mcpConnectorUrl, 'gpt_mcp', 'ChatGPT MCP link copied!')}
                   className="px-5 py-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shrink-0 cursor-pointer"
                 >
-                  {copiedKey === 'gpt_openapi' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedKey === 'gpt_openapi' ? 'Copied!' : 'Copy Link'}</span>
+                  {copiedKey === 'gpt_mcp' ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiedKey === 'gpt_mcp' ? 'Copied!' : 'Copy Link'}</span>
                 </button>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-[#A1A1AA]">
-                <span>MCP Connector URL: <code className="text-white/85">{mcpConnectorUrl}</code></span>
+                <span>Legacy Custom GPT Actions (OpenAPI only): <code className="text-white/85">{openApiUrl}</code></span>
                 <button
                   type="button"
-                  onClick={() => copyText(mcpConnectorUrl, 'gpt_mcp', 'MCP URL copied!')}
+                  onClick={() => copyText(openApiUrl, 'gpt_openapi', 'OpenAPI link copied!')}
                   className="text-[#D5FF40] font-bold hover:underline shrink-0 cursor-pointer"
                 >
-                  {copiedKey === 'gpt_mcp' ? 'Copied' : 'Copy MCP URL'}
+                  {copiedKey === 'gpt_openapi' ? 'Copied' : 'Copy OpenAPI'}
                 </button>
               </div>
             </>
