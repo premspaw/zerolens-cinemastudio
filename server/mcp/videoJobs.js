@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { getOAuthSecret } from './auth/oauthHandler.js';
+import { emitMcpJobEvent } from './mcpLiveBus.js';
 
 export const MCP_VIDEO_JOB = 'mcp-video-generation';
 const TICKET_TTL = 3600;
@@ -82,9 +83,19 @@ export async function processMcpVideoJob(job, deps, render) {
 
 async function runVideo({ payload, subject, cost }, deps, render) {
   const { jobId } = payload;
+  const liveMeta = {
+    jobId,
+    tool: 'generate_video',
+    type: 'video',
+    prompt: payload.prompt || 'Cloud MCP video',
+    model: payload.engine || 'Cloud MCP',
+    aspect: payload.aspectRatio || payload.aspect_ratio || '16:9',
+    projectId: payload.projectId || 'default',
+  };
   let videoUrl;
   try {
     await deps.updateJobStatus(jobId, 'processing', { userId: subject, progress: 0.1 });
+    emitMcpJobEvent(subject, 'processing', { ...liveMeta, status: 'generating', loading: true, progress: 15 });
     videoUrl = await render(payload, subject, deps);
     if (!videoUrl || !/^https?:\/\//i.test(videoUrl)) throw new Error('Video generation did not return a playable URL.');
   } catch (err) {
@@ -96,9 +107,11 @@ async function runVideo({ payload, subject, cost }, deps, render) {
       console.error('[MCP Video] Refund failed:', jobId, refundErr.message);
     }
     await deps.updateJobStatus(jobId, 'failed', { userId: subject, refunded }, err.message);
+    emitMcpJobEvent(subject, 'failed', { ...liveMeta, status: 'failed', loading: false, error: err.message });
     throw err;
   }
   // A status-write failure after delivery must never trigger a second render or refund.
   await deps.updateJobStatus(jobId, 'completed', { userId: subject, progress: 1, videoUrl, url: videoUrl });
+  emitMcpJobEvent(subject, 'completed', { ...liveMeta, status: 'completed', loading: false, url: videoUrl, urls: [videoUrl] });
   return { videoUrl };
 }

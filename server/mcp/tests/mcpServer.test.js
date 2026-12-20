@@ -600,7 +600,10 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
       const content = readGuideResource(res.uri);
       assert.ok(content && content.length > 100, `Guide ${res.uri} should have content`);
     }
-    assert.equal(PRODUCTION_PROMPT_DEFINITIONS.length, 6);
+    assert.equal(PRODUCTION_PROMPT_DEFINITIONS.length, 13);
+    for (const cmd of ['ugc', 'product', 'cinema', 'voiceover', 'explainer', 'edit', 'marketing']) {
+      assert.ok(PRODUCTION_PROMPT_DEFINITIONS.some(d => d.name === cmd), `Slash command /${cmd} must be exposed`);
+    }
     for (const def of PRODUCTION_PROMPT_DEFINITIONS) {
       const prompt = buildProductionPromptMessage(def.name, {});
       assert.ok(prompt?.messages?.[0]?.content?.text?.length > 50, `Prompt ${def.name} should build valid message`);

@@ -145,16 +145,16 @@ export function ParametersSection({
           : (generateMusic ? "Sound Effects OFF (Music only)" : "Audio Muted")
       }
       className={cn(
-        "h-8 px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+        "min-h-[34px] sm:min-h-[30px] h-[34px] sm:h-[30px] px-2 rounded-full border text-[10.5px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap touch-manipulation transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
         generateAudio
           ? "bg-[#c8f135]/15 border-[#c8f135]/45 text-[#d9ff52]"
-          : "bg-neutral-900/95 border-white/[0.09] text-neutral-400 hover:text-neutral-200 hover:border-white/20"
+          : "bg-neutral-900/95 border-white/[0.12] text-neutral-500 hover:text-neutral-200 hover:border-white/25"
       )}
     >
       {generateAudio
         ? <Pill3DIcon tone="emerald" icon={Volume2} />
         : <Pill3DIcon tone="slate" icon={VolumeX} />}
-      <span>{generateAudio ? 'SFX' : (generateMusic ? 'No SFX' : 'Muted')}</span>
+      <span className={cn(!generateAudio && "line-through decoration-neutral-500/80")}>SFX</span>
     </button>
   );
 
@@ -170,14 +170,14 @@ export function ParametersSection({
           : "Music OFF — strips music from prompt & enforces SFX-only (no music at any cost)"
       }
       className={cn(
-        "h-8 px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400",
+        "min-h-[34px] sm:min-h-[30px] h-[34px] sm:h-[30px] px-2 rounded-full border text-[10.5px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap touch-manipulation transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400",
         generateMusic
           ? "bg-violet-500/15 border-violet-400/45 text-violet-200"
-          : "bg-neutral-900/95 border-white/[0.09] text-neutral-400 hover:text-neutral-200 hover:border-white/20"
+          : "bg-neutral-900/95 border-white/[0.12] text-neutral-500 hover:text-neutral-200 hover:border-white/25"
       )}
     >
       <Pill3DIcon tone={generateMusic ? "violet" : "slate"} icon={Music} />
-      <span>{generateMusic ? 'Music' : 'No Music'}</span>
+      <span className={cn(!generateMusic && "line-through decoration-neutral-500/80")}>Music</span>
     </button>
   ) : null;
 
@@ -189,7 +189,7 @@ export function ParametersSection({
   const museSelected = isMuseVideoModel(cinemaEngine);
 
   return (
-    <div className="flex items-center flex-nowrap gap-1.5 overflow-x-auto no-scrollbar">
+    <div className="flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar">
       {panelTab === 'transition' ? (() => {
         const isFilmic = activeEngine === VIVIX_AUTO_MODEL_ID || activeEngine === 'vivix-w1.2';
         const isOmni = activeEngine === 'gemini-omni-1.2-flash';
@@ -487,7 +487,7 @@ export function ParametersSection({
         const resolvedRemixRes = resolution === '4k' || resolution === '1440p' ? '1080p' : (resolution || '720p');
         return (
         <>
-          <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-[#c8f135]/30 text-[#d9ff52] text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+          <span className="min-h-[38px] sm:min-h-[32px] h-9 sm:h-8 px-2.5 rounded-full bg-neutral-900/95 border border-[#c8f135]/30 text-[#d9ff52] text-[11.5px] font-bold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
             <Pill3DIcon tone="amber" icon={Sparkles} />
             <span>Omni Flash</span>
           </span>
@@ -511,7 +511,7 @@ export function ParametersSection({
             triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={200}
           />
-          <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-white/[0.09] text-neutral-300 text-[11px] font-mono font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap tabular-nums">
+          <span className="min-h-[38px] sm:min-h-[32px] h-9 sm:h-8 px-2.5 rounded-full bg-neutral-900/95 border border-white/[0.12] text-neutral-300 text-[11.5px] font-mono font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums">
             <Pill3DIcon tone="cyan" icon={Clock} />
             <span>{motionRefVideoDuration ? `${motionRefVideoDuration}s` : 'Auto'}</span>
           </span>
@@ -551,7 +551,7 @@ export function ParametersSection({
             triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
             minMenuWidth={220}
           />
-          <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-white/[0.09] text-neutral-300 text-[11px] font-mono font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap tabular-nums">
+          <span className="min-h-[38px] sm:min-h-[32px] h-9 sm:h-8 px-2.5 rounded-full bg-neutral-900/95 border border-white/[0.12] text-neutral-300 text-[11.5px] font-mono font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums">
             <Pill3DIcon tone="cyan" icon={Clock} />
             <span>{motionEngine === 'easy' ? '10s' : (motionRefVideoDuration ? `${motionRefVideoDuration}s` : 'Auto')}</span>
           </span>

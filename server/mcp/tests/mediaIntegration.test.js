@@ -261,8 +261,8 @@ test('Streamable MCP account, discovery, inline images, voiceover and SFX', asyn
   assert.equal((await poll(result.structuredContent.generation_id)).structuredContent.result_url, frames[0]);
   const voice = await call('generate_voiceover', { text: 'Hello' });
   const sfx = await call('generate_sfx', { prompt: 'A bell' });
-  assert.match(voice.structuredContent.audio_url, /test-creator\/generated-voices/);
-  assert.match(sfx.structuredContent.audio_url, /test-creator\/generated-sfx/);
+  assert.match(voice.structuredContent.audio_url, /\/v\/[A-Za-z0-9_-]{8}\.wav$/);
+  assert.match(sfx.structuredContent.audio_url, /\/s\/[A-Za-z0-9_-]{8}\.mp3$/);
   assert.equal(assets.length, 2);
   assert.equal(profile.shorts_balance, 195);
   assert.deepEqual(txs.map(tx => tx.amount), [-3, -1, -1]);

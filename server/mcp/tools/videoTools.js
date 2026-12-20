@@ -15,7 +15,14 @@ import {
   DEFAULT_HAPPYWAN_PRICING
 } from '../../config/happyWanPricing.js';
 
-const ENGINE_IDS = ['maya', HAPPYWAN_STANDARD_MODEL, HAPPYWAN_PRIME_MODEL, 'magi-2', ...OMNI_ENGINES, 'seedance-2.5', 'seedance-fast'];
+import {
+  MUSE_DEFAULT_ENGINE,
+  isMuseEngine,
+  calculateMuseCredits,
+  executeMuseMcpVideo
+} from '../museMcpAdapter.js';
+
+const ENGINE_IDS = [MUSE_DEFAULT_ENGINE, 'muse', 'muse-video-2.0', 'muse-mcp', 'maya', HAPPYWAN_STANDARD_MODEL, HAPPYWAN_PRIME_MODEL, 'magi-2', ...OMNI_ENGINES, 'seedance-2.5', 'seedance-fast'];
 export const MAYA_RATES = ['720p', '1080p', '1440p'].map(r => r + ' = ' + getVivixVideoQuality(r).creditsPerSecond).join(', ');
 export const OMNI_DESCRIPTION = `${OMNI_ENGINE} (${OMNI_NAME}) supports ${OMNI_DURATION.min}–${OMNI_DURATION.max}s, ${OMNI_ASPECTS.join(' or ')}, first and last frames, and optional audio. Coins/sec with or without audio: ${OMNI_RESOLUTIONS.map(r => r + ' = ' + OMNI_RATES[r]).join(', ')}. Round the total up once.`;
 
@@ -25,6 +32,7 @@ export function getVideoToolDefinitions() {
       name: 'generate_video',
       description:
         'Starts an AI video render in the user\'s ZeroLens account and returns a generation_id to poll with check_generation. Choose the right engine tier for the user\'s goal and confirm engine, resolution, aspect_ratio, duration, and Shorts credit cost before calling:\n' +
+        `- "${MUSE_DEFAULT_ENGINE}" (Default / Meta MuseMCP Video Supplier): 720p / 1080p, 4–30s single shot, up to 20 reference_image_urls, @Image/@Video/@Audio continuity.\n` +
         `- "maya" (Everyday): ${MAYA_RATES} coins/s (5–15s, up to 8 reference images).\n` +
         '- "happywan-standard" (Default AI Filmmaking / Budget Cinematic Look): 480p / 720p / 1080p, up to 45s in ONE single shot + up to 50 reference_image_urls!\n' +
         '- "happywan-prime" (Flagship Cinematic Look): 480p / 720p / 1080p, up to 45s in ONE single shot + up to 50 reference_image_urls.\n' +
@@ -42,8 +50,8 @@ export function getVideoToolDefinitions() {
           engine: {
             type: 'string',
             enum: ENGINE_IDS,
-            description: `Default: ${OMNI_ENGINE}. Older Omni names are aliases for the same model.`,
-            default: OMNI_ENGINE
+            description: `Default: ${MUSE_DEFAULT_ENGINE} (via MuseMCP / Meta Muse Video 2). Other supported engines: ${OMNI_ENGINE}, maya, happywan-standard, happywan-prime, magi-2, seedance-2.5, seedance-fast.`,
+            default: MUSE_DEFAULT_ENGINE
           },
           aspect_ratio: {
             type: 'string',
@@ -119,7 +127,7 @@ export async function executeGenerateVideo(args, user, deps) {
 
   const {
     prompt,
-    engine: requestedEngine = OMNI_ENGINE,
+    engine: requestedEngine = MUSE_DEFAULT_ENGINE,
     aspect_ratio = '16:9',
     duration,
     first_frame_url,
@@ -128,8 +136,9 @@ export async function executeGenerateVideo(args, user, deps) {
     generate_audio = false,
     project_id = 'default'
   } = args;
-  const isOmni = OMNI_ENGINES.includes(requestedEngine);
-  const engine = isOmni ? OMNI_ENGINE : requestedEngine;
+  const isMuse = isMuseEngine(requestedEngine);
+  const isOmni = !isMuse && OMNI_ENGINES.includes(requestedEngine);
+  const engine = isMuse ? MUSE_DEFAULT_ENGINE : isOmni ? OMNI_ENGINE : requestedEngine;
   if (!ENGINE_IDS.includes(engine) && !['vivix-maya', 'seedace'].includes(engine)) throw new Error('Unsupported video engine.');
   if (typeof generate_audio !== 'boolean') throw new Error('generate_audio must be a boolean.');
   const promptMentions = [...String(prompt || '').matchAll(/@(?:image\d+|character-[a-z0-9_-]+|location-[a-z0-9_-]+|beat-\d+|product)\b/gi)].map((m) => m[0]);
@@ -168,14 +177,19 @@ export async function executeGenerateVideo(args, user, deps) {
   if (resLower === '2k') resolution = '1440p';
 
   // Video duration in seconds
-  const defaultDuration = isOmni ? OMNI_DURATION.mcpDefault : (isMaya || isHappyWan || isMagi2 ? 5 : 10);
+  const defaultDuration = isMuse ? 5 : isOmni ? OMNI_DURATION.mcpDefault : (isMaya || isHappyWan || isMagi2 ? 5 : 10);
   const durationSec = Number(duration ?? defaultDuration);
   if (!Number.isFinite(durationSec) || durationSec <= 0) throw new Error('Invalid video duration.');
 
   // Per-second rate & total cost calculation
   let costPerSec = 8;
   let cost = 0;
-  if (isMaya) {
+  if (isMuse) {
+    const museQuote = calculateMuseCredits({ duration: durationSec, resolution });
+    resolution = museQuote.resolution;
+    costPerSec = museQuote.costPerSec;
+    cost = museQuote.credits;
+  } else if (isMaya) {
     const mayaRes = resLower === '4k' ? '1440p' : (getVivixVideoQuality(resolution) ? resolution : '1080p');
     const q = getVivixVideoQuality(mayaRes) || { creditsPerSecond: 4 };
     costPerSec = resLower === '4k' ? 8 : q.creditsPerSecond;
@@ -213,7 +227,7 @@ export async function executeGenerateVideo(args, user, deps) {
 
   const generationId = `gen_vid_${randomUUID()}`;
   const appBaseUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
-  const provider = isMaya ? 'maya' : (isHappyWan || isMagi2) ? 'magi2' : isOmni ? 'omni' : 'seedance';
+  const provider = isMuse ? 'muse' : isMaya ? 'maya' : (isHappyWan || isMagi2) ? 'magi2' : isOmni ? 'omni' : 'seedance';
 
   const jobPayload = {
     jobId: generationId,
@@ -276,6 +290,90 @@ function normalizeAspectRatio(ratio) {
 
 export async function renderMcpVideo(jobPayload, subject, deps) {
   const generationId = jobPayload.jobId;
+  if (jobPayload.provider === 'muse') {
+    const dbClient = deps.supabaseAdmin || deps.supabase;
+    let museUrl = null;
+    let usedEngine = jobPayload.engine || MUSE_DEFAULT_ENGINE;
+    const runner = deps.executeMuseMcpVideo || executeMuseMcpVideo;
+
+    try {
+      museUrl = await runner({ ...jobPayload, resolution: '720p' });
+    } catch (museErr) {
+      console.warn(`[MCP Video] Muse 2 failed for ${generationId}, falling back to happywan-standard:`, museErr?.message || museErr);
+      const teinApiKey = (process.env.TEIN_API_KEY || '').trim();
+      if (teinApiKey) {
+        try {
+          usedEngine = HAPPYWAN_STANDARD_MODEL;
+          const fallbackPayload = {
+            prompt: jobPayload.prompt,
+            model: HAPPYWAN_STANDARD_MODEL,
+            mode: Array.isArray(jobPayload.referenceImages) && jobPayload.referenceImages.length > 0
+              ? 'multi_reference'
+              : (jobPayload.firstFrame ? 'image_to_video' : 'text_to_video'),
+            aspect_ratio: normalizeAspectRatio(jobPayload.aspectRatio || jobPayload.aspect_ratio),
+            duration: Math.max(2, Math.min(45, Number(jobPayload.duration) || 5)),
+            resolution: '720p',
+            generate_audio: Boolean(jobPayload.generateAudio),
+            ...(Array.isArray(jobPayload.referenceImages) && jobPayload.referenceImages.length > 0
+              ? { images: [...new Set([jobPayload.firstFrame, ...jobPayload.referenceImages, jobPayload.lastFrame].filter(Boolean))].slice(0, 50) }
+              : {
+                  ...(jobPayload.firstFrame ? { first_frame_image: jobPayload.firstFrame, image_url: jobPayload.firstFrame, first_frame_url: jobPayload.firstFrame } : {}),
+                  ...(jobPayload.lastFrame ? { last_frame_image: jobPayload.lastFrame } : {})
+                })
+          };
+          await magi2Queue.enqueue({
+            jobId: generationId,
+            userId: subject,
+            projectId: jobPayload.projectId || 'default',
+            payload: fallbackPayload,
+            model: HAPPYWAN_STANDARD_MODEL,
+            aspectRatio: fallbackPayload.aspect_ratio,
+            creditCost: 0,
+            teinApiKey
+          });
+          for (let i = 0; i < 72; i++) {
+            await new Promise(r => setTimeout(r, 5000));
+            const job = await magi2Queue.getJob(generationId, teinApiKey);
+            const st = String(job?.status || '').toLowerCase();
+            if (st === 'completed' || st === 'succeeded') {
+              if (job.savedOnServer) return job.videoUrl || job.url;
+              museUrl = job.videoUrl || job.url;
+              break;
+            }
+            if (st === 'failed' || st === 'error') {
+              throw new Error(job?.error || 'happywan-standard fallback failed.');
+            }
+          }
+        } catch (hwErr) {
+          console.warn(`[MCP Video] happywan-standard fallback failed for ${generationId}, trying Omni Flash:`, hwErr?.message || hwErr);
+        }
+      }
+      if (!museUrl && typeof deps.generateMcpOmni === 'function') {
+        usedEngine = OMNI_ENGINE;
+        museUrl = await deps.generateMcpOmni(subject, { ...jobPayload, engine: OMNI_ENGINE, resolution: '720p' });
+      }
+      if (!museUrl) {
+        throw museErr;
+      }
+    }
+
+    if (museUrl && dbClient) {
+      try {
+        await dbClient.from('assets').insert([{
+          name: `muse_${Date.now()}.mp4`, type: 'video', url: museUrl, user_id: subject,
+          created_at: new Date().toISOString(), model: usedEngine,
+          metadata: {
+            prompt: jobPayload.prompt, engine: usedEngine,
+            aspect: jobPayload.aspectRatio, projectId: jobPayload.projectId || 'default',
+            generationId, source: 'mcp_muse'
+          }
+        }]);
+      } catch (err) {
+        console.warn('[MCP Video] Could not index Muse video asset:', err.message);
+      }
+    }
+    return museUrl;
+  }
   if (jobPayload.provider === 'omni') return deps.generateMcpOmni(subject, jobPayload);
   if (jobPayload.provider === 'seedance') {
     const kieModel = jobPayload.engine === 'seedance-fast' ? 'bytedance/seedance-2-fast' : 'bytedance/seedance-2-5';

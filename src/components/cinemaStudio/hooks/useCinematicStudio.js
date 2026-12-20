@@ -227,8 +227,11 @@ export function useCinematicStudio() {
     }
   }, [firstFrameImage, omniTask]);
 
-  // Adjust resolution & duration options dynamically for Seedance, Veo 3.1 & Omni engines
+  // Adjust resolution & duration options dynamically for Seedance, Veo 3.1 & Omni engines.
+  // Skip when on the Cinema multi-engine tab (`magi-2`), because Muse / HappyWan / Magic / MAYA
+  // manage their own duration (up to 30s / 45s) and resolution ranges without clamping back to 5s/10s/15s.
   useEffect(() => {
+    if (panelTab === 'magi-2') return;
     const isSeed = activeEngine === 'seedance-fast' || activeEngine === 'seedace' || activeEngine === 'seedance-mini' || activeEngine === 'seedance-2.5';
     const isOmniEngine = activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.2' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.2-flash' || activeEngine === 'gemini-omni-1.2-flash-preview' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview';
     const isVeo3 = activeEngine.startsWith('veo-3.1');
@@ -294,7 +297,7 @@ export function useCinematicStudio() {
         else setDuration(10);
       }
     }
-  }, [activeEngine, resolution, duration]);
+  }, [panelTab, activeEngine, resolution, duration]);
 
 
   const handleCameraChange = (camId) => {
@@ -545,8 +548,10 @@ export function useCinematicStudio() {
     const handleMcpJobEvent = (job) => {
       if (!active || !job?.jobId) return;
       const showToast = useAppStore.getState().showToast;
+      const dropIds = new Set([String(job.jobId)]);
+      if (job.previousJobId) dropIds.add(String(job.previousJobId));
 
-      if (job.eventType === 'started' || job.status === 'generating' || job.loading) {
+      if (job.eventType === 'started' || job.eventType === 'processing' || job.status === 'generating' || job.loading) {
         const placeholder = {
           id: job.jobId,
           status: 'generating',
@@ -560,9 +565,8 @@ export function useCinematicStudio() {
           source: 'mcp',
         };
         setGallery((prev) => {
-          const exists = prev.some((item) => String(item.id) === String(job.jobId));
-          if (exists) return prev;
-          return [placeholder, ...prev];
+          const withoutOld = prev.filter((item) => !dropIds.has(String(item.id)));
+          return [placeholder, ...withoutOld];
         });
         if (job.eventType === 'started' && showToast) {
           showToast(`Cloud MCP is generating ${job.type || 'media'}...`, 'info');
@@ -593,14 +597,14 @@ export function useCinematicStudio() {
           }));
 
           setGallery((prev) => {
-            const withoutPlaceholder = prev.filter((item) => String(item.id) !== String(job.jobId));
+            const withoutPlaceholder = prev.filter((item) => !dropIds.has(String(item.id)));
             return deduplicateGallery([...completedItems, ...withoutPlaceholder]);
           });
           if (showToast) {
             showToast(`Cloud MCP ${job.type || 'media'} ready in Cinema Gallery!`, 'success');
           }
         } else {
-          setGallery((prev) => prev.filter((item) => String(item.id) !== String(job.jobId)));
+          setGallery((prev) => prev.filter((item) => !dropIds.has(String(item.id))));
         }
 
         refreshShortsRef.current?.();
@@ -609,7 +613,7 @@ export function useCinematicStudio() {
       }
 
       if (job.eventType === 'failed') {
-        setGallery((prev) => prev.filter((item) => String(item.id) !== String(job.jobId)));
+        setGallery((prev) => prev.filter((item) => !dropIds.has(String(item.id))));
         if (showToast) {
           showToast(`Cloud MCP generation failed: ${job.error || 'Unknown error'}`, 'error');
         }

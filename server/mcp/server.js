@@ -15,6 +15,12 @@ import {
 
 import { MEDIA_MIME, mediaResource, imagePreview } from './ui/mediaResult.js';
 import { MENU_URI, editMenuTool, editMenuResource, editChoices, menuChoices } from './ui/editMenu.js';
+import {
+  AI_STUDIO_PICKER_URI,
+  aiStudioPickerTool,
+  aiStudioPickerResult,
+  aiStudioPickerResource,
+} from './ui/aiStudioPicker.js';
 import { emitMcpJobEvent } from './mcpLiveBus.js';
 import { executeStudioTool, getStudioToolDefinitions } from './tools/studioTools.js';
 
@@ -97,6 +103,7 @@ const EDIT_TOOL_TITLES = {
 const TOOL_REQUIRED_SCOPES = {
   edit_video: 'generate_video', split_footage: 'generate_video', create_animation: 'generate_video',
   show_edit_menu: 'search',
+  show_ai_video_templates: 'search',
   prepare_animation: 'search',
   cinema_generate_video: 'generate_video', cinema_generate_image: 'generate_image',
   cinema_get_task_status: 'check_generation', cinema_list_user_assets: 'search',
@@ -114,6 +121,7 @@ const TOOL_REQUIRED_SCOPES = {
 export function getAllMcpTools() {
   const tools = [
     editMenuTool,
+    aiStudioPickerTool,
     ...getStudioToolDefinitions(),
     ...getSearchToolDefinitions(),
     ...getImageToolDefinitions(),
@@ -171,6 +179,9 @@ async function executeMcpToolInternal(name, args, user, deps) {
   switch (name) {
     case 'show_edit_menu':
       return menuChoices(args?.section);
+
+    case 'show_ai_video_templates':
+      return aiStudioPickerResult(args?.category);
 
     case 'edit_video':
     case 'split_footage':
@@ -285,14 +296,32 @@ export async function dispatchMcpToolCall(name, args, user, deps = {}) {
     const urls = Array.isArray(result?.urls)
       ? result.urls.filter(Boolean)
       : [result?.url || result?.image_url || result?.video_url || result?.audio_url].filter(Boolean);
+    const realJobId = result?.generation_id || result?.job_id || jobId;
+    const rawStatus = String(result?.status || '').toLowerCase();
+    const isAsyncPending = urls.length === 0 && ['processing', 'queued', 'pending', 'generating'].includes(rawStatus);
 
-    emitMcpJobEvent(user.id, 'completed', {
-      ...jobMeta,
-      status: result?.status || 'completed',
-      loading: false,
-      url: urls[0] || null,
-      urls,
-    });
+    if (isAsyncPending) {
+      // Replace the temporary tool-call placeholder id with the real generation_id
+      // and keep it live in the UI while the background worker renders.
+      emitMcpJobEvent(user.id, 'processing', {
+        ...jobMeta,
+        jobId: realJobId,
+        previousJobId: realJobId !== jobId ? jobId : undefined,
+        status: 'generating',
+        loading: true,
+        progress: result?.progress ?? 10,
+      });
+    } else {
+      emitMcpJobEvent(user.id, 'completed', {
+        ...jobMeta,
+        jobId: realJobId,
+        previousJobId: realJobId !== jobId ? jobId : undefined,
+        status: result?.status || 'completed',
+        loading: false,
+        url: urls[0] || null,
+        urls,
+      });
+    }
     return result;
   } catch (err) {
     emitMcpJobEvent(user.id, 'failed', {
@@ -329,6 +358,7 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
     return {
       resources: [
         { uri: MENU_URI, name: 'ZeroLens Editing Shortcuts', mimeType: MEDIA_MIME },
+        { uri: AI_STUDIO_PICKER_URI, name: 'ZeroLens AI Video & UGC Template Picker', mimeType: MEDIA_MIME },
         {
           uri: 'ui://zerolens/image-result.html',
           name: 'ZeroLens Image Preview Widget',
@@ -350,6 +380,7 @@ export function createZeroLensMcpServer(userContext = null, deps = {}) {
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const { uri } = request.params;
     if (uri === MENU_URI) return { contents: [editMenuResource()] };
+    if (uri === AI_STUDIO_PICKER_URI) return { contents: [aiStudioPickerResource()] };
     const guideText = readGuideResource(uri);
     if (guideText) {
       return {
@@ -587,6 +618,11 @@ Then plan the title, slide content, and invoke ZeroLens generate_image for each 
       // Attach UI resource metadata according to OpenAI MCP Apps standard
       if (name === 'show_edit_menu') {
         response._meta = { ui: { resourceUri: MENU_URI } };
+      } else if (name === 'show_ai_video_templates') {
+        response._meta = {
+          ui: { resourceUri: AI_STUDIO_PICKER_URI },
+          'openai/outputTemplate': AI_STUDIO_PICKER_URI,
+        };
       } else if (name === 'generate_image') {
         response._meta = {
           ui: {
@@ -648,6 +684,13 @@ export function formatToolCallResponseText(name, result) {
       return ['Choose an animation style, then describe your idea. Ask for a video or an editable brief in ZeroLens.', ...result.templates.map(item => item.label)].join('\n');
     }
     return ['Choose an edit or describe it in your own words.', ...result.shortcuts.map(item => item.shortcut + '  ' + item.label)].join('\n');
+  }
+
+  if (name === 'show_ai_video_templates') {
+    return [
+      'Choose a ZeroLens template to start:',
+      ...(result.templates || []).map((t) => `- **${t.label}** (${t.badge}): ${t.subtitle}`),
+    ].join('\n');
   }
 
   if (name === 'generate_image') {

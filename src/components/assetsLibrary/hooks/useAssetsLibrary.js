@@ -4,6 +4,7 @@ import { useAppStore, inferStudioFolder } from '../../../store';
 import { getApiUrl, API_BASE_URL, resolveUrl } from '../../../config/apiConfig';
 import { paginateMedia } from '../../../lib/mediaPagination';
 import { ensureDataUri, parseNameAndAgeFromPrompt } from '../assetsLibraryConstants';
+import { useMcpLiveEvents } from '../../../hooks/useMcpLiveEvents';
 
 export function useAssetsLibrary({ defaultTab = 'all', onSelectReference, setAppTab }) {
   const [activeTab, setActiveTab] = useState(defaultTab);
@@ -398,6 +399,12 @@ export function useAssetsLibrary({ defaultTab = 'all', onSelectReference, setApp
     fetchAssets(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
+
+  useMcpLiveEvents(userProfile?.id, (job) => {
+    if (job?.eventType === 'completed') {
+      fetchAssets(true);
+    }
+  });
 
   const handleSemanticSearch = async () => {
     if (!searchQuery.trim()) {

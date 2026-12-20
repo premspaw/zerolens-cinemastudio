@@ -88,7 +88,7 @@ export function getH264VideoEncodeArgs({
   preset = 'fast',
   crf = 18,
   profile = 'high',
-  threads = null,
+  threads = process.env.FFMPEG_THREADS || null,
   ffmpegBin = process.env.REELS_FFMPEG_PATH || 'ffmpeg',
 } = {}) {
   const caps = detectGpuCapabilities({ ffmpegBin });

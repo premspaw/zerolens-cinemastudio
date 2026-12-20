@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import CoinIcon from '../../common/CoinIcon';
 
 function DropUpSelect({
   value,
@@ -123,9 +124,12 @@ function DropUpSelect({
     };
 
     const handleExternalScroll = (e) => {
-      // Never close when scrolling inside the menu itself or during residual momentum right after opening
-      if (Date.now() - openedAtRef.current < 200) return;
+      // Never close when scrolling inside the menu itself or during mobile tap/momentum right after opening
+      if (Date.now() - openedAtRef.current < 350) return;
       if (menuRef.current && (menuRef.current === e.target || menuRef.current.contains(e.target))) {
+        return;
+      }
+      if (triggerRef.current && e.target?.contains?.(triggerRef.current)) {
         return;
       }
       setIsOpen(false);
@@ -218,9 +222,9 @@ function DropUpSelect({
         aria-controls={isOpen ? menuId : undefined}
         className={cn(
           compact
-            ? "h-8 px-2 rounded-full bg-neutral-900/95 border text-[11px] font-semibold transition-colors flex items-center justify-between gap-1 cursor-pointer text-left select-none whitespace-nowrap focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-            : "w-full bg-neutral-900/90 border rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer text-left select-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
-          isOpen ? `${theme.activeBorder} ${theme.activeBg} text-neutral-100 shadow-lg` : "border-white/[0.09] hover:border-white/25 text-neutral-100",
+            ? "min-h-[34px] sm:min-h-[30px] h-[34px] sm:h-[30px] px-2 rounded-full bg-neutral-900/95 border text-[10.5px] font-semibold transition-colors flex items-center justify-between gap-1 cursor-pointer text-left select-none whitespace-nowrap touch-manipulation focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+            : "w-full bg-neutral-900/90 border rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer text-left select-none touch-manipulation focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
+          isOpen ? `${theme.activeBorder} ${theme.activeBg} text-neutral-100 shadow-lg` : "border-white/[0.12] hover:border-white/25 text-neutral-100",
           'disabled:cursor-not-allowed disabled:opacity-50',
           triggerClassName
         )}
@@ -229,7 +233,7 @@ function DropUpSelect({
           {(triggerIcon || selected?.icon) && (
             <span className="shrink-0 flex items-center">{triggerIcon || selected.icon}</span>
           )}
-          <span className={cn("truncate", compact ? "text-[11px] font-semibold" : "text-xs font-semibold")}>
+          <span className={cn("truncate", compact ? "text-[10.5px] font-semibold" : "text-xs font-semibold")}>
             {compact ? (selected?.shortLabel || placeholder) : (selected?.label || placeholder)}
           </span>
           {!compact && selected?.badge && (
@@ -238,15 +242,17 @@ function DropUpSelect({
             </span>
           )}
           {!compact && selected?.cost !== undefined && selected?.cost !== null && (
-            <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-neutral-300 shrink-0">
-              {selected.cost}⚡
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-neutral-300 shrink-0">
+              <CoinIcon size={11} />
+              {selected.cost}
             </span>
           )}
         </div>
         <ChevronDown
-          size={compact ? 12 : 14}
+          size={compact ? 10 : 14}
           className={cn(
             "text-neutral-400 transition-transform duration-150 shrink-0",
+            compact ? "-mr-0.5" : "",
             isOpen ? "rotate-180 text-neutral-100" : ""
           )}
         />
@@ -255,7 +261,7 @@ function DropUpSelect({
       {isOpen && !disabled && createPortal(
         <>
           <div
-            className="fixed inset-0 z-[9998] bg-black/30"
+            className="fixed inset-0 z-[9998] bg-black/35 touch-manipulation"
             onClick={() => setIsOpen(false)}
           />
           <div
@@ -310,7 +316,7 @@ function DropUpSelect({
                       triggerRef.current?.focus({ preventScroll: true });
                     }}
                     className={cn(
-                      "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer group focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
+                      "w-full min-h-[42px] sm:min-h-[38px] flex items-center justify-between gap-2 px-3 py-2.5 sm:py-2 rounded-xl text-left transition-colors cursor-pointer touch-manipulation group focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
                       isSelected
                         ? `${theme.activeBg} ${theme.activeText} font-semibold border border-[#c8f135]/35`
                         : "hover:bg-white/[0.08] text-neutral-100 hover:text-white border border-transparent"
@@ -326,8 +332,9 @@ function DropUpSelect({
                           </span>
                         )}
                         {opt.cost !== undefined && opt.cost !== null && (
-                          <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[#c8f135] shrink-0">
-                            {opt.cost}⚡
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[#c8f135] shrink-0">
+                            <CoinIcon size={11} />
+                            {opt.cost}
                           </span>
                         )}
                       </div>

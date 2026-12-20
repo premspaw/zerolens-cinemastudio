@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { useMcpLiveEvents } from '../../../hooks/useMcpLiveEvents';
 import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { filmCredits, isVivixVideoModel, VIVIX_AUTO_MODEL_ID, VIVIX_MAX_MOTION_BYTES } from '../../../config/vivixVideo';
 import { buildCinemaVideoRequest, cinemaVideoEngineLabel, isHappyWanVideoModel, isMuseVideoModel, prepareStudioVideoRequest } from '../../../config/cinemaVideoEngines';
@@ -307,6 +308,89 @@ export function useStudioPageState() {
     window.addEventListener('zerolens_gallery_updated', handleGalleryUpdate);
     return () => window.removeEventListener('zerolens_gallery_updated', handleGalleryUpdate);
   }, []);
+
+  // Subscribe to Cloud MCP live events so MCP-initiated image/video/stitch jobs appear
+  // immediately while generating and swap to finished media without a manual refresh.
+  const handleMcpLiveJobEvent = useCallback((job) => {
+    if (!job?.jobId) return;
+    const showToast = useAppStore.getState().showToast;
+    const dropIds = new Set([String(job.jobId)]);
+    if (job.previousJobId) dropIds.add(String(job.previousJobId));
+
+    if (job.eventType === 'started' || job.eventType === 'processing' || job.status === 'generating' || job.loading) {
+      const placeholder = {
+        id: job.jobId,
+        status: 'generating',
+        loading: true,
+        type: job.type || 'video',
+        prompt: job.prompt || 'Generating via Cloud MCP...',
+        engine: `Cloud MCP · ${job.model || 'AI'}`,
+        aspect: job.aspect || '16:9',
+        aspectRatio: job.aspect || '16:9',
+        timestamp: job.ts || Date.now(),
+        ts: job.ts || Date.now(),
+        projectId: job.projectId || 'default',
+        source: 'mcp',
+      };
+      setGallery((prev) => {
+        const filtered = prev.filter((item) => !dropIds.has(String(item.id)));
+        return [placeholder, ...filtered];
+      });
+      if (job.eventType === 'started' && showToast) {
+        showToast(`Cloud MCP is generating ${job.type || 'media'}...`, 'info');
+      }
+      return;
+    }
+
+    if (job.eventType === 'completed') {
+      const urls = Array.isArray(job.urls) && job.urls.length > 0
+        ? job.urls
+        : job.url
+          ? [job.url]
+          : [];
+      if (urls.length > 0) {
+        const completedItems = urls.map((u, idx) => {
+          const isVid = job.type === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(String(u));
+          return {
+            id: idx === 0 ? job.jobId : `${job.jobId}_${idx}`,
+            status: 'completed',
+            loading: false,
+            type: job.type || (isVid ? 'video' : 'image'),
+            url: resolveUrl(u),
+            prompt: job.prompt || 'Generated via Cloud MCP',
+            engine: `Cloud MCP · ${job.model || 'AI'}`,
+            aspect: job.aspect || '16:9',
+            aspectRatio: job.aspect || '16:9',
+            timestamp: Date.now() - idx,
+            ts: Date.now() - idx,
+            projectId: job.projectId || 'default',
+            source: 'mcp',
+          };
+        });
+        setGallery((prev) => {
+          const withoutPlaceholder = prev.filter((item) => !dropIds.has(String(item.id)));
+          return deduplicateGallery([...completedItems, ...withoutPlaceholder]);
+        });
+        if (showToast) {
+          showToast(`Cloud MCP ${job.type || 'media'} ready in Gallery!`, 'success');
+        }
+      } else {
+        setGallery((prev) => prev.filter((item) => !dropIds.has(String(item.id))));
+      }
+      if (typeof refreshShorts === 'function') refreshShorts(userId);
+      fetchAssets();
+      return;
+    }
+
+    if (job.eventType === 'failed') {
+      setGallery((prev) => prev.filter((item) => !dropIds.has(String(item.id))));
+      if (showToast) {
+        showToast(`Cloud MCP generation failed: ${job.error || 'Unknown error'}`, 'error');
+      }
+    }
+  }, [userId, refreshShorts, fetchAssets]);
+
+  useMcpLiveEvents(userId, handleMcpLiveJobEvent);
 
   const activeJobs = useMemo(() => gallery.filter(i => i && (i.status === 'generating' || i.status === 'polling') && i.status !== 'failed' && i.status !== 'error' && i.status !== 'completed'), [gallery]);
   const activeJobsCount = activeJobs.length;

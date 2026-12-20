@@ -156,7 +156,7 @@ export async function createEditTableAiReferenceVideo({ runId, userId, segments:
         '-filter_complex', filters.join(';'),
         '-map', videoOutput,
         ...(audioPresent ? ['-map', segments.length > 1 ? '[aout]' : '[a0]'] : []),
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-threads', String(Math.max(1, parseInt(process.env.FFMPEG_THREADS || '2', 10) || 2)), '-pix_fmt', 'yuv420p',
         ...(audioPresent ? ['-c:a', 'aac', '-b:a', '128k'] : ['-an']),
         '-movflags', '+faststart', outputPath,
       ];

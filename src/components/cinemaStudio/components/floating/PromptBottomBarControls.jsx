@@ -209,11 +209,11 @@ export default function PromptBottomBarControls({
                 : (generateMusic ? 'Sound Effects OFF (Music only)' : 'Audio Muted')
             }
             className={cn(
-              "flex items-center gap-1 px-2 py-1 rounded-lg text-[7px] font-black uppercase tracking-widest border transition-all shrink-0 cursor-pointer",
+              "flex items-center gap-1 px-1.5 py-1 rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all shrink-0 cursor-pointer",
               generateAudio ? "bg-[#D5FF40]/20 border-[#D5FF40]/40 text-[#D5FF40]" : "bg-black/60 border-white/10 text-gray-500 hover:text-white"
             )}
           >
-            <span className="text-[10px]">{generateAudio ? '🔊 SFX' : (generateMusic ? '🔇 No SFX' : '🔇 Muted')}</span>
+            <span className={cn("text-[9.5px] whitespace-nowrap", !generateAudio && "line-through decoration-gray-500/80")}>{generateAudio ? '🔊 SFX' : '🔇 SFX'}</span>
           </button>
         )}
         {activeTab === 'video' && setGenerateMusic && (
@@ -226,11 +226,11 @@ export default function PromptBottomBarControls({
                 : 'Music OFF — strips music from prompt & enforces SFX-only (no music at any cost)'
             }
             className={cn(
-              "flex items-center gap-1 px-2 py-1 rounded-lg text-[7px] font-black uppercase tracking-widest border transition-all shrink-0 cursor-pointer",
+              "flex items-center gap-1 px-1.5 py-1 rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all shrink-0 cursor-pointer",
               generateMusic ? "bg-violet-500/20 border-violet-400/40 text-violet-300" : "bg-black/60 border-white/10 text-gray-500 hover:text-white"
             )}
           >
-            <span className="text-[10px]">{generateMusic ? '🎵 Music' : '🚫 No Music'}</span>
+            <span className={cn("text-[9.5px] whitespace-nowrap", !generateMusic && "line-through decoration-gray-500/80")}>{generateMusic ? '🎵 Music' : '🚫 Music'}</span>
           </button>
         )}
       </div>

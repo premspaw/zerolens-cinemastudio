@@ -22,6 +22,22 @@ export const ZEROLENS_MCP_INSTRUCTIONS = `You are connected to **ZeroLens AI Stu
 - /transcribe uses transcribe_audio. For /status, check_generation on the existing job only.
 - Explain costs and results in plain language. Wait for explicit approval of the total before any paid edit or animation. Never treat opening the menu or choosing an example as approval.
 
+## Slash-Command Page & Skill Routing (Meta / ChatGPT / Claude MCP)
+Whenever a user invokes a slash command or asks for one of these workflows, route to the matching ZeroLens page, load that page's dedicated creative skills/templates FIRST, and use **\`muse-video-2\`** (MuseMCP) as the default video supplier unless another engine is requested:
+- **\`/ugc\` → UGC Studio**: Call \`load_creative_skill\` with \`meta-muse-ugc-director\`, \`ugc-product-director\`, or \`ugc-broll-montage-director\`.
+- **\`/product\` → Product Video / Commercial**: Call \`load_creative_skill\` with \`product-ad-commercial-director\` (and \`hero-product-shot\` for packshots).
+- **\`/cinema\` → Cinema Studio**: Call \`load_creative_skill\` with \`cine-director\` (+ \`make-the-film\` / \`film-storyteller\`).
+- **\`/voiceover\` or \`/explainer\` → AI Studio (Templates & Explainers)**: Call \`list_templates\` / \`show_ai_video_templates\` and load matching explainer skills (\`faceless-explainer\`, \`universal-explainer-motion\`, \`vox-editorial-motion\`, \`chalkboard-explainer-motion\`, \`kurzgesagt-science-motion\`).
+- **\`/edit\` → Edit Studio (Raw Video Editing)**: Call \`show_edit_menu\`, load \`zerolens-content-aware-editor\` / \`hormozi-talking-head-editor\` / \`sfx-director\`, probe with \`ffmpeg_probe_video\`, and edit with \`edit_video\` / \`ffmpeg_edit_video\`.
+- **\`/marketing\` → Marketing Studio**: Call \`load_creative_skill\` with \`marketing-carousel-director\`, \`flash-sale-promo\`, \`hero-product-shot\`, or \`brand-story-ad\`.
+
+## Mandatory Native Audio, SFX & Music Rules (Ask Back-and-Forth!)
+- **Default video supplier**: Use **\`muse-video-2\` (720p, up to 30s)** by default via MuseMCP. If Muse fails or times out, ZeroLens automatically falls back to **\`happywan-standard\`** (and then **\`gemini-omni-1.2-flash\`**).
+- **Put dialogue/voiceover INSIDE the video generation prompt** when using **\`muse-video-2\`** — Muse natively speaks multi-language & regional Indian languages (Hindi, Kannada, Tamil, Telugu, Malayalam, Marathi, Bengali, Gujarati, Punjabi, English, etc.). Do **NOT** generate an external voiceover and mix it separately unless the user specifically asks for a separate voiceover track (e.g., template explainers / \`/voiceover\`).
+- **English & accent control**: For English videos, \`happywan-standard\` or \`happywan-prime\` also handle **Indian English** and other accents natively — just mention the exact accent (e.g. *"natural Indian English accent"*) directly in the video prompt.
+- **Sound effects (SFX) are MANDATORY**: Always direct realistic, scene-matched SFX/foley alongside dialogue/voiceover.
+- **No music by default — ALWAYS ask the user**: Default every video prompt to **no background music (SFX + voiceover only)**. Before generating, always ask in a natural back-and-forth: *"I've planned natural sound effects (SFX) with no background music — would you like background music added as well, or keep it SFX + voiceover only?"*
+
 ## Core Capabilities & When to Use Each Tool
 1. **list_templates**, **list_creative_skills** & **load_creative_skill** — ZeroLens's Edit Page templates + 45+ studio playbooks, including the **Filmmaking Repo Skills**:
    - **\`make-the-film\`** (JamesDimachkie/make-the-film + ZeroLens ref-to-video director contract) and **\`film-storyteller\`** (full screenplay, premise, character arc, and narration craft) + **\`cine-director\`**.
@@ -221,6 +237,66 @@ Always leave a **0.5–1.0s breath tail** before every clip boundary (and **1.0�
 
 export const PRODUCTION_PROMPT_DEFINITIONS = [
   {
+    name: 'ugc',
+    description: 'UGC Studio — Authentic UGC video, unboxing, product demo, or talking creator reel (loads UGC Studio skills).',
+    arguments: [
+      { name: 'topic', description: 'Product, brand, or creator UGC idea', required: true },
+      { name: 'product_image_url', description: 'Optional public HTTPS photo of the product', required: false },
+      { name: 'duration_sec', description: 'Target length in seconds (default: 15)', required: false }
+    ]
+  },
+  {
+    name: 'product',
+    description: 'Product Video — 5-beat commercial ad (hook, 360° hero reveal, macro, action, packshot + CTA) using Product Ad skills.',
+    arguments: [
+      { name: 'product', description: 'Product name and key selling points', required: true },
+      { name: 'product_image_url', description: 'Optional public HTTPS photo of the product', required: false },
+      { name: 'aspect_ratio', description: '9:16 (Reels/Shorts) or 16:9 (Landscape)', required: false }
+    ]
+  },
+  {
+    name: 'cinema',
+    description: 'Cinema Studio — Multi-scene cinematic film or story using Muse 2 (default) / Seedance 2.5 / Magi 2 + Cine Director skills.',
+    arguments: [
+      { name: 'idea', description: 'Film premise, story idea, or screenplay beat', required: true },
+      { name: 'scenes', description: 'Number of scenes (default: 4)', required: false },
+      { name: 'aspect_ratio', description: '16:9 (Cinema) or 9:16 (Vertical)', required: false }
+    ]
+  },
+  {
+    name: 'voiceover',
+    description: 'AI Studio (Voiceover Explainer) — Narration-driven explainer or informational video using AI Studio templates + Google/ElevenLabs TTS.',
+    arguments: [
+      { name: 'topic', description: 'Script, concept, or informational topic', required: true },
+      { name: 'language', description: 'Voiceover language (e.g. en-IN, hi-IN, kn-IN, en-US)', required: false },
+      { name: 'aspect_ratio', description: '9:16 (Reel), 16:9 (YouTube), or 1:1', required: false }
+    ]
+  },
+  {
+    name: 'explainer',
+    description: 'AI Studio (Informational / Explainer) — Template-driven educational or faceless explainer video using AI Studio templates.',
+    arguments: [
+      { name: 'topic', description: 'Topic, breakdown, or article to explain', required: true },
+      { name: 'aspect_ratio', description: '9:16 (Reel) or 16:9 (Landscape)', required: false }
+    ]
+  },
+  {
+    name: 'edit',
+    description: 'Edit Studio — Edit a raw uploaded video (cuts, captions, reframe, music/SFX, B-roll) using Editing skills.',
+    arguments: [
+      { name: 'goal', description: 'How you want the raw video edited (captions, pace, style, cuts)', required: true },
+      { name: 'video_url', description: 'Public HTTPS URL of the raw video to edit', required: false }
+    ]
+  },
+  {
+    name: 'marketing',
+    description: 'Marketing Studio — Instagram carousels, flash sale promos, hero product shots, and brand story ads using Marketing skills.',
+    arguments: [
+      { name: 'brief', description: 'Product, offer, brand story, or carousel topic', required: true },
+      { name: 'format', description: 'carousel | promo | hero_shot | brand_story', required: false }
+    ]
+  },
+  {
     name: 'make_movie',
     description: 'Direct a complete multi-scene AI short film: writes logline & character bible, generates consistent keyframes, animates every shot, and stitches them into one downloadable MP4 movie.',
     arguments: [
@@ -275,6 +351,142 @@ export const PRODUCTION_PROMPT_DEFINITIONS = [
 ];
 
 export function buildProductionPromptMessage(name, promptArgs = {}) {
+  if (name === 'ugc') {
+    const topic = promptArgs.topic || 'Product review / UGC creator reel';
+    const dur = promptArgs.duration_sec || 15;
+    const refLine = promptArgs.product_image_url ? `\nProduct reference image URL: ${promptArgs.product_image_url}` : '';
+    return {
+      description: `UGC Studio (${dur}s): "${topic}"`,
+      messages: [{
+        role: 'user',
+        content: {
+          type: 'text',
+          text: `Route this request to the **ZeroLens UGC Studio** page and skills for: "${topic}" (${dur}s, 9:16).${refLine}
+
+Required Workflow:
+1. Call \`list_creative_skills\` and load the UGC Studio skills with \`load_creative_skill\` (\`meta-muse-ugc-director\`, \`ugc-product-director\`, or \`ugc-broll-montage-director\` depending on talking vs. B-roll/unboxing).
+2. Check credits silently with \`get_usage\`.
+3. Present a concise UGC script, hook, beat-by-beat shot plan, engine choice (default \`muse-video-2\` via MuseMCP), and total Shorts credit estimate.
+4. Wait for my confirmation before generating.
+5. Generate all keyframes/clips (\`generate_image\`, \`generate_video\`), voiceover if needed (\`generate_voiceover\`), poll \`check_generation\`, and stitch into one final 9:16 MP4 with \`stitch_movie_clips\`.`
+        }
+      }]
+    };
+  }
+
+  if (name === 'product') {
+    const product = promptArgs.product || 'Hero product commercial';
+    const ratio = promptArgs.aspect_ratio || '9:16';
+    const refLine = promptArgs.product_image_url ? `\nProduct photo URL: ${promptArgs.product_image_url}` : '';
+    return {
+      description: `Product Video Commercial (${ratio}): "${product}"`,
+      messages: [{
+        role: 'user',
+        content: {
+          type: 'text',
+          text: `Route this request to the **ZeroLens Product Video / Commercial** workflow for: "${product}" (${ratio}).${refLine}
+
+Required Workflow:
+1. Load \`product-ad-commercial-director\` (and \`hero-product-shot\` if generating packshots) via \`load_creative_skill\`.
+2. Check credits silently with \`get_usage\`.
+3. Propose the 5-beat commercial plan: (1) Hook, (2) 360° hero reveal, (3) Probe-lens macro, (4) Action in use, (5) Packshot/CTA plate (\`render_motion_video\`). Default video engine: \`muse-video-2\` (MuseMCP).
+4. Wait for my confirmation before spending credits.
+5. Generate keyframes, animate beats, poll \`check_generation\`, and assemble the final MP4 with \`stitch_movie_clips\`.`
+        }
+      }]
+    };
+  }
+
+  if (name === 'cinema') {
+    const idea = promptArgs.idea || 'A cinematic multi-scene short film';
+    const scenes = promptArgs.scenes || 4;
+    const ratio = promptArgs.aspect_ratio || '16:9';
+    return {
+      description: `Cinema Studio (${scenes} scenes, ${ratio}): "${idea}"`,
+      messages: [{
+        role: 'user',
+        content: {
+          type: 'text',
+          text: `Route this request to the **ZeroLens Cinema Studio** page and skills for a ${scenes}-scene film (${ratio}): "${idea}".
+
+Required Workflow:
+1. Load \`cine-director\` via \`load_creative_skill\` for camera, lens, lighting, and reference continuity direction.
+2. Check credits silently with \`get_usage\`.
+3. Present a concise Director's Treatment: logline, character/location bible, ${scenes}-scene shot list, engine choice (default \`muse-video-2\` via MuseMCP; alternatives: \`seedance-2.5\`, \`magi-2\`, \`happywan-prime\`, \`maya\`), and total credit estimate.
+4. Wait for my confirmation before spending credits.
+5. Generate consistent keyframes (\`generate_image\`), animate each shot (\`generate_video\`), poll \`check_generation\`, and stitch into one MP4 with \`stitch_movie_clips\`.`
+        }
+      }]
+    };
+  }
+
+  if (name === 'voiceover' || name === 'explainer') {
+    const topic = promptArgs.topic || 'Explainer video topic';
+    const lang = promptArgs.language || 'en-IN';
+    const ratio = promptArgs.aspect_ratio || '9:16';
+    const label = name === 'voiceover' ? 'Voiceover Explainer' : 'Informational Explainer';
+    return {
+      description: `AI Studio (${label}, ${ratio}): "${topic}"`,
+      messages: [{
+        role: 'user',
+        content: {
+          type: 'text',
+          text: `Route this request to **ZeroLens AI Studio** (templates & explainers) for a ${ratio} ${label}: "${topic}" (voiceover language: ${lang}).
+
+Required Workflow:
+1. Call \`list_templates\` (and \`show_ai_video_templates\` so I can pick a style visually if helpful) plus \`load_creative_skill\` for matching explainer skills (\`faceless-explainer\`, \`universal-explainer-motion\`, \`vox-editorial-motion\`, \`chalkboard-explainer-motion\`, or \`kurzgesagt-science-motion\`).
+2. Check credits silently with \`get_usage\`.
+3. Present the selected AI Studio template, tight spoken script, scene-by-scene visual beats, voiceover language (${lang}), and total Shorts credit estimate.
+4. Wait for my confirmation before spending credits.
+5. Generate narration (\`generate_voiceover\`) + word timings (\`transcribe_audio\`), render the animated video with the chosen template (\`create_animation\` / \`render_motion_video\`), and share the finished MP4 link.`
+        }
+      }]
+    };
+  }
+
+  if (name === 'edit') {
+    const goal = promptArgs.goal || 'Clean cuts, viral captions, and pacing for my raw video';
+    const urlLine = promptArgs.video_url ? `\nRaw video URL: ${promptArgs.video_url}` : '';
+    return {
+      description: `Edit Studio: ${goal}`,
+      messages: [{
+        role: 'user',
+        content: {
+          type: 'text',
+          text: `Route this request to **ZeroLens Edit Studio** (raw footage editing). Goal: "${goal}".${urlLine}
+
+Required Workflow:
+1. Call \`show_edit_menu\` if the user wants to pick editing options visually, and load \`zerolens-content-aware-editor\` (or \`hormozi-talking-head-editor\` / \`sfx-director\`) via \`load_creative_skill\`.
+2. If a raw video URL was provided, inspect it first with \`ffmpeg_probe_video\` (free) and transcribe with \`transcribe_audio\` if captions/cuts are needed. If no video URL was provided yet, ask me for the raw video link (or direct me to upload at https://zerolens.in/mcp-connection).
+3. Present the edit plan (cuts, captions, reframe, audio/SFX, B-roll) and exact credit cost BEFORE executing.
+4. Once confirmed, run \`edit_video\` / \`ffmpeg_edit_video\` (or \`stitch_movie_clips\` for multiple clips) and share the final MP4 download link.`
+        }
+      }]
+    };
+  }
+
+  if (name === 'marketing') {
+    const brief = promptArgs.brief || 'Marketing campaign visual set';
+    const format = promptArgs.format || 'carousel';
+    return {
+      description: `Marketing Studio (${format}): "${brief}"`,
+      messages: [{
+        role: 'user',
+        content: {
+          type: 'text',
+          text: `Route this request to **ZeroLens Marketing Studio** for a "${format}" campaign: "${brief}".
+
+Required Workflow:
+1. Load the matching Marketing skill via \`load_creative_skill\`: \`marketing-carousel-director\` (carousels), \`flash-sale-promo\` (offers/discounts), \`hero-product-shot\` (packshots), or \`brand-story-ad\` (founder/brand stories).
+2. Check credits silently with \`get_usage\`.
+3. Present the complete per-slide / shot-by-shot creative plan (copy, layout, aspect ratio, recommended image/video engine) and total Shorts credit cost.
+4. Wait for my confirmation before generating.
+5. Generate every asset with \`generate_image\` (and \`generate_video\` / \`stitch_movie_clips\` for video ads), displaying images inline and returning the final download links.`
+        }
+      }]
+    };
+  }
+
   if (name === 'make_movie') {
     const idea = promptArgs.idea || 'A lone astronaut discovers a glowing ancient library beneath Europa\'s ice';
     const scenes = promptArgs.scenes || 4;

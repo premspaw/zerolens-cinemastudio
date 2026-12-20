@@ -44,9 +44,17 @@ async function defaultFetchAllowed(url, opts = {}) {
   return { buffer, contentType };
 }
 
-async function runFfmpegArgs(args, timeoutMs = 180_000) {
-  const bin = ffmpegPath || 'ffmpeg';
-  return execFileAsync(bin, args, {
+function getFfmpegBin() {
+  return process.env.REELS_FFMPEG_PATH || ffmpegPath || 'ffmpeg';
+}
+
+function getFfmpegThreads() {
+  const n = parseInt(process.env.FFMPEG_THREADS || '2', 10);
+  return String(Number.isFinite(n) && n > 0 ? n : 2);
+}
+
+async function runFfmpegArgs(args, timeoutMs = 300_000) {
+  return execFileAsync(getFfmpegBin(), args, {
     timeout: timeoutMs,
     maxBuffer: 16 * 1024 * 1024,
     windowsHide: true
@@ -116,7 +124,7 @@ export function parseFfmpegProbeStderr(stderr = '', fileSizeBytes = 0) {
 }
 
 async function probeLocalMediaFile(filePath, fileSizeBytes = 0) {
-  const bin = ffmpegPath || 'ffmpeg';
+  const bin = getFfmpegBin();
   try {
     const { stderr } = await execFileAsync(bin, ['-hide_banner', '-i', filePath], {
       timeout: 30_000,
@@ -313,12 +321,12 @@ export function getFfmpegToolDefinitions() {
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
-        openWorldHint: true
+        openWorldHint: false
       },
       provided_tool_annotations: {
         readOnlyHint: false,
         destructiveHint: false,
-        openWorldHint: true
+        openWorldHint: false
       },
       _meta: {
         ui: {
@@ -611,8 +619,9 @@ export async function executeFfmpegEditVideo(args, user, deps = {}) {
 
       ffArgs.push(
         '-c:v', 'libx264',
-        '-preset', 'fast',
-        '-crf', '18',
+        '-preset', 'superfast',
+        '-crf', '19',
+        '-threads', getFfmpegThreads(),
         '-pix_fmt', 'yuv420p',
         '-movflags', '+faststart'
       );
@@ -625,7 +634,7 @@ export async function executeFfmpegEditVideo(args, user, deps = {}) {
         await deps.updateJobStatus(generationId, 'processing', { userId: user.id, progress: 55 });
       }
 
-      await runFfmpeg(ffArgs, 240_000);
+      await runFfmpeg(ffArgs, 300_000);
 
       if (!fs.existsSync(outPath)) {
         throw new Error('FFmpeg completed without producing an output MP4.');

@@ -38,6 +38,24 @@ function ChatGptLogo({ className = 'w-5 h-5' }) {
   );
 }
 
+function MetaLogo({ className = 'w-5 h-5' }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center justify-center overflow-hidden rounded-md bg-white shrink-0',
+        className
+      )}
+      aria-hidden="true"
+    >
+      <img
+        src="/icons/cinema/engines/muse-2-logo.png?v=1"
+        alt="Meta Muse"
+        className="w-full h-full object-cover"
+      />
+    </span>
+  );
+}
+
 function AntigravityGoogleLogo({ className = 'w-5 h-5' }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
@@ -81,6 +99,13 @@ const CLIENTS = [
     id: 'claude', label: 'Claude', Logo: ClaudeLogo,
     steps: <>In Claude, go to Connectors → + Add → <strong>Add custom connector</strong>. Paste this URL and continue. Select Connect and sign in with your ZeroLens account.</>,
     note: <>On a managed workspace, an owner may need to add the connector first. <a className={linkStyle} href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" target="_blank" rel="noopener noreferrer">Claude setup guide <ExternalLink size={12} /></a></>,
+  },
+  {
+    id: 'meta-muse', label: 'Meta Muse', Logo: MetaLogo,
+    steps: <>
+      Open Meta Muse and say <strong>&ldquo;Connect ZeroLens MCP.&rdquo;</strong> Paste this live MCP URL (<code className="text-[#D5FF40]">https://zerolens.in/api/mcp</code>) and sign in on the secure connect link Muse gives you — never paste API keys in chat. Muse verifies by checking your ZeroLens credit balance.
+    </>,
+    note: <>Uses the ZeroLens Meta Muse skill (<code className="text-white/80">zerolens-mcp</code>) with slash commands like <code className="text-white/80">/ugc</code>, <code className="text-white/80">/product</code>, <code className="text-white/80">/cinema</code>, <code className="text-white/80">/voiceover</code>, <code className="text-white/80">/edit</code>, and <code className="text-white/80">/marketing</code>. Not in Muse&rsquo;s built-in Connectors list yet — saying &ldquo;Connect ZeroLens MCP&rdquo; is the direct route.</>,
   },
   {
     id: 'antigravity', label: 'Antigravity', Logo: AntigravityGoogleLogo,

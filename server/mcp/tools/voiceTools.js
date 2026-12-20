@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 import {
   elevenLabsTextToSpeech,
@@ -378,7 +379,8 @@ export async function executeGenerateVoiceover(args, user, deps = {}) {
       throw new Error('Audio storage service is not configured on this server.');
     }
 
-    const fileName = `users/${user.id}/generated-voices/mcp_${uuidv4()}.${ext}`;
+    const shortId = randomBytes(6).toString('base64url');
+    const fileName = `v/${shortId}.${ext}`;
     const audioUrl = await deps.storageService.uploadToGCS(audioBuffer, fileName, contentType);
 
     if (!audioUrl) throw new Error('Audio storage did not return a URL.');
@@ -431,7 +433,8 @@ export async function executeGenerateSfx(args, user, deps = {}) {
       throw new Error('Audio storage service is not configured on this server.');
     }
 
-    const fileName = `users/${user.id}/generated-sfx/mcp_${uuidv4()}.${ext}`;
+    const shortId = randomBytes(6).toString('base64url');
+    const fileName = `s/${shortId}.${ext}`;
     const audioUrl = await deps.storageService.uploadToGCS(audioBuffer, fileName, contentType);
 
     if (!audioUrl) throw new Error('Audio storage did not return a URL.');

@@ -6,61 +6,73 @@ import {
   isMuseVideoModel,
 } from '../../../config/cinemaVideoEngines';
 import { cn } from '../../../lib/utils';
+import BrandLogo from '../../common/BrandLogo';
 
-const ENGINE_ICON_ASSETS = {
+const ENGINE_ICON_CONFIG = {
   muse: {
-    src: '/media/cinema/engines/muse-2.jpg',
     alt: 'Muse 2',
-    ring: 'ring-violet-400/40',
+    ring: 'ring-blue-400/40',
+    bg: 'bg-white',
+    src: '/icons/cinema/engines/muse-2-logo.png?v=1',
   },
   maya: {
-    src: '/media/cinema/engines/maya.jpg',
     alt: 'MAYA',
-    ring: 'ring-cyan-300/40',
+    ring: 'ring-[#c8f135]/40',
+    bg: 'bg-gradient-to-br from-[#0B100A] via-[#0E1110] to-[#0A1718]',
+    render: () => <BrandLogo size="78%" className="pointer-events-none select-none" />,
   },
   happywanStandard: {
-    src: '/media/cinema/engines/happywan-std.jpg',
     alt: 'HappyWan Standard',
-    ring: 'ring-emerald-300/40',
+    ring: 'ring-emerald-400/40',
+    bg: 'bg-white',
+    src: '/icons/cinema/engines/happywan-std-logo.png?v=1',
   },
   happywanPrime: {
-    src: '/media/cinema/engines/happywan-prime.jpg',
     alt: 'HappyWan Prime',
-    ring: 'ring-amber-300/45',
+    ring: 'ring-amber-400/45',
+    bg: 'bg-white',
+    src: '/icons/cinema/engines/happywan-prime-logo.png?v=1',
   },
   magic: {
-    src: '/media/cinema/engines/magic.jpg',
     alt: 'Magic',
-    ring: 'ring-[#c8f135]/40',
+    ring: 'ring-[#c8f135]/45',
+    bg: 'bg-[#080908]',
+    src: '/icons/cinema/engines/magic-logo.png?v=1',
   },
 };
 
-function resolveEngineAsset(engine) {
-  if (isMuseVideoModel(engine)) return ENGINE_ICON_ASSETS.muse;
-  if (isVivixVideoModel(engine)) return ENGINE_ICON_ASSETS.maya;
-  if (isHappyWanStandardModel(engine)) return ENGINE_ICON_ASSETS.happywanStandard;
-  if (isHappyWanVideoModel(engine)) return ENGINE_ICON_ASSETS.happywanPrime;
-  return ENGINE_ICON_ASSETS.magic;
+function resolveEngineConfig(engine) {
+  if (isMuseVideoModel(engine)) return ENGINE_ICON_CONFIG.muse;
+  if (isVivixVideoModel(engine)) return ENGINE_ICON_CONFIG.maya;
+  if (isHappyWanStandardModel(engine)) return ENGINE_ICON_CONFIG.happywanStandard;
+  if (isHappyWanVideoModel(engine)) return ENGINE_ICON_CONFIG.happywanPrime;
+  return ENGINE_ICON_CONFIG.magic;
 }
 
 export function CinemaEngineIcon({ engine, className }) {
-  const { src, alt, ring } = resolveEngineAsset(engine);
+  const { alt, ring, bg, src, render } = resolveEngineConfig(engine);
   return (
     <span
-      aria-hidden="true"
+      role="img"
+      aria-label={alt}
       className={cn(
-        'relative inline-flex size-6 shrink-0 overflow-hidden rounded-lg ring-1 bg-neutral-950 shadow-[0_2px_8px_rgba(0,0,0,0.45)]',
+        'relative inline-flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-lg ring-1 shadow-[0_2px_8px_rgba(0,0,0,0.45)]',
         ring,
+        bg,
         className,
       )}
     >
-      <img
-        src={src}
-        alt={alt}
-        loading="eager"
-        decoding="async"
-        className="size-full object-cover select-none pointer-events-none"
-      />
+      {src ? (
+        <img
+          src={src}
+          alt={alt}
+          loading="eager"
+          decoding="async"
+          className="size-full object-cover select-none pointer-events-none"
+        />
+      ) : (
+        render()
+      )}
     </span>
   );
 }

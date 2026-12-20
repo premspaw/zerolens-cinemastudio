@@ -8,6 +8,7 @@ import { isHyperframesCompositionHtml, renderHyperframesHtmlWithFallback } from 
 import { fetchAllowedProxyResource as defaultFetchAllowed } from '../../utils/safeProxy.js';
 import { decomposeVideoUrl as defaultDecomposeVideoUrl } from '../../services/reaVideoService.js';
 import { renderWidgetHtml } from '../ui/widgetRenderer.js';
+import { emitMcpJobEvent } from '../mcpLiveBus.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -70,12 +71,12 @@ export function getProductionToolDefinitions() {
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
-        openWorldHint: true
+        openWorldHint: false
       },
       provided_tool_annotations: {
         readOnlyHint: false,
         destructiveHint: false,
-        openWorldHint: true
+        openWorldHint: false
       },
       _meta: {
         ui: {
@@ -132,12 +133,12 @@ export function getProductionToolDefinitions() {
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
-        openWorldHint: true
+        openWorldHint: false
       },
       provided_tool_annotations: {
         readOnlyHint: false,
         destructiveHint: false,
-        openWorldHint: true
+        openWorldHint: false
       },
       _meta: {
         ui: {
@@ -190,17 +191,76 @@ export function getProductionToolDefinitions() {
   ];
 }
 
-async function runFfmpeg(args, timeoutMs = 180_000) {
-  const bin = ffmpegPath || 'ffmpeg';
-  await execFileAsync(bin, args, {
+function getFfmpegBin() {
+  return process.env.REELS_FFMPEG_PATH || ffmpegPath || 'ffmpeg';
+}
+
+function getFfmpegThreads() {
+  const n = parseInt(process.env.FFMPEG_THREADS || '2', 10);
+  return String(Number.isFinite(n) && n > 0 ? n : 2);
+}
+
+async function runFfmpeg(args, timeoutMs = 300_000) {
+  await execFileAsync(getFfmpegBin(), args, {
     timeout: timeoutMs,
     maxBuffer: 16 * 1024 * 1024,
     windowsHide: true
   });
 }
 
+async function hasAudioStream(filePath) {
+  try {
+    await execFileAsync(getFfmpegBin(), ['-hide_banner', '-i', filePath], {
+      timeout: 30_000,
+      maxBuffer: 4 * 1024 * 1024,
+      windowsHide: true
+    });
+    return false;
+  } catch (err) {
+    const output = `${err?.stderr || ''}\n${err?.stdout || ''}`;
+    return /Stream #\d+:\d+[^:]*:\s*Audio:/i.test(output);
+  }
+}
+
+export function buildNormalizeClipArgs({
+  inputPath,
+  outputPath,
+  width,
+  height,
+  hasAudio,
+  threads = getFfmpegThreads(),
+  preset = 'superfast'
+}) {
+  const args = ['-y', '-i', inputPath];
+  if (!hasAudio) {
+    // Generate full-length silence (paired with -shortest below) so every normalized
+    // clip has a matching stereo 44.1kHz AAC track for clean stream-copy concatenation.
+    args.push('-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo');
+  }
+  args.push(
+    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p`,
+    '-map', '0:v:0',
+    '-map', hasAudio ? '0:a:0' : '1:a:0',
+    '-c:v', 'libx264',
+    '-preset', preset,
+    '-crf', '21',
+    '-threads', String(threads),
+    '-r', '30',
+    '-video_track_timescale', '15360',
+    '-c:a', 'aac',
+    '-ar', '44100',
+    '-ac', '2',
+    '-b:a', '192k'
+  );
+  if (!hasAudio) {
+    args.push('-shortest');
+  }
+  args.push(outputPath);
+  return args;
+}
+
 async function muxAudioIntoMp4(videoPath, audioPath, outPath, mode = 'replace') {
-  if (mode === 'mix') {
+  if (mode === 'mix' && await hasAudioStream(videoPath)) {
     await runFfmpeg([
       '-y',
       '-i', videoPath,
@@ -210,6 +270,8 @@ async function muxAudioIntoMp4(videoPath, audioPath, outPath, mode = 'replace') 
       '-map', '[aout]',
       '-c:v', 'copy',
       '-c:a', 'aac',
+      '-ar', '44100',
+      '-ac', '2',
       '-b:a', '192k',
       '-shortest',
       '-movflags', '+faststart',
@@ -225,6 +287,8 @@ async function muxAudioIntoMp4(videoPath, audioPath, outPath, mode = 'replace') 
     '-map', '1:a:0',
     '-c:v', 'copy',
     '-c:a', 'aac',
+    '-ar', '44100',
+    '-ac', '2',
     '-b:a', '192k',
     '-shortest',
     '-movflags', '+faststart',
@@ -519,25 +583,16 @@ export async function executeStitchMovieClips(args, user, deps = {}) {
         const normClip = path.join(workDir, `norm_${i}.mp4`);
         fs.writeFileSync(rawClip, media.buffer);
 
-        // Normalize every clip to matching dimensions, 30fps, yuv420p, and stereo AAC audio
-        // (adds silent audio if a clip has no audio stream via anullsrc).
-        await runFfmpeg([
-          '-y',
-          '-i', rawClip,
-          '-f', 'lavfi', '-t', '0.1', '-i', 'anullsrc=r=44100:cl=stereo',
-          '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p`,
-          '-map', '0:v:0',
-          '-map', '0:a:0?',
-          '-c:v', 'libx264',
-          '-preset', 'veryfast',
-          '-crf', '21',
-          '-c:a', 'aac',
-          '-ar', '44100',
-          '-ac', '2',
-          '-b:a', '192k',
-          '-shortest',
-          normClip
-        ]);
+        // Normalize every clip to matching dimensions, 30fps, yuv420p, timescale, and stereo 44.1kHz AAC audio
+        // (injects real full-length silent audio via anullsrc if the source clip has no audio stream).
+        const clipHasAudio = await hasAudioStream(rawClip);
+        await runFfmpeg(buildNormalizeClipArgs({
+          inputPath: rawClip,
+          outputPath: normClip,
+          width,
+          height,
+          hasAudio: clipHasAudio
+        }));
         normalizedPaths.push(normClip);
 
         if (deps.updateJobStatus) {
@@ -554,19 +609,36 @@ export async function executeStitchMovieClips(args, user, deps = {}) {
       );
 
       const stitchedPath = path.join(workDir, 'stitched.mp4');
-      await runFfmpeg([
-        '-y',
-        '-f', 'concat',
-        '-safe', '0',
-        '-i', concatListPath,
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-crf', '20',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-movflags', '+faststart',
-        stitchedPath
-      ]);
+      try {
+        // Fast path: all clips share identical codec, resolution, fps, timescale, and audio params.
+        await runFfmpeg([
+          '-y',
+          '-f', 'concat',
+          '-safe', '0',
+          '-i', concatListPath,
+          '-c', 'copy',
+          '-movflags', '+faststart',
+          stitchedPath
+        ]);
+      } catch (copyErr) {
+        console.warn(`[MCP Stitch Worker] Stream-copy concat failed for ${generationId}, falling back to re-encode:`, copyErr?.message || copyErr);
+        await runFfmpeg([
+          '-y',
+          '-f', 'concat',
+          '-safe', '0',
+          '-i', concatListPath,
+          '-c:v', 'libx264',
+          '-preset', 'superfast',
+          '-crf', '20',
+          '-threads', getFfmpegThreads(),
+          '-c:a', 'aac',
+          '-ar', '44100',
+          '-ac', '2',
+          '-b:a', '192k',
+          '-movflags', '+faststart',
+          stitchedPath
+        ]);
+      }
 
       let finalPath = stitchedPath;
       if (audio_url) {
@@ -606,6 +678,19 @@ export async function executeStitchMovieClips(args, user, deps = {}) {
           progress: 100
         });
       }
+      emitMcpJobEvent(user.id, 'completed', {
+        jobId: generationId,
+        tool: 'stitch_movie_clips',
+        type: 'video',
+        prompt: safeTitle,
+        model: 'zerolens-movie-stitcher',
+        aspect: safeAspect,
+        projectId: project_id,
+        status: 'completed',
+        loading: false,
+        url: videoUrl,
+        urls: [videoUrl]
+      });
     } catch (err) {
       const msg = err?.message || 'Movie stitching failed';
       console.error(`[MCP Stitch Worker] Failed ${generationId}:`, msg);
@@ -619,6 +704,18 @@ export async function executeStitchMovieClips(args, user, deps = {}) {
           progress: 0
         }, msg);
       }
+      emitMcpJobEvent(user.id, 'failed', {
+        jobId: generationId,
+        tool: 'stitch_movie_clips',
+        type: 'video',
+        prompt: safeTitle,
+        model: 'zerolens-movie-stitcher',
+        aspect: safeAspect,
+        projectId: project_id,
+        status: 'failed',
+        loading: false,
+        error: msg
+      });
     } finally {
       try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
     }
