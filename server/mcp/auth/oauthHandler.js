@@ -93,7 +93,8 @@ export function getOAuthClientCredentials(){return {
 const allowedRedirects=()=>new Set((process.env.MCP_REDIRECT_URIS||'').split(',').map(s=>s.trim()).filter(Boolean));
 const isOpenAiHost=host=>host==='chatgpt.com'||host.endsWith('.chatgpt.com')||host==='openai.com'||host.endsWith('.openai.com');
 const isClaudeHost=host=>host==='claude.ai'||host.endsWith('.claude.ai')||host==='claude.com'||host.endsWith('.claude.com');
-const isTrustedMcpHost=host=>isOpenAiHost(host)||isClaudeHost(host);
+const isMetaHost=host=>host==='agent.meta.ai'||host.endsWith('.meta.ai');
+const isTrustedMcpHost=host=>isOpenAiHost(host)||isClaudeHost(host)||isMetaHost(host);
 function validRedirect(uri){
   if(typeof uri!=='string')return false;
   try{
@@ -243,7 +244,7 @@ export async function handleAuthorizeGet(req,res){
       :clientIsOpenAi
         ?'<div class="logo gpt"><img src="/chatgpt-logo.png" alt="ChatGPT"></div><span class="tag gpt">ChatGPT</span>'
         :'<div class="logo claude" aria-label="MCP Client"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></div><span class="tag mcp">MCP Client</span>';
-    res.setHeader('Content-Security-Policy',`default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self' ${MCP_ISSUER} ${redirectOrigin} https://chatgpt.com https://platform.openai.com https://claude.ai https://claude.com; frame-ancestors 'none'; base-uri 'none'`);
+    res.setHeader('Content-Security-Policy',`default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self' ${MCP_ISSUER} ${redirectOrigin} https://chatgpt.com https://platform.openai.com https://claude.ai https://claude.com https://agent.meta.ai; frame-ancestors 'none'; base-uri 'none'`);
     const fields={client_id:p.client_id,redirect_uri:p.redirect_uri,state:p.state||'',resource:p.resource||'',csrf};
     if(p.code_challenge){
       fields.code_challenge=normalizeChallenge(p.code_challenge);

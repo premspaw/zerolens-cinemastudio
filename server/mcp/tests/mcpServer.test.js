@@ -373,7 +373,8 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
           client_name: 'Claude',
           redirect_uris: [
             'https://claude.ai/api/mcp/auth_callback',
-            'https://claude.com/api/mcp/auth_callback'
+            'https://claude.com/api/mcp/auth_callback',
+            'https://agent.meta.ai/api/hatch/oauth/callback'
           ]
         }
       },
@@ -383,7 +384,8 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
     assert.ok(okRes.body?.client_id?.startsWith('zl_'));
     assert.deepEqual(okRes.body.redirect_uris, [
       'https://claude.ai/api/mcp/auth_callback',
-      'https://claude.com/api/mcp/auth_callback'
+      'https://claude.com/api/mcp/auth_callback',
+      'https://agent.meta.ai/api/hatch/oauth/callback'
     ]);
 
     const badRes = createMockRes();
