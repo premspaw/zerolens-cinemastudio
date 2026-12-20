@@ -448,26 +448,39 @@ export const createPrivateR2UploadUrl = async ({ key, contentType = 'application
 };
 
 /** Issue a short-lived upload URL for admin/public CDN assets (bypasses Cloud Run 32 MiB JSON limit for large mobile MP4s). */
-export const createPublicR2UploadUrl = async ({ key, contentType = 'video/mp4', expiresIn = 900 } = {}) => {
+export const createPublicR2UploadUrl = async ({ key, contentType = 'video/mp4', contentLength = null, expiresIn = 900 } = {}) => {
     if (!r2Client || !R2_BUCKET) return null;
     const cleanKey = String(key || '').replace(/^\/+/, '');
     if (!cleanKey) return null;
     const isVideo = String(contentType || '').startsWith('video/');
     const isImmutableLanding = cleanKey.startsWith('landing/');
+    const cacheControl = isImmutableLanding
+        ? 'public, max-age=31536000, immutable'
+        : (isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000');
+    const safeLength = Number.isFinite(Number(contentLength)) && Number(contentLength) > 0
+        ? Math.floor(Number(contentLength))
+        : null;
     const command = new PutObjectCommand({
         Bucket: R2_BUCKET,
         Key: cleanKey,
         ContentType: contentType,
-        CacheControl: isImmutableLanding
-            ? 'public, max-age=31536000, immutable'
-            : (isVideo ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=31536000'),
+        CacheControl: cacheControl,
+        ...(safeLength ? { ContentLength: safeLength } : {}),
         ...(isVideo ? { Metadata: { 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' } } : {}),
     });
-    const uploadUrl = await getSignedUrl(r2Client, command, { expiresIn: Math.max(60, Math.min(900, Number(expiresIn) || 900)) });
+    const safeExpires = Math.max(60, Math.min(900, Number(expiresIn) || 900));
+    const uploadUrl = await getSignedUrl(r2Client, command, { expiresIn: safeExpires });
+    const headers = {
+        'Content-Type': contentType,
+        'Cache-Control': cacheControl,
+        ...(safeLength ? { 'Content-Length': String(safeLength) } : {}),
+    };
     return {
         uploadUrl,
         publicUrl: toPublicUrl(cleanKey, R2_BUCKET),
         key: cleanKey,
+        headers,
+        expiresIn: safeExpires,
     };
 };
 

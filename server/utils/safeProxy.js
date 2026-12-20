@@ -83,7 +83,7 @@ export async function resolveProxyTarget(rawUrl, lookup = dns.lookup) {
     if (!getAllowedHosts().some(allowed => allowed !== '*' && (allowed.startsWith('*.') ? host.endsWith(allowed.slice(1)) : host === allowed || host.endsWith(`.${allowed}`)))) throw fail('Proxy target is not allowed');
     let addresses;
     try { addresses = await lookup(host, { all: true }); } catch { throw fail('Proxy target could not be resolved', 502); }
-    if (!addresses?.length || addresses.some(({address}) => isPrivateIp(address))) throw fail('Proxy target resolved to a blocked network address');
+    if (!addresses?.length || addresses.some(({address}) => isPrivateIp(address))) throw fail(`Proxy target (${host}) resolved to a blocked network address`);
     return { parsed, addresses };
 }
 export const validateProxyUrl = async (rawUrl, options = {}) => (await resolveProxyTarget(rawUrl, options.lookup)).parsed;
@@ -117,7 +117,7 @@ export async function fetchAllowedProxyResponse(rawUrl, options = {}) {
         }
         if (!response.ok && response.status !== 206 && response.status !== 304) {
             response.body?.destroy?.();
-            throw fail('Remote media request failed', response.status);
+            throw fail(`Remote media URL (${parsed.hostname}) returned HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''} (unreachable)`, response.status);
         }
         if (Number(response.headers.get('content-length') || 0) > (options.maxBytes || DEFAULT_MAX_BYTES)) {
             response.body?.destroy?.();

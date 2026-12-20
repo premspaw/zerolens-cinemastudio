@@ -9,9 +9,12 @@ export function getMcpServerUrl(location) {
   return origin + '/api/mcp';
 }
 export const MEDIA_FORMATS = {
+  image: { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' },
   video: { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' },
   audio: { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4' },
 };
+
+const KIND_MAX_MB = { image: 25, video: 200, audio: 50 };
 
 export async function uploadMcpMedia(kind, file, endpoint, signal) {
   const ext = file.name.split('.').pop().toLowerCase();
@@ -19,14 +22,58 @@ export async function uploadMcpMedia(kind, file, endpoint, signal) {
   if (!Object.hasOwn(formats, ext) || (file.type && !file.type.startsWith(kind + '/'))) {
     throw new Error('Choose a ' + Object.keys(formats).join(', ').toUpperCase() + ' file.');
   }
-  if (!file.size || file.size > MCP_UPLOAD_MB * 1024 * 1024) {
-    throw new Error('Choose a nonempty file up to ' + MCP_UPLOAD_MB + ' MB. Trim or compress larger files first.');
+  const contentType = formats[ext];
+  const canPresign = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'audio/wav', 'audio/mpeg'].includes(contentType);
+  const maxMb = canPresign ? (KIND_MAX_MB[kind] || MCP_UPLOAD_MB) : MCP_UPLOAD_MB;
+  if (!file.size || file.size > maxMb * 1024 * 1024) {
+    throw new Error('Choose a nonempty file up to ' + maxMb + ' MB. Trim or compress larger files first.');
   }
+
+  // Prefer direct presigned R2 PUT via /api/mcp/upload-url (same path as Claude/Muse MCP tool)
+  if (canPresign) {
+    try {
+      const presignEndpoint = String(endpoint || '').replace(/\/api\/upload-asset\/?$/i, '/api/mcp/upload-url');
+      if (presignEndpoint.includes('/api/mcp/upload-url')) {
+        const metaRes = await fetch(presignEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal,
+          body: JSON.stringify({
+            filename: file.name,
+            content_type: contentType,
+            size_bytes: file.size,
+          }),
+        });
+        if ([401, 403].includes(metaRes.status)) throw new Error('Sign in to ZeroLens, then upload again.');
+        if (metaRes.ok) {
+          const meta = await metaRes.json();
+          if (meta?.upload_url && meta?.media_url) {
+            const putHeaders = { ...(meta.headers || { 'Content-Type': contentType }) };
+            // Browsers forbid setting Content-Length manually on fetch.
+            delete putHeaders['Content-Length'];
+            const putRes = await fetch(meta.upload_url, {
+              method: meta.method || 'PUT',
+              headers: putHeaders,
+              body: file,
+              signal,
+            });
+            if (!putRes.ok) throw new Error(`Direct upload failed (HTTP ${putRes.status}).`);
+            return meta.media_url;
+          }
+        }
+      }
+    } catch (err) {
+      if (err?.message?.includes('Sign in to ZeroLens')) throw err;
+      // Fall through to legacy base64 upload for smaller files
+      if (file.size > MCP_UPLOAD_MB * 1024 * 1024) throw err;
+    }
+  }
+
   const data = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
     reader.onerror = () => reject(new Error('Could not read this file. Choose it again.'));
-    reader.readAsDataURL(file.slice(0, file.size, formats[ext]));
+    reader.readAsDataURL(file.slice(0, file.size, contentType));
   });
   const response = await fetch(endpoint, {
     method: 'POST',

@@ -16,6 +16,7 @@ import {
 } from '../mcp/auth/oauthHandler.js';
 import { renderWidgetHtml } from '../mcp/ui/widgetRenderer.js';
 import { getActiveMcpJobs, subscribeMcpUserEvents } from '../mcp/mcpLiveBus.js';
+import { executeCreateUploadUrl } from '../mcp/tools/uploadTools.js';
 
 export default function createMcpRouter(deps = {}) {
   const router = express.Router();
@@ -287,6 +288,18 @@ export default function createMcpRouter(deps = {}) {
       if (!res.headersSent) {
         res.status(500).end('MCP SSE Connection Failed');
       }
+    }
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  // 2A. PRESIGNED UPLOAD URL (Claude / Muse / Browser /mcp-connection)
+  // ─────────────────────────────────────────────────────────────
+  router.post('/upload-url', authenticate, async (req, res) => {
+    try {
+      const result = await executeCreateUploadUrl(req.body || {}, req.user, deps);
+      return res.json(result);
+    } catch (err) {
+      return res.status(400).json({ error: err?.message || 'Could not create upload URL.' });
     }
   });
 

@@ -55,6 +55,10 @@ import {
   executeFfmpegEditVideo
 } from './tools/ffmpegTools.js';
 import {
+  getUploadToolDefinitions,
+  executeCreateUploadUrl
+} from './tools/uploadTools.js';
+import {
   ZEROLENS_MCP_INSTRUCTIONS,
   ZEROLENS_GUIDE_RESOURCES,
   readGuideResource,
@@ -89,7 +93,8 @@ const TOOL_ANNOTATION_DEFAULTS = {
   generate_sfx: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   transcribe_audio: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   ffmpeg_probe_video: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-  ffmpeg_edit_video: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
+  ffmpeg_edit_video: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  create_upload_url: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
 };
 // Chat clients can display these titles while keeping tool identifiers stable.
 const EDIT_TOOL_TITLES = {
@@ -112,7 +117,8 @@ const TOOL_REQUIRED_SCOPES = {
   render_motion_video: 'generate_video', stitch_movie_clips: 'generate_video', decompose_video: 'search',
   list_creative_skills: 'search', load_creative_skill: 'search', list_templates: 'search',
   generate_voiceover: 'generate_video', generate_sfx: 'generate_video', transcribe_audio: 'search',
-  ffmpeg_probe_video: 'search', ffmpeg_edit_video: 'generate_video'
+  ffmpeg_probe_video: 'search', ffmpeg_edit_video: 'generate_video',
+  create_upload_url: 'search'
 };
 
 /**
@@ -132,7 +138,8 @@ export function getAllMcpTools() {
     ...getProductionToolDefinitions(),
     ...getFfmpegToolDefinitions(),
     ...getSkillToolDefinitions(),
-    ...getVoiceToolDefinitions()
+    ...getVoiceToolDefinitions(),
+    ...getUploadToolDefinitions()
   ];
 
   return tools.map((tool) => {
@@ -247,6 +254,9 @@ async function executeMcpToolInternal(name, args, user, deps) {
 
     case 'ffmpeg_edit_video':
       return await executeFfmpegEditVideo(args, user, deps);
+
+    case 'create_upload_url':
+      return await executeCreateUploadUrl(args, user, deps);
 
     default:
       // Fallback for legacy names
