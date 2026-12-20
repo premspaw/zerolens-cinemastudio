@@ -5,7 +5,7 @@ export function getImageToolDefinitions() {
   return [
     {
       name: 'generate_image',
-      description: 'Generates an AI image in the user\'s ZeroLens account and returns the image URL. This consumes Shorts credits from the user\'s balance, so confirm the prompt, model, aspect ratio and credit cost with the user before calling, and set user_confirmed to true once they agree. Optionally accepts a public reference image URL. Model costs: "nano-banana-2-lite" 0.5 credits, "nano-banana-2" 1 credit, "gpt-image-2.5-flare" 1.5 credits, "gpt-image-2.5-sunburst" 2.5 credits, "nano-banana-pro" 3 credits.',
+      description: 'Generates an AI image in the user\'s ZeroLens account and returns the image URL. This consumes Shorts credits from the user\'s balance, so confirm the prompt, model, aspect ratio and credit cost with the user before calling, and set user_confirmed to true once they agree. Optionally accepts a public reference image URL. Default model: "gemini-nano-banana-3" (1.5 credits — recommended for AI Studio & UGC). Other costs: "nano-banana-2-lite" 0.5 credits, "nano-banana-2" 1 credit, "gpt-image-2.6-flare" 1.5 credits, "gpt-image-2.6-sunburst" 2.5 credits, "nano-banana-pro" 3 credits.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -58,12 +58,12 @@ export function getImageToolDefinitions() {
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
-        openWorldHint: true
+        openWorldHint: false
       },
       provided_tool_annotations: {
         readOnlyHint: false,
         destructiveHint: false,
-        openWorldHint: true
+        openWorldHint: false
       },
       _meta: {
         ui: {
@@ -87,7 +87,7 @@ export async function executeGenerateImage(args, user, deps) {
     visual_context,
     aspect_ratio = '1:1',
     style,
-    model = 'nano-banana-2',
+    model = 'gemini-nano-banana-3',
     reference_image_url,
     image_count = 1,
     project_id = 'default'

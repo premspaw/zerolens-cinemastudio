@@ -1,16 +1,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
 import ffmpegPath from 'ffmpeg-static';
 import { isHyperframesCompositionHtml, renderHyperframesHtmlWithFallback } from '../../lib/hyperframesRenderer.js';
 import { fetchAllowedProxyResource as defaultFetchAllowed } from '../../utils/safeProxy.js';
 import { decomposeVideoUrl as defaultDecomposeVideoUrl } from '../../services/reaVideoService.js';
 import { renderWidgetHtml } from '../ui/widgetRenderer.js';
 import { emitMcpJobEvent } from '../mcpLiveBus.js';
-
-const execFileAsync = promisify(execFile);
 
 const MAX_HTML_CHARS = 250_000;
 export const MOTION_RENDER_COST = 10;
@@ -195,31 +192,241 @@ function getFfmpegBin() {
   return process.env.REELS_FFMPEG_PATH || ffmpegPath || 'ffmpeg';
 }
 
+function getFfprobeBin() {
+  return process.env.REELS_FFPROBE_PATH || 'ffprobe';
+}
+
 function getFfmpegThreads() {
   const n = parseInt(process.env.FFMPEG_THREADS || '2', 10);
   return String(Number.isFinite(n) && n > 0 ? n : 2);
 }
 
-async function runFfmpeg(args, timeoutMs = 300_000) {
-  await execFileAsync(getFfmpegBin(), args, {
-    timeout: timeoutMs,
-    maxBuffer: 16 * 1024 * 1024,
-    windowsHide: true
+// Limit concurrent FFmpeg stitch jobs (default 1 on 2-vCPU / 2GiB RAM-backed /tmp containers).
+const MAX_CONCURRENT_FFMPEG = Math.max(1, Math.min(2, parseInt(process.env.MCP_STITCH_CONCURRENCY || '1', 10) || 1));
+let activeFfmpegJobs = 0;
+const ffmpegWaitQueue = [];
+
+function withFfmpegSlot(fn) {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      activeFfmpegJobs++;
+      Promise.resolve()
+        .then(fn)
+        .then(resolve, reject)
+        .finally(() => {
+          activeFfmpegJobs--;
+          const next = ffmpegWaitQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeFfmpegJobs < MAX_CONCURRENT_FFMPEG) {
+      start();
+    } else {
+      ffmpegWaitQueue.push(start);
+    }
   });
+}
+
+function killProcessGroup(child, signal = 'SIGKILL') {
+  if (!child || !child.pid) return;
+  try {
+    if (process.platform !== 'win32') {
+      // Negative PID kills the entire detached process group so no orphan ffmpeg eats CPU.
+      process.kill(-child.pid, signal);
+    } else {
+      child.kill(signal);
+    }
+  } catch {
+    try { child.kill(signal); } catch {}
+  }
+}
+
+export function formatFfmpegErrorSummary(stderr, { code = null, signal = null, timedOut = false, timeoutMs = 0 } = {}) {
+  const rawLines = String(stderr || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  // Drop noisy ffmpeg banner lines and frame progress ticks; keep only meaningful tail lines.
+  const meaningful = rawLines.filter(
+    (l) => !/^(frame=\s*\d+|ffmpeg version |built with |configuration:|lib(av|sw|post))/i.test(l)
+  );
+  const tail = (meaningful.length > 0 ? meaningful : rawLines).slice(-30).join('\n');
+  const statusTag = timedOut
+    ? `timeout after ${Math.round(timeoutMs / 1000)}s (SIGKILL)`
+    : signal
+      ? `killed by signal ${signal}`
+      : `exit code ${code}`;
+  return `ffmpeg failed (${statusTag})${tail ? `:\n${tail}` : ''}`;
+}
+
+function runSpawnedProcess(bin, args, { timeoutMs = 180_000, allowNonZero = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+      windowsHide: true
+    });
+
+    const MAX_CAPTURE_CHARS = 128 * 1024;
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let settled = false;
+    let forceKillTimer = null;
+
+    const appendCap = (prev, chunk) => {
+      const next = prev + chunk;
+      return next.length > MAX_CAPTURE_CHARS ? next.slice(-MAX_CAPTURE_CHARS) : next;
+    };
+
+    child.stdout?.on('data', (d) => { stdout = appendCap(stdout, d.toString()); });
+    child.stderr?.on('data', (d) => { stderr = appendCap(stderr, d.toString()); });
+
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      killProcessGroup(child, 'SIGTERM');
+      forceKillTimer = setTimeout(() => killProcessGroup(child, 'SIGKILL'), 2_000);
+      forceKillTimer.unref?.();
+    }, timeoutMs);
+    timeoutTimer.unref?.();
+
+    const finish = (err, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutTimer);
+      if (forceKillTimer) clearTimeout(forceKillTimer);
+      if (err) {
+        killProcessGroup(child, 'SIGKILL');
+        reject(err);
+      } else {
+        resolve(result);
+      }
+    };
+
+    child.on('error', (err) => {
+      finish(new Error(`${bin} spawn error: ${err.message}`));
+    });
+
+    child.on('close', (code, signal) => {
+      if (timedOut || (!allowNonZero && code !== 0)) {
+        const msg = formatFfmpegErrorSummary(stderr, { code, signal, timedOut, timeoutMs });
+        const error = new Error(msg);
+        error.code = code;
+        error.signal = signal;
+        error.timedOut = timedOut;
+        finish(error);
+        return;
+      }
+      finish(null, { stdout, stderr, code, signal });
+    });
+  });
+}
+
+async function runFfmpeg(args, timeoutMs = 180_000) {
+  return runSpawnedProcess(getFfmpegBin(), args, { timeoutMs });
+}
+
+function parseFpsString(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  if (s.includes('/')) {
+    const [num, den] = s.split('/').map(Number);
+    if (Number.isFinite(num) && Number.isFinite(den) && den > 0) return +(num / den).toFixed(3);
+  }
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? +n.toFixed(3) : null;
+}
+
+function parseProbeFromFfmpegStderr(stderr = '') {
+  const text = String(stderr || '');
+  const vLine = text.match(/Stream #\d+:\d+[^:]*:\s*Video:\s*([^\r\n]+)/i)?.[1] || '';
+  const aLine = text.match(/Stream #\d+:\d+[^:]*:\s*Audio:\s*([^\r\n]+)/i)?.[1] || '';
+  const dim = vLine.match(/,\s*(\d{2,5})x(\d{2,5})(?:\s|\[|,|$)/);
+  const fpsMatch = vLine.match(/(\d+(?:\.\d+)?)\s*fps/i);
+  const pixFmtMatch = vLine.match(/Video:\s*[^\s,(]+(?:\s*\([^)]*\))?,\s*([a-z0-9_]+)/i);
+  const srMatch = aLine.match(/(\d{4,6})\s*Hz/i);
+  return {
+    codec: vLine ? vLine.split(/[,\s(]/)[0].toLowerCase() : null,
+    width: dim ? Number(dim[1]) : null,
+    height: dim ? Number(dim[2]) : null,
+    fps: fpsMatch ? parseFpsString(fpsMatch[1]) : null,
+    pixFmt: pixFmtMatch ? pixFmtMatch[1].toLowerCase() : null,
+    hasAudio: Boolean(aLine),
+    audioCodec: aLine ? aLine.split(/[,\s(]/)[0].toLowerCase() : null,
+    audioSampleRate: srMatch ? Number(srMatch[1]) : null,
+    audioChannels: aLine ? (/\bmono\b/i.test(aLine) ? 1 : /\bstereo\b/i.test(aLine) ? 2 : null) : null
+  };
+}
+
+export async function probeVideoClip(filePath) {
+  // Prefer ffprobe (fast, structured JSON), fallback to ffmpeg -i stderr when ffprobe is unavailable.
+  try {
+    const { stdout } = await runSpawnedProcess(
+      getFfprobeBin(),
+      ['-v', 'error', '-show_streams', '-of', 'json', filePath],
+      { timeoutMs: 20_000 }
+    );
+    const data = JSON.parse(stdout || '{}');
+    const streams = Array.isArray(data.streams) ? data.streams : [];
+    const v = streams.find((s) => s.codec_type === 'video');
+    const a = streams.find((s) => s.codec_type === 'audio');
+    return {
+      codec: v?.codec_name ? String(v.codec_name).toLowerCase() : null,
+      width: v?.width ? Number(v.width) : null,
+      height: v?.height ? Number(v.height) : null,
+      fps: parseFpsString(v?.avg_frame_rate) || parseFpsString(v?.r_frame_rate),
+      pixFmt: v?.pix_fmt ? String(v.pix_fmt).toLowerCase() : null,
+      hasAudio: Boolean(a),
+      audioCodec: a?.codec_name ? String(a.codec_name).toLowerCase() : null,
+      audioSampleRate: a?.sample_rate ? Number(a.sample_rate) : null,
+      audioChannels: a?.channels ? Number(a.channels) : null
+    };
+  } catch {
+    const { stderr } = await runSpawnedProcess(
+      getFfmpegBin(),
+      ['-hide_banner', '-i', filePath],
+      { timeoutMs: 20_000, allowNonZero: true }
+    );
+    return parseProbeFromFfmpegStderr(stderr);
+  }
 }
 
 async function hasAudioStream(filePath) {
   try {
-    await execFileAsync(getFfmpegBin(), ['-hide_banner', '-i', filePath], {
-      timeout: 30_000,
-      maxBuffer: 4 * 1024 * 1024,
-      windowsHide: true
-    });
+    const info = await probeVideoClip(filePath);
+    return Boolean(info?.hasAudio);
+  } catch {
     return false;
-  } catch (err) {
-    const output = `${err?.stderr || ''}\n${err?.stdout || ''}`;
-    return /Stream #\d+:\d+[^:]*:\s*Audio:/i.test(output);
   }
+}
+
+export function canFastConcatClips(probes, { stripAudio = false } = {}) {
+  if (!Array.isArray(probes) || probes.length < 2) return false;
+  const first = probes[0];
+  if (!first?.codec || !first?.width || !first?.height || !first?.pixFmt) return false;
+  return probes.every((p) => {
+    if (!p) return false;
+    const videoMatch =
+      p.codec === first.codec &&
+      p.width === first.width &&
+      p.height === first.height &&
+      p.pixFmt === first.pixFmt &&
+      (first.fps == null || p.fps == null || Math.abs(p.fps - first.fps) <= 0.1);
+    if (!videoMatch) return false;
+    if (stripAudio) return true;
+    if (p.hasAudio !== first.hasAudio) return false;
+    if (!first.hasAudio) return true;
+    return (
+      p.audioCodec === first.audioCodec &&
+      p.audioSampleRate === first.audioSampleRate &&
+      p.audioChannels === first.audioChannels
+    );
+  });
+}
+
+function makeEven(n) {
+  const v = Math.max(2, Math.round(Number(n) || 720));
+  return v % 2 === 0 ? v : v - 1;
 }
 
 export function buildNormalizeClipArgs({
@@ -227,35 +434,34 @@ export function buildNormalizeClipArgs({
   outputPath,
   width,
   height,
-  hasAudio,
+  fps = 24,
+  stripAudio = false,
+  hasAudio = false,
   threads = getFfmpegThreads(),
-  preset = 'superfast'
+  preset = 'ultrafast'
 }) {
-  const args = ['-y', '-i', inputPath];
-  if (!hasAudio) {
-    // Generate full-length silence (paired with -shortest below) so every normalized
-    // clip has a matching stereo 44.1kHz AAC track for clean stream-copy concatenation.
-    args.push('-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo');
+  const safeW = makeEven(width);
+  const safeH = makeEven(height);
+  const safeFps = Number.isFinite(fps) && fps > 0 ? Math.round(fps) : 24;
+  const args = [
+    '-y',
+    '-i', inputPath,
+    '-vf', `scale=${safeW}:${safeH}:force_original_aspect_ratio=decrease,pad=${safeW}:${safeH}:(ow-iw)/2:(oh-ih)/2:black,fps=${safeFps},format=yuv420p`,
+    '-map', '0:v:0'
+  ];
+  if (stripAudio || !hasAudio) {
+    args.push('-an');
+  } else {
+    args.push('-map', '0:a:0', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '192k');
   }
   args.push(
-    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p`,
-    '-map', '0:v:0',
-    '-map', hasAudio ? '0:a:0' : '1:a:0',
     '-c:v', 'libx264',
     '-preset', preset,
-    '-crf', '21',
+    '-crf', '23',
     '-threads', String(threads),
-    '-r', '30',
     '-video_track_timescale', '15360',
-    '-c:a', 'aac',
-    '-ar', '44100',
-    '-ac', '2',
-    '-b:a', '192k'
+    outputPath
   );
-  if (!hasAudio) {
-    args.push('-shortest');
-  }
-  args.push(outputPath);
   return args;
 }
 
@@ -270,8 +476,6 @@ async function muxAudioIntoMp4(videoPath, audioPath, outPath, mode = 'replace') 
       '-map', '[aout]',
       '-c:v', 'copy',
       '-c:a', 'aac',
-      '-ar', '44100',
-      '-ac', '2',
       '-b:a', '192k',
       '-shortest',
       '-movflags', '+faststart',
@@ -287,8 +491,6 @@ async function muxAudioIntoMp4(videoPath, audioPath, outPath, mode = 'replace') 
     '-map', '1:a:0',
     '-c:v', 'copy',
     '-c:a', 'aac',
-    '-ar', '44100',
-    '-ac', '2',
     '-b:a', '192k',
     '-shortest',
     '-movflags', '+faststart',
@@ -577,119 +779,157 @@ export async function executeStitchMovieClips(args, user, deps = {}) {
         return;
       }
 
-      for (let i = 0; i < clip_urls.length; i++) {
-        const media = await fetchSafe(clip_urls[i].trim(), { maxBytes: 150 * 1024 * 1024 });
-        const rawClip = path.join(workDir, `raw_${i}.mp4`);
-        const normClip = path.join(workDir, `norm_${i}.mp4`);
-        fs.writeFileSync(rawClip, media.buffer);
+      await withFfmpegSlot(async () => {
+        const rawPaths = [];
+        const probes = [];
+        const stripClipAudio = Boolean(audio_url && safeMixMode === 'replace');
 
-        // Normalize every clip to matching dimensions, 30fps, yuv420p, timescale, and stereo 44.1kHz AAC audio
-        // (injects real full-length silent audio via anullsrc if the source clip has no audio stream).
-        const clipHasAudio = await hasAudioStream(rawClip);
-        await runFfmpeg(buildNormalizeClipArgs({
-          inputPath: rawClip,
-          outputPath: normClip,
-          width,
-          height,
-          hasAudio: clipHasAudio
-        }));
-        normalizedPaths.push(normClip);
+        // 1. Download all raw clips and probe their codec, resolution, fps, pix_fmt, and audio.
+        for (let i = 0; i < clip_urls.length; i++) {
+          const media = await fetchSafe(clip_urls[i].trim(), { maxBytes: 150 * 1024 * 1024 });
+          const rawClip = path.join(workDir, `raw_${i}.mp4`);
+          fs.writeFileSync(rawClip, media.buffer);
+          rawPaths.push(rawClip);
+          probes.push(await probeVideoClip(rawClip));
+
+          if (deps.updateJobStatus) {
+            const pct = Math.min(45, 15 + Math.round(((i + 1) / clip_urls.length) * 30));
+            await deps.updateJobStatus(generationId, 'processing', { userId: user.id, progress: pct });
+          }
+        }
+
+        const joinedPath = path.join(workDir, 'joined.mp4');
+        let usedFastPath = false;
+
+        // 2. Fast path: if codec, resolution, fps, pix_fmt (and audio when kept) all match, skip re-encoding.
+        if (canFastConcatClips(probes, { stripAudio: stripClipAudio })) {
+          const listPath = path.join(workDir, 'list.txt');
+          fs.writeFileSync(
+            listPath,
+            rawPaths.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'),
+            'utf8'
+          );
+          try {
+            await runFfmpeg([
+              '-y',
+              '-f', 'concat',
+              '-safe', '0',
+              '-i', listPath,
+              '-c', 'copy',
+              ...(stripClipAudio ? ['-an'] : []),
+              '-movflags', '+faststart',
+              joinedPath
+            ]);
+            usedFastPath = true;
+            // Free raw clips from RAM-backed /tmp immediately.
+            for (const p of rawPaths) { try { fs.rmSync(p, { force: true }); } catch {} }
+          } catch (fastErr) {
+            console.warn(`[MCP Stitch Worker] Fast concat copy failed for ${generationId}, falling back to normalize:`, fastErr?.message || fastErr);
+          }
+        }
+
+        // 3. Slow path (only when clips differ or stream-copy failed):
+        //    keep source resolution (do NOT upscale 720p to 1080p), ultrafast crf 23, strip audio when replacing.
+        if (!usedFastPath) {
+          const firstValid = probes.find((p) => p?.width && p?.height);
+          const targetW = makeEven(firstValid ? firstValid.width : width);
+          const targetH = makeEven(firstValid ? firstValid.height : height);
+          const targetFps = firstValid?.fps ? Math.round(firstValid.fps) : 24;
+
+          for (let i = 0; i < rawPaths.length; i++) {
+            const rawClip = rawPaths[i];
+            const normClip = path.join(workDir, `norm_${i}.mp4`);
+            await runFfmpeg(buildNormalizeClipArgs({
+              inputPath: rawClip,
+              outputPath: normClip,
+              width: targetW,
+              height: targetH,
+              fps: targetFps,
+              stripAudio: stripClipAudio,
+              hasAudio: Boolean(probes[i]?.hasAudio)
+            }));
+            normalizedPaths.push(normClip);
+            // Delete each raw clip right after normalizing to reduce peak /tmp RAM pressure.
+            try { fs.rmSync(rawClip, { force: true }); } catch {}
+
+            if (deps.updateJobStatus) {
+              const pct = Math.min(72, 45 + Math.round(((i + 1) / rawPaths.length) * 27));
+              await deps.updateJobStatus(generationId, 'processing', { userId: user.id, progress: pct });
+            }
+          }
+
+          const listPath = path.join(workDir, 'list.txt');
+          fs.writeFileSync(
+            listPath,
+            normalizedPaths.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'),
+            'utf8'
+          );
+          await runFfmpeg([
+            '-y',
+            '-f', 'concat',
+            '-safe', '0',
+            '-i', listPath,
+            '-c', 'copy',
+            '-movflags', '+faststart',
+            joinedPath
+          ]);
+          for (const p of normalizedPaths) { try { fs.rmSync(p, { force: true }); } catch {} }
+        }
+
+        // 4. Mux audio in one stream-copy pass when audio_url is provided.
+        let finalPath = joinedPath;
+        if (audio_url) {
+          if (deps.updateJobStatus) {
+            await deps.updateJobStatus(generationId, 'processing', { userId: user.id, progress: 84 });
+          }
+          const audioMedia = await fetchSafe(audio_url.trim(), { maxBytes: 50 * 1024 * 1024 });
+          const audioPath = path.join(workDir, 'voice');
+          fs.writeFileSync(audioPath, audioMedia.buffer);
+          const mixedPath = path.join(workDir, 'final.mp4');
+          await muxAudioIntoMp4(joinedPath, audioPath, mixedPath, safeMixMode);
+          try { fs.rmSync(joinedPath, { force: true }); } catch {}
+          try { fs.rmSync(audioPath, { force: true }); } catch {}
+          finalPath = mixedPath;
+        }
 
         if (deps.updateJobStatus) {
-          const pct = Math.min(70, 15 + Math.round(((i + 1) / clip_urls.length) * 55));
-          await deps.updateJobStatus(generationId, 'processing', { userId: user.id, progress: pct });
+          await deps.updateJobStatus(generationId, 'processing', { userId: user.id, progress: 92 });
         }
-      }
 
-      const concatListPath = path.join(workDir, 'concat.txt');
-      fs.writeFileSync(
-        concatListPath,
-        normalizedPaths.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'),
-        'utf8'
-      );
-
-      const stitchedPath = path.join(workDir, 'stitched.mp4');
-      try {
-        // Fast path: all clips share identical codec, resolution, fps, timescale, and audio params.
-        await runFfmpeg([
-          '-y',
-          '-f', 'concat',
-          '-safe', '0',
-          '-i', concatListPath,
-          '-c', 'copy',
-          '-movflags', '+faststart',
-          stitchedPath
-        ]);
-      } catch (copyErr) {
-        console.warn(`[MCP Stitch Worker] Stream-copy concat failed for ${generationId}, falling back to re-encode:`, copyErr?.message || copyErr);
-        await runFfmpeg([
-          '-y',
-          '-f', 'concat',
-          '-safe', '0',
-          '-i', concatListPath,
-          '-c:v', 'libx264',
-          '-preset', 'superfast',
-          '-crf', '20',
-          '-threads', getFfmpegThreads(),
-          '-c:a', 'aac',
-          '-ar', '44100',
-          '-ac', '2',
-          '-b:a', '192k',
-          '-movflags', '+faststart',
-          stitchedPath
-        ]);
-      }
-
-      let finalPath = stitchedPath;
-      if (audio_url) {
-        if (deps.updateJobStatus) {
-          await deps.updateJobStatus(generationId, 'processing', { userId: user.id, progress: 82 });
-        }
-        const audioMedia = await fetchSafe(audio_url.trim(), { maxBytes: 50 * 1024 * 1024 });
-        const audioPath = path.join(workDir, 'soundtrack');
-        fs.writeFileSync(audioPath, audioMedia.buffer);
-        const mixedPath = path.join(workDir, 'stitched_audio.mp4');
-        await muxAudioIntoMp4(stitchedPath, audioPath, mixedPath, safeMixMode);
-        finalPath = mixedPath;
-      }
-
-      if (deps.updateJobStatus) {
-        await deps.updateJobStatus(generationId, 'processing', { userId: user.id, progress: 92 });
-      }
-
-      const mp4Buffer = fs.readFileSync(finalPath);
-      const videoUrl = await persistMp4Result(mp4Buffer, user, {
-        aspectRatio: safeAspect,
-        title: safeTitle,
-        engine: 'zerolens-movie-stitcher',
-        projectId: project_id,
-        deps
-      });
-
-      if (deps.updateJobStatus) {
-        await deps.updateJobStatus(generationId, 'completed', {
-          userId: user.id,
-          type: 'video',
-          engine: 'zerolens-movie-stitcher',
-          prompt: safeTitle,
+        const mp4Buffer = fs.readFileSync(finalPath);
+        const videoUrl = await persistMp4Result(mp4Buffer, user, {
           aspectRatio: safeAspect,
-          url: videoUrl,
-          videoUrl,
-          progress: 100
+          title: safeTitle,
+          engine: 'zerolens-movie-stitcher',
+          projectId: project_id,
+          deps
         });
-      }
-      emitMcpJobEvent(user.id, 'completed', {
-        jobId: generationId,
-        tool: 'stitch_movie_clips',
-        type: 'video',
-        prompt: safeTitle,
-        model: 'zerolens-movie-stitcher',
-        aspect: safeAspect,
-        projectId: project_id,
-        status: 'completed',
-        loading: false,
-        url: videoUrl,
-        urls: [videoUrl]
+
+        if (deps.updateJobStatus) {
+          await deps.updateJobStatus(generationId, 'completed', {
+            userId: user.id,
+            type: 'video',
+            engine: 'zerolens-movie-stitcher',
+            prompt: safeTitle,
+            aspectRatio: safeAspect,
+            url: videoUrl,
+            videoUrl,
+            progress: 100
+          });
+        }
+        emitMcpJobEvent(user.id, 'completed', {
+          jobId: generationId,
+          tool: 'stitch_movie_clips',
+          type: 'video',
+          prompt: safeTitle,
+          model: 'zerolens-movie-stitcher',
+          aspect: safeAspect,
+          projectId: project_id,
+          status: 'completed',
+          loading: false,
+          url: videoUrl,
+          urls: [videoUrl]
+        });
       });
     } catch (err) {
       const msg = err?.message || 'Movie stitching failed';

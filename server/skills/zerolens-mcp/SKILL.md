@@ -79,7 +79,7 @@ revocable, and scoped to that user's credits and creations only.
 | Tool | Use | Key inputs |
 |---|---|---|
 | `get_credits` | Balance + cost table. Check before expensive video. | — |
-| `generate_image` | AI image, async | `prompt`, `aspect_ratio` (9:16/16:9/1:1/4:5), optional `style`, `reference_image_url` |
+| `generate_image` | AI image (default `gemini-nano-banana-3` for AI Studio & UGC), async | `prompt`, `model` (default `gemini-nano-banana-3`), `aspect_ratio` (9:16/16:9/1:1/4:5), optional `style`, `reference_image_url` |
 | `generate_video` | AI video/reel, async, default 9:16 15s | `prompt` (scene, action, dialogue), `duration_seconds` 3–60, `aspect_ratio`, optional `camera_movement`, `character_id`, `reference_image_url` |
 | `create_ugc_ad` | UGC ad for a product/business, async | `product_name`, optional `product_image_url`, `hook`, `creator_style`, `language` (en/hi/kn/te/ta), `duration_seconds` |
 | `check_job` | Poll a job to done/failed, get result URL | `job_id` |
