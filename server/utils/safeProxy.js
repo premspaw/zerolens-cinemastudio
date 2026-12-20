@@ -31,7 +31,24 @@ const DEFAULT_ALLOWED_HOSTS = [
     'freesound.org',
     'klingai.com',
     'volces.com',
-    'volccdn.com'
+    'volccdn.com',
+    // Meta / Muse file storage & CDN hosts
+    'muse.ai',
+    'meta.ai',
+    'fbcdn.net',
+    'fbsbx.com',
+    'metacdn.com',
+    'cdninstagram.com',
+    // OpenAI / ChatGPT user upload hosts
+    'oaiusercontent.com',
+    'oaistatic.com',
+    'openai.com',
+    'chatgpt.com',
+    // Anthropic / Claude user upload hosts
+    'claude.ai',
+    'claude.com',
+    'anthropic.com',
+    'claudeusercontent.com'
 ];
 const MAX_REDIRECTS = 3;
 const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
