@@ -59,6 +59,10 @@ import {
   executeCreateUploadUrl
 } from './tools/uploadTools.js';
 import {
+  getRealEstate3dToolDefinitions,
+  executeBuildFloorplan3d
+} from './tools/realEstate3dTools.js';
+import {
   ZEROLENS_MCP_INSTRUCTIONS,
   ZEROLENS_GUIDE_RESOURCES,
   readGuideResource,
@@ -94,7 +98,8 @@ const TOOL_ANNOTATION_DEFAULTS = {
   transcribe_audio: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   ffmpeg_probe_video: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   ffmpeg_edit_video: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-  create_upload_url: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+  create_upload_url: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  build_floorplan_3d: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
 };
 // Chat clients can display these titles while keeping tool identifiers stable.
 const EDIT_TOOL_TITLES = {
@@ -118,7 +123,8 @@ const TOOL_REQUIRED_SCOPES = {
   list_creative_skills: 'search', load_creative_skill: 'search', list_templates: 'search',
   generate_voiceover: 'generate_video', generate_sfx: 'generate_video', transcribe_audio: 'search',
   ffmpeg_probe_video: 'search', ffmpeg_edit_video: 'generate_video',
-  create_upload_url: 'search'
+  create_upload_url: 'search',
+  build_floorplan_3d: 'generate_image'
 };
 
 /**
@@ -139,7 +145,8 @@ export function getAllMcpTools() {
     ...getFfmpegToolDefinitions(),
     ...getSkillToolDefinitions(),
     ...getVoiceToolDefinitions(),
-    ...getUploadToolDefinitions()
+    ...getUploadToolDefinitions(),
+    ...getRealEstate3dToolDefinitions()
   ];
 
   return tools.map((tool) => {
@@ -257,6 +264,9 @@ async function executeMcpToolInternal(name, args, user, deps) {
 
     case 'create_upload_url':
       return await executeCreateUploadUrl(args, user, deps);
+
+    case 'build_floorplan_3d':
+      return await executeBuildFloorplan3d(args, user, deps);
 
     default:
       // Fallback for legacy names

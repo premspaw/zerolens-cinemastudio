@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Box,
   Check,
   ChevronDown,
   FileImage,
@@ -34,6 +35,7 @@ import {
 } from './propertyFilmDirector';
 import WalkthroughShotSettings from './WalkthroughShotSettings';
 import RoomVisualizerSection from './RoomVisualizerSection';
+import { DEFAULT_3D_ROOMS, Floorplan3DSidebar, Floorplan3DViewport } from './Floorplan3DStudio';
 import RealEstateDropUp from './RealEstateDropUp';
 import RealEstateResults from './RealEstateResults';
 import { PropertyAnalysisReview, PropertyKeyframeReview } from './RealEstateReview';
@@ -62,6 +64,7 @@ const DEFAULT_PROPERTY_BRAIN = 'gemini-4-neon';
 const FALLBACK_PROPERTY_BRAIN = 'gemini-4-hydrogen';
 const PANEL_OPTIONS = [
   { value: 'property', label: 'Property', eyebrow: 'Real Estate Studio', shortLabel: 'Property', desc: 'Turn photos & plans into property films', renderIcon: (cls = 'size-8') => <Icon3DRealEstate className={cn(cls, 'shrink-0')} active /> },
+  { value: 'floorplan3d', label: '3D Home', eyebrow: '3D Floor Plan', shortLabel: '3D Home', desc: 'Turn your floor plan into a 3D home preview', renderIcon: (cls = 'size-8') => <span className={cn(cls, 'grid shrink-0 place-items-center rounded-xl border border-[#D5FF40]/35 bg-[#1B2210] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]')}><Box className="size-4 text-[#D5FF40]" /></span> },
   { value: 'rooms', label: 'Rooms', eyebrow: '2D & 3D Floor Plan', shortLabel: 'Rooms', desc: 'Analyze floor plan & generate room photos', renderIcon: (cls = 'size-8') => <span className={cn(cls, 'grid shrink-0 place-items-center rounded-xl border border-[#D5FF40]/35 bg-[#1B2210] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]')}><FileImage className="size-4 text-[#D5FF40]" /></span> },
   { value: 'shots', label: 'Shots', eyebrow: 'Camera & Keyframes', shortLabel: 'Shots', desc: 'Per-room frames, camera moves & motion clip', renderIcon: (cls = 'size-8') => <Icon3DCinema className={cn(cls, 'shrink-0')} active /> },
 ];
@@ -236,7 +239,14 @@ export default function RealEstateStudioPage() {
   const [isGeneratingRooms, setIsGeneratingRooms] = useState(false);
   const [isGeneratingShot, setIsGeneratingShot] = useState(false);
   const [roomGenStatus, setRoomGenStatus] = useState('');
+  const [rooms3d, setRooms3d] = useState(DEFAULT_3D_ROOMS);
+  const [units3d, setUnits3d] = useState('ft');
+  const [wallHeight3d, setWallHeight3d] = useState(10);
+  const [model3d, setModel3d] = useState(null);
+  const [isExtracting3d, setIsExtracting3d] = useState(false);
+  const [isBuilding3d, setIsBuilding3d] = useState(false);
   const [sidebarSection, setSidebarSection] = useState('property');
+  const [previewTab, setPreviewTab] = useState('gallery');
   const [panelMenuOpen, setPanelMenuOpen] = useState(false);
   const panelMenuRef = useRef(null);
   const [refBundleOpen, setRefBundleOpen] = useState(false);
@@ -550,6 +560,252 @@ export default function RealEstateStudioPage() {
       return [...prev, { id: makeId(), name: `${item.name}.jpg`, type: 'image/jpeg', url: item.url, previewUrl: item.url, role: 'property' }];
     });
     showToast?.(`Added ${item.name} to Property References.`, 'success');
+  };
+
+  const handleExtract3dLayout = async () => {
+    if (isExtracting3d || isBuilding3d || !references.length) return;
+    setError('');
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) {
+      setShowingAuthModal(true);
+      return;
+    }
+    setIsExtracting3d(true);
+    try {
+      // Always prefer the user's original uploaded floor plan (skip generated 3D views / snapshots)
+      const originalUploads = references.filter((r) => !/^3D (Isometric|Top-Down|View)/i.test(r.name || ''));
+      const pool = originalUploads.length ? originalUploads : references;
+      const planRef = pool.find((r) => r.type === 'application/pdf' || /plan|floor|layout|blueprint/i.test(r.name || '')) || pool[0];
+      let dataUrl = planRef.dataUrl;
+      if (!dataUrl) {
+        const image = await fetch(planRef.url).then((r) => {
+          if (!r.ok) throw new Error('Could not load the uploaded floor plan image.');
+          return r.blob();
+        });
+        dataUrl = await fileToDataUrl(new File([image], planRef.name || 'floorplan.jpg', { type: image.type || 'image/jpeg' }));
+      }
+      const imagePart = dataUrlParts(dataUrl);
+      const schema = {
+        type: 'OBJECT',
+        properties: {
+          property: { type: 'STRING' },
+          units: { type: 'STRING' },
+          wallHeight: { type: 'NUMBER' },
+          rooms: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                name: { type: 'STRING' },
+                type: { type: 'STRING' },
+                x: { type: 'NUMBER' },
+                y: { type: 'NUMBER' },
+                width: { type: 'NUMBER' },
+                length: { type: 'NUMBER' },
+                openWalls: { type: 'ARRAY', items: { type: 'STRING' } },
+                windowWalls: { type: 'ARRAY', items: { type: 'STRING' } },
+              },
+              required: ['name', 'type', 'x', 'y', 'width', 'length'],
+            },
+          },
+        },
+        required: ['property', 'units', 'wallHeight', 'rooms'],
+      };
+      const response = await fetch(getApiUrl('/api/ugc/generate-text'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gemini-4-carbon',
+          fallbackModel: FALLBACK_PROPERTY_BRAIN,
+          parts: [
+            { inlineData: { data: imagePart.data, mimeType: imagePart.mimeType } },
+            {
+              text: [
+                'Carefully inspect the attached 2D architectural floor plan image and trace EVERY room in its TRUE position and TRUE size from the drawing.',
+                'CRITICAL RULES:',
+                '1. DO NOT invent a generic layout or use placeholder numbers. Extract ONLY the rooms actually visible in the attached image.',
+                '2. Read every printed room label (e.g. Living, Dining, Kitchen, Master Bedroom, Bedroom 2, Toilet/Bath, Balcony, Utility, Foyer, Pooja) and every printed dimension on the plan.',
+                '3. Coordinate system: bottom-left corner of the whole floor plan is (x=0, y=0). +X goes RIGHT (East), +Y goes UP (North, toward top of the image).',
+                '4. Compute exact x and y for each room by summing the widths/lengths of the rooms to its left and below it so adjacent rooms touch edge-to-edge with NO gaps and NO overlap.',
+                '5. If two rooms share an open space with NO wall between them (such as Living & Dining, or Foyer & Living), list the shared edge in openWalls ("north", "south", "east", "west").',
+                '6. List exterior walls that clearly show windows or balcony glass sliders in windowWalls.',
+                '7. Allowed room types: living, kitchen, bedroom, dining, bathroom, balcony, foyer, study. Use "ft" or "m" matching the drawing (default "ft", wallHeight 10). Return strict JSON.',
+              ].join('\n'),
+            },
+          ],
+          responseSchema: schema,
+          userId: userProfile?.id,
+        }),
+      });
+      if (!response.ok) throw new Error(await readApiError(response, 'Could not extract room coordinates from the floor plan.'));
+      const payload = await response.json();
+      const parsed = parseJsonResponse(payload.text || payload.output || payload.result);
+      if (Array.isArray(parsed?.rooms) && parsed.rooms.length) {
+        const nextRooms = parsed.rooms.map((r, i) => ({
+          id: `ext_${Date.now()}_${i}`,
+          name: String(r.name || `Room ${i + 1}`).trim(),
+          type: String(r.type || 'living').toLowerCase(),
+          x: Number(r.x) || 0,
+          y: Number(r.y) || 0,
+          width: Math.max(2, Number(r.width) || 12),
+          length: Math.max(2, Number(r.length) || 10),
+          openWalls: Array.isArray(r.openWalls) ? r.openWalls : [],
+          windowWalls: Array.isArray(r.windowWalls) ? r.windowWalls : [],
+        }));
+        const nextUnits = (parsed.units === 'm' || parsed.units === 'ft') ? parsed.units : units3d;
+        const nextWallH = Number(parsed.wallHeight) > 0 ? Number(parsed.wallHeight) : wallHeight3d;
+        setRooms3d(nextRooms);
+        setUnits3d(nextUnits);
+        setWallHeight3d(nextWallH);
+        showToast?.(`Extracted ${nextRooms.length} exact room coordinates from your floor plan.`, 'success');
+        return {
+          property: parsed.property || detectedPlanAnalysis?.propertyType || 'Residential Floor Plan',
+          units: nextUnits,
+          wallHeight: nextWallH,
+          rooms: nextRooms,
+        };
+      }
+      showToast?.('Could not detect room rectangles automatically — adjust rooms manually below.', 'info');
+      return null;
+    } catch (extractErr) {
+      setError(extractErr?.message || 'Floor plan extraction failed.');
+      return null;
+    } finally {
+      setIsExtracting3d(false);
+    }
+  };
+
+  const handleBuild3dModel = async (override = null) => {
+    const targetRooms = override?.rooms || rooms3d;
+    if (isBuilding3d || !targetRooms.length) return;
+    setError('');
+    setIsBuilding3d(true);
+    try {
+      const response = await fetch(getApiUrl('/api/real-estate/floorplan-3d/build'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          property: override?.property || detectedPlanAnalysis?.propertyType || workflow?.analysis?.propertyType || 'Residential Floor Plan',
+          units: override?.units || units3d,
+          wallHeight: override?.wallHeight || wallHeight3d,
+          style,
+          rooms: targetRooms,
+        }),
+      });
+      if (!response.ok) throw new Error(await readApiError(response, 'Sculta 3D build failed.'));
+      const data = await response.json();
+      setModel3d(data);
+      setPreviewTab('3d');
+      setMobilePane('preview');
+      showToast?.('Your 3D home preview is ready!', 'success');
+    } catch (buildErr) {
+      setError(buildErr?.message || 'Could not build 3D floor plan.');
+    } finally {
+      setIsBuilding3d(false);
+    }
+  };
+
+  const handleQuickPreview3D = async () => {
+    setSidebarSection('floorplan3d');
+    setPreviewTab('3d');
+    setMobilePane('preview');
+    if (references.length > 0) {
+      const extracted = await handleExtract3dLayout();
+      await handleBuild3dModel(extracted);
+    } else {
+      await handleBuild3dModel();
+    }
+  };
+
+  const handleAdd3dRendersToFilm = (built) => {
+    if (!built) return;
+    const candidates = [
+      built.isoPreviewUrl ? { name: '3D Isometric Cutaway (Sculta).png', url: built.isoPreviewUrl } : null,
+      built.topPreviewUrl ? { name: '3D Top-Down Plan (Sculta).png', url: built.topPreviewUrl } : null,
+    ].filter(Boolean);
+    setReferences((prev) => {
+      const next = [...prev];
+      for (const item of candidates) {
+        if (next.length < MAX_REFERENCES && !next.some((r) => r.url === item.url)) {
+          next.push({ id: makeId(), name: item.name, type: 'image/png', url: item.url, previewUrl: item.url, role: 'property' });
+        }
+      }
+      return next;
+    });
+    setSidebarSection('property');
+    setPreviewTab('gallery');
+    showToast?.('Added 3D views to Property References — ready to generate your film!', 'success');
+  };
+
+  const handleUse3dTourAsMotion = async ({ blob, durationSec, model3d: built }) => {
+    if (!blob) return;
+    setError('');
+    try {
+      const file = new File([blob], `3d_tour_${Date.now()}.webm`, { type: 'video/webm' });
+      const imageData = await fileToDataUrl(file);
+      const response = await fetch(getApiUrl('/api/upload-asset'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageData,
+          type: 'video',
+          folder: 'reference',
+          filename: `real_estate_3d_tour_${makeId()}.webm`,
+        }),
+      });
+      if (!response.ok) throw new Error(await readApiError(response, 'Could not upload the 3D tour video.'));
+      const { url } = await response.json();
+      if (!/^https:\/\//i.test(url || '')) throw new Error('The 3D tour video needs remote storage.');
+
+      // Attach as camera-motion reference on MAYA so the photorealistic film follows this exact 3D camera path
+      updateShotControl('room-1', {
+        mode: 'references',
+        motionReference: { name: '3D Floor Plan Tour.webm', url, duration: Math.min(15, Number(durationSec) || 10) },
+      });
+      if (!isVivixVideoModel(videoEngine)) {
+        setVideoEngine(VIVIX_MODEL_ID);
+      }
+      if (built) {
+        handleAdd3dRendersToFilm(built);
+      } else {
+        setSidebarSection('property');
+        setPreviewTab('gallery');
+      }
+      showToast?.('3D Tour video attached as your camera-motion guide (MAYA)! Click Generate Film.', 'success');
+    } catch (motionErr) {
+      setError(motionErr?.message || 'Could not attach 3D tour video as camera guide.');
+    }
+  };
+
+  const handleCapture3dSnapshot = async ({ dataUrl, label }) => {
+    if (!dataUrl) return;
+    try {
+      const userId = userProfile?.id || (await supabase.auth.getUser()).data?.user?.id;
+      const response = await fetch(getApiUrl('/api/save-asset'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageData: dataUrl,
+          type: 'image',
+          fileName: `real_estate_3d_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Date.now()}.png`,
+          folder: 'reference',
+          userId,
+        }),
+      });
+      if (!response.ok) throw new Error(await readApiError(response, 'Could not save 3D camera snapshot.'));
+      const saved = await response.json();
+      const url = saved.url || saved.path;
+      if (url) {
+        setReferences((prev) => (
+          prev.length < MAX_REFERENCES
+            ? [...prev, { id: makeId(), name: `3D View - ${label}.png`, type: 'image/png', url, previewUrl: url, role: 'property' }]
+            : prev
+        ));
+        showToast?.(`Saved 3D "${label}" camera angle to Property References.`, 'success');
+      }
+    } catch (snapErr) {
+      setError(snapErr?.message || 'Could not capture 3D camera snapshot.');
+    }
   };
 
   const handleDetectPlanRooms = async () => {
@@ -1632,6 +1888,7 @@ export default function RealEstateStudioPage() {
                                 aria-selected={active}
                                 onClick={() => {
                                   setSidebarSection(tab.value);
+                                  setPreviewTab(tab.value === 'floorplan3d' ? '3d' : 'gallery');
                                   setPanelMenuOpen(false);
                                   settingsScrollRef.current?.scrollTo({ top: 0 });
                                 }}
@@ -1734,6 +1991,44 @@ export default function RealEstateStudioPage() {
                   <button type="button" disabled={isBusy} aria-label="Remove company logo" onClick={() => setLogoReference(null)} className="rounded p-1 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-50"><X className="size-3.5" /></button>
                 </div>
               )}
+              {shotControls['room-1']?.motionReference?.url && (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-200">
+                  <span className="truncate font-medium">
+                    🎬 Camera Guide Active: {shotControls['room-1'].motionReference.name} ({Math.round(shotControls['room-1'].motionReference.duration || 10)}s)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateShotControl('room-1', { motionReference: null })}
+                    aria-label="Remove camera guide video"
+                    className="rounded p-0.5 text-emerald-200/75 hover:text-white cursor-pointer"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              )}
+              {references.length > 0 && (
+                <button
+                  type="button"
+                  disabled={isBusy || isUploading || isExtracting3d || isBuilding3d}
+                  onClick={() => void handleQuickPreview3D()}
+                  className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-xl border border-[#D5FF40]/40 bg-[#D5FF40]/12 px-3 py-2 text-left text-xs font-semibold text-[#e6ff70] hover:bg-[#D5FF40] hover:text-black transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    {(isExtracting3d || isBuilding3d)
+                      ? <Loader2 className="size-3.5 animate-spin shrink-0" aria-hidden="true" />
+                      : <Box className="size-3.5 shrink-0" aria-hidden="true" />}
+                    <span className="truncate">
+                      {isExtracting3d
+                        ? 'Reading Your Floor Plan…'
+                        : isBuilding3d
+                          ? 'Preparing Your 3D Home…'
+                          : model3d
+                            ? 'Open Your 3D Home Preview'
+                            : 'Preview Floor Plan in 3D'}
+                    </span>
+                  </span>
+                </button>
+              )}
             </div>
 
             <div className="space-y-2.5 rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#171a24]/95 via-[#11131b]/95 to-[#0b0d13]/95 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_12px_28px_rgba(0,0,0,0.45)]">
@@ -1799,6 +2094,28 @@ export default function RealEstateStudioPage() {
                 </div>
               )}
             </div>
+            </div>
+            <div id="estate-floorplan3d-settings" hidden={sidebarSection !== 'floorplan3d'}>
+              <Floorplan3DSidebar
+                references={references}
+                rooms={rooms3d}
+                onRoomsChange={setRooms3d}
+                units={units3d}
+                onUnitsChange={setUnits3d}
+                wallHeight={wallHeight3d}
+                onWallHeightChange={setWallHeight3d}
+                style={style}
+                isExtracting={isExtracting3d}
+                isBuilding={isBuilding3d}
+                model3d={model3d}
+                disabled={isBusy || isUploading}
+                onExtractLayout={handleExtract3dLayout}
+                onUploadClick={() => {
+                  if (!isBusy && !isUploading) fileInputRef.current?.click();
+                }}
+                onAdd3dRendersToFilm={handleAdd3dRendersToFilm}
+                onRebuild3d={handleBuild3dModel}
+              />
             </div>
             <div id="estate-rooms-settings" hidden={sidebarSection !== 'rooms'}>
               <RoomVisualizerSection
@@ -1867,11 +2184,13 @@ export default function RealEstateStudioPage() {
               </div>
               <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/55">
                 <span className="truncate">
-                  {sidebarSection === 'rooms'
-                    ? `${selectedRooms.length} room ${selectedRooms.length === 1 ? 'photo' : 'photos'} · ${style}`
-                    : sidebarSection === 'shots'
-                      ? (shotControls['room-1']?.shotTemplate === 'timelapse' ? '5s Before → After Work Timelapse' : '5s Single-Room Camera Shot')
-                      : filmScope}
+                  {sidebarSection === 'floorplan3d'
+                    ? `${rooms3d.length} rooms · ${style}`
+                    : sidebarSection === 'rooms'
+                      ? `${selectedRooms.length} room ${selectedRooms.length === 1 ? 'photo' : 'photos'} · ${style}`
+                      : sidebarSection === 'shots'
+                        ? (shotControls['room-1']?.shotTemplate === 'timelapse' ? '5s Before → After Work Timelapse' : '5s Single-Room Camera Shot')
+                        : filmScope}
                 </span>
                 <span id="estate-quality-details" className="shrink-0 tabular-nums text-white/60">
                   {credits.toLocaleString()} credits
@@ -1885,6 +2204,35 @@ export default function RealEstateStudioPage() {
                 Open Review
               </button>
             ) : (() => {
+              if (sidebarSection === 'floorplan3d') {
+                const disabled3d = isUploading || isBusy || isBuilding3d || rooms3d.length === 0;
+                return (
+                  <button
+                    data-zl-action="build-3d"
+                    type="button"
+                    disabled={disabled3d}
+                    onClick={() => void handleBuild3dModel()}
+                    className={cn(
+                      'flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl border px-4 text-sm font-bold tracking-tight transition-all active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer',
+                      !disabled3d
+                        ? 'border-[#e6ff8a]/65 bg-gradient-to-r from-[#d9ff4d] via-[#c8f135] to-[#b4e61e] text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_10px_28px_rgba(200,241,53,0.28)] hover:brightness-105 hover:-translate-y-[1px]'
+                        : 'border-white/[0.06] bg-white/[0.08] text-neutral-500 shadow-none cursor-not-allowed',
+                    )}
+                  >
+                    {isBuilding3d ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin shrink-0" aria-hidden="true" />
+                        <span>Preparing Your 3D Home…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Box className="size-4 shrink-0" aria-hidden="true" />
+                        <span>{model3d ? 'Update 3D Home' : 'Create 3D Home'}</span>
+                      </>
+                    )}
+                  </button>
+                );
+              }
               if (sidebarSection === 'rooms') {
                 const roomsEst = Math.ceil(selectedRooms.length * 2 + (roomMasterRef || workflow?.masterReference ? 0 : 1.5));
                 const roomsDisabled = isUploading || isBusy || isGeneratingRooms || !references.length || selectedRooms.length === 0;
@@ -2009,22 +2357,76 @@ export default function RealEstateStudioPage() {
             </div>
           </div>
 
+          {(model3d || sidebarSection === 'floorplan3d') && (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0d0f15] px-4 py-2">
+              <div className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-black/50 p-1">
+                <button
+                  type="button"
+                  onClick={() => setPreviewTab('gallery')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer',
+                    previewTab === 'gallery'
+                      ? 'bg-[#D5FF40] text-black shadow-sm'
+                      : 'text-white/65 hover:text-white',
+                  )}
+                >
+                  <Film className="size-3.5" aria-hidden="true" />
+                  <span>Film &amp; Gallery</span>
+                  {estateGalleryCount > 0 && (
+                    <span className={cn(
+                      'rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums',
+                      previewTab === 'gallery' ? 'bg-black/15 text-black' : 'bg-white/10 text-white/75',
+                    )}>
+                      {estateGalleryCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTab('3d')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer',
+                    previewTab === '3d'
+                      ? 'bg-[#D5FF40] text-black shadow-sm'
+                      : 'text-white/65 hover:text-white',
+                  )}
+                >
+                  <Box className="size-3.5" aria-hidden="true" />
+                  <span>3D Home View</span>
+                </button>
+              </div>
+              <span className="hidden sm:inline text-[11px] text-white/45">
+                {previewTab === '3d' ? 'Drag to rotate · Scroll to zoom' : 'Generated films & room reviews'}
+              </span>
+            </div>
+          )}
+
           <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4 lg:p-6">
-            <RealEstateResults
-              key={workflow?.id || 'draft'} workflow={workflow} history={history} isPausing={isPausing} uploadsBusy={isUploading}
-              aspectRatio={aspectRatio}
-              onNewFilm={(canContinue || isReviewing) && !isUploading && references.length > 0 ? () => void handleGenerate() : undefined}
-              onContinueInteriorTour={workflow?.status === 'completed' && workflow.template === PROPERTY_WALKTHROUGH && !isUploading ? () => void handleContinueToInteriorTour() : undefined}
-              onRegenerateScene={regenerateScene}
-              onReviewKeyframes={workflow?.keyframes && Object.keys(workflow.keyframes).length > 0 && workflow?.status !== 'processing'
-                ? () => saveWorkflow({ ...workflow, status: 'review', phase: 'keyframe-review', statusLabel: 'Property views ready for approval' })
-                : undefined}
-              review={reviewPhase === 'analysis-review' ? (
-                <PropertyAnalysisReview analysis={workflow.analysis} onConfirm={confirmAnalysis} />
-              ) : reviewPhase === 'keyframe-review' ? (
-                <PropertyKeyframeReview workflow={workflow} onEditDetails={editPropertyDetails} onRegenerate={regenerateKeyframe} onApprove={approveKeyframes} />
-              ) : null}
-            />
+            {previewTab === '3d' ? (
+              <Floorplan3DViewport
+                model3d={model3d}
+                isBuilding={isBuilding3d}
+                onCaptureSnapshot={handleCapture3dSnapshot}
+                onLockToFilm={handleAdd3dRendersToFilm}
+                onUseTourAsMotion={handleUse3dTourAsMotion}
+              />
+            ) : (
+              <RealEstateResults
+                key={workflow?.id || 'draft'} workflow={workflow} history={history} isPausing={isPausing} uploadsBusy={isUploading}
+                aspectRatio={aspectRatio}
+                onNewFilm={(canContinue || isReviewing) && !isUploading && references.length > 0 ? () => void handleGenerate() : undefined}
+                onContinueInteriorTour={workflow?.status === 'completed' && workflow.template === PROPERTY_WALKTHROUGH && !isUploading ? () => void handleContinueToInteriorTour() : undefined}
+                onRegenerateScene={regenerateScene}
+                onReviewKeyframes={workflow?.keyframes && Object.keys(workflow.keyframes).length > 0 && workflow?.status !== 'processing'
+                  ? () => saveWorkflow({ ...workflow, status: 'review', phase: 'keyframe-review', statusLabel: 'Property views ready for approval' })
+                  : undefined}
+                review={reviewPhase === 'analysis-review' ? (
+                  <PropertyAnalysisReview analysis={workflow.analysis} onConfirm={confirmAnalysis} />
+                ) : reviewPhase === 'keyframe-review' ? (
+                  <PropertyKeyframeReview workflow={workflow} onEditDetails={editPropertyDetails} onRegenerate={regenerateKeyframe} onApprove={approveKeyframes} />
+                ) : null}
+              />
+            )}
           </div>
         </section>
       </div>

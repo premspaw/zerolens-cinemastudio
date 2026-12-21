@@ -36,6 +36,18 @@ When the user uploads a floor plan (image or URL):
 
 ## 2. Step-by-Step Production Pipeline
 
+### Step 0 (Recommended for Exact Geometry): Build Deterministic 3D Model (`build_floorplan_3d`)
+Before generating any AI room photo, convert the extracted room coordinates (`name, type, x, y, width, length`, `units`, `wall_height`) into a **deterministic, watertight 3D house model** via ZeroLens's built-in **Sculta 3D engine** (`0⚡` credits, GPU-free):
+- **Tool**: `build_floorplan_3d`
+- **Inputs**: `property`, `units` (`"ft"` or `"m"`), `wall_height` (`10`), `style` (e.g. `"Minimalist Indian"`, `"Modern Luxury"`, `"Indian Contemporary"`, `"Scandinavian"`), and `rooms[]` with exact `x, y, width, length` read from the uploaded 2D floor plan.
+- **Outputs**:
+  - `glb_url` — interactive 3D house model (`.glb`)
+  - `iso_preview_url` — exact 3D isometric cutaway render
+  - `top_preview_url` — exact 3D orthographic top-down dollhouse render
+  - `cameras[]` — per-room eye-level camera coordinates
+
+Pass `iso_preview_url` / `top_preview_url` as `reference_image_url` in Steps 1–2 so the AI image & video models stay **100% locked to the exact floor plan walls, doorways, windows, and proportions**.
+
 ### Step 1: 3D Furnished Top-View Master Anchor (`generate_image`)
 Generate **1 overhead 3D cutaway / furnished top-view render** (`aspect_ratio: "1:1"`) anchored to the uploaded floor plan:
 - **Tool**: `generate_image`

@@ -1986,6 +1986,7 @@ import createSeedanceRouter from './server/routes/seedanceRoutes.js';
 import createMagi2Router from './server/routes/magi2Routes.js';
 import createMuseVideoRouter from './server/routes/museVideoRoutes.js';
 import createVivixRouter from './server/routes/realEstateVivixRoutes.js';
+import createRealEstateFloorplan3dRouter from './server/routes/realEstateFloorplan3dRoutes.js';
 import { createEditTableMayaReference } from './server/routes/edits/subrouters/editTableMayaBridge.js';
 import createVivixMayaVoiceRouter from './server/routes/vivixMayaVoiceRoutes.js';
 import createProjectBoxRouter from './server/routes/projectBoxRoutes.js';
@@ -2160,6 +2161,7 @@ app.use('/api/magi2', createMagi2Router(deps));
 // ── Meta Muse Video 2 (muse-video-2.0 — 4–30s multi-ref + voice clone) ───────
 app.use('/api/muse-video', createMuseVideoRouter(deps));
 app.use('/api/real-estate/vivix', createVivixRouter(deps));
+app.use('/api/real-estate/floorplan-3d', createRealEstateFloorplan3dRouter(deps));
 app.use('/api/cinema/vivix', createVivixRouter(deps, { cinema: true }));
 app.use('/api/ugc/pipeline-c/maya', createVivixRouter(deps, { cinema: true, pipelineC: true }));
 app.use('/api/edit-table/vivix', createVivixRouter(deps, { cinema: true, prepareEditReference: createEditTableMayaReference() }));
