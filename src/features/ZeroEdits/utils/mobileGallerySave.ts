@@ -12,7 +12,19 @@ export interface MobilePlatformInfo {
 // In-memory cache of prepared File objects keyed by resolved URL so a follow-up tap
 // can invoke navigator.share({ files }) synchronously within 0ms of the user gesture.
 const preparedFileCache = new Map<string, File>();
+const inFlightPrepares = new Map<string, Promise<File>>();
 const MAX_PREPARED_CACHE = 12;
+
+export function isMediaPreparedForShare(
+  url?: string | null,
+  filename?: string | null,
+  kindHint: GalleryMediaKind | "auto" = "auto"
+): boolean {
+  if (!url) return false;
+  const kind = inferMediaKind(url, filename, kindHint);
+  const resolved = url.startsWith("/api/") ? getApiUrl(url) : url;
+  return preparedFileCache.has(`${kind}:${resolved}`);
+}
 
 function setCachedPreparedFile(key: string, file: File) {
   if (preparedFileCache.size >= MAX_PREPARED_CACHE) {
@@ -162,10 +174,43 @@ async function normalizeImageBlobForGallery(blob: Blob, safeName: string): Promi
   return { blob, filename: safeName, mime: fallbackMime };
 }
 
+async function readResponseBlobWithProgress(
+  resp: Response,
+  onProgress?: (pct: number) => void
+): Promise<Blob> {
+  const totalHeader = Number(resp.headers.get("content-length") || 0);
+  if (!onProgress || !resp.body || typeof resp.body.getReader !== "function" || !totalHeader || totalHeader <= 0) {
+    const blob = await resp.blob();
+    onProgress?.(100);
+    return blob;
+  }
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  let lastReported = -1;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      received += value.byteLength;
+      const pct = Math.min(99, Math.round((received / totalHeader) * 100));
+      if (pct !== lastReported) {
+        lastReported = pct;
+        onProgress(pct);
+      }
+    }
+  }
+  onProgress(100);
+  const ctype = resp.headers.get("content-type") || "";
+  return new Blob(chunks as BlobPart[], ctype ? { type: ctype } : undefined);
+}
+
 export async function prepareMediaFileForShare(
   url: string,
   filename?: string,
-  kindHint: GalleryMediaKind | "auto" = "auto"
+  kindHint: GalleryMediaKind | "auto" = "auto",
+  onProgress?: (pct: number) => void
 ): Promise<File> {
   const kind = inferMediaKind(url, filename, kindHint);
   const safeName = sanitizeMediaFilename(filename, kind);
@@ -173,49 +218,68 @@ export async function prepareMediaFileForShare(
   const cacheKey = `${kind}:${resolved}`;
 
   const cached = preparedFileCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    onProgress?.(100);
+    return cached;
+  }
 
-  let resp: Response;
-  const isLocalUri = resolved.startsWith("blob:") || resolved.startsWith("data:");
-  try {
-    // WebKit / iOS Safari throws TypeError if { cache: "no-store" } is passed for blob:/data: URLs
-    resp = isLocalUri ? await fetch(resolved) : await fetch(resolved, { cache: "no-store" });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  } catch (directErr) {
-    // Fallback via backend proxy if direct R2/external URL has CORS restrictions
-    if (/^https?:\/\//i.test(resolved) && typeof window !== "undefined" && !resolved.startsWith(window.location.origin) && !resolved.includes("/api/proxy-image")) {
-      const proxyUrl = getApiUrl(`/api/proxy-image?url=${encodeURIComponent(resolved)}&cors=1`);
-      const proxyResp = await fetch(proxyUrl, { cache: "no-store" });
-      if (!proxyResp.ok) throw directErr;
-      resp = proxyResp;
-    } else {
-      throw directErr;
+  // Deduplicate concurrent taps on the same URL so repeated clicks never spawn
+  // multiple simultaneous 50MB downloads over mobile data.
+  const existing = inFlightPrepares.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+
+  const work = (async () => {
+    let resp: Response;
+    const isLocalUri = resolved.startsWith("blob:") || resolved.startsWith("data:");
+    try {
+      // Allow browser HTTP cache reuse so videos already buffered in <video> don't re-download from scratch
+      resp = isLocalUri ? await fetch(resolved) : await fetch(resolved);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    } catch (directErr) {
+      // Fallback via backend proxy if direct R2/external URL has CORS restrictions
+      if (/^https?:\/\//i.test(resolved) && typeof window !== "undefined" && !resolved.startsWith(window.location.origin) && !resolved.includes("/api/proxy-image")) {
+        const proxyUrl = getApiUrl(`/api/proxy-image?url=${encodeURIComponent(resolved)}&cors=1`);
+        const proxyResp = await fetch(proxyUrl);
+        if (!proxyResp.ok) throw directErr;
+        resp = proxyResp;
+      } else {
+        throw directErr;
+      }
     }
-  }
 
-  const ctype = (resp.headers.get("content-type") || "").toLowerCase();
-  if (ctype.includes("text/html") || ctype.includes("application/json")) {
-    throw new Error(kind === "image" ? "Image was unavailable." : "Video stream was unavailable.");
-  }
+    const ctype = (resp.headers.get("content-type") || "").toLowerCase();
+    if (ctype.includes("text/html") || ctype.includes("application/json")) {
+      throw new Error(kind === "image" ? "Image was unavailable." : "Video stream was unavailable.");
+    }
 
-  const rawBlob = await resp.blob();
-  if (!rawBlob || rawBlob.size < 128) {
-    throw new Error(kind === "image" ? "Image file is empty." : "Video file is empty or incomplete.");
-  }
+    const rawBlob = await readResponseBlobWithProgress(resp, onProgress);
+    if (!rawBlob || rawBlob.size < 128) {
+      throw new Error(kind === "image" ? "Image file is empty." : "Video file is empty or incomplete.");
+    }
 
-  let file: File;
-  if (kind === "image") {
-    const normalized = await normalizeImageBlobForGallery(rawBlob, safeName);
-    file = new File([normalized.blob], normalized.filename, { type: normalized.mime });
-  } else {
-    const fileType = safeName.toLowerCase().endsWith(".webm")
-      ? "video/webm"
-      : "video/mp4";
-    file = new File([rawBlob], safeName, { type: fileType });
-  }
+    let file: File;
+    if (kind === "image") {
+      const normalized = await normalizeImageBlobForGallery(rawBlob, safeName);
+      file = new File([normalized.blob], normalized.filename, { type: normalized.mime });
+    } else {
+      const fileType = safeName.toLowerCase().endsWith(".webm")
+        ? "video/webm"
+        : "video/mp4";
+      file = new File([rawBlob], safeName, { type: fileType });
+    }
 
-  setCachedPreparedFile(cacheKey, file);
-  return file;
+    setCachedPreparedFile(cacheKey, file);
+    return file;
+  })();
+
+  inFlightPrepares.set(cacheKey, work);
+  try {
+    return await work;
+  } finally {
+    inFlightPrepares.delete(cacheKey);
+  }
 }
 
 export async function prepareVideoFileForShare(
@@ -292,6 +356,7 @@ export interface SaveMediaToGalleryOptions {
   filename?: string;
   kind?: GalleryMediaKind | "auto";
   title?: string;
+  onProgress?: (pct: number) => void;
 }
 
 export interface SaveMediaToGalleryResult {
@@ -310,10 +375,11 @@ export async function saveMediaToGallery({
   filename,
   kind: kindHint = "auto",
   title,
+  onProgress,
 }: SaveMediaToGalleryOptions): Promise<SaveMediaToGalleryResult> {
   const kind = inferMediaKind(url, filename, kindHint);
   const safeName = sanitizeMediaFilename(filename, kind);
-  const { isMobile, isIOS } = getMobilePlatformInfo();
+  const { isMobile, isIOS, isAndroid } = getMobilePlatformInfo();
   const actionLabel = kind === "image" ? "Save Image" : "Save Video";
 
   const tryNativeShare = async (fileToShare: File): Promise<SaveMediaToGalleryResult | null> => {
@@ -357,6 +423,20 @@ export async function saveMediaToGallery({
   };
 
   try {
+    // Android Chrome & Desktop: stream remote media directly via the attachment download endpoint
+    // in 0ms! Android's native Download Manager saves straight to Downloads & indexes into Gallery/Photos
+    // immediately without buffering 50–100 MB in JS RAM or expiring the Web Share user gesture.
+    if (!blob && url && !isIOS && /^https?:\/\//i.test(url)) {
+      triggerDirectFileDownload(buildProxyDownloadUrl(url, safeName), safeName);
+      onProgress?.(100);
+      return {
+        status: "downloaded",
+        message: isAndroid
+          ? "Download started — check your notification bar / Gallery!"
+          : "Download started!",
+      };
+    }
+
     let fileToShare: File | null = null;
     if (blob) {
       if (kind === "image") {
@@ -371,12 +451,12 @@ export async function saveMediaToGallery({
         setCachedPreparedFile(`${kind}:${resolved}`, fileToShare);
       }
     } else if (url) {
-      if (isMobile && canShareMediaFiles(kind)) {
-        fileToShare = await prepareMediaFileForShare(url, safeName, kind);
+      if (isIOS && canShareMediaFiles(kind)) {
+        fileToShare = await prepareMediaFileForShare(url, safeName, kind, onProgress);
       }
     }
 
-    if (fileToShare && isMobile) {
+    if (fileToShare && isIOS) {
       const shareResult = await tryNativeShare(fileToShare);
       if (shareResult) return shareResult;
     }
@@ -388,13 +468,11 @@ export async function saveMediaToGallery({
     }
 
     if (url) {
-      // On desktop, stream remote videos directly via the attachment download endpoint
-      // instead of buffering 50-200 MB into JS RAM first (which looks frozen and can fail).
-      if (!isMobile && kind === "video" && /^https?:\/\//i.test(url)) {
+      if (/^https?:\/\//i.test(url)) {
         triggerDirectFileDownload(buildProxyDownloadUrl(url, safeName), safeName);
         return { status: "downloaded", message: "Download started." };
       }
-      const file = fileToShare || (await prepareMediaFileForShare(url, safeName, kind));
+      const file = fileToShare || (await prepareMediaFileForShare(url, safeName, kind, onProgress));
       triggerBlobDownload(file, file.name);
       return { status: "downloaded", file, message: "Saved to device." };
     }

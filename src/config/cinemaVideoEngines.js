@@ -14,6 +14,7 @@ export const MAGIC_VIDEO_MODEL = 'magi-2';
 export const HAPPYWAN_VIDEO_MODEL = 'happywan-prime';
 export const HAPPYWAN_STANDARD_VIDEO_MODEL = 'happywan-standard';
 export const MUSE_VIDEO_MODEL = 'muse-video-2';
+export const KLING_45_PREVIEW_MODEL = 'kling-4.5-preview';
 
 /* ────────────────────────────────────────────────────────────────────────────
  * MAYA (Vivix W1.2) — 5s / 10s / 15s clips at 720p, 1080p or 1440p.
@@ -61,6 +62,20 @@ export const MUSE_DURATIONS = [4, 5, 6, 8, 10, 12, 15, 20, 25, 30];
 export const MUSE_RESOLUTIONS = ['720p'];
 export const MUSE_ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
 export const MUSE_REFERENCE_LIMITS = { images: 20, videos: 5, audios: 5 };
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * KLING 4.5 PREVIEW (kling-v4-5 via Tein AI) — Anime Studio default.
+ * 3–45s at 480p (default, $0.049/s + 10% margin) or 1080p ($0.197/s + 10% margin).
+ * Audio/SFX is always generated natively (no off switch); Music pill controls
+ * whether background music is allowed. Supports Text-to-Video (adaptive + 6
+ * fixed ratios) & Image-to-Video (first_frame_image + optional last_frame_image).
+ * ──────────────────────────────────────────────────────────────────────────── */
+export const KLING_45_MIN_DURATION = 3;
+export const KLING_45_MAX_DURATION = 45;
+export const KLING_45_DURATIONS = [3, 5, 8, 10, 15, 20, 25, 30, 35, 40, 45];
+export const KLING_45_RESOLUTIONS = ['480p', '1080p'];
+export const KLING_45_ASPECT_RATIOS = ['16:9', '9:16', '1:1', '21:9', '4:3', '3:4', 'adaptive'];
+export const KLING_45_REFERENCE_LIMITS = { images: 10, videos: 0, audios: 0 };
 
 /* ────────────────────────────────────────────────────────────────────────────
  * REFERENCE CLIP LIMITS — how long a single reference video/audio clip may be,
@@ -129,14 +144,31 @@ export function isMuseVideoModel(engine) {
   return engine === MUSE_VIDEO_MODEL || engine === 'muse-video-2.0';
 }
 
+export function isKling45PreviewModel(engine) {
+  const val = String(engine || '').trim().toLowerCase();
+  return (
+    val === KLING_45_PREVIEW_MODEL ||
+    val === 'kling-v4-5' ||
+    val === 'kling-4.5-preview/text-to-video' ||
+    val === 'kling-4.5-preview/image-to-video'
+  );
+}
+
 export function isCinemaVideoEngine(engine) {
-  return engine === MAGIC_VIDEO_MODEL || isHappyWanVideoModel(engine) || isVivixVideoModel(engine) || isMuseVideoModel(engine);
+  return (
+    engine === MAGIC_VIDEO_MODEL ||
+    isHappyWanVideoModel(engine) ||
+    isVivixVideoModel(engine) ||
+    isMuseVideoModel(engine) ||
+    isKling45PreviewModel(engine)
+  );
 }
 
 /** Maximum seconds returned by one provider generation call for this engine. */
 export function getCinemaVideoGenerationMaxDuration(engine, resolution = '720p') {
   const model = String(engine || '').trim().toLowerCase();
   const res = String(resolution || '720p').trim().toLowerCase();
+  if (isKling45PreviewModel(model)) return KLING_45_MAX_DURATION;
   if (isMuseVideoModel(model) || model.includes('muse-video')) return MUSE_MAX_DURATION;
   if (isHappyWanVideoModel(model) || model.includes('happywan')) return HAPPYWAN_MAX_DURATION;
   if (isVivixVideoModel(model) || model === 'maya' || model.includes('vivix')) return 15;
@@ -148,6 +180,7 @@ export function getCinemaVideoGenerationMaxDuration(engine, resolution = '720p')
 }
 
 export function cinemaVideoEngineLabel(engine) {
+  if (isKling45PreviewModel(engine)) return 'Kling 4.5 Preview';
   if (isMuseVideoModel(engine)) return 'Muse';
   if (isVivixVideoModel(engine)) return 'MAYA';
   if (isHappyWanStandardModel(engine)) return 'HappyWan Standard';
@@ -199,11 +232,40 @@ export function getMuseSettings({ duration, aspectRatio } = {}) {
   };
 }
 
+/** KLING 4.5 PREVIEW: 3–45s at 480p (default) or 1080p. */
+export function getKling45Settings({ duration, resolution, aspectRatio } = {}) {
+  const numericDuration = Math.round(Number(duration) || 5);
+  const res = KLING_45_RESOLUTIONS.includes(String(resolution || '').toLowerCase())
+    ? String(resolution).toLowerCase()
+    : '480p';
+  return {
+    duration: Math.max(KLING_45_MIN_DURATION, Math.min(KLING_45_MAX_DURATION, numericDuration)),
+    resolution: res,
+    aspectRatio: KLING_45_ASPECT_RATIOS.includes(aspectRatio) ? aspectRatio : '16:9',
+  };
+}
+
 /**
  * Per-engine capability descriptor. The UI (mode tabs, parameter toggles,
  * reference deck) reads this so each toggle only offers what the model accepts.
  */
 export function getCinemaEngineCapabilities(engine) {
+  if (isKling45PreviewModel(engine)) {
+    return {
+      label: 'Kling 4.5 Preview',
+      durations: KLING_45_DURATIONS,
+      resolutions: KLING_45_RESOLUTIONS,
+      aspectRatios: KLING_45_ASPECT_RATIOS,
+      maxDuration: KLING_45_MAX_DURATION,
+      supportsText: true,
+      supportsImageFrames: true,
+      supportsReferences: true,
+      supportsAudio: true,
+      sfxAlwaysOn: true,
+      referenceLimits: KLING_45_REFERENCE_LIMITS,
+      referenceClipLimits: { minSeconds: 0, maxSeconds: 0, maxTotalSeconds: 0, label: '' },
+    };
+  }
   if (isMuseVideoModel(engine)) {
     return {
       label: 'Muse',
@@ -307,6 +369,36 @@ export function buildCinemaVideoRequest(engine, prompt, {
     generateAudio: generateAudio !== false,
     generateMusic,
   });
+  if (isKling45PreviewModel(engine)) {
+    const kling = getKling45Settings({
+      duration,
+      resolution,
+      aspectRatio: aspectRatio === 'auto' ? 'adaptive' : aspectRatio,
+    });
+    // Tein AI Kling Video 4.5 (kling-v4-5) always generates native audio/SFX (no off switch).
+    // SFX is always ON in the prompt; only Music is toggleable via the Music pill.
+    const klingPrompt = applyCinemaAudioPreferences(prompt, {
+      generateAudio: true,
+      generateMusic: Boolean(generateMusic),
+    });
+    const allImages = [firstFrame, ...images].filter(Boolean).slice(0, KLING_45_REFERENCE_LIMITS.images);
+    const hasImg = allImages.length > 0;
+    const mode = hasImg ? 'image_to_video' : 'text_to_video';
+    return {
+      path: '/api/magi2/generate',
+      body: {
+        model: 'kling-v4-5',
+        mode,
+        prompt: klingPrompt,
+        duration: kling.duration,
+        resolution: kling.resolution,
+        ...(mode === 'text_to_video' ? { aspect_ratio: kling.aspectRatio } : {}),
+        generate_music: Boolean(generateMusic),
+        projectId: projectId || 'default',
+        ...(hasImg ? { first_frame_image: allImages[0], images: allImages } : {}),
+      },
+    };
+  }
   if (isMuseVideoModel(engine)) {
     const muse = getMuseSettings({ duration, aspectRatio });
     const frameImages = [firstFrame, lastFrame].filter(Boolean);

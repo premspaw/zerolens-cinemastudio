@@ -4,6 +4,8 @@ import {
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import BrandPlayButton from '../../common/BrandPlayButton';
+import { GallerySaveButton } from '../../common/GallerySaveButton';
+import { useAppStore } from '../../../store';
 import { resolveUrl } from '../../../config/apiConfig';
 import { LazyVideo } from '../LazyVideo';
 import { LOADING_MESSAGES } from '../cinemaConstants';
@@ -158,11 +160,11 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
       </div>
 
       {/* Meta */}
-      <div className="p-3 space-y-1.5">
-        <p className="text-[9px] text-white/50 leading-relaxed line-clamp-1 font-medium" title={item.prompt}>
+      <div className="p-3 space-y-2">
+        <p className="text-[11px] text-white/60 leading-snug line-clamp-1 font-medium" title={item.prompt}>
           {item.prompt}
         </p>
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             {(() => {
               const d = item.ts ? new Date(item.ts) : null;
@@ -170,7 +172,7 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                 ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                 : '';
               return label ? (
-                <span className="text-[7px] font-mono text-gray-600">{label}</span>
+                <span className="text-[10px] font-mono text-gray-500">{label}</span>
               ) : null;
             })()}
             {item.type === 'image' && onSetFirstFrame && (
@@ -179,14 +181,14 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                   e.stopPropagation();
                   onSetFirstFrame(item.url);
                 }}
-                className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/25 text-[8px] font-black uppercase tracking-wider text-fuchsia-400 hover:bg-fuchsia-500/25 transition-all active:scale-95 shrink-0"
+                className="flex items-center gap-1 px-2 py-1 rounded-md bg-fuchsia-500/15 border border-fuchsia-500/25 text-[10px] font-bold uppercase tracking-wider text-fuchsia-400 hover:bg-fuchsia-500/25 transition-all active:scale-95 shrink-0 touch-manipulation"
                 title="Set as Style Reference guided image"
               >
-                <ImageIcon size={8} className="text-fuchsia-400" /> Ref
+                <ImageIcon size={11} className="text-fuchsia-400" /> Ref
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap justify-end">
             {item.type === 'image' && (() => {
               const isAlreadyUpscaled = Boolean(
                 item.resolution === '2K' ||
@@ -206,27 +208,27 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                       onClick={(e) => onUpscale(item, e)}
                       disabled={isUpscaling}
                       className={cn(
-                        "flex items-center gap-0.5 text-[7px] font-black uppercase tracking-wider transition-colors",
+                        "flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors touch-manipulation",
                         isUpscaling
                           ? "text-fuchsia-400 animate-pulse"
-                          : "text-gray-500 hover:text-fuchsia-400"
+                          : "text-gray-400 hover:text-fuchsia-400 bg-white/[0.04]"
                       )}
                       title="Upscale image to 2K (2 Credits)"
                     >
                       {isUpscaling ? (
                         <>
-                          <Loader2 size={7} className="animate-spin text-fuchsia-400" />
+                          <Loader2 size={10} className="animate-spin text-fuchsia-400" />
                           <span>2K...</span>
                         </>
                       ) : (
                         <>
-                          <Zap size={7} className="text-current" />
+                          <Zap size={10} className="text-current" />
                           <span>2K</span>
                         </>
                       )}
                     </button>
                   ) : (
-                    <span className="flex items-center gap-0.5 text-[7px] font-black uppercase tracking-wider text-emerald-400/90" title="2K QHD Master">
+                    <span className="flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400/90" title="2K QHD Master">
                       ✨ 2K
                     </span>
                   )}
@@ -236,10 +238,10 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                         e.stopPropagation();
                         onSetFirstFrame(item.url);
                       }}
-                      className="flex items-center gap-0.5 text-[7px] font-black uppercase tracking-wider text-gray-500 hover:text-[#c8f135] transition-colors"
+                      className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/[0.04] text-[10px] font-bold uppercase tracking-wider text-gray-400 hover:text-[#c8f135] transition-colors touch-manipulation"
                       title="Set as First Frame (FF) of video"
                     >
-                      <Video size={7} className="text-current" /> FF
+                      <Video size={10} className="text-current" /> FF
                     </button>
                   )}
                   {onSetLastFrame && (
@@ -248,10 +250,10 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                         e.stopPropagation();
                         onSetLastFrame(item.url);
                       }}
-                      className="flex items-center gap-0.5 text-[7px] font-black uppercase tracking-wider text-gray-500 hover:text-fuchsia-400 transition-colors"
+                      className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/[0.04] text-[10px] font-bold uppercase tracking-wider text-gray-400 hover:text-fuchsia-400 transition-colors touch-manipulation"
                       title="Set as Last Frame (LF) of video"
                     >
-                      <Video size={7} className="text-current" /> LF
+                      <Video size={10} className="text-current" /> LF
                     </button>
                   )}
                 </>
@@ -279,7 +281,7 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                       onClick={(e) => onUpscale(item, e)}
                       disabled={isUpscaling}
                       className={cn(
-                        "flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-fuchsia-500/10 border border-fuchsia-500/30 text-[7px] font-black uppercase tracking-wider transition-all active:scale-95 shrink-0 cursor-pointer",
+                        "flex items-center gap-1 px-2 py-1 rounded-md bg-fuchsia-500/10 border border-fuchsia-500/30 text-[10px] font-bold uppercase tracking-wider transition-all active:scale-95 shrink-0 cursor-pointer touch-manipulation",
                         isUpscaling
                           ? "text-fuchsia-400 animate-pulse bg-fuchsia-500/20"
                           : "text-fuchsia-400 hover:bg-fuchsia-500/25 hover:border-fuchsia-500/50"
@@ -288,18 +290,18 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                     >
                       {isUpscaling ? (
                         <>
-                          <Loader2 size={7} className="animate-spin text-fuchsia-400" />
+                          <Loader2 size={10} className="animate-spin text-fuchsia-400" />
                           <span>1080p...</span>
                         </>
                       ) : (
                         <>
-                          <Zap size={7} className="text-fuchsia-400" />
+                          <Zap size={10} className="text-fuchsia-400" />
                           <span>1080p</span>
                         </>
                       )}
                     </button>
                   ) : (
-                    <span className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-[7px] font-black uppercase tracking-wider text-emerald-400 shrink-0 select-none" title="1080p Full HD Master">
+                    <span className="flex items-center gap-0.5 px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-bold uppercase tracking-wider text-emerald-400 shrink-0 select-none" title="1080p Full HD Master">
                       ✨ 1080p
                     </span>
                   )}
@@ -309,28 +311,29 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                         e.stopPropagation();
                         onExtendVideo(item);
                       }}
-                      className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#c8f135]/10 border border-[#c8f135]/30 text-[7px] font-black uppercase tracking-wider text-[#c8f135] hover:bg-[#c8f135]/25 hover:border-[#c8f135]/50 transition-all active:scale-95 shrink-0"
+                      className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#c8f135]/10 border border-[#c8f135]/30 text-[10px] font-bold uppercase tracking-wider text-[#c8f135] hover:bg-[#c8f135]/25 hover:border-[#c8f135]/50 transition-all active:scale-95 shrink-0 touch-manipulation"
                       title="Extend video length with Omni 1.2 Flash (+4s / +8s)"
                     >
-                      <Zap size={7} className="fill-current text-[#c8f135]" /> Extend
+                      <Zap size={10} className="fill-current text-[#c8f135]" /> Extend
                     </button>
                   )}
                 </>
               );
             })()}
-            {onDownload && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDownload(item.url, item.type, item.id);
-                }}
-                className="flex items-center gap-1 text-[7px] font-black uppercase tracking-widest text-gray-600 hover:text-[#c8f135] transition-colors"
-              >
-                <Download size={8} /> Save
-              </button>
-            )}
           </div>
         </div>
+        {onDownload && item.url && (
+          <GallerySaveButton
+            url={resolveUrl(item.url)}
+            filename={`cinema_${item.id || Date.now()}.${item.type === 'image' ? 'png' : 'mp4'}`}
+            kind={item.type === 'image' ? 'image' : 'video'}
+            title={item.type === 'image' ? 'ZeroLens Image' : 'ZeroLens Video'}
+            idleLabel="Save to Gallery"
+            ariaLabel={item.type === 'image' ? 'Save image to gallery' : 'Save video to gallery'}
+            onNotify={(msg, tone) => useAppStore.getState().showToast?.(msg, tone || 'info')}
+            className="w-full min-h-[38px] sm:min-h-[34px] px-3 py-2 sm:py-1.5 rounded-xl bg-[#D5FF40] hover:brightness-105 text-[#0A0B0E] text-[12px] font-bold tracking-tight"
+          />
+        )}
       </div>
     </div>
   );

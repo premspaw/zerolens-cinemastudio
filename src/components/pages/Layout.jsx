@@ -103,8 +103,8 @@ export function Layout({ children, activeTab, setActiveTab }) {
             const currentTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
             const textFocused = isEditableElement(document.activeElement);
 
-            if (!textFocused || currentHeight > baselineHeight) {
-                baselineHeight = Math.max(currentHeight, window.innerHeight);
+            if (currentHeight > baselineHeight || window.innerHeight > baselineHeight) {
+                baselineHeight = Math.max(baselineHeight, currentHeight, window.innerHeight);
             }
 
             const heightLoss = Math.max(0, baselineHeight - currentHeight);
@@ -115,7 +115,7 @@ export function Layout({ children, activeTab, setActiveTab }) {
 
             // When the soft keyboard dismisses (e.g. Android Back/Hide button) while the input
             // is still technically focused, clear the focused-keyboard state and reset any
-            // lingering iOS/Android viewport scroll so bottom chat bars snap flush to the bottom.
+            // lingering iOS/Android viewport scroll so bottom docks snap flush to the navbar.
             if (wasKeyboardOpen && !keyboardVisible) {
                 wasKeyboardOpen = false;
                 if (textFocused && document.activeElement instanceof HTMLElement) {
@@ -126,9 +126,14 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 setGlobalMobileKeyboardOpen(false);
                 setMobileViewportRect(null);
                 document.documentElement.removeAttribute('data-mobile-keyboard');
-                if (window.scrollY > 0 || currentTop > 0) {
-                    window.scrollTo(0, 0);
-                }
+                const resetScroll = () => {
+                    if (window.scrollY > 0 || (window.visualViewport?.offsetTop || 0) > 0) {
+                        window.scrollTo(0, 0);
+                    }
+                };
+                resetScroll();
+                window.setTimeout(resetScroll, 120);
+                window.setTimeout(resetScroll, 320);
                 return;
             }
 
@@ -314,7 +319,7 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 </div>
             )}
 
-            <main className={`flex-1 min-h-0 relative ${activeTab === 'real-estate-studio' ? '' : 'transition-all duration-300'} ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} ${hideMobileNav ? 'pb-0' : 'pb-[58px] md:pb-0'}`}>
+            <main className={`flex-1 min-h-0 relative ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} ${hideMobileNav ? 'pb-0' : 'pb-[calc(57px+env(safe-area-inset-bottom,0px))] md:pb-0'}`}>
                 <div className="absolute inset-0 bg-black -z-10 pointer-events-none" />
                 <div
                     className={

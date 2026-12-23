@@ -11,6 +11,7 @@ import { useAppStore } from '../../../store';
 import { hasFreeVideoAvailable } from '../../../utils/freeTierTracker';
 import { saveMediaToGallery } from '../../ZeroEdits/utils/mobileGallerySave';
 import MotionVideoSaveButton from '../../../components/common/MotionVideoSaveButton';
+import { GallerySaveButton } from '../../../components/common/GallerySaveButton';
 import BrandPlayButton from '../../../components/common/BrandPlayButton';
 import type { GalleryItem } from '../context/UGCContext';
 
@@ -783,15 +784,17 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                         >
                           {isAdded ? 'Added Ref' : isFull ? 'Refs Full' : 'Use Ref'}
                         </button>
-                        <button
-                          type="button"
-                          onClick={handleDownloadItem}
-                          aria-label="Download image"
-                          className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 shrink-0 rounded-lg bg-[#c8f135] text-neutral-950 font-extrabold text-[10px] uppercase tracking-wide active:scale-95 transition cursor-pointer"
-                        >
-                          <Download className="size-3" />
-                          <span>Save</span>
-                        </button>
+                        <GallerySaveButton
+                          url={resolveUrl(item.url)}
+                          filename={`ugc-${item.id}.png`}
+                          kind="image"
+                          title="ZeroLens UGC Image"
+                          idleLabel="Save"
+                          iconSize={12}
+                          ariaLabel="Save image to gallery"
+                          onNotify={(msg, tone) => showToast?.(msg, tone || 'info')}
+                          className="py-1.5 px-2.5 shrink-0 rounded-lg bg-[#c8f135] text-neutral-950 font-extrabold text-[10px] uppercase tracking-wide"
+                        />
                       </>
                     ) : isMotionVideo ? (
                       <MotionVideoSaveButton
@@ -801,15 +804,17 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                         className="w-full"
                       />
                     ) : (
-                      <button
-                        type="button"
-                        onClick={handleDownloadItem}
-                        aria-label="Download video"
-                        className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[#c8f135] text-neutral-950 font-extrabold text-[10px] uppercase tracking-wider shadow-lg active:scale-95 transition cursor-pointer"
-                      >
-                        <Download className="size-3.5" />
-                        <span>Download</span>
-                      </button>
+                      <GallerySaveButton
+                        url={resolveVideoUrl(item.url)}
+                        filename={`ugc-${item.id}.mp4`}
+                        kind="video"
+                        title="ZeroLens UGC Video"
+                        idleLabel="Save to Gallery"
+                        iconSize={13}
+                        ariaLabel="Save video to gallery"
+                        onNotify={(msg, tone) => showToast?.(msg, tone || 'info')}
+                        className="w-full min-h-[36px] py-1.5 px-3 rounded-lg bg-[#c8f135] text-neutral-950 font-extrabold text-[10.5px] uppercase tracking-wider shadow-lg"
+                      />
                     )}
                   </div>
 

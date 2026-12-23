@@ -10,6 +10,8 @@ import { SeedanceTab } from './sidepanel/SeedanceTab';
 import { Magi2Tab } from './sidepanel/Magi2Tab';
 import { CinemaBanner } from './sidepanel/CinemaBanner';
 import { CinemaEngineRow } from './sidepanel/CinemaEngineRow';
+import { AnimeEngineRow } from './sidepanel/AnimeEngineRow';
+import { AnimeTab } from './sidepanel/AnimeTab';
 import { OmniMultiTab } from './sidepanel/OmniMultiTab';
 import { RemixTab } from './sidepanel/RemixTab';
 import { MotionControlTab } from './sidepanel/MotionControlTab';
@@ -60,8 +62,13 @@ export const SidePanel = React.memo((props) => {
 
   const state = useSidePanelState(props);
   const isCinema = panelTab === 'magi-2';
+  const isAnime = panelTab === 'anime';
   const vivixSelected = isCinema && state.usesVivix;
   const isMobileKeyboardOpen = useAppStore(s => s.isMobileKeyboardOpen);
+  const handleSharedAspectRatio = React.useCallback((nextRatio) => {
+    setAspectRatio?.(nextRatio);
+    state.setVivixAspectRatio?.(nextRatio);
+  }, [setAspectRatio, state.setVivixAspectRatio]);
 
   const renderPromptStudioWrapper = (placeholder) => (
     <PromptStudio
@@ -190,12 +197,19 @@ export const SidePanel = React.memo((props) => {
             setDuration={vivixSelected ? state.setVivixDuration : setDuration}
             resolution={vivixSelected ? state.vivixResolution : resolution}
             setResolution={vivixSelected ? state.setVivixResolution : setResolution}
-            aspectRatio={vivixSelected ? state.vivixAspectRatio : aspectRatio}
-            setAspectRatio={vivixSelected ? state.setVivixAspectRatio : setAspectRatio}
+            aspectRatio={aspectRatio}
+            setAspectRatio={handleSharedAspectRatio}
             reserveMobileGallerySpace={typeof onClose === 'function'}
           />
         )}
-        <div className={cn('flex-1 flex flex-col gap-2.5 px-2 pb-2', isCinema ? 'pt-0' : 'pt-2')}>
+        {isAnime && (
+          <AnimeEngineRow
+            animeEngine={activeEngine}
+            setAnimeEngine={setActiveEngine}
+            reserveMobileGallerySpace={typeof onClose === 'function'}
+          />
+        )}
+        <div className={cn('flex-1 flex flex-col gap-2.5 px-2 pb-2', (isCinema || isAnime) ? 'pt-0' : 'pt-2')}>
         {isCinema ? (
           <Magi2Tab
             filmSelected={vivixSelected}
@@ -214,6 +228,15 @@ export const SidePanel = React.memo((props) => {
             handleRemoveMagi2Video={state.handleRemoveMagi2Video}
             handleRemoveMagi2Audio={state.handleRemoveMagi2Audio}
             setGalleryPickerSlot={state.setGalleryPickerSlot}
+            insertTagAtCursor={state.insertTagAtCursor}
+            refMetaByUrl={state.refMetaByUrl}
+            renderPromptStudio={renderPromptStudioWrapper}
+          />
+        ) : isAnime ? (
+          <AnimeTab
+            magi2Images={state.magi2Images}
+            magi2ImageInputRef={state.magi2ImageInputRef}
+            handleRemoveMagi2Image={state.handleRemoveMagi2Image}
             insertTagAtCursor={state.insertTagAtCursor}
             refMetaByUrl={state.refMetaByUrl}
             renderPromptStudio={renderPromptStudioWrapper}
@@ -361,7 +384,8 @@ export const SidePanel = React.memo((props) => {
 
       {/* 3. Pinned Bottom Action Dock (hidden on mobile while soft keyboard is open so prompt & paste stay unobstructed) */}
       <div className={cn(
-        "px-2 pt-2 pb-2.5 border-t border-white/[0.09] bg-neutral-950/95 backdrop-blur-xl shrink-0 z-20 space-y-2 mt-auto shadow-[0_-12px_32px_rgba(0,0,0,0.65)]",
+        "px-2.5 pt-2.5 border-t border-white/[0.09] bg-neutral-950/95 backdrop-blur-xl shrink-0 z-20 space-y-2.5 mt-auto shadow-[0_-12px_32px_rgba(0,0,0,0.65)]",
+        inlineMode ? "pb-2.5" : "pb-[max(0.75rem,env(safe-area-inset-bottom))]",
         isMobileKeyboardOpen && "hidden md:block"
       )}>
         <ParametersSection
@@ -427,8 +451,10 @@ export const SidePanel = React.memo((props) => {
           triggerGenerateRemix={state.triggerGenerateRemix}
           triggerGenerateSeedance={state.triggerGenerateSeedance}
           triggerGenerateMagi2={state.triggerGenerateMagi2}
+          triggerGenerateAnime={state.triggerGenerateAnime}
           triggerGenerateTransitionFilm={state.triggerGenerateTransitionFilm}
           magi2RefCount={(state.magi2Images?.length || 0) + (state.magi2Videos?.length || 0) + (state.magi2Audios?.length || 0)}
+          animeImageCount={state.magi2Images?.length || 0}
           triggerGenerateMotion={state.triggerGenerateMotion}
           triggerGenerateVeo={state.triggerGenerateVeo}
           motionRefVideoPreview={state.motionRefVideoPreview}

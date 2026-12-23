@@ -228,10 +228,11 @@ export function useCinematicStudio() {
   }, [firstFrameImage, omniTask]);
 
   // Adjust resolution & duration options dynamically for Seedance, Veo 3.1 & Omni engines.
-  // Skip when on the Cinema multi-engine tab (`magi-2`), because Muse / HappyWan / Magic / MAYA
-  // manage their own duration (up to 30s / 45s) and resolution ranges without clamping back to 5s/10s/15s.
+  // Skip when on the Cinema multi-engine tab (`magi-2`), Anime tab (`anime` / Kling 4.5),
+  // or any Cinema video engine, because Muse / HappyWan / Magic / MAYA / Kling 4.5
+  // manage their own duration (up to 30s / 45s) and resolution ranges without clamping back to 5s/8s/10s.
   useEffect(() => {
-    if (panelTab === 'magi-2') return;
+    if (panelTab === 'magi-2' || panelTab === 'anime' || isCinemaVideoEngine(activeEngine)) return;
     const isSeed = activeEngine === 'seedance-fast' || activeEngine === 'seedace' || activeEngine === 'seedance-mini' || activeEngine === 'seedance-2.5';
     const isOmniEngine = activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.2' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.2-flash' || activeEngine === 'gemini-omni-1.2-flash-preview' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview';
     const isVeo3 = activeEngine.startsWith('veo-3.1');

@@ -3,11 +3,14 @@ import { Sparkles, Volume2, VolumeX, Music, Clock, Monitor, Compass, Image as Im
 import { cn } from '../../../lib/utils';
 import { DropUpSelect } from '../../marketing/components/DropUpSelect';
 import { Pill3DIcon } from '../components/Pill3DIcon';
+import { DurationPickerPill } from '../components/DurationPickerPill';
 import { VIVIX_AUTO_MODEL_ID, VIVIX_VIDEO_QUALITIES } from '../../../config/vivixVideo';
 import {
   FILM_DURATIONS,
   HAPPYWAN_DURATIONS,
   HAPPYWAN_RESOLUTIONS,
+  KLING_45_DURATIONS,
+  KLING_45_RESOLUTIONS,
   MUSE_DURATIONS,
   isHappyWanVideoModel,
   isMuseVideoModel,
@@ -145,16 +148,22 @@ export function ParametersSection({
           : (generateMusic ? "Sound Effects OFF (Music only)" : "Audio Muted")
       }
       className={cn(
-        "min-h-[34px] sm:min-h-[30px] h-[34px] sm:h-[30px] px-2 rounded-full border text-[10.5px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap touch-manipulation transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+        "min-h-[34px] sm:min-h-[30px] h-[34px] sm:h-[30px] px-2 rounded-full border text-[10.5px] font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap touch-manipulation transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
         generateAudio
           ? "bg-[#c8f135]/15 border-[#c8f135]/45 text-[#d9ff52]"
-          : "bg-neutral-900/95 border-white/[0.12] text-neutral-500 hover:text-neutral-200 hover:border-white/25"
+          : "bg-neutral-900/95 border-white/[0.14] text-neutral-300 hover:text-white hover:border-white/30"
       )}
     >
       {generateAudio
         ? <Pill3DIcon tone="emerald" icon={Volume2} />
         : <Pill3DIcon tone="slate" icon={VolumeX} />}
-      <span className={cn(!generateAudio && "line-through decoration-neutral-500/80")}>SFX</span>
+      <span>SFX</span>
+      <span
+        className={cn(
+          "size-1.5 rounded-full shrink-0",
+          generateAudio ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)]" : "bg-neutral-600"
+        )}
+      />
     </button>
   );
 
@@ -167,17 +176,23 @@ export function ParametersSection({
       title={
         generateMusic
           ? "Music ON — allow background music in generated video"
-          : "Music OFF — strips music from prompt & enforces SFX-only (no music at any cost)"
+          : "Music OFF — tap to enable background music"
       }
       className={cn(
-        "min-h-[34px] sm:min-h-[30px] h-[34px] sm:h-[30px] px-2 rounded-full border text-[10.5px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap touch-manipulation transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400",
+        "min-h-[34px] sm:min-h-[30px] h-[34px] sm:h-[30px] px-2 rounded-full border text-[10.5px] font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap touch-manipulation transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400",
         generateMusic
-          ? "bg-violet-500/15 border-violet-400/45 text-violet-200"
-          : "bg-neutral-900/95 border-white/[0.12] text-neutral-500 hover:text-neutral-200 hover:border-white/25"
+          ? "bg-violet-500/20 border-violet-400/55 text-violet-100"
+          : "bg-neutral-900/95 border-white/[0.14] text-neutral-300 hover:text-white hover:border-white/30"
       )}
     >
       <Pill3DIcon tone={generateMusic ? "violet" : "slate"} icon={Music} />
-      <span className={cn(!generateMusic && "line-through decoration-neutral-500/80")}>Music</span>
+      <span>Music</span>
+      <span
+        className={cn(
+          "size-1.5 rounded-full shrink-0",
+          generateMusic ? "bg-violet-400 shadow-[0_0_6px_rgba(167,139,250,0.9)]" : "bg-neutral-600"
+        )}
+      />
     </button>
   ) : null;
 
@@ -261,15 +276,12 @@ export function ParametersSection({
             triggerIcon={ratioIcon(aspectRatio)}
             minMenuWidth={210}
           />
-          <DropUpSelect
-            compact
+          <DurationPickerPill
             value={resolvedDur}
             onChange={(val) => setDuration(Number(val))}
             options={transitionDurationOpts}
-            accentColor="cyan"
+            stepByOne={!isFilmic}
             menuTitle="Clip Duration"
-            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
-            minMenuWidth={190}
           />
           <DropUpSelect
             compact
@@ -343,15 +355,17 @@ export function ParametersSection({
             triggerIcon={ratioIcon(aspectRatio || '16:9')}
             minMenuWidth={200}
           />
-          <DropUpSelect
-            compact
+          <DurationPickerPill
             value={museSelected
-              ? (MUSE_DURATIONS.includes(Number(duration)) ? Number(duration) : 10)
+              ? Math.max(4, Math.min(30, Math.round(Number(duration) || 10)))
               : vivixSelected
                 ? duration
                 : happywanSelected
-                  ? (HAPPYWAN_DURATIONS.includes(Number(duration)) ? Number(duration) : 5)
-                  : Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Number(duration) || 5))}
+                  ? Math.max(1, Math.min(45, Math.round(Number(duration) || 5)))
+                  : Math.max(4, Math.min(resolution === '720p' ? 15 : 30, Math.round(Number(duration) || 5)))}
+            min={museSelected ? 4 : vivixSelected ? 5 : happywanSelected ? 1 : 4}
+            max={museSelected ? 30 : vivixSelected ? 15 : happywanSelected ? 45 : (resolution === '720p' ? 15 : 30)}
+            stepByOne={!vivixSelected}
             onChange={(val) => setDuration(Number(val))}
             options={(museSelected
               ? MUSE_DURATIONS
@@ -359,26 +373,83 @@ export function ParametersSection({
                 ? FILM_DURATIONS
                 : happywanSelected
                   ? HAPPYWAN_DURATIONS
-                  : resolution === '720p' ? [4, 5, 8, 10, 15] : [4, 5, 8, 10, 15, 20, 30]).map((s) => ({
+                  : resolution === '720p' ? [4, 5, 8, 10, 15] : [4, 5, 8, 10, 15, 20, 25, 30]).map((s) => ({
               value: s,
               label: `${s} seconds`,
               shortLabel: `${s}s`,
             }))}
-            accentColor="cyan"
             menuTitle={museSelected
               ? 'Clip Duration (4–30s)'
               : vivixSelected
                 ? 'Clip Duration'
                 : happywanSelected
-                  ? 'Clip Duration (up to 45s)'
+                  ? 'Clip Duration (1–45s)'
                   : resolution === '720p' ? 'Clip Duration (4–15s)' : 'Clip Duration (4–30s)'}
-            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
-            minMenuWidth={190}
           />
           {!vivixSelected && sfxPill}
           {musicPill}
         </>
-      ) : panelTab === 'seedance-2.5' ? (
+      ) : panelTab === 'anime' ? (() => {
+        const animeRes = KLING_45_RESOLUTIONS.includes(String(resolution || '').toLowerCase())
+          ? String(resolution).toLowerCase()
+          : '480p';
+        const animeDur = KLING_45_DURATIONS.includes(Number(duration))
+          ? Number(duration)
+          : Math.max(3, Math.min(45, Math.round(Number(duration) || 5)));
+        const animeAspect = ['16:9', '9:16', '1:1', '21:9', '4:3', '3:4', 'adaptive'].includes(aspectRatio)
+          ? aspectRatio
+          : '16:9';
+        return (
+        <>
+          <DropUpSelect
+            compact
+            value={animeRes}
+            onChange={setResolution}
+            options={[
+              { value: '480p', label: '480p Draft (Default)', shortLabel: '480p', desc: '2.6 Coins/s · Fastest & lowest cost' },
+              { value: '1080p', label: '1080p Full HD', shortLabel: '1080p', desc: '10.4 Coins/s · Sharp precision master' },
+            ]}
+            accentColor="fuchsia"
+            menuTitle="Resolution"
+            triggerIcon={<Pill3DIcon tone="fuchsia" icon={Monitor} />}
+            minMenuWidth={220}
+          />
+          <DropUpSelect
+            compact
+            value={animeAspect}
+            onChange={setAspectRatio}
+            options={[
+              { value: '16:9', label: '16:9 Wide', shortLabel: '16:9' },
+              { value: '9:16', label: '9:16 Vertical', shortLabel: '9:16' },
+              { value: '1:1', label: '1:1 Square', shortLabel: '1:1' },
+              { value: '21:9', label: '21:9 Cinema', shortLabel: '21:9' },
+              { value: '4:3', label: '4:3 Classic', shortLabel: '4:3' },
+              { value: '3:4', label: '3:4 Portrait', shortLabel: '3:4' },
+              { value: 'adaptive', label: 'Auto (Prompt)', shortLabel: 'Auto' },
+            ]}
+            accentColor="lime"
+            menuTitle="Aspect Ratio"
+            triggerIcon={ratioIcon(animeAspect)}
+            minMenuWidth={200}
+          />
+          <DurationPickerPill
+            value={Math.max(3, Math.min(45, Math.round(Number(duration) || 5)))}
+            min={3}
+            max={45}
+            stepByOne={true}
+            onChange={(val) => setDuration(Number(val))}
+            options={KLING_45_DURATIONS.map((s) => ({
+              value: s,
+              label: `${s} seconds`,
+              shortLabel: `${s}s`,
+            }))}
+            menuTitle="Clip Duration (3–45s)"
+          />
+          {/* Kling 4.5 Preview always generates SFX natively (no SFX pill); only Music is toggleable */}
+          {musicPill}
+        </>
+        );
+      })() : panelTab === 'seedance-2.5' ? (
         <>
           <DropUpSelect
             compact
@@ -408,15 +479,11 @@ export function ParametersSection({
             triggerIcon={ratioIcon(aspectRatio)}
             minMenuWidth={210}
           />
-          <DropUpSelect
-            compact
+          <DurationPickerPill
             value={activeEngine === 'seedance-fast' ? Math.min(15, Math.max(4, duration || 5)) : (duration < 5 ? 5 : duration)}
             onChange={(val) => setDuration(Number(val))}
             options={(activeEngine === 'seedance-fast' ? seedanceDurationOptions : seedance25DurationOptions).map(shortDuration)}
-            accentColor="cyan"
             menuTitle="Clip Duration"
-            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
-            minMenuWidth={190}
           />
           <DropUpSelect
             compact
@@ -459,15 +526,11 @@ export function ParametersSection({
             triggerIcon={ratioIcon(aspectRatio)}
             minMenuWidth={210}
           />
-          <DropUpSelect
-            compact
+          <DurationPickerPill
             value={duration}
             onChange={(val) => setDuration(Number(val))}
             options={seedanceDurationOptions.map(shortDuration)}
-            accentColor="cyan"
             menuTitle="Clip Duration"
-            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
-            minMenuWidth={190}
           />
           <DropUpSelect
             compact
@@ -612,15 +675,11 @@ export function ParametersSection({
             triggerIcon={ratioIcon(aspectRatio)}
             minMenuWidth={210}
           />
-          <DropUpSelect
-            compact
+          <DurationPickerPill
             value={resolvedMultiDur}
             onChange={(val) => setDuration(Number(val))}
             options={multiDurationOpts}
-            accentColor="cyan"
             menuTitle="Clip Duration"
-            triggerIcon={<Pill3DIcon tone="cyan" icon={Clock} />}
-            minMenuWidth={190}
           />
           <DropUpSelect
             compact

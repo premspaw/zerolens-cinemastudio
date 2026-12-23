@@ -52,7 +52,7 @@ function DropUpSelect({
     };
   });
 
-  const selected = normalizedOptions.find(o => o.value === value) || normalizedOptions[0];
+  const selected = normalizedOptions.find(o => o.value === value || String(o.value) === String(value)) || normalizedOptions[0];
 
   const updatePosition = () => {
     if (!triggerRef.current) return;
@@ -70,7 +70,7 @@ function DropUpSelect({
     const availableAbove = rect.top - 14;
     const availableBelow = window.innerHeight - rect.bottom - 14;
     const openDownward = placement === 'down'
-      || (placement === 'auto' && availableAbove < 210 && availableBelow > availableAbove);
+      || (placement === 'auto' && availableAbove < 180 && availableBelow > availableAbove);
 
     if (openDownward) {
       const maxHeight = Math.max(placement === 'down' ? 0 : 140, Math.min(320, availableBelow - headerAllowance));
@@ -94,6 +94,7 @@ function DropUpSelect({
   };
 
   const toggleDropdown = (event) => {
+    event?.stopPropagation?.();
     if (!isOpen) {
       openedAtRef.current = Date.now();
       updatePosition();
@@ -261,14 +262,18 @@ function DropUpSelect({
       {isOpen && !disabled && createPortal(
         <>
           <div
-            className="fixed inset-0 z-[9998] bg-black/35 touch-manipulation"
-            onClick={() => setIsOpen(false)}
+            className="fixed inset-0 z-[9998] bg-black/45 touch-manipulation"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsOpen(false);
+            }}
           />
           <div
             ref={menuRef}
             id={menuId}
             role="group"
             aria-label={menuTitle || ariaLabel || placeholder}
+            onClick={(e) => e.stopPropagation()}
             onKeyDown={(event) => {
               if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Tab'].includes(event.key)) return;
               if (event.key === 'Tab') {
@@ -304,13 +309,14 @@ function DropUpSelect({
               className="overflow-y-auto overscroll-contain touch-pan-y custom-scrollbar space-y-1"
             >
               {normalizedOptions.map((opt) => {
-                const isSelected = opt.value === value;
+                const isSelected = opt.value === value || String(opt.value) === String(value);
                 return (
                   <button
                     key={String(opt.value)}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       onChange(opt.value);
                       setIsOpen(false);
                       triggerRef.current?.focus({ preventScroll: true });

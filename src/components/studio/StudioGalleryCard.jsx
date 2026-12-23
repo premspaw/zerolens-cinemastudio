@@ -1,13 +1,15 @@
-import React, { useState, useRef } from 'react';
+import React from 'react';
 import {
-  Film, Sparkles, Image as ImageIcon, Video, Play, Download, Trash2, Eye,
-  Maximize2, Wand2, Shield, AlertCircle, Camera, Check, RefreshCw, Loader2, Zap, Copy, CheckCheck, Layers
+  Film, Sparkles, Download, Trash2,
+  Maximize2, AlertCircle, Camera, Check, Zap, Layers
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { resolveUrl } from '../../config/apiConfig';
 import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { LazyVideo } from '../cinemaStudio/LazyVideo';
 import { CinemaSetGeneratingCard } from '../cinemaStudio/components/CinemaSetGeneratingCard';
+import { GallerySaveButton } from '../common/GallerySaveButton';
+import { useAppStore } from '../../store';
 import { formatRelativeTime } from './studioHelpers';
 
 const StudioGalleryCard = React.memo(function StudioGalleryCard({
@@ -222,175 +224,193 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
       className={cn(
         "group relative w-full rounded-2xl bg-[#09090f] border border-white/10 hover:border-[#c8f135]/70 overflow-hidden shadow-xl hover:shadow-[0_0_35px_rgba(200,241,53,0.22)] transition-all duration-300 flex flex-col select-none",
         onOpenLightbox && "cursor-pointer",
-        getAspectClass()
+        layout === 'bento' && "sm:h-full"
       )}
       onClick={() => {
         if (onOpenLightbox) onOpenLightbox(item);
       }}
     >
-      {/* Media Layer — absolute inset-0 ensures outer aspect-[9/16] / aspect-video strictly locks card shape on mobile */}
-      <div className="absolute inset-0 bg-black overflow-hidden flex items-center justify-center">
-        {isVideo ? (
-          <LazyVideo src={item.url} aspect={rawAspect} onOpenLightbox={!isMobile && onOpenLightbox ? () => onOpenLightbox(item) : undefined} />
-        ) : (
-          <img
-            src={resolveUrl(item.url)}
-            alt={cleanPromptText}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-            loading="lazy"
-            decoding="async"
-          />
-        )}
-      </div>
+      {/* Media Container */}
+      <div className={cn("relative w-full overflow-hidden bg-black", getAspectClass())}>
+        {/* Media Layer */}
+        <div className="absolute inset-0 bg-black overflow-hidden flex items-center justify-center">
+          {isVideo ? (
+            <LazyVideo src={item.url} aspect={rawAspect} onOpenLightbox={!isMobile && onOpenLightbox ? () => onOpenLightbox(item) : undefined} />
+          ) : (
+            <img
+              src={resolveUrl(item.url)}
+              alt={cleanPromptText}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              loading="lazy"
+              decoding="async"
+            />
+          )}
+        </div>
 
-      {/* Badges Top-Left */}
-      <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 flex items-center gap-1 sm:gap-1.5 z-20 pointer-events-none max-w-[65%] flex-wrap">
-        {/* 1080p HD Upscaled Badge */}
-        {(item.resolution === '1080p' || item.quality?.includes('1080p') || item.prompt?.includes('1080p') || item.engine?.includes('1080p')) && (
-          <span className="inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-fuchsia-500/90 text-white text-[8px] sm:text-[9px] font-black tracking-wider uppercase backdrop-blur-md border border-fuchsia-400 shadow-[0_0_10px_rgba(217,70,239,0.5)]">
-            <Zap size={9} className="fill-white" />
-            <span className="hidden sm:inline">1080p </span>HD
+        {/* Badges Top-Left */}
+        <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 flex items-center gap-1 sm:gap-1.5 z-20 pointer-events-none max-w-[65%] flex-wrap">
+          {/* 1080p HD Upscaled Badge */}
+          {(item.resolution === '1080p' || item.quality?.includes('1080p') || item.prompt?.includes('1080p') || item.engine?.includes('1080p')) && (
+            <span className="inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-fuchsia-500/90 text-white text-[8px] sm:text-[9px] font-black tracking-wider uppercase backdrop-blur-md border border-fuchsia-400 shadow-[0_0_10px_rgba(217,70,239,0.5)]">
+              <Zap size={9} className="fill-white" />
+              <span className="hidden sm:inline">1080p </span>HD
+            </span>
+          )}
+
+          {/* Aspect Ratio Pill — high-contrast so 9:16 / 16:9 / 1:1 is immediately visible */}
+          <span className="px-2 py-0.5 rounded-md text-[9.5px] sm:text-[10px] font-mono font-black tracking-wider backdrop-blur-md shadow-md border bg-black/85 text-[#c8f135] border-[#c8f135]/45 tabular-nums">
+            {rawAspect}
           </span>
-        )}
 
-        {/* Aspect Ratio Pill — high-contrast so 9:16 / 16:9 / 1:1 is immediately visible */}
-        <span className="px-2 py-0.5 rounded-md text-[9.5px] sm:text-[10px] font-mono font-black tracking-wider backdrop-blur-md shadow-md border bg-black/85 text-[#c8f135] border-[#c8f135]/45 tabular-nums">
-          {rawAspect}
-        </span>
+          {/* Duration / Screenshot / Sequence */}
+          {isScreenshot ? (
+            <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[8px] sm:text-[9px] font-semibold tracking-wide shadow-md">
+              <Camera size={10} />
+              <span className="hidden sm:inline">Screenshot</span>
+            </span>
+          ) : isSequence ? (
+            <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-cyan-400/40 text-cyan-300 text-[8px] sm:text-[9px] font-semibold tracking-wide shadow-md">
+              <Film size={10} />
+              <span className="hidden sm:inline">Sequence</span>
+            </span>
+          ) : (isVideo && item.duration) ? (
+            <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white/90 text-[8px] sm:text-[9px] font-mono tabular-nums font-medium shadow-md">
+              {item.duration}s
+            </span>
+          ) : null}
+        </div>
 
-        {/* Duration / Screenshot / Sequence */}
-        {isScreenshot ? (
-          <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[8px] sm:text-[9px] font-semibold tracking-wide shadow-md">
-            <Camera size={10} />
-            <span className="hidden sm:inline">Screenshot</span>
-          </span>
-        ) : isSequence ? (
-          <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-cyan-400/40 text-cyan-300 text-[8px] sm:text-[9px] font-semibold tracking-wide shadow-md">
-            <Film size={10} />
-            <span className="hidden sm:inline">Sequence</span>
-          </span>
-        ) : (isVideo && item.duration) ? (
-          <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white/90 text-[8px] sm:text-[9px] font-mono tabular-nums font-medium shadow-md">
-            {item.duration}s
-          </span>
-        ) : null}
-      </div>
-
-      {/* Floating Action Buttons Top-Right */}
-      <div
-        className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 flex items-center gap-1 sm:gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200 z-20"
-        onClick={e => e.stopPropagation()}
-      >
-
-        {/* Use as Omni Reference (Desktop Hover or Lightbox on Mobile) */}
-        <button
-          type="button"
-          onClick={(e) => onUseAsOmniRef(item, e)}
-          aria-label={item.type === 'image' ? "Use as Reference Image" : "Use as Reference Video"}
-          className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-          title={item.type === 'image' ? "Use as Reference Image" : "Use as Reference Video"}
+        {/* Floating Action Buttons Top-Right (Delete only on mobile; full action bar on desktop hover) */}
+        <div
+          className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 flex items-center gap-1 sm:gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200 z-20"
+          onClick={e => e.stopPropagation()}
         >
-          <Layers className="size-[11px] sm:size-[13px]" />
-        </button>
 
-        {/* Extend Video with Omni Flash (+4s / +8s) */}
-        {isVideo && onExtendVideo && (
+          {/* Use as Omni Reference (Desktop Hover or Lightbox on Mobile) */}
           <button
             type="button"
-            onClick={(e) => { e.stopPropagation(); onExtendVideo(item); }}
-            aria-label="Extend Video"
-            className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-[#c8f135] hover:text-black border border-[#c8f135]/40 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-            title="Extend Video (+4s with Omni Flash)"
-          >
-            <Sparkles className="size-[11px] sm:size-[13px]" />
-          </button>
-        )}
-
-        {/* Upscale (1080p HD / 2K) */}
-        {onUpscale && !item.loading && item.status !== 'generating' && (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onUpscale(item, e); }}
-            aria-label={isVideo ? "Upscale Video" : "Upscale Image"}
+            onClick={(e) => onUseAsOmniRef(item, e)}
+            aria-label={item.type === 'image' ? "Use as Reference Image" : "Use as Reference Video"}
             className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-            title={isVideo ? "Upscale Video to 1080p HD" : "Upscale Image to 2K"}
+            title={item.type === 'image' ? "Use as Reference Image" : "Use as Reference Video"}
           >
-            <Zap className="size-[11px] sm:size-[13px]" />
+            <Layers className="size-[11px] sm:size-[13px]" />
           </button>
-        )}
 
-        {/* Download — compact icon button on both mobile & desktop to avoid badge overlap */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDownload(item.url, item.type, item.id);
-          }}
-          aria-label="Download Asset"
-          className={cn(
-            "transition-colors shadow-lg cursor-pointer flex items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none active:scale-95",
-            isMobile
-              ? "p-1.5 rounded-lg bg-[#c8f135] text-black border border-[#c8f135]/80"
-              : "p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md"
+          {/* Extend Video with Omni Flash (+4s / +8s) */}
+          {isVideo && onExtendVideo && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onExtendVideo(item); }}
+              aria-label="Extend Video"
+              className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-[#c8f135] hover:text-black border border-[#c8f135]/40 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+              title="Extend Video (+4s with Omni Flash)"
+            >
+              <Sparkles className="size-[11px] sm:size-[13px]" />
+            </button>
           )}
-          title="Download Directly to Device"
-        >
-          <Download className="size-3 sm:size-[13px] shrink-0" />
-        </button>
 
-        {/* Expand / Lightbox (Desktop only — disabled on mobile responsive) */}
-        {!isMobile && onOpenLightbox && (
+          {/* Upscale (1080p HD / 2K) */}
+          {onUpscale && !item.loading && item.status !== 'generating' && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onUpscale(item, e); }}
+              aria-label={isVideo ? "Upscale Video" : "Upscale Image"}
+              className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+              title={isVideo ? "Upscale Video to 1080p HD" : "Upscale Image to 2K"}
+            >
+              <Zap className="size-[11px] sm:size-[13px]" />
+            </button>
+          )}
+
+          {/* Desktop-only top-right download icon (mobile uses the full-width bottom bar below the clip) */}
           <button
             type="button"
-            onClick={() => onOpenLightbox(item)}
-            aria-label="Expand View"
-            className="hidden md:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-            title="Expand View / Production Suite"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDownload(item.url, item.type, item.id);
+            }}
+            aria-label="Download Asset"
+            className="hidden sm:flex p-2 rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none active:scale-95"
+            title="Download Directly to Device"
           >
-            <Maximize2 className="size-[11px] sm:size-[13px]" />
+            <Download className="size-[13px] shrink-0" />
           </button>
-        )}
 
-        {/* Delete (Visible on mobile & desktop hover) */}
-        <button
-          type="button"
-          onClick={(e) => onDeleteItem(item.id, e)}
-          aria-label="Delete Asset"
-          className="flex p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-black/75 sm:bg-black/80 hover:bg-red-500 text-white/90 hover:text-white border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none active:scale-95"
-          title="Delete Asset"
+          {/* Expand / Lightbox (Desktop only — disabled on mobile responsive) */}
+          {!isMobile && onOpenLightbox && (
+            <button
+              type="button"
+              onClick={() => onOpenLightbox(item)}
+              aria-label="Expand View"
+              className="hidden md:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+              title="Expand View / Production Suite"
+            >
+              <Maximize2 className="size-[11px] sm:size-[13px]" />
+            </button>
+          )}
+
+          {/* Delete (Visible on mobile & desktop hover) */}
+          <button
+            type="button"
+            onClick={(e) => onDeleteItem(item.id, e)}
+            aria-label="Delete Asset"
+            className="flex p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-black/75 sm:bg-black/80 hover:bg-red-500 text-white/90 hover:text-white border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none active:scale-95"
+            title="Delete Asset"
+          >
+            <Trash2 className="size-3 sm:size-[13px]" />
+          </button>
+        </div>
+
+        {/* Bottom Metadata & Prompt Overlay */}
+        <div className={cn(
+          "absolute inset-x-0 bottom-0 p-2 sm:p-3 pt-6 sm:pt-8 bg-gradient-to-t from-black/90 via-black/45 to-transparent flex items-center justify-between gap-2 sm:gap-3 pointer-events-none z-10",
+          isVideo && "pl-10 sm:pl-10"
+        )}>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] sm:text-[11px] font-medium text-white/95 truncate drop-shadow-md leading-tight" title={cleanPromptText}>
+              {cleanPromptText}
+            </p>
+            {item.timestamp && (
+              <span className="text-[8px] font-mono text-white/50 block mt-0.5">
+                {formatRelativeTime(item.timestamp)}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {item.resolution && (
+              <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-black/70 border border-white/15 text-[#c8f135] font-black uppercase text-[8px] font-mono backdrop-blur-sm shadow-sm">
+                {item.resolution}
+              </span>
+            )}
+            {!isScreenshot && !isSequence && (
+              <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-black/70 border border-white/10 text-white/70 text-[8px] font-bold uppercase font-mono backdrop-blur-sm shadow-sm">
+                {item.engine?.toLowerCase().includes('omni') ? 'Omni' : (item.engine?.includes('kling') ? 'Kling' : (item.engine || 'VEO'))}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Full-Width Parallel Bottom Download Bar (below clip — easy tap, zero overlap with Delete or video controls) */}
+      {item.url && (
+        <div
+          className="sm:hidden p-1.5 bg-[#0B0D13] border-t border-white/[0.08] shrink-0"
+          onClick={(e) => e.stopPropagation()}
         >
-          <Trash2 className="size-3 sm:size-[13px]" />
-        </button>
-      </div>
-
-      {/* Bottom Metadata & Prompt Overlay */}
-      <div className={cn(
-        "absolute inset-x-0 bottom-0 p-2 sm:p-3 pt-6 sm:pt-8 bg-gradient-to-t from-black/90 via-black/45 to-transparent flex items-center justify-between gap-2 sm:gap-3 pointer-events-none z-10",
-        isVideo && "pl-10 sm:pl-10"
-      )}>
-        <div className="min-w-0 flex-1">
-          <p className="text-[10px] sm:text-[11px] font-medium text-white/95 truncate drop-shadow-md leading-tight" title={cleanPromptText}>
-            {cleanPromptText}
-          </p>
-          {item.timestamp && (
-            <span className="text-[8px] font-mono text-white/50 block mt-0.5">
-              {formatRelativeTime(item.timestamp)}
-            </span>
-          )}
+          <GallerySaveButton
+            url={resolveUrl(item.url)}
+            filename={`cinema_${item.id || Date.now()}.${isVideo ? 'mp4' : 'png'}`}
+            kind={isVideo ? 'video' : 'image'}
+            title={isVideo ? 'ZeroLens Cinema Video' : 'ZeroLens Cinema Image'}
+            idleLabel="Save to Gallery"
+            iconSize={13}
+            ariaLabel={isVideo ? 'Save video to gallery' : 'Save image to gallery'}
+            onNotify={(msg, tone) => useAppStore.getState().showToast?.(msg, tone || 'info')}
+            className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-[#D5FF40] hover:brightness-105 text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[0_2px_10px_rgba(213,255,64,0.2)]"
+          />
         </div>
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {item.resolution && (
-            <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-black/70 border border-white/15 text-[#c8f135] font-black uppercase text-[8px] font-mono backdrop-blur-sm shadow-sm">
-              {item.resolution}
-            </span>
-          )}
-          {!isScreenshot && !isSequence && (
-            <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-black/70 border border-white/10 text-white/70 text-[8px] font-bold uppercase font-mono backdrop-blur-sm shadow-sm">
-              {item.engine?.toLowerCase().includes('omni') ? 'Omni' : (item.engine?.includes('kling') ? 'Kling' : (item.engine || 'VEO'))}
-            </span>
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 });

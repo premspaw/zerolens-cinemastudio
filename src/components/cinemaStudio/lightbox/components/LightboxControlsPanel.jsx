@@ -8,7 +8,7 @@ import {
 import { cn } from '../../../../lib/utils';
 import { useAppStore } from '../../../../store';
 import { resolveUrl } from '../../../../config/apiConfig';
-import { useGalleryShareFile } from '../../../../features/ZeroEdits/utils/mobileGallerySave';
+import { GallerySaveButton } from '../../../common/GallerySaveButton';
 
 const SPRING = { type: 'spring', stiffness: 450, damping: 28, mass: 0.65 };
 
@@ -58,13 +58,6 @@ export function LightboxControlsPanel({
 }) {
   const resolvedLightboxUrl = lightboxItem?.url ? resolveUrl(lightboxItem.url) : '';
   const isImageItem = lightboxItem?.type === 'image' || Boolean(resolvedLightboxUrl.match(/\.(png|jpe?g|webp|gif)($|\?)/i));
-  const galleryShare = useGalleryShareFile(
-    resolvedLightboxUrl,
-    `zerolens-${lightboxItem?.id || 'media'}.${isImageItem ? 'png' : 'mp4'}`,
-    Boolean(resolvedLightboxUrl),
-    isImageItem ? 'ZeroLens Studio Image' : 'ZeroLens Studio Video',
-    isImageItem ? 'image' : 'video'
-  );
 
   const isAlreadyUpscaled = Boolean(
     lightboxItem.resolution === '1080p' ||
@@ -729,42 +722,18 @@ export function LightboxControlsPanel({
       </div>
 
       {/* Sticky Bottom Utility Footer — Always accessible */}
-      <div className="p-3.5 border-t border-white/[0.08] bg-[#0A0C12]/95 backdrop-blur-md space-y-1.5 shrink-0">
+      <div className="p-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-white/[0.08] bg-[#0A0C12]/95 backdrop-blur-md space-y-1.5 shrink-0">
         <div className="grid grid-cols-2 gap-2">
-          {galleryShare.isMobile && galleryShare.canShareFiles ? (
-            <motion.button
-              type="button"
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.97 }}
-              transition={SPRING}
-              onClick={() => galleryShare.saveToGallery()}
-              disabled={galleryShare.isSharing}
-              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold bg-gradient-to-b from-[#dcff57] to-[#b2db1d] text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_6px_16px_rgba(200,241,53,0.25)] transition-all cursor-pointer disabled:opacity-70"
-              title={galleryShare.hint}
-            >
-              {galleryShare.isSharing || galleryShare.isPreparing ? (
-                <Loader2 size={14} className="animate-spin shrink-0" />
-              ) : (
-                <Share2 size={14} className="shrink-0" />
-              )}
-              <span className="truncate">
-                {galleryShare.isSharing ? 'Opening...' : 'Save to Gallery'}
-              </span>
-            </motion.button>
-          ) : (
-            <motion.button
-              type="button"
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.97 }}
-              transition={SPRING}
-              onClick={() => handleDownload(resolveUrl(lightboxItem.url), lightboxItem.type, lightboxItem.id)}
-              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold bg-gradient-to-b from-[#232838] to-[#151822] hover:from-[#2d3347] hover:to-[#1a1e2b] border border-white/[0.15] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_6px_14px_rgba(0,0,0,0.45)] transition-all cursor-pointer"
-              title="Download to your device"
-            >
-              <Download size={14} />
-              <span>Download</span>
-            </motion.button>
-          )}
+          <GallerySaveButton
+            url={resolvedLightboxUrl}
+            filename={`zerolens-${lightboxItem?.id || 'media'}.${isImageItem ? 'png' : 'mp4'}`}
+            kind={isImageItem ? 'image' : 'video'}
+            title={isImageItem ? 'ZeroLens Studio Image' : 'ZeroLens Studio Video'}
+            idleLabel="Save to Gallery"
+            iconSize={14}
+            onNotify={(msg, tone) => useAppStore.getState().showToast?.(msg, tone || 'info')}
+            className="min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-bold bg-gradient-to-b from-[#dcff57] to-[#b2db1d] text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_6px_16px_rgba(200,241,53,0.25)]"
+          />
 
           <motion.button
             type="button"
@@ -782,11 +751,6 @@ export function LightboxControlsPanel({
             <span>Delete</span>
           </motion.button>
         </div>
-        {galleryShare.feedback && (
-          <p className="text-[10.5px] text-[#c8f135] text-center font-medium leading-snug px-1">
-            {galleryShare.feedback}
-          </p>
-        )}
       </div>
     </div>
   );

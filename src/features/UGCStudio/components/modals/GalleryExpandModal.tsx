@@ -3,6 +3,7 @@ import { X, Download, Loader2, Film, Check } from 'lucide-react';
 import { useUGC } from '../../context/UGCContext';
 import { resolveUrl } from '../../../../config/apiConfig';
 import MotionVideoSaveButton from '../../../../components/common/MotionVideoSaveButton';
+import { GallerySaveButton } from '../../../../components/common/GallerySaveButton';
 
 // Helper to resolve video URLs without proxying external URLs, enabling browser range requests for buffering/seeking
 const resolveVideoUrl = (url: string): string => {
@@ -172,29 +173,16 @@ export default function GalleryExpandModal({ motionVideoActions = false }: { mot
                 filename={`zerolens-motion-${galleryExpandItem.id}.mp4`}
               />
             ) : (
-            <button
-              onClick={async () => {
-                const ext = galleryExpandItem.type === 'video' ? 'mp4' : 'png';
-                try {
-                  const res = await fetch(resolvedUrl);
-                  const blob = await res.blob();
-                  const blobUrl = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = blobUrl;
-                  a.download = `ugc-${galleryExpandItem.id}.${ext}`;
-                  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                  URL.revokeObjectURL(blobUrl);
-                } catch {
-                  const a = document.createElement('a');
-                  a.href = resolvedUrl;
-                  a.download = `ugc-${galleryExpandItem.id}.${ext}`;
-                  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                }
-              }}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#c8f135] text-black text-[9px] font-black uppercase tracking-widest hover:bg-[#d4f545] transition-all cursor-pointer"
-            >
-              <Download size={12} /> Download {galleryExpandItem.type === 'video' ? 'MP4' : 'PNG'}
-            </button>
+              <GallerySaveButton
+                url={resolvedUrl}
+                filename={`ugc-${galleryExpandItem.id}.${galleryExpandItem.type === 'video' ? 'mp4' : 'png'}`}
+                kind={galleryExpandItem.type === 'video' ? 'video' : 'image'}
+                title={galleryExpandItem.type === 'video' ? 'ZeroLens UGC Video' : 'ZeroLens UGC Image'}
+                idleLabel={`Download ${galleryExpandItem.type === 'video' ? 'MP4' : 'PNG'}`}
+                iconSize={12}
+                onNotify={(msg, tone) => showToast?.(msg, tone || 'info')}
+                className="px-4 py-2 rounded-xl bg-[#c8f135] text-black text-[9px] font-black uppercase tracking-widest hover:bg-[#d4f545]"
+              />
             )}
           </div>
         </div>

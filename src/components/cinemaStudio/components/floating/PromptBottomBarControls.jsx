@@ -209,11 +209,12 @@ export default function PromptBottomBarControls({
                 : (generateMusic ? 'Sound Effects OFF (Music only)' : 'Audio Muted')
             }
             className={cn(
-              "flex items-center gap-1 px-1.5 py-1 rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all shrink-0 cursor-pointer",
-              generateAudio ? "bg-[#D5FF40]/20 border-[#D5FF40]/40 text-[#D5FF40]" : "bg-black/60 border-white/10 text-gray-500 hover:text-white"
+              "flex items-center gap-1.5 px-2 py-1 rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all shrink-0 cursor-pointer",
+              generateAudio ? "bg-[#D5FF40]/20 border-[#D5FF40]/40 text-[#D5FF40]" : "bg-black/60 border-white/15 text-neutral-300 hover:text-white"
             )}
           >
-            <span className={cn("text-[9.5px] whitespace-nowrap", !generateAudio && "line-through decoration-gray-500/80")}>{generateAudio ? '🔊 SFX' : '🔇 SFX'}</span>
+            <span className="text-[9.5px] whitespace-nowrap">{generateAudio ? '🔊 SFX' : '🔇 SFX'}</span>
+            <span className={cn("size-1.5 rounded-full shrink-0", generateAudio ? "bg-[#D5FF40]" : "bg-neutral-600")} />
           </button>
         )}
         {activeTab === 'video' && setGenerateMusic && (
@@ -223,14 +224,15 @@ export default function PromptBottomBarControls({
             title={
               generateMusic
                 ? 'Music ON — allow background music in generated video'
-                : 'Music OFF — strips music from prompt & enforces SFX-only (no music at any cost)'
+                : 'Music OFF — tap to enable background music'
             }
             className={cn(
-              "flex items-center gap-1 px-1.5 py-1 rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all shrink-0 cursor-pointer",
-              generateMusic ? "bg-violet-500/20 border-violet-400/40 text-violet-300" : "bg-black/60 border-white/10 text-gray-500 hover:text-white"
+              "flex items-center gap-1.5 px-2 py-1 rounded-lg text-[7px] font-black uppercase tracking-wider border transition-all shrink-0 cursor-pointer",
+              generateMusic ? "bg-violet-500/20 border-violet-400/50 text-violet-200" : "bg-black/60 border-white/15 text-neutral-300 hover:text-white"
             )}
           >
-            <span className={cn("text-[9.5px] whitespace-nowrap", !generateMusic && "line-through decoration-gray-500/80")}>{generateMusic ? '🎵 Music' : '🚫 Music'}</span>
+            <span className="text-[9.5px] whitespace-nowrap">🎵 Music</span>
+            <span className={cn("size-1.5 rounded-full shrink-0", generateMusic ? "bg-violet-400" : "bg-neutral-600")} />
           </button>
         )}
       </div>
