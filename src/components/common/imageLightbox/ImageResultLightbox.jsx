@@ -18,7 +18,9 @@ import {
   Square,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { resolveUrl } from '../../../config/apiConfig';
+import { resolveUrl, resolveThumbnailUrl } from '../../../config/apiConfig';
+import { ProgressiveImage } from '../ProgressiveImage';
+import { preloadImage } from '../../../utils/imageCache';
 import { useAppStore } from '../../../store';
 import { isPaidPlanUser, isFreeImageModelAllowed } from '../../../utils/freeTierTracker';
 import {
@@ -181,9 +183,7 @@ export function ImageResultLightbox({
     ];
     neighbors.forEach((item) => {
       if (item?.url && !isVideoLightboxItem(item)) {
-        const preload = new window.Image();
-        preload.decoding = 'async';
-        preload.src = resolveUrl(item.url);
+        void preloadImage(resolveUrl(item.url));
       }
     });
   }, [open, index, total, list]);
@@ -446,13 +446,14 @@ export function ImageResultLightbox({
                       className="max-w-full max-h-full rounded-xl border border-white/10 bg-black shadow-2xl"
                     />
                   ) : (
-                    <img
-                      src={resolveUrl(current.url)}
+                    <ProgressiveImage
+                      previewSrc={resolveThumbnailUrl(current.url, { width: 480, quality: 76 })}
+                      fullSrc={resolveUrl(current.url)}
                       alt={current.prompt || 'Generated image'}
                       draggable={false}
-                      decoding="sync"
                       style={current.background === 'transparent' ? CHECKER_BG : undefined}
-                      className={cn(
+                      className="w-full h-full"
+                      imgClassName={cn(
                         'max-w-full max-h-full object-contain rounded-xl border border-white/10 shadow-2xl select-none',
                         currentBusy && 'opacity-60 blur-[2px] transition-[filter,opacity] duration-200'
                       )}

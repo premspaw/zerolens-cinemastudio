@@ -1,8 +1,21 @@
 import { storageSegment, storageUserId, assertSafeMediaContentType, assertOrdinaryAssetType, isLocalAssetUrl, validateStoredAssetUrl } from '../utils/storageInput.js';
 // Storage Routes Handler
 import express from 'express';
+import { createHash } from 'node:crypto';
 import { fetchAllowedProxyResponse, readProxyBody, validateProxyUrl, createProxyByteLimit } from '../utils/safeProxy.js';
 import { isValidUuid } from '../utils/validateUuid.js';
+
+let _sharpModule = null;
+async function getSharp() {
+    if (_sharpModule !== null) return _sharpModule || null;
+    try {
+        const mod = await import('sharp');
+        _sharpModule = mod.default || mod;
+    } catch {
+        _sharpModule = false;
+    }
+    return _sharpModule || null;
+}
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 
@@ -190,24 +203,65 @@ export default function createRouter(deps) {
                 }
             } else {
                 // Images / small assets — buffer and send
-                const buffer = await readProxyBody(upstream);
+                const rawBuffer = await readProxyBody(upstream);
 
                 // Auto-detect image MIME type from binary signature if Content-Type was octet-stream or video/mp4
                 let finalCt = ct;
-                if (buffer.length >= 8) {
-                    if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+                if (rawBuffer.length >= 8) {
+                    if (rawBuffer[0] === 0x89 && rawBuffer[1] === 0x50 && rawBuffer[2] === 0x4e && rawBuffer[3] === 0x47) {
                         finalCt = 'image/png';
-                    } else if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+                    } else if (rawBuffer[0] === 0xff && rawBuffer[1] === 0xd8 && rawBuffer[2] === 0xff) {
                         finalCt = 'image/jpeg';
-                    } else if (buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46) {
+                    } else if (rawBuffer[0] === 0x52 && rawBuffer[1] === 0x49 && rawBuffer[2] === 0x46 && rawBuffer[3] === 0x46) {
                         finalCt = 'image/webp';
                     } else if (isImageParam && !finalCt.startsWith('image/')) {
                         finalCt = 'image/png';
                     }
                 }
+
+                let outputBuffer = rawBuffer;
+                const reqWidth = Number(req.query.w);
+                const reqQuality = Math.max(40, Math.min(92, Math.round(Number(req.query.q) || 76)));
+                const targetWidth = Number.isFinite(reqWidth) && reqWidth > 0
+                    ? Math.max(64, Math.min(1600, Math.round(reqWidth)))
+                    : 0;
+
+                // Optional lightweight thumbnail resize for galleries & MCP previews (never applied to ?download=)
+                if (
+                    targetWidth > 0 &&
+                    !downloadFilename &&
+                    finalCt.startsWith('image/') &&
+                    !finalCt.includes('svg') &&
+                    !finalCt.includes('gif')
+                ) {
+                    try {
+                        const sharp = await getSharp();
+                        if (sharp) {
+                            const useJpeg = req.query.format === 'jpeg' || req.query.format === 'jpg';
+                            const pipeline = sharp(rawBuffer, { failOn: 'none' })
+                                .rotate()
+                                .resize({ width: targetWidth, withoutEnlargement: true });
+                            outputBuffer = useJpeg
+                                ? await pipeline.jpeg({ quality: reqQuality, mozjpeg: true }).toBuffer()
+                                : await pipeline.webp({ quality: reqQuality, effort: 2 }).toBuffer();
+                            finalCt = useJpeg ? 'image/jpeg' : 'image/webp';
+                        }
+                    } catch (thumbErr) {
+                        console.warn('[PROXY-IMAGE] Thumbnail resize fallback to original:', thumbErr?.message || thumbErr);
+                        outputBuffer = rawBuffer;
+                    }
+                }
+
+                const etag = `"${createHash('sha1').update(outputBuffer).digest('hex').slice(0, 16)}"`;
+                res.setHeader('ETag', etag);
+                if (req.headers['if-none-match'] === etag) {
+                    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+                    return res.status(304).end();
+                }
+
                 res.setHeader('Content-Type', finalCt);
-                res.setHeader('Cache-Control', 'public, max-age=86400');
-                res.status(upstream.status).send(buffer);
+                res.setHeader('Cache-Control', targetWidth > 0 ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
+                res.status(upstream.status).send(outputBuffer);
             }
         } catch (err) {
             if (abortController.signal.aborted || res.writableEnded) return;

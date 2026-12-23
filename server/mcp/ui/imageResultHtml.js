@@ -11,6 +11,8 @@ export function getImageResultHtml() {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://cdn.zerolens.in" crossorigin>
+  <link rel="dns-prefetch" href="https://cdn.zerolens.in">
   <title>ZeroLens Studio Image</title>
   <style>
     :root {

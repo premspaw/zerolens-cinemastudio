@@ -2,7 +2,8 @@ import React from 'react';
 import { Loader2, Play, Pause } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import BrandPlayButton from '../../../common/BrandPlayButton';
-import { resolveUrl } from '../../../../config/apiConfig';
+import { ProgressiveImage } from '../../../common/ProgressiveImage';
+import { resolveUrl, resolveThumbnailUrl } from '../../../../config/apiConfig';
 
 export function LightboxMediaViewer({
   lightboxItem,
@@ -30,18 +31,23 @@ export function LightboxMediaViewer({
     <div className="flex-1 bg-[#07080C] bg-[radial-gradient(circle_at_center,rgba(200,241,53,0.055),transparent_65%)] flex items-center justify-center overflow-hidden relative min-h-[220px] sm:min-h-[340px] md:min-h-[540px]">
       {lightboxItem.type === 'image' ? (
         <div ref={gridContainerRef} className="relative w-full h-full flex items-center justify-center p-4">
-          <img
-            src={resolveUrl(lightboxItem.url)}
+          <ProgressiveImage
+            previewSrc={resolveThumbnailUrl(lightboxItem.url, { width: 480, quality: 76 })}
+            fullSrc={resolveUrl(lightboxItem.url)}
             alt={lightboxItem.prompt}
-            ref={gridImgRef}
-            onLoad={() => {
+            imgRef={gridImgRef}
+            onPreviewLoad={() => {
+              setIsImageLoading(false);
+              updateOverlay();
+            }}
+            onFullLoad={() => {
               setIsImageLoading(false);
               updateOverlay();
             }}
             onError={() => setIsImageLoading(false)}
-            className={cn(
-              "max-h-[82vh] object-contain shadow-2xl rounded-2xl bg-black/40 transition-opacity duration-200",
-              isImageLoading ? "opacity-0" : "opacity-100",
+            className="w-full h-full"
+            imgClassName={cn(
+              "max-h-[82vh] object-contain shadow-2xl rounded-2xl bg-black/40",
               lightboxItem.aspect === '9:16' ? 'aspect-[9/16]' : lightboxItem.aspect === '1:1' ? 'aspect-square' : 'aspect-video w-full'
             )}
           />

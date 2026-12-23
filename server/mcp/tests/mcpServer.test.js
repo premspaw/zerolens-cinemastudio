@@ -194,6 +194,10 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
     assert.equal(res.status, 'completed');
     assert.ok(res.urls.length === 1);
     assert.ok(res.urls[0].startsWith('https://'));
+    assert.ok(res.original_url && res.original_url === res.urls[0]);
+    assert.ok(res.preview_url && res.preview_url.includes('/api/proxy-image') && res.preview_url.includes('w=640'));
+    assert.ok(Array.isArray(res.preview_urls) && res.preview_urls.length === 1);
+    assert.ok(Array.isArray(res.original_urls) && res.original_urls[0] === res.original_url);
     assert.equal(res.credits_used, 1);
     assert.equal(mockShortsBalance, initialBalance - 1);
     assert.ok(res.preview_html.includes('ZeroLens Studio Preview'));
@@ -602,8 +606,8 @@ describe('ZeroLens OpenAI App / MCP Test Suite', () => {
       const content = readGuideResource(res.uri);
       assert.ok(content && content.length > 100, `Guide ${res.uri} should have content`);
     }
-    assert.equal(PRODUCTION_PROMPT_DEFINITIONS.length, 13);
-    for (const cmd of ['ugc', 'product', 'cinema', 'voiceover', 'explainer', 'edit', 'marketing']) {
+    assert.equal(PRODUCTION_PROMPT_DEFINITIONS.length, 14);
+    for (const cmd of ['ugc', 'product', 'cinema', 'anime', 'voiceover', 'explainer', 'edit', 'marketing']) {
       assert.ok(PRODUCTION_PROMPT_DEFINITIONS.some(d => d.name === cmd), `Slash command /${cmd} must be exposed`);
     }
     for (const def of PRODUCTION_PROMPT_DEFINITIONS) {

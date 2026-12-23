@@ -50,8 +50,13 @@ export function mediaBridge(kind) {
       byId('prompt-display').textContent = data.error || 'Check the generation status in chat.';
       return;
     }
-    const urls = Array.isArray(data.urls) ? data.urls : [data.result_url || data.url || data.video_url || data.image_url];
-    const safe = urls.filter(url => typeof url === 'string' && /^https:\/\//i.test(url));
+    const rawOriginalList = Array.isArray(data.original_urls) ? data.original_urls
+      : (Array.isArray(data.urls) ? data.urls : [data.original_url || data.result_url || data.url || data.video_url || data.image_url]);
+    const rawPreviewList = Array.isArray(data.preview_urls) ? data.preview_urls
+      : (data.preview_url ? [data.preview_url] : rawOriginalList);
+    const safeOriginals = rawOriginalList.filter(url => typeof url === 'string' && /^https:\/\//i.test(url));
+    const safePreviews = rawPreviewList.filter(url => typeof url === 'string' && /^https:\/\//i.test(url));
+    const safe = safeOriginals.length ? safeOriginals : safePreviews;
     if (!safe.length) {
       if (kind === 'video' && generationId) {
         status.textContent = 'Rendering…';
@@ -67,8 +72,20 @@ export function mediaBridge(kind) {
     let current = 0;
     function show(index) {
       current = index;
-      link.href = safe[current];
-      media.src = safe[current];
+      const originalSrc = safe[current];
+      const previewSrc = safePreviews[current] || originalSrc;
+      link.href = originalSrc;
+      if (kind === 'image' && previewSrc !== originalSrc) {
+        media.src = previewSrc;
+        const hiRes = new Image();
+        hiRes.decoding = 'async';
+        hiRes.onload = () => {
+          if (current === index) media.src = originalSrc;
+        };
+        hiRes.src = originalSrc;
+      } else {
+        media.src = originalSrc;
+      }
       media.onerror = () => { status.textContent = 'Preview unavailable · Open original'; };
       if (safe.length > 1) status.textContent = (current + 1) + ' / ' + safe.length;
     }

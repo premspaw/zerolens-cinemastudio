@@ -6,7 +6,8 @@ import { cn } from '../../../lib/utils';
 import BrandPlayButton from '../../common/BrandPlayButton';
 import { GallerySaveButton } from '../../common/GallerySaveButton';
 import { useAppStore } from '../../../store';
-import { resolveUrl } from '../../../config/apiConfig';
+import { resolveUrl, resolveThumbnailUrl } from '../../../config/apiConfig';
+import { markImageCached } from '../../../utils/imageCache';
 import { LazyVideo } from '../LazyVideo';
 import { LOADING_MESSAGES } from '../cinemaConstants';
 import { CinemaSetGeneratingCard } from './CinemaSetGeneratingCard';
@@ -110,10 +111,11 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
         {item.type === 'image' ? (
           <>
             <img
-              src={resolveUrl(item.url)}
+              src={resolveThumbnailUrl(item.url, { width: 480, quality: 76 })}
               alt={item.prompt}
               loading="lazy"
               decoding="async"
+              onLoad={(e) => markImageCached(e.currentTarget.currentSrc || e.currentTarget.src)}
               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
             />
             {isUpscaling && (

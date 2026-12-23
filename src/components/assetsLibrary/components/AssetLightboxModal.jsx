@@ -1,6 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { resolveUrl } from '../../../config/apiConfig';
+import { resolveUrl, resolveThumbnailUrl } from '../../../config/apiConfig';
+import { ProgressiveImage } from '../../common/ProgressiveImage';
 
 export function AssetLightboxModal({ item, onClose }) {
   if (!item) return null;
@@ -23,10 +24,11 @@ export function AssetLightboxModal({ item, onClose }) {
             className="max-w-[95vw] max-h-[85vh] rounded-lg shadow-2xl object-contain border border-white/10"
           />
         ) : (
-          <img 
-            src={resolvedUrl}
+          <ProgressiveImage
+            previewSrc={resolveThumbnailUrl(item.url, { width: 480, quality: 76 })}
+            fullSrc={resolvedUrl}
             alt="asset-preview"
-            className="max-w-[95vw] max-h-[85vh] rounded-lg shadow-2xl object-contain border border-white/10"
+            imgClassName="max-w-[95vw] max-h-[85vh] rounded-lg shadow-2xl object-contain border border-white/10"
           />
         )}
         {item.prompt && (

@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { renderWidgetHtml } from '../ui/widgetRenderer.js';
+import { extractFileParamUrl } from './uploadTools.js';
+
+const UGC_IPHONE_IMAGE_SKILL =
+  'SUBJECT FACING: The person looks straight and directly into the camera lens, full-frontal face, engaging eye contact. ' +
+  'ANATOMICAL PROPORTIONS & FRAMING: Perfectly realistic, natural human anatomy and standard head-to-shoulder proportions, upper-body framing, zero wide-angle distortion. ' +
+  'SKIN REALISM: Ultra-realistic human skin with visible pores, natural texture, subtle imperfections, no airbrushed or plastic skin, no beauty filter. ' +
+  'Shot on iPhone, natural ambient light, imperfect raw quality, genuine UGC creator look, no studio polish.';
 
 export function getImageToolDefinitions() {
   return [
@@ -21,8 +28,8 @@ export function getImageToolDefinitions() {
           },
           style: {
             type: 'string',
-            enum: ['cinematic', 'photorealistic', 'anime', '3d-render', 'digital-art', 'minimalist'],
-            description: 'Visual artistic style preset.'
+            enum: ['ugc-iphone', 'cinematic', 'photorealistic', 'anime', '3d-render', 'digital-art', 'minimalist'],
+            description: 'Visual artistic style preset. Use "ugc-iphone" for authentic Shot-on-iPhone UGC creator/product photography.'
           },
           model: {
             type: 'string',
@@ -37,11 +44,28 @@ export function getImageToolDefinitions() {
           },
           reference_image_url: {
             type: 'string',
-            description: 'Optional public URL of an image to use as reference or visual anchor.'
+            description: 'Optional public URL or data:image/...;base64,... URI of an image to use as reference or visual anchor.'
+          },
+          reference_image_urls: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional array of reference image URLs or data URIs (e.g. person photo + product photo + location photo for UGC).'
+          },
+          reference_image_file: {
+            type: 'object',
+            properties: {
+              download_url: { type: 'string' },
+              file_id: { type: 'string' }
+            },
+            description: 'ChatGPT attached image file parameter (populated automatically via openai/fileParams when the user attaches an image in chat).'
+          },
+          reference_image_base64: {
+            type: 'string',
+            description: 'Optional base64 or data:image/...;base64,... image payload for clients without a public URL.'
           },
           visual_context: {
             type: 'string',
-            description: 'Visual description or transcription of an image uploaded by the user into ChatGPT. Use this when the user uploads an image to the chat and wants to iterate, edit, or transform it.'
+            description: 'Optional fallback visual description if the client cannot pass the actual image file via reference_image_file, reference_image_url, or reference_image_base64.'
           },
           image_count: {
             type: 'number',
@@ -66,6 +90,7 @@ export function getImageToolDefinitions() {
         openWorldHint: false
       },
       _meta: {
+        'openai/fileParams': ['reference_image_file'],
         ui: {
           resourceUri: 'ui://zerolens/image-result.html'
         }
@@ -89,9 +114,24 @@ export async function executeGenerateImage(args, user, deps) {
     style,
     model = 'gemini-nano-banana-3',
     reference_image_url,
+    reference_image_urls = [],
+    reference_image_file,
+    reference_image_base64,
     image_count = 1,
     project_id = 'default'
   } = args;
+
+  const resolvedRefImages = [
+    extractFileParamUrl(reference_image_file),
+    extractFileParamUrl(reference_image_url),
+    ...(Array.isArray(reference_image_urls) ? reference_image_urls.map(extractFileParamUrl) : []),
+    typeof reference_image_base64 === 'string' && reference_image_base64.trim()
+      ? (reference_image_base64.trim().startsWith('data:')
+          ? reference_image_base64.trim()
+          : `data:image/png;base64,${reference_image_base64.trim()}`)
+      : ''
+  ].filter(Boolean);
+  const uniqueRefImages = [...new Set(resolvedRefImages)];
 
   if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
     throw new Error('Missing or empty prompt parameter.');
@@ -138,7 +178,9 @@ export async function executeGenerateImage(args, user, deps) {
   if (visual_context && visual_context.trim()) {
     compiledPrompt += `. Visual reference details: ${visual_context.trim()}`;
   }
-  if (style) {
+  if (style === 'ugc-iphone') {
+    compiledPrompt = `${compiledPrompt}. ${UGC_IPHONE_IMAGE_SKILL}`;
+  } else if (style) {
     compiledPrompt = `${compiledPrompt}, styled in ${style} aesthetic`;
   }
 
@@ -158,7 +200,7 @@ export async function executeGenerateImage(args, user, deps) {
           aspectRatio: aspect_ratio,
           aspect_ratio,
           userId: user.id,
-          referenceImages: reference_image_url ? [reference_image_url] : [],
+          referenceImages: uniqueRefImages,
           folder: project_id,
           projectId: project_id
         },
@@ -205,15 +247,22 @@ export async function executeGenerateImage(args, user, deps) {
     }
 
     const appBaseUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
-    const previewUrl = generatedUrls[0];
+    const toPreviewUrl = (rawUrl) => {
+      if (!rawUrl || typeof rawUrl !== 'string') return rawUrl;
+      if (!rawUrl.startsWith('http') || rawUrl.includes('/api/proxy-image')) return rawUrl;
+      return `${appBaseUrl}/api/proxy-image?url=${encodeURIComponent(rawUrl)}&w=640&q=78&as=image`;
+    };
+    const originalUrl = generatedUrls[0];
+    const previewUrl = toPreviewUrl(originalUrl);
+    const previewUrls = generatedUrls.map(toPreviewUrl);
     try {
       await deps.updateJobStatus?.(generationId, 'completed', {
-        userId: user.id, model, prompt, aspect_ratio, progress: 1, url: previewUrl
+        userId: user.id, model, prompt, aspect_ratio, progress: 1, url: originalUrl, preview_url: previewUrl, original_url: originalUrl
       });
     } catch (error) {
       console.warn('[MCP Image] Status update unavailable:', error.message);
     }
-    const widgetUrl = `${appBaseUrl}/api/mcp/ui/widget?id=${generationId}&type=image&status=completed&url=${encodeURIComponent(previewUrl)}`;
+    const widgetUrl = `${appBaseUrl}/api/mcp/ui/widget?id=${generationId}&type=image&status=completed&url=${encodeURIComponent(originalUrl)}`;
 
     return {
       branding: '✨ Generated via ZeroLens Studio (zerolens.in)',
@@ -221,12 +270,16 @@ export async function executeGenerateImage(args, user, deps) {
       generation_id: generationId,
       status: 'completed',
       type: 'image',
-      url: previewUrl,
-      image_url: previewUrl,
-      raw_cdn_url: previewUrl,
+      url: originalUrl,
+      image_url: originalUrl,
+      raw_cdn_url: originalUrl,
+      preview_url: previewUrl,
+      original_url: originalUrl,
       count: generatedUrls.length,
       urls: generatedUrls,
-      markdown_image: `![ZeroLens Studio Image](${previewUrl})\n\n[🖼️ View / Download Full-Resolution Image](${previewUrl})`,
+      preview_urls: previewUrls,
+      original_urls: generatedUrls,
+      markdown_image: `![ZeroLens Studio Image](${previewUrl})\n\n[🖼️ View / Download Full-Resolution Image](${originalUrl})`,
       prompt,
       model,
       aspect_ratio,
@@ -238,7 +291,7 @@ export async function executeGenerateImage(args, user, deps) {
         generationId,
         type: 'image',
         status: 'completed',
-        resultUrl: previewUrl,
+        resultUrl: originalUrl,
         prompt,
         model,
         appBaseUrl

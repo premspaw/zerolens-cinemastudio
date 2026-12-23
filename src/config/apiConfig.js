@@ -168,3 +168,26 @@ export const resolveUrl = (url, options = {}) => {
     const path = url.startsWith('/') ? url : '/' + url;
     return `${API_BASE_URL}${path}`;
 };
+
+/**
+ * Resolves a lightweight, cache-stable thumbnail URL for gallery grids & instant lightbox previews.
+ * Preserves Cloudflare caching on cdn.zerolens.in (never adds random cache-busters) and
+ * skips data:/blob:/SVG/video URLs.
+ */
+export const resolveThumbnailUrl = (url, { width = 480, quality = 76 } = {}) => {
+    const resolved = resolveUrl(url);
+    if (!resolved || typeof resolved !== 'string') return resolved;
+    if (resolved.startsWith('data:') || resolved.startsWith('blob:') || !resolved.startsWith('http')) {
+        return resolved;
+    }
+    const cleanPath = resolved.toLowerCase().split('?')[0];
+    if (/\.(mp4|webm|mov|m4v|svg)(\?|$)/i.test(cleanPath)) {
+        return resolved;
+    }
+    if (resolved.includes('/api/proxy-image')) {
+        if (/[?&]w=\d+/i.test(resolved)) return resolved;
+        const sep = resolved.includes('?') ? '&' : '?';
+        return `${resolved}${sep}w=${width}&q=${quality}&as=image`;
+    }
+    return getApiUrl(`/api/proxy-image?url=${encodeURIComponent(resolved)}&w=${width}&q=${quality}&as=image`);
+};

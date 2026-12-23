@@ -2,7 +2,8 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useUGC } from '../context/UGCContext';
 import { motion } from 'motion/react';
 import { Play, Video, Download, Wand2, Plus, Film, Clock, AlertCircle, X, RotateCcw, CheckCircle2, Layers, ArrowRight, Sparkles, Zap, Loader2, Check } from 'lucide-react';
-import { resolveUrl } from '../../../config/apiConfig';
+import { resolveUrl, resolveThumbnailUrl } from '../../../config/apiConfig';
+import { markImageCached } from '../../../utils/imageCache';
 import { UGCStickerGeneratingCard } from './UGCStickerGeneratingCard';
 import UGCCreatorStage, { UGCArt, type UgcArtKind } from './UGCCreatorStage';
 import { Ugc3DPersonIcon } from './UGC3DIcons';
@@ -741,10 +742,11 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
                   ) : (
                     <div className="w-full h-full relative bg-black/60 flex items-center justify-center overflow-hidden">
                       <img
-                        src={resolveUrl(item.url)}
+                        src={resolveThumbnailUrl(item.url, { width: 480, quality: 76 })}
                         alt={`Generated asset ${idx + 1}`}
                         loading="lazy"
                         decoding="async"
+                        onLoad={(e) => markImageCached(e.currentTarget.currentSrc || e.currentTarget.src)}
                         className="w-full h-full object-cover"
                         onError={() => markBroken(item.id)}
                       />

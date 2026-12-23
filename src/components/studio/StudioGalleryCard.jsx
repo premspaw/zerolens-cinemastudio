@@ -4,7 +4,8 @@ import {
   Maximize2, AlertCircle, Camera, Check, Zap, Layers
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { resolveUrl } from '../../config/apiConfig';
+import { resolveUrl, resolveThumbnailUrl } from '../../config/apiConfig';
+import { markImageCached } from '../../utils/imageCache';
 import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { LazyVideo } from '../cinemaStudio/LazyVideo';
 import { CinemaSetGeneratingCard } from '../cinemaStudio/components/CinemaSetGeneratingCard';
@@ -238,11 +239,12 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
             <LazyVideo src={item.url} aspect={rawAspect} onOpenLightbox={!isMobile && onOpenLightbox ? () => onOpenLightbox(item) : undefined} />
           ) : (
             <img
-              src={resolveUrl(item.url)}
+              src={resolveThumbnailUrl(item.url, { width: 480, quality: 76 })}
               alt={cleanPromptText}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               loading="lazy"
               decoding="async"
+              onLoad={(e) => markImageCached(e.currentTarget.currentSrc || e.currentTarget.src)}
             />
           )}
         </div>

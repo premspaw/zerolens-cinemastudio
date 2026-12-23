@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { useAppStore } from '../../../../store';
-import { resolveUrl, getApiUrl } from '../../../../config/apiConfig';
+import { resolveUrl, resolveThumbnailUrl, getApiUrl } from '../../../../config/apiConfig';
+import { isImageCached } from '../../../../utils/imageCache';
 import { extractVideoFrame } from '../../../../lib/videoUtils';
 
 export function useLightboxMedia({
@@ -68,7 +69,10 @@ export function useLightboxMedia({
   useEffect(() => {
     if (lightboxItem) {
       setIsVideoBuffering(false);
-      setIsImageLoading(true);
+      const fullUrl = resolveUrl(lightboxItem.url);
+      const thumbUrl = resolveThumbnailUrl(lightboxItem.url, { width: 480, quality: 76 });
+      const alreadyCached = lightboxItem.type === 'image' && (isImageCached(fullUrl) || isImageCached(thumbUrl));
+      setIsImageLoading(!alreadyCached);
       setIsPlaying(true);
       setShowPlayPauseIndicator(null);
       if (bufferTimeoutRef.current) clearTimeout(bufferTimeoutRef.current);
