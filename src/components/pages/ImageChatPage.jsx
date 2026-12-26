@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Loader2 } from 'lucide-react';
-import { useImageTemplateRemix } from '../templates/hooks/useImageTemplateRemix';
+import { Loader2, Sparkles, X } from 'lucide-react';
+import { useAppStore } from '../../store';
+import { resolveUrl } from '../../config/apiConfig';
+import { useImageTemplateRemix, getValidAspectRatio } from '../templates/hooks/useImageTemplateRemix';
 import { ImageTemplateTurnCard } from '../templates/components/ImageTemplateTurnCard';
 import { ImageTemplateComposer } from '../templates/components/ImageTemplateComposer';
 import { ImageResultLightbox } from '../common/imageLightbox/ImageResultLightbox';
@@ -96,6 +98,27 @@ export default function ImageChatPage() {
 
   const [brushEditUrl, setBrushEditUrl] = useState(null);
   const [heroPhraseIdx, setHeroPhraseIdx] = useState(0);
+  const [activeTemplateBanner, setActiveTemplateBanner] = useState(null);
+  const imageChatPreload = useAppStore((s) => s.imageChatPreload);
+  const clearImageChatPreload = useAppStore((s) => s.clearImageChatPreload);
+
+  useEffect(() => {
+    if (!imageChatPreload) return;
+    if (imageChatPreload.prompt) {
+      setUserPrompt(imageChatPreload.prompt);
+    }
+    if (imageChatPreload.aspectRatio) {
+      setAspectRatio(getValidAspectRatio(imageChatPreload.aspectRatio));
+    }
+    setActiveTemplateBanner({
+      title: imageChatPreload.templateTitle || 'Image Template',
+      imageUrl: imageChatPreload.templateImageUrl || '',
+    });
+    clearImageChatPreload();
+    window.requestAnimationFrame(() => {
+      chatInputRef?.current?.focus();
+    });
+  }, [imageChatPreload, clearImageChatPreload, setUserPrompt, setAspectRatio, chatInputRef]);
 
   useEffect(() => {
     if (turns.length > 0) return undefined;
@@ -353,6 +376,36 @@ export default function ImageChatPage() {
         {/* Sticky Chat Bar (same composer as Image Template Remix, no reference attached) */}
         <div className="shrink-0 border-t border-white/[0.08] bg-[#0B0C0E]/95 backdrop-blur-xl">
           <div className="w-full max-w-4xl mx-auto">
+        {activeTemplateBanner && (
+          <div className="px-2 sm:px-4 pt-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#D5FF40]/10 border border-[#D5FF40]/30">
+              {activeTemplateBanner.imageUrl && (
+                <img
+                  src={resolveUrl(activeTemplateBanner.imageUrl)}
+                  alt={activeTemplateBanner.title}
+                  className="w-6 h-10 rounded-md object-cover border border-white/15 shrink-0"
+                />
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#D5FF40]">
+                  <Sparkles size={10} />
+                  <span className="truncate">{activeTemplateBanner.title}</span>
+                </div>
+                <p className="text-[11px] text-neutral-300 truncate">
+                  Prompt preloaded — tap <strong className="text-white">+</strong> to add your photo, pick GPT or Gemini, and generate.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTemplateBanner(null)}
+                className="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                aria-label="Dismiss template banner"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
         <ImageTemplateComposer
           reEditTarget={reEditTarget}
           setReEditTarget={setReEditTarget}

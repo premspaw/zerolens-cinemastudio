@@ -460,6 +460,10 @@ export function useImageTemplateRemix({ template, onClose }) {
       finalPrompt = 'Enhance and reimagine the uploaded reference image(s) with crisp studio lighting and high detail';
     }
 
+    if (finalPrompt && /\{\{\s*aspect_ratio\s*\}\}/i.test(finalPrompt)) {
+      finalPrompt = finalPrompt.replace(/\{\{\s*aspect_ratio\s*\}\}/gi, ratioObj.value);
+    }
+
     return {
       model: resolvedModelId,
       prompt: finalPrompt,

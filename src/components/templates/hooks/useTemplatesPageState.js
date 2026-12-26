@@ -123,6 +123,7 @@ async function fetchWithTimeout(url, options, timeoutMs, outerController) {
 export function useTemplatesPageState() {
   const setActiveTabGlobal = useAppStore((state) => state.setActiveTab);
   const setRemixInitialData = useAppStore((state) => state.setRemixInitialData);
+  const setImageChatPreload = useAppStore((state) => state.setImageChatPreload);
   const userProfile = useAppStore((state) => state.userProfile);
   const showToast = useAppStore((state) => state.showToast);
 
@@ -155,6 +156,18 @@ export function useTemplatesPageState() {
     return true;
   });
   const [displayLimit, setDisplayLimit] = useState(8);
+  const [usageCounts, setUsageCounts] = useState(() => {
+    try {
+      const saved = localStorage.getItem('zerolens_template_usage_counts_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {
+      console.debug('[Templates] usage counts read:', e);
+    }
+    return {};
+  });
   const scrollContainerRef = useRef(null);
   const loadMoreRef = useRef(null);
   const uploadAbortRef = useRef(null);
@@ -275,6 +288,7 @@ export function useTemplatesPageState() {
       }
 
       let apiTemplates = [];
+      let serverUsageCounts = null;
       try {
         const res = await fetch(getApiUrl('/api/remix/templates'));
         if (res.ok) {
@@ -282,9 +296,30 @@ export function useTemplatesPageState() {
           if (json?.success && Array.isArray(json.templates)) {
             apiTemplates = json.templates;
           }
+          if (json?.usageCounts && typeof json.usageCounts === 'object') {
+            serverUsageCounts = json.usageCounts;
+          }
         }
       } catch (apiErr) {
         console.debug('[Templates] API fetch fallback:', apiErr);
+      }
+
+      if (serverUsageCounts) {
+        setUsageCounts((prev) => {
+          const mergedCounts = { ...prev };
+          Object.entries(serverUsageCounts).forEach(([id, count]) => {
+            const num = Number(count) || 0;
+            if (num > (Number(mergedCounts[id]) || 0)) {
+              mergedCounts[id] = num;
+            }
+          });
+          try {
+            localStorage.setItem('zerolens_template_usage_counts_v1', JSON.stringify(mergedCounts));
+          } catch (e) {
+            console.debug('[Templates] usage counts cache write:', e);
+          }
+          return mergedCounts;
+        });
       }
 
       const map = new Map();
@@ -323,12 +358,41 @@ export function useTemplatesPageState() {
         const match = templates.find((t) => t?.id === parsed.templateId);
         if (match) setActiveHybridTemplate(match);
       }
-    } catch (_) {}
+    } catch (e) {
+      console.debug('[Templates] pending template restore:', e);
+    }
   }, [templates, activeHybridTemplate]);
+
+  const recordTemplateUse = useCallback((templateId) => {
+    if (!templateId) return;
+    setUsageCounts((prev) => {
+      const next = {
+        ...prev,
+        [templateId]: (Number(prev[templateId]) || 0) + 1,
+      };
+      try {
+        localStorage.setItem('zerolens_template_usage_counts_v1', JSON.stringify(next));
+      } catch (e) {
+        console.debug('[Templates] usage counts save:', e);
+      }
+      return next;
+    });
+    try {
+      fetch(getApiUrl(`/api/remix/templates/${encodeURIComponent(templateId)}/use`), {
+        method: 'POST',
+        keepalive: true,
+      }).catch(() => {});
+    } catch (e) {
+      console.debug('[Templates] usage ping error:', e);
+    }
+  }, []);
 
   const handleRemix = (template, e) => {
     e?.stopPropagation();
     if (!template) return;
+
+    // Organically track public reuse clicks so most-reused templates rise to #1
+    recordTemplateUse(template.id);
 
     // Smart Engine Router: R2V Variable-Only opens the single-placeholder modal (NO input video sent!)
     if (template.engine_mode === 'r2v_variable') {
@@ -338,7 +402,7 @@ export function useTemplatesPageState() {
     }
 
     // Smart Engine Router: Non-AI & Hybrid templates open the instant slot-based Editing Studio!
-    if (template.engine_mode === 'non_ai' || template.engine_mode === 'hybrid') {
+    if ((template.engine_mode === 'non_ai' || template.engine_mode === 'hybrid') && template.edit_preset) {
       setActiveHybridTemplate(template);
       return;
     }
@@ -348,10 +412,23 @@ export function useTemplatesPageState() {
     const videoUrl = isImage ? '' : template.video_url;
     if (!imageUrl && !videoUrl) return;
 
+    if (isImage) {
+      setActivePreview(null);
+      setImageChatPreload({
+        prompt: template.prompt?.trim() || DEFAULT_IMAGE_TEMPLATE_PROMPT,
+        aspectRatio: template.aspect_ratio || '9:16',
+        templateTitle: template.title || 'Image Template',
+        templateId: template.id,
+        templateImageUrl: imageUrl,
+      });
+      setActiveTabGlobal('image');
+      return;
+    }
+
     setRemixInitialData({
       imageUrl,
       videoUrl,
-      prompt: template.prompt?.trim() || (isImage ? '' : DEFAULT_VIDEO_TEMPLATE_PROMPT),
+      prompt: template.prompt?.trim() || DEFAULT_VIDEO_TEMPLATE_PROMPT,
       templateTitle: template.title || 'Template',
       templateId: template.id,
     });
@@ -374,13 +451,13 @@ export function useTemplatesPageState() {
     return { videoCount: vCount, imageCount: iCount, scopedTemplates: scoped };
   }, [templates, activeMediaTab]);
 
-  // Filter templates within active tab
+  // Filter templates within active tab and rank organically by public reuse count (most reused = #1)
   const filteredTemplates = useMemo(() => {
     const query = searchQuery.trim();
     // Trending is the home shelf (admin picks via category "trending"). Until something is
     // marked trending, show everything so the page is never blank. Search always spans all.
     const hasTrending = scopedTemplates.some((item) => item.category === 'trending');
-    return scopedTemplates.filter((item) => {
+    const filtered = scopedTemplates.filter((item) => {
       const matchesCat =
         Boolean(query) ||
         (selectedCategory === 'trending' && !hasTrending) ||
@@ -391,7 +468,15 @@ export function useTemplatesPageState() {
         item.prompt?.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCat && matchesSearch;
     });
-  }, [scopedTemplates, selectedCategory, searchQuery]);
+
+    const getUses = (item) =>
+      Math.max(Number(usageCounts[item?.id]) || 0, Number(item?.organic_uses) || 0);
+
+    return filtered
+      .map((item, idx) => ({ item, idx, uses: getUses(item) }))
+      .sort((a, b) => (b.uses !== a.uses ? b.uses - a.uses : a.idx - b.idx))
+      .map((entry) => entry.item);
+  }, [scopedTemplates, selectedCategory, searchQuery, usageCounts]);
 
   // Progressive lazy loading slice for high-performance rendering
   const visibleTemplates = useMemo(() => {

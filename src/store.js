@@ -77,6 +77,11 @@ export const useAppStore = create((set, get) => ({
     setRemixInitialData: (data) => set({ remixInitialData: data }),
     clearRemixInitialData: () => set({ remixInitialData: null }),
 
+    // Image Template -> Image Chat Preloaded Prompt Data
+    imageChatPreload: null,
+    setImageChatPreload: (data) => set({ imageChatPreload: data }),
+    clearImageChatPreload: () => set({ imageChatPreload: null }),
+
     // Landing Page Quick UGC Handoff Draft (Product + Selfie + Location + Auto Language + Free Trial Sample Video)
     pendingLandingUgcDraft: null,
     setPendingLandingUgcDraft: (draft) => {

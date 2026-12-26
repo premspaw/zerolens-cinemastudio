@@ -171,6 +171,282 @@ export const HYBRID_EDIT_PRESETS_CLIENT = {
 
 export const SEED_TEMPLATES = [
   {
+    id: 'seed-img-wax-crayon-storybook',
+    title: 'Vintage Wax-Crayon Storybook',
+    media_type: 'image',
+    category: 'trending',
+    engine_mode: 'ai',
+    image_url: '/templates/images/wax-crayon-storybook.jpg',
+    thumbnail_url: '/templates/images/wax-crayon-storybook.jpg',
+    aspect_ratio: '9:16',
+    use_template_as_reference: false,
+    views_count: 2310000,
+    likes_count: 169000,
+    prompt: `Transform the uploaded photograph into a charming, handmade wax-crayon illustration with a nostalgic vintage storybook aesthetic.
+
+Preserve the original subjects, recognisable facial features, hairstyles, expressions, clothing colours, poses, accessories and emotional interactions. Maintain the natural relationship between people, animals and essential objects.
+
+ARTISTIC STYLE
+Use authentic wax-crayon strokes, rough oil-pastel textures, expressive charcoal outlines and uneven hand-coloured shading. Create visible pigment gaps, overlapping scribbles, imperfect edges and textured colour fills that reveal the underlying paper grain.
+
+CHARACTER DETAILS
+Illustrate faces with simplified expressive eyes, delicate eyebrows, minimal nose details, warm rosy cheeks and subtle natural smiles. Maintain recognisable individual characteristics and believable body proportions.
+
+COLOUR PALETTE
+Preserve the original photograph's dominant colours while translating them into rich, warm, earthy crayon pigments. Use bold colour blocks, gentle tonal variations and minimal shading.
+
+BACKGROUND
+Completely remove unnecessary photographic scenery and replace it with warm ivory, lightly textured vintage drawing paper. Retain only the main subjects and essential props that communicate the original moment.
+
+The finished illustration should feel personally hand-drawn, emotionally warm, artistic and slightly imperfect, like a cherished memory illustrated in a sketchbook.
+
+Avoid photorealism, smooth digital painting, vector graphics, 3D rendering, oversized chibi features, excessive detailing, gradients and polished artificial outlines.
+
+Generate strictly according to the user-selected aspect ratio {{aspect_ratio}}. Naturally adapt the composition without stretching, distorting or unnecessarily cropping the subjects.
+
+Output a single finished crayon illustration only. No original photograph, comparison panels, text, borders, logos or watermarks.`,
+  },
+  {
+    id: 'seed-img-golden-hour-flash-shoreline',
+    title: 'Golden-Hour Shoreline Flash',
+    media_type: 'image',
+    category: 'trending',
+    engine_mode: 'ai',
+    image_url: '/templates/images/golden-hour-flash-shoreline.jpg',
+    thumbnail_url: '/templates/images/golden-hour-flash-shoreline.jpg',
+    aspect_ratio: '9:16',
+    use_template_as_reference: false,
+    views_count: 2790000,
+    likes_count: 204000,
+    prompt: `Transform the uploaded photograph into a luxurious golden-hour editorial photograph with glossy, sun-kissed skin and authentic direct-flash photography.
+
+Preserve the exact facial identity, natural skin tone, facial features, hairstyle, body proportions, clothing, accessories, expression, pose and original surroundings of every subject.
+
+LIGHTING
+Recreate the aesthetic of a premium compact digital camera using direct on-camera flash during sunset. Illuminate the foreground subject with warm, flattering flash while keeping the background slightly underexposed. Create realistic light falloff, delicate shadows and beautiful separation between the subject and the environment.
+
+GLOSSY SKIN
+Create luminous, hydrated, glass-like skin with subtle golden highlights across the cheekbones, nose, forehead, lips, shoulders and collarbones. Add a delicate natural rosy flush and soft pearlescent reflections. Preserve realistic pores, fine skin texture, facial details and natural imperfections.
+
+ENVIRONMENT
+Transform the existing lighting into a dreamy late-evening atmosphere with peach, amber, burnt orange, dusty pink and muted lavender sunset tones. Where water is present, create realistic shimmering golden reflections. Preserve the original landscape, architecture and surroundings, naturally adapting the lighting to the uploaded location.
+
+CAMERA AESTHETIC
+Authentic early-2000s digital camera photography, direct flash, subtle film grain, gentle highlight bloom, slightly softened background, rich shadows, romantic summer nostalgia and premium fashion editorial colour grading.
+
+Maintain photorealism throughout. Avoid excessive skin smoothing, artificial beauty filters, plastic skin, oily reflections, orange skin tones, exaggerated saturation, artificial lens flares or unrealistic HDR.
+
+Do not change the outfit, introduce additional accessories, replace the location or add unrelated objects.
+
+Generate the final photograph strictly according to the user-selected aspect ratio {{aspect_ratio}}, naturally recomposing the environment without distorting the subject.
+
+Output one finished photograph only. No before-and-after comparison, text, typography, borders, logos or watermarks.`,
+  },
+  {
+    id: 'seed-img-golden-hour-flash-rooftop',
+    title: 'Golden-Hour Rooftop Flash',
+    media_type: 'image',
+    category: 'trending',
+    engine_mode: 'ai',
+    image_url: '/templates/images/golden-hour-flash-rooftop.jpg',
+    thumbnail_url: '/templates/images/golden-hour-flash-rooftop.jpg',
+    aspect_ratio: '9:16',
+    use_template_as_reference: false,
+    views_count: 2490000,
+    likes_count: 183000,
+    prompt: `Transform the uploaded photograph into a luxurious golden-hour editorial photograph with glossy, sun-kissed skin and authentic direct-flash photography.
+
+Preserve the exact facial identity, natural skin tone, facial features, hairstyle, body proportions, clothing, accessories, expression, pose and original surroundings of every subject.
+
+LIGHTING
+Recreate the aesthetic of a premium compact digital camera using direct on-camera flash during sunset. Illuminate the foreground subject with warm, flattering flash while keeping the background slightly underexposed. Create realistic light falloff, delicate shadows and beautiful separation between the subject and the environment.
+
+GLOSSY SKIN
+Create luminous, hydrated, glass-like skin with subtle golden highlights across the cheekbones, nose, forehead, lips, shoulders and collarbones. Add a delicate natural rosy flush and soft pearlescent reflections. Preserve realistic pores, fine skin texture, facial details and natural imperfections.
+
+ENVIRONMENT
+Transform the existing lighting into a dreamy late-evening atmosphere with peach, amber, burnt orange, dusty pink and muted lavender sunset tones. Where water is present, create realistic shimmering golden reflections. Preserve the original landscape, architecture and surroundings, naturally adapting the lighting to the uploaded location.
+
+CAMERA AESTHETIC
+Authentic early-2000s digital camera photography, direct flash, subtle film grain, gentle highlight bloom, slightly softened background, rich shadows, romantic summer nostalgia and premium fashion editorial colour grading.
+
+Maintain photorealism throughout. Avoid excessive skin smoothing, artificial beauty filters, plastic skin, oily reflections, orange skin tones, exaggerated saturation, artificial lens flares or unrealistic HDR.
+
+Do not change the outfit, introduce additional accessories, replace the location or add unrelated objects.
+
+Generate the final photograph strictly according to the user-selected aspect ratio {{aspect_ratio}}, naturally recomposing the environment without distorting the subject.
+
+Output one finished photograph only. No before-and-after comparison, text, typography, borders, logos or watermarks.`,
+  },
+  {
+    id: 'seed-img-golden-hour-flash-bloom',
+    title: 'Golden-Hour Flash Bloom',
+    media_type: 'image',
+    category: 'trending',
+    engine_mode: 'ai',
+    image_url: '/templates/images/golden-hour-flash-bloom.jpg',
+    thumbnail_url: '/templates/images/golden-hour-flash-bloom.jpg',
+    aspect_ratio: '9:16',
+    use_template_as_reference: false,
+    views_count: 1960000,
+    likes_count: 141000,
+    prompt: `Transform the uploaded photograph into a luxurious golden-hour editorial photograph with glossy, sun-kissed skin and authentic direct-flash photography.
+
+Preserve the exact facial identity, natural skin tone, facial features, hairstyle, body proportions, clothing, accessories, expression, pose and original surroundings of every subject.
+
+LIGHTING
+Recreate the aesthetic of a premium compact digital camera using direct on-camera flash during sunset. Illuminate the foreground subject with warm, flattering flash while keeping the background slightly underexposed. Create realistic light falloff, delicate shadows and beautiful separation between the subject and the environment.
+
+GLOSSY SKIN
+Create luminous, hydrated, glass-like skin with subtle golden highlights across the cheekbones, nose, forehead, lips, shoulders and collarbones. Add a delicate natural rosy flush and soft pearlescent reflections. Preserve realistic pores, fine skin texture, facial details and natural imperfections.
+
+ENVIRONMENT
+Transform the existing lighting into a dreamy late-evening atmosphere with peach, amber, burnt orange, dusty pink and muted lavender sunset tones. Where water is present, create realistic shimmering golden reflections. Preserve the original landscape, architecture and surroundings, naturally adapting the lighting to the uploaded location.
+
+CAMERA AESTHETIC
+Authentic early-2000s digital camera photography, direct flash, subtle film grain, gentle highlight bloom, slightly softened background, rich shadows, romantic summer nostalgia and premium fashion editorial colour grading.
+
+Maintain photorealism throughout. Avoid excessive skin smoothing, artificial beauty filters, plastic skin, oily reflections, orange skin tones, exaggerated saturation, artificial lens flares or unrealistic HDR.
+
+Do not change the outfit, introduce additional accessories, replace the location or add unrelated objects.
+
+Generate the final photograph strictly according to the user-selected aspect ratio {{aspect_ratio}}, naturally recomposing the environment without distorting the subject.
+
+Output one finished photograph only. No before-and-after comparison, text, typography, borders, logos or watermarks.`,
+  },
+  {
+    id: 'seed-img-golden-hour-flash-closeup',
+    title: 'Sun-Kissed Glossy Close-Up',
+    media_type: 'image',
+    category: 'trending',
+    engine_mode: 'ai',
+    image_url: '/templates/images/golden-hour-flash-closeup.jpg',
+    thumbnail_url: '/templates/images/golden-hour-flash-closeup.jpg',
+    aspect_ratio: '9:16',
+    use_template_as_reference: false,
+    views_count: 2380000,
+    likes_count: 174000,
+    prompt: `Transform the uploaded photograph into a luxurious golden-hour editorial photograph with glossy, sun-kissed skin and authentic direct-flash photography.
+
+Preserve the exact facial identity, natural skin tone, facial features, hairstyle, body proportions, clothing, accessories, expression, pose and original surroundings of every subject.
+
+LIGHTING
+Recreate the aesthetic of a premium compact digital camera using direct on-camera flash during sunset. Illuminate the foreground subject with warm, flattering flash while keeping the background slightly underexposed. Create realistic light falloff, delicate shadows and beautiful separation between the subject and the environment.
+
+GLOSSY SKIN
+Create luminous, hydrated, glass-like skin with subtle golden highlights across the cheekbones, nose, forehead, lips, shoulders and collarbones. Add a delicate natural rosy flush and soft pearlescent reflections. Preserve realistic pores, fine skin texture, facial details and natural imperfections.
+
+ENVIRONMENT
+Transform the existing lighting into a dreamy late-evening atmosphere with peach, amber, burnt orange, dusty pink and muted lavender sunset tones. Where water is present, create realistic shimmering golden reflections. Preserve the original landscape, architecture and surroundings, naturally adapting the lighting to the uploaded location.
+
+CAMERA AESTHETIC
+Authentic early-2000s digital camera photography, direct flash, subtle film grain, gentle highlight bloom, slightly softened background, rich shadows, romantic summer nostalgia and premium fashion editorial colour grading.
+
+Maintain photorealism throughout. Avoid excessive skin smoothing, artificial beauty filters, plastic skin, oily reflections, orange skin tones, exaggerated saturation, artificial lens flares or unrealistic HDR.
+
+Do not change the outfit, introduce additional accessories, replace the location or add unrelated objects.
+
+Generate the final photograph strictly according to the user-selected aspect ratio {{aspect_ratio}}, naturally recomposing the environment without distorting the subject.
+
+Output one finished photograph only. No before-and-after comparison, text, typography, borders, logos or watermarks.`,
+  },
+  {
+    id: 'seed-img-golden-hour-flash-editorial',
+    title: 'Golden-Hour Flash Editorial',
+    media_type: 'image',
+    category: 'trending',
+    engine_mode: 'ai',
+    image_url: '/templates/images/golden-hour-flash-editorial.jpg',
+    thumbnail_url: '/templates/images/golden-hour-flash-editorial.jpg',
+    aspect_ratio: '9:16',
+    use_template_as_reference: false,
+    views_count: 2640000,
+    likes_count: 192000,
+    prompt: `Transform the uploaded photograph into a luxurious golden-hour editorial photograph with glossy, sun-kissed skin and authentic direct-flash photography.
+
+Preserve the exact facial identity, natural skin tone, facial features, hairstyle, body proportions, clothing, accessories, expression, pose and original surroundings of every subject.
+
+LIGHTING
+Recreate the aesthetic of a premium compact digital camera using direct on-camera flash during sunset. Illuminate the foreground subject with warm, flattering flash while keeping the background slightly underexposed. Create realistic light falloff, delicate shadows and beautiful separation between the subject and the environment.
+
+GLOSSY SKIN
+Create luminous, hydrated, glass-like skin with subtle golden highlights across the cheekbones, nose, forehead, lips, shoulders and collarbones. Add a delicate natural rosy flush and soft pearlescent reflections. Preserve realistic pores, fine skin texture, facial details and natural imperfections.
+
+ENVIRONMENT
+Transform the existing lighting into a dreamy late-evening atmosphere with peach, amber, burnt orange, dusty pink and muted lavender sunset tones. Where water is present, create realistic shimmering golden reflections. Preserve the original landscape, architecture and surroundings, naturally adapting the lighting to the uploaded location.
+
+CAMERA AESTHETIC
+Authentic early-2000s digital camera photography, direct flash, subtle film grain, gentle highlight bloom, slightly softened background, rich shadows, romantic summer nostalgia and premium fashion editorial colour grading.
+
+Maintain photorealism throughout. Avoid excessive skin smoothing, artificial beauty filters, plastic skin, oily reflections, orange skin tones, exaggerated saturation, artificial lens flares or unrealistic HDR.
+
+Do not change the outfit, introduce additional accessories, replace the location or add unrelated objects.
+
+Generate the final photograph strictly according to the user-selected aspect ratio {{aspect_ratio}}, naturally recomposing the environment without distorting the subject.
+
+Output one finished photograph only. No before-and-after comparison, text, typography, borders, logos or watermarks.`,
+  },
+  {
+    id: 'seed-img-japanese-manga-sticker',
+    title: 'Japanese Manga Sticker',
+    media_type: 'image',
+    category: 'trending',
+    engine_mode: 'ai',
+    image_url: '/templates/images/japanese-manga-sticker.jpg',
+    thumbnail_url: '/templates/images/japanese-manga-sticker.jpg',
+    aspect_ratio: '9:16',
+    use_template_as_reference: false,
+    views_count: 2150000,
+    likes_count: 148000,
+    prompt: `Transform the uploaded reference photograph into a Japanese manga sticker-style artwork while keeping the original photographic environment completely realistic and in full colour.
+
+Convert only the main human subjects into beautifully detailed, hand-drawn black-and-white Japanese manga characters. Preserve their recognisable facial identity, hairstyle, expressions, age, natural body proportions, clothing designs, accessories, poses, gestures and interactions exactly as in the uploaded photograph.
+
+Use authentic manga pen-and-ink linework, delicate facial detailing, expressive eyes, fine hair strands, traditional screentone shading, subtle crosshatching, intricate fabric folds and soft ivory paper textures. Maintain a charming, nostalgic slice-of-life manga aesthetic.
+
+Surround each illustrated subject with a slightly irregular, clean off-white die-cut sticker outline that follows their entire visible silhouette. Add subtle paper thickness and a delicate contact shadow to create a realistic handmade sticker effect.
+
+Introduce a few small, playful, hand-drawn decorative stickers around the subjects, such as sparkling stars, tiny hearts, smiling suns, motion lines or other doodles that naturally complement the mood and environment of the uploaded photograph. Keep these elements minimal and aesthetically balanced.
+
+Preserve the original background, scenery, architecture, objects, colours, lighting, shadows, perspective and photographic textures. Maintain a striking visual contrast between the monochrome manga characters and the authentic real-world environment.
+
+Adapt naturally to any uploaded photograph, regardless of gender, number of subjects, location, clothing or pose. Do not introduce unrelated people, objects or scenery.
+
+Generate the final composition strictly in the user-selected aspect ratio {{aspect_ratio}}, independently of the uploaded image or template preview dimensions. Recompose and naturally extend the surrounding environment wherever necessary without distorting or unnecessarily cropping the subjects.
+
+Output a single finished artwork. No before-and-after comparison, split screen, captions, typography, watermarks, social media interface, excessive decorations, coloured manga characters, oversized chibi proportions or fully illustrated backgrounds.`,
+  },
+  {
+    id: 'seed-img-japanese-chibi-sketchbook',
+    title: 'Japanese Chibi Sketchbook',
+    media_type: 'image',
+    category: 'trending',
+    engine_mode: 'ai',
+    image_url: '/templates/images/japanese-chibi-sketchbook.jpg',
+    thumbnail_url: '/templates/images/japanese-chibi-sketchbook.jpg',
+    aspect_ratio: '9:16',
+    use_template_as_reference: false,
+    views_count: 1840000,
+    likes_count: 126000,
+    prompt: `Transform @Image1 into an adorable miniature hand-drawn Japanese chibi illustration with a warm, nostalgic sketchbook aesthetic.
+
+Preserve the exact number of main subjects, their individual identities, hairstyles, skin tones, facial hair, clothing colours, accessories, facial expressions, body language, relative positions and interactions from the original photograph.
+
+CHARACTER DESIGN
+Create oversized rounded heads, tiny compact bodies, short limbs, miniature hands, expressive half-lidded cartoon eyes, tiny mouths, subtle peach blush marks and naturally playful expressions. Maintain each person's distinctive characteristics so they remain instantly recognisable.
+
+ARTISTIC STYLE
+Use imperfect dark chocolate-brown hand-drawn outlines, textured coloured pencils, soft crayon strokes, subtle watercolour washes, visible paper grain and warm muted pastel colours. Create an authentic handmade illustration with charming imperfections.
+
+ENVIRONMENT
+Simplify the original surroundings while preserving important objects and activities. Illustrate essential furniture, food, accessories and props as miniature hand-drawn elements. Replace unnecessary background details with warm ivory textured paper and subtle grounding pencil strokes.
+
+COMPOSITION
+Recompose the entire illustration naturally according to the user-selected aspect ratio of {{aspect_ratio}}. Maintain balanced spacing, appropriate subject scale and comfortable margins. Preserve all important characters and objects without stretching or awkward cropping.
+
+Generate only the final transformed chibi illustration. Do not include the original photograph, comparison panels, borders, captions, text or watermarks.`,
+  },
+  {
     id: 'seed-r2v-face-lock-example',
     title: 'Golden Hour Street Portrait (Face-Locked R2V)',
     media_type: 'video',

@@ -190,7 +190,7 @@ export function TemplatePreviewModal({
                   key={activePreview.id}
                   src={imagePreviewUrl}
                   alt={activePreview.title}
-                  className="w-full h-full object-contain"
+                  className="w-full h-full object-cover object-center"
                 />
               ) : (
                 <>

@@ -1125,6 +1125,78 @@ export default function createRouter(deps) {
         }
     });
 
+    // ── Organic Template Reuse Counter (public ranking: most reused rises to #1) ──
+    const templateUsageFile = path.join(process.cwd(), 'server', 'data', 'template_usage_counts.json');
+    let templateUsageCache = null;
+
+    const loadTemplateUsageCounts = () => {
+        if (templateUsageCache && typeof templateUsageCache === 'object') {
+            return templateUsageCache;
+        }
+        try {
+            if (fs.existsSync(templateUsageFile)) {
+                const parsed = JSON.parse(fs.readFileSync(templateUsageFile, 'utf8'));
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    templateUsageCache = parsed;
+                    return templateUsageCache;
+                }
+            }
+        } catch (err) {
+            console.warn('[REMIX] Failed to load template usage counts:', err.message);
+        }
+        templateUsageCache = {};
+        return templateUsageCache;
+    };
+
+    const saveTemplateUsageCounts = (counts) => {
+        try {
+            const dir = path.dirname(templateUsageFile);
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(templateUsageFile, JSON.stringify(counts, null, 2));
+        } catch (err) {
+            console.warn('[REMIX] Failed to persist template usage counts:', err.message);
+        }
+    };
+
+    router.post('/templates/:id/use', async (req, res) => {
+        try {
+            const rawId = String(req.params?.id || '').trim();
+            if (!rawId || rawId.length > 120 || !/^[a-zA-Z0-9_-]+$/.test(rawId)) {
+                return res.status(400).json({ success: false, error: 'Invalid template id' });
+            }
+
+            const counts = loadTemplateUsageCounts();
+            const nextCount = (Number(counts[rawId]) || 0) + 1;
+            counts[rawId] = nextCount;
+            saveTemplateUsageCounts(counts);
+
+            // Best-effort sync to Supabase remix_templates.remix_count for UUID rows
+            const client = supabaseAdmin || supabase;
+            if (client && isValidUuid(rawId)) {
+                try {
+                    const { data: existing } = await client
+                        .from('remix_templates')
+                        .select('remix_count')
+                        .eq('id', rawId)
+                        .maybeSingle();
+                    const dbCount = Math.max(nextCount, (Number(existing?.remix_count) || 0) + 1);
+                    await client
+                        .from('remix_templates')
+                        .update({ remix_count: dbCount })
+                        .eq('id', rawId);
+                } catch (_) {
+                    // Non-blocking: local counter remains authoritative even if DB column differs
+                }
+            }
+
+            res.set('Access-Control-Allow-Origin', '*');
+            return res.json({ success: true, id: rawId, count: nextCount });
+        } catch (err) {
+            console.error('[REMIX] Error recording template use:', err);
+            return res.status(500).json({ success: false, error: 'Failed to record template usage' });
+        }
+    });
+
     router.get('/templates', async (req, res) => {
         try {
             let tableTemplates = [];
@@ -1181,18 +1253,24 @@ export default function createRouter(deps) {
             } catch (_) {}
 
             // Merge & deduplicate (assets metadata first so rich image fields aren't lost, then tableTemplates, then local)
+            const usageCounts = { ...loadTemplateUsageCounts() };
             const map = new Map();
             [...assetTemplates, ...tableTemplates, ...fileTemplates].forEach(item => {
                 if (item && item.id && !map.has(item.id)) {
-                    map.set(item.id, item);
+                    const dbRemixCount = Math.max(0, (Number(item.remix_count) || 0) - 1);
+                    const fileCount = Number(usageCounts[item.id]) || 0;
+                    const organicUses = Math.max(fileCount, dbRemixCount);
+                    if (organicUses > 0) usageCounts[item.id] = organicUses;
+                    map.set(item.id, { ...item, organic_uses: organicUses });
                 }
             });
 
             res.set('Access-Control-Allow-Origin', '*');
-            res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+            res.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
             return res.json({
                 success: true,
-                templates: Array.from(map.values())
+                templates: Array.from(map.values()),
+                usageCounts
             });
         } catch (err) {
             console.error('[REMIX] Error fetching templates:', err);

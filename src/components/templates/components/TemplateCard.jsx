@@ -238,40 +238,25 @@ export function TemplateCard({
           </div>
         ) : isImageTemplate ? (
           hasEnteredView && cleanImageUrl && !hasMediaError && (
-            <>
-              {/* Subtle ambient backdrop so non-9:16 images sit cleanly inside the 9:16 frame */}
-              <img
-                src={cleanImageUrl}
-                alt=""
-                aria-hidden="true"
-                loading="lazy"
-                decoding="async"
-                className={cn(
-                  'absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-25 pointer-events-none select-none transition-opacity duration-300',
-                  isLoaded ? 'opacity-25' : 'opacity-0'
-                )}
-              />
-              {/* Full uncropped template image */}
-              <img
-                src={cleanImageUrl}
-                alt={template.title}
-                loading="lazy"
-                decoding="async"
-                onLoad={() => setIsLoaded(true)}
-                onError={() => {
-                  if (!useProxyFallback && (template.image_url || template.thumbnail_url)?.startsWith('http')) {
-                    setUseProxyFallback(true);
-                    return;
-                  }
-                  setIsLoaded(true);
-                  setHasMediaError(true);
-                }}
-                className={cn(
-                  'relative z-[1] w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]',
-                  isLoaded ? 'opacity-100' : 'opacity-0'
-                )}
-              />
-            </>
+            <img
+              src={cleanImageUrl}
+              alt={template.title}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setIsLoaded(true)}
+              onError={() => {
+                if (!useProxyFallback && (template.image_url || template.thumbnail_url)?.startsWith('http')) {
+                  setUseProxyFallback(true);
+                  return;
+                }
+                setIsLoaded(true);
+                setHasMediaError(true);
+              }}
+              className={cn(
+                'relative z-[1] w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]',
+                isLoaded ? 'opacity-100' : 'opacity-0'
+              )}
+            />
           )
         ) : (
           <>
@@ -336,7 +321,7 @@ export function TemplateCard({
           </div>
         )}
 
-        {/* Top-Left Engine Badge (Instant No-AI / Hybrid) OR Expand Preview Button */}
+        {/* Top-Left Engine Badge (Instant No-AI / Hybrid) OR Expand Preview Button (Video only; keep image photos completely unobstructed) */}
         {isHybridOrNonAi ? (
           <div
             className={cn(
@@ -349,7 +334,7 @@ export function TemplateCard({
             {engineMode === 'non_ai' ? <Zap size={8} /> : <Sparkles size={8} />}
             <span>{engineMode === 'non_ai' ? 'Free' : 'Pro Edit'}</span>
           </div>
-        ) : (
+        ) : !isImageTemplate ? (
           <button
             type="button"
             onClick={(e) => {
@@ -362,7 +347,7 @@ export function TemplateCard({
           >
             <Maximize2 size={10} />
           </button>
-        )}
+        ) : null}
 
         {/* Top-Right Admin Delete Only (keeps image completely unobstructed) */}
         {isAdmin && onDelete && (
@@ -396,49 +381,8 @@ export function TemplateCard({
       </div>
 
       {/* Clean Footer Below Media (never overlaps the image) */}
-      <div className="p-2 sm:p-2.5 bg-[#11131B] border-t border-white/[0.06] space-y-1.5">
-        <div className="flex items-center justify-between gap-1.5">
-          <h4 className="text-[11px] sm:text-xs font-black text-white uppercase tracking-tight line-clamp-1 group-hover:text-[#D5FF40] transition-colors min-w-0 flex-1">
-            {template.title}
-          </h4>
-
-          <div className="flex items-center gap-1 shrink-0">
-            {isImageTemplate ? (
-              <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/[0.06] text-[#D5FF40] border border-[#D5FF40]/25 flex items-center gap-0.5">
-                <Sparkles size={8} />
-                <span>{modelMeta?.shortLabel || 'Sunburst'}</span>
-              </span>
-            ) : (
-              <>
-                <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/[0.06] text-[#C0C2B8] border border-white/10 flex items-center gap-0.5">
-                  <Zap size={8} className="text-[#D5FF40]" />
-                  <span>{liveDuration || template.duration || '5s'}</span>
-                </span>
-                {Boolean(cleanVideoUrl) && (
-                  <button data-zl-action="play"
-                    type="button"
-                    onClick={togglePlay}
-                    className="w-5 h-5 rounded bg-white/10 hover:bg-[#D5FF40] text-[#C0C2B8] hover:text-[#0C0C0E] flex items-center justify-center transition-all shrink-0 cursor-pointer"
-                    title={isPlaying ? 'Pause' : 'Play'}
-                  >
-                    {isPlaying ? (
-                      <Pause size={9} className="fill-current" />
-                    ) : (
-                      <Play size={9} className="fill-current translate-x-0.2" />
-                    )}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Views & Likes Row */}
-        <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono text-[#C0C2B8]">
-          <span className="inline-flex items-center gap-1 font-bold text-white/90">
-            <Eye size={10} className="text-[#D5FF40]" />
-            <span>{socialStats.viewsLabel}</span>
-          </span>
+      {isImageTemplate ? (
+        <div className="p-2 bg-[#11131B] border-t border-white/[0.06] flex items-center gap-1.5">
           <button
             type="button"
             onClick={(e) => {
@@ -446,51 +390,111 @@ export function TemplateCard({
               setIsLiked((prev) => !prev);
             }}
             className={cn(
-              'inline-flex items-center gap-1 font-bold transition-colors cursor-pointer',
-              isLiked ? 'text-rose-400' : 'text-[#C0C2B8] hover:text-rose-400'
+              'h-8 inline-flex items-center justify-center gap-1 px-2 rounded-lg bg-white/[0.05] border border-white/10 text-[10px] font-mono font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap',
+              isLiked ? 'text-rose-400 border-rose-400/30' : 'text-[#C0C2B8] hover:text-rose-400'
             )}
             title="Like template"
           >
-            <Heart size={10} className={isLiked ? 'fill-rose-400 text-rose-400' : ''} />
+            <Heart size={11} className={isLiked ? 'fill-rose-400 text-rose-400' : ''} />
             <span>{displayLikesLabel}</span>
           </button>
-        </div>
 
-        {/* Action Button: Recreate / Use Template (3D Raised ZeroLens Studio Button) */}
-        <button
-          type="button"
-          data-zl-action="generate"
-          onClick={(e) => {
-            e.stopPropagation();
-            triggerCardAction(() => {
-              if (isImageTemplate) {
-                onImageSelect?.(template);
-              } else {
+          <button
+            type="button"
+            data-zl-action="generate"
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerCardAction(() => {
+                onImageSelect?.(template, e);
+              });
+            }}
+            className="h-8 flex-1 px-2 rounded-lg font-black text-[10px] sm:text-[11px] uppercase tracking-wider inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+            title="Recreate this template"
+          >
+            <Sparkles size={11} className="text-[#0C0C0E] shrink-0" />
+            <span>Recreate</span>
+          </button>
+        </div>
+      ) : (
+        <div className="p-2 sm:p-2.5 bg-[#11131B] border-t border-white/[0.06] space-y-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <h4 className="text-[11px] sm:text-xs font-black text-white uppercase tracking-tight line-clamp-1 group-hover:text-[#D5FF40] transition-colors min-w-0 flex-1">
+              {template.title}
+            </h4>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/[0.06] text-[#C0C2B8] border border-white/10 flex items-center gap-0.5">
+                <Zap size={8} className="text-[#D5FF40]" />
+                <span>{liveDuration || template.duration || '5s'}</span>
+              </span>
+              {Boolean(cleanVideoUrl) && (
+                <button
+                  data-zl-action="play"
+                  type="button"
+                  onClick={togglePlay}
+                  className="w-5 h-5 rounded bg-white/10 hover:bg-[#D5FF40] text-[#C0C2B8] hover:text-[#0C0C0E] flex items-center justify-center transition-all shrink-0 cursor-pointer"
+                  title={isPlaying ? 'Pause' : 'Play'}
+                >
+                  {isPlaying ? (
+                    <Pause size={9} className="fill-current" />
+                  ) : (
+                    <Play size={9} className="fill-current translate-x-0.2" />
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Views & Likes Row */}
+          <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono text-[#C0C2B8]">
+            <span className="inline-flex items-center gap-1 font-bold text-white/90">
+              <Eye size={10} className="text-[#D5FF40]" />
+              <span>{socialStats.viewsLabel}</span>
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsLiked((prev) => !prev);
+              }}
+              className={cn(
+                'inline-flex items-center gap-1 font-bold transition-colors cursor-pointer',
+                isLiked ? 'text-rose-400' : 'text-[#C0C2B8] hover:text-rose-400'
+              )}
+              title="Like template"
+            >
+              <Heart size={10} className={isLiked ? 'fill-rose-400 text-rose-400' : ''} />
+              <span>{displayLikesLabel}</span>
+            </button>
+          </div>
+
+          {/* Action Button: Recreate / Use Template (3D Raised ZeroLens Studio Button) */}
+          <button
+            type="button"
+            data-zl-action="generate"
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerCardAction(() => {
                 onRemix?.({ ...template, duration: liveDuration || template.duration || '5s' }, e);
-              }
-            });
-          }}
-          className="w-full py-1.5 px-2 rounded-lg font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer"
-          title={isImageTemplate ? 'Use this template as the source image' : 'Use this template as the source video'}
-        >
-          {isHybridOrNonAi ? (
-            <>
-              <Zap size={11} className="fill-[#0C0C0E] text-[#0C0C0E]" />
-              <span>Use Template</span>
-            </>
-          ) : isImageTemplate ? (
-            <>
-              <Sparkles size={11} className="text-[#0C0C0E]" />
-              <span>Recreate</span>
-            </>
-          ) : (
-            <>
-              <Wand2 size={11} className="fill-[#0C0C0E] text-[#0C0C0E]" />
-              <span>Recreate</span>
-            </>
-          )}
-        </button>
-      </div>
+              });
+            }}
+            className="w-full py-1.5 px-2 rounded-lg font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer"
+            title="Use this template as the source video"
+          >
+            {isHybridOrNonAi ? (
+              <>
+                <Zap size={11} className="fill-[#0C0C0E] text-[#0C0C0E]" />
+                <span>Use Template</span>
+              </>
+            ) : (
+              <>
+                <Wand2 size={11} className="fill-[#0C0C0E] text-[#0C0C0E]" />
+                <span>Recreate</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
