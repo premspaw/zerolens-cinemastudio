@@ -45,7 +45,7 @@ export const DEFAULT_LIGHTBOX_REEDIT_MODEL = NANO_3.id;
 
 export const LIGHTBOX_UPSCALE_MODEL = {
   id: NANO_3.id,
-  label: 'NB3',
+  label: 'HD',
 };
 
 // Must stay in sync with server/routes/imageRoutes.js upscale pricing.
@@ -55,9 +55,7 @@ export const LIGHTBOX_UPSCALE_OPTIONS = [
 ];
 
 export const BRUSH_EDIT_MODELS = [
-  { id: NANO_3.id, label: 'NB3 · Nano Banana 3', cost: 2, desc: 'Precise mask-based inpainting' },
-  { id: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', cost: 3.5, desc: 'Highest fidelity masked edit' },
-  { id: 'gpt-image-2.6-flare', label: 'Flare 2.6', cost: 2.5, desc: 'Fast masked edit' },
+  { id: NANO_3.id, label: 'Studio Edit', cost: 2, desc: 'Precise mask-based inpainting' },
 ];
 
 const GOOGLE_RATIOS = ['1:1', '16:9', '9:16', '3:4', '4:3'];

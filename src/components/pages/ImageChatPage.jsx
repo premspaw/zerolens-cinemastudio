@@ -46,6 +46,10 @@ const QUICK_STARTERS = [
  * Image Template Remix without any pre-attached template reference.
  */
 export default function ImageChatPage() {
+  const [activeTemplate, setActiveTemplate] = useState(null);
+  const imageChatPreload = useAppStore((s) => s.imageChatPreload);
+  const clearImageChatPreload = useAppStore((s) => s.clearImageChatPreload);
+
   const {
     currentUserId,
     shorts,
@@ -77,6 +81,8 @@ export default function ImageChatPage() {
     zoomImageUrl,
     setZoomImageUrl,
     downloadingId,
+    downloadProgress,
+    savedTurnId,
     fileInputRef,
     chatInputRef,
     threadEndRef,
@@ -94,31 +100,27 @@ export default function ImageChatPage() {
     handleLightboxDelete,
     handleTopUpShorts,
     handleClearChat,
-  } = useImageTemplateRemix({ template: null });
+  } = useImageTemplateRemix({ template: null, hiddenTemplate: activeTemplate });
 
   const [brushEditUrl, setBrushEditUrl] = useState(null);
   const [heroPhraseIdx, setHeroPhraseIdx] = useState(0);
-  const [activeTemplateBanner, setActiveTemplateBanner] = useState(null);
-  const imageChatPreload = useAppStore((s) => s.imageChatPreload);
-  const clearImageChatPreload = useAppStore((s) => s.clearImageChatPreload);
 
   useEffect(() => {
     if (!imageChatPreload) return;
-    if (imageChatPreload.prompt) {
-      setUserPrompt(imageChatPreload.prompt);
-    }
+    // Keep template prompt completely hidden from the UI — never dump it into the chat box
+    setUserPrompt('');
     if (imageChatPreload.aspectRatio) {
       setAspectRatio(getValidAspectRatio(imageChatPreload.aspectRatio));
     }
-    setActiveTemplateBanner({
+    setActiveTemplate({
+      id: imageChatPreload.templateId || '',
       title: imageChatPreload.templateTitle || 'Image Template',
       imageUrl: imageChatPreload.templateImageUrl || '',
+      prompt: imageChatPreload.prompt || '',
+      aspectRatio: imageChatPreload.aspectRatio || '9:16',
     });
     clearImageChatPreload();
-    window.requestAnimationFrame(() => {
-      chatInputRef?.current?.focus();
-    });
-  }, [imageChatPreload, clearImageChatPreload, setUserPrompt, setAspectRatio, chatInputRef]);
+  }, [imageChatPreload, clearImageChatPreload, setUserPrompt, setAspectRatio]);
 
   useEffect(() => {
     if (turns.length > 0) return undefined;
@@ -149,8 +151,8 @@ export default function ImageChatPage() {
           url: t.resultUrl,
           aspect: t.snapshot?.ratioObj?.value,
           size: t.snapshot?.ratioObj?.size,
-          prompt: t.prompt,
-          modelLabel: t.modelLabel,
+          prompt: t.hidePromptInLightbox ? '' : t.prompt,
+          modelLabel: '',
           background: t.background,
         })),
     [turns]
@@ -358,6 +360,8 @@ export default function ImageChatPage() {
                 elapsedSec={elapsedSec}
                 isGenerating={isGenerating}
                 downloadingId={downloadingId}
+                downloadProgress={downloadProgress}
+                savedTurnId={savedTurnId}
                 onZoomImage={setZoomImageUrl}
                 onCancelTurn={handleCancelTurn}
                 onRetryTurn={handleRetryTurn}
@@ -376,30 +380,30 @@ export default function ImageChatPage() {
         {/* Sticky Chat Bar (same composer as Image Template Remix, no reference attached) */}
         <div className="shrink-0 border-t border-white/[0.08] bg-[#0B0C0E]/95 backdrop-blur-xl">
           <div className="w-full max-w-4xl mx-auto">
-        {activeTemplateBanner && (
+        {activeTemplate && (
           <div className="px-2 sm:px-4 pt-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#D5FF40]/10 border border-[#D5FF40]/30">
-              {activeTemplateBanner.imageUrl && (
+            <div className="w-full flex items-center gap-2 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#D5FF40]/10 border border-[#D5FF40]/30">
+              {activeTemplate.imageUrl && (
                 <img
-                  src={resolveUrl(activeTemplateBanner.imageUrl)}
-                  alt={activeTemplateBanner.title}
+                  src={resolveUrl(activeTemplate.imageUrl)}
+                  alt={activeTemplate.title}
                   className="w-6 h-10 rounded-md object-cover border border-white/15 shrink-0"
                 />
               )}
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#D5FF40]">
-                  <Sparkles size={10} />
-                  <span className="truncate">{activeTemplateBanner.title}</span>
+                  <Sparkles size={10} className="shrink-0" />
+                  <span className="truncate">{activeTemplate.title}</span>
                 </div>
                 <p className="text-[11px] text-neutral-300 truncate">
-                  Prompt preloaded — tap <strong className="text-white">+</strong> to add your photo, pick GPT or Gemini, and generate.
+                  Tap <strong className="text-white">+ Image</strong> to upload your photo and hit Generate.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTemplateBanner(null)}
+                onClick={() => setActiveTemplate(null)}
                 className="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-                aria-label="Dismiss template banner"
+                aria-label="Clear active template"
               >
                 <X size={13} />
               </button>
@@ -437,11 +441,15 @@ export default function ImageChatPage() {
           elapsedSec={elapsedSec}
           handleCancelTurn={handleCancelTurn}
           handleGenerate={handleGenerate}
-          placeholder="Type / for prompts, or describe any image..."
+          placeholder={
+            activeTemplate
+              ? 'Optional tweak, or just add your photo & Generate...'
+              : 'Describe any image, or type / for prompts...'
+          }
           slashScope="personal"
           shorts={shorts}
           onTopUpShorts={handleTopUpShorts}
-          onClearChat={turns.length > 0 ? handleClearChat : null}
+          onClearChat={turns.length > 0 ? () => { setActiveTemplate(null); handleClearChat(); } : null}
         />
           </div>
         </div>
@@ -465,8 +473,9 @@ export default function ImageChatPage() {
         onDelete={handleLightboxDelete}
         onCancelBusy={lightbox.cancel}
         isDownloading={Boolean(downloadingId)}
+        downloadProgress={downloadProgress}
         accent="#D5FF40"
-        title="Image Chat"
+        title="Image Studio"
       />
 
       {/* Brush Inpaint Editor */}

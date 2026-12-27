@@ -537,7 +537,7 @@ export const CATEGORIES = [
   { id: 'portrait', label: 'Portrait & Style', icon: Sparkles, color: 'text-emerald-400' },
 ];
 
-export const DEFAULT_IMAGE_TEMPLATE_MODEL = 'gpt-image-2.6-flare';
+export const DEFAULT_IMAGE_TEMPLATE_MODEL = 'gemini-nano-banana-3';
 export const MAX_USER_REFERENCE_IMAGES = 9;
 
 export const DEFAULT_VIDEO_TEMPLATE_PROMPT =
@@ -632,38 +632,38 @@ export function getTemplateSocialStats(template) {
 export const IMAGE_TEMPLATE_MODELS = [
   {
     id: 'gemini-nano-banana-3',
-    label: 'NB3 · Nano Banana 3',
+    label: 'Nano Banana 3',
     shortLabel: 'NB3',
     badge: '1K–4K',
     provider: 'Google',
     cost: NANO3_SHORTS['1K'],
     supportsAdvanced: false,
     supportsNano3Options: true,
-    desc: 'Latest Google Nano Banana 3 · 1K, 2K, 3K export & 4K',
+    desc: 'Latest Google Nano Banana 3 · 1K, 2K, 3K & 4K',
   },
   {
     id: 'gpt-image-2.6-flare',
-    label: 'Flare 2.6',
+    label: 'GPT Flare 2.6',
     shortLabel: 'Flare',
-    badge: 'Fast 2.6',
+    badge: 'Fast',
     provider: 'OpenAI',
     cost: 1.5,
     supportsAdvanced: true,
-    desc: 'Fast 2.6 generation, transparent & GIF support',
+    desc: 'Fast GPT Image 2.6 generation',
   },
   {
     id: 'gpt-image-2.6-sunburst',
-    label: 'Sunburst 2.6',
+    label: 'GPT Sunburst 2.6',
     shortLabel: 'Sunburst',
-    badge: 'Better Quality',
+    badge: 'Pro',
     provider: 'OpenAI',
     cost: 2.5,
     supportsAdvanced: true,
-    desc: 'Better quality · Best photo + prompt remix, sharp text & lighting',
+    desc: 'High-fidelity GPT Image 2.6 remix & lighting',
   },
 ];
 
-export const DEFAULT_IMAGE_QUALITY = 'auto';
+export const DEFAULT_IMAGE_QUALITY = 'low';
 
 export const IMAGE_QUALITIES = [
   { value: 'auto', label: 'Auto', shortLabel: 'Auto', hint: 'Default balanced quality', delta: 0 },

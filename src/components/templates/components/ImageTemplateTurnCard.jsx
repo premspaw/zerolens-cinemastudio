@@ -9,6 +9,7 @@ import {
   Square,
   RotateCcw,
   Trash2,
+  Check,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
@@ -22,8 +23,9 @@ export function ImageTemplateTurnCard({
   turn,
   activeTurnId,
   elapsedSec,
-  isGenerating,
   downloadingId,
+  downloadProgress = 0,
+  savedTurnId = null,
   onZoomImage,
   onCancelTurn,
   onRetryTurn,
@@ -35,6 +37,8 @@ export function ImageTemplateTurnCard({
 }) {
   const isTurnActive = turn.id === activeTurnId;
   const displayElapsed = isTurnActive ? elapsedSec : 0;
+  const isDownloadingThis = downloadingId === turn.id;
+  const isSavedThis = savedTurnId === turn.id;
 
   return (
     <div className="space-y-2.5">
@@ -62,20 +66,9 @@ export function ImageTemplateTurnCard({
                 Re-edit
               </span>
             )}
-            <span>{turn.modelLabel}</span>
             {turn.qualityLabel && (
               <span className="px-1.5 py-0.5 rounded bg-white/5 text-[#C0C2B8]">
                 {turn.qualityLabel}
-              </span>
-            )}
-            {turn.outputFormat && turn.outputFormat !== 'png' && (
-              <span className="px-1.5 py-0.5 rounded bg-[#D5FF40]/15 text-[#D5FF40] uppercase">
-                {turn.outputFormat}
-              </span>
-            )}
-            {turn.background === 'transparent' && (
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
-                Transparent
               </span>
             )}
           </div>
@@ -84,16 +77,16 @@ export function ImageTemplateTurnCard({
 
       {/* AI Response Card */}
       <div className="flex justify-start">
-        <div className="w-full max-w-[260px] sm:max-w-[290px] rounded-2xl rounded-tl-sm bg-[#14161F] border border-[#2A2E3D] overflow-hidden shadow-xl">
+        <div className="w-full max-w-[300px] sm:max-w-[340px] rounded-2xl rounded-tl-sm bg-[#14161F] border border-[#2A2E3D] overflow-hidden shadow-xl">
           {turn.isLoading ? (
-            <div className="relative aspect-[9/16] max-h-[250px] sm:max-h-[290px] w-full flex flex-col items-center justify-between p-3 sm:p-4 text-center bg-gradient-to-b from-[#171A26] via-[#11131B] to-black overflow-hidden">
+            <div className="relative aspect-[9/16] max-h-[300px] sm:max-h-[340px] w-full flex flex-col items-center justify-between p-3 sm:p-4 text-center bg-gradient-to-b from-[#171A26] via-[#11131B] to-black overflow-hidden">
               <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,rgba(213,255,64,0.16),transparent_65%)] animate-pulse" />
 
               {/* Top Status Pill + Delete Button */}
               <div className="relative z-10 w-full flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 border border-[#D5FF40]/35 text-[10px] font-mono font-bold text-[#D5FF40]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#D5FF40] animate-ping" />
-                  <span>{turn.modelLabel}</span>
+                  <span>{turn.qualityLabel || '1K'}</span>
                 </span>
                 <button
                   type="button"
@@ -200,9 +193,7 @@ export function ImageTemplateTurnCard({
             </div>
           ) : (
             <div className="space-y-2 p-2">
-              <button
-                type="button"
-                onClick={() => onZoomImage(turn.resultUrl)}
+              <div
                 style={{
                   aspectRatio: (turn.snapshot?.ratioObj?.value || '9:16').replace(':', '/'),
                   ...(turn.background === 'transparent'
@@ -215,56 +206,74 @@ export function ImageTemplateTurnCard({
                       }
                     : {}),
                 }}
-                className="relative w-full max-h-[32vh] sm:max-h-[40vh] rounded-xl overflow-hidden bg-black flex items-center justify-center group cursor-pointer touch-manipulation"
+                onClick={() => onZoomImage(turn.resultUrl)}
+                className="relative w-full max-h-[52vh] rounded-xl overflow-hidden bg-black flex items-center justify-center group cursor-pointer touch-manipulation"
               >
                 <img
                   src={resolveUrl(turn.resultUrl)}
                   alt="Generated result"
                   className="w-full h-full object-contain"
                 />
-                {turn.outputFormat === 'gif' && (
-                  <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 border border-[#D5FF40]/40 text-[9px] font-mono font-black text-[#D5FF40]">
-                    GIF
-                  </span>
-                )}
-                <span className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 text-white/80 group-hover:text-[#D5FF40]">
+
+                {/* Top-right expand icon */}
+                <span className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 text-white/85 group-hover:text-[#D5FF40] pointer-events-none">
                   <Maximize2 size={12} />
                 </span>
-              </button>
 
-              <div className="flex items-center gap-1 flex-nowrap">
+                {/* Bottom-right Photo Overlay Save/Download Button with live Preparing % counter */}
                 <button
                   type="button"
-                  onClick={() => onDownloadTurn(turn.resultUrl, turn.id, turn.outputFormat)}
-                  disabled={downloadingId === turn.id}
-                  className="flex-1 min-w-0 py-1.5 sm:py-2 px-2 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[10px] sm:text-[11px] uppercase tracking-wide flex items-center justify-center gap-1 whitespace-nowrap active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-60"
-                >
-                  {downloadingId === turn.id ? (
-                    <Loader2 size={12} className="animate-spin shrink-0" />
-                  ) : (
-                    <Download size={12} className="shrink-0" />
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDownloadTurn(turn.resultUrl, turn.id, turn.outputFormat);
+                  }}
+                  disabled={isDownloadingThis}
+                  className={cn(
+                    'absolute bottom-2.5 right-2.5 z-10 h-8 px-3 rounded-xl font-black text-[11px] tracking-wide inline-flex items-center justify-center gap-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.75)] active:scale-95 transition-all cursor-pointer touch-manipulation backdrop-blur-md whitespace-nowrap',
+                    isSavedThis
+                      ? 'bg-emerald-500 text-black border border-emerald-300'
+                      : 'bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] border border-[#F0FF9E]/70'
                   )}
-                  <span>Save</span>
+                  title="Save to gallery"
+                >
+                  {isDownloadingThis ? (
+                    <>
+                      <Loader2 size={12} className="animate-spin shrink-0" />
+                      <span className="font-mono tabular-nums">Preparing {downloadProgress || 10}%</span>
+                    </>
+                  ) : isSavedThis ? (
+                    <>
+                      <Check size={12} className="stroke-[3] shrink-0" />
+                      <span>Saved</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download size={12} className="stroke-[2.5] shrink-0" />
+                      <span>Save</span>
+                    </>
+                  )}
                 </button>
+              </div>
 
+              <div className="flex items-center gap-1.5 flex-nowrap">
                 <button
                   type="button"
                   onClick={() => (onUseAsRef ? onUseAsRef(turn) : onStartReEdit?.(turn))}
                   title="Attach as reference image"
-                  className="flex-1 min-w-0 py-1.5 sm:py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-black text-[10px] sm:text-[11px] uppercase tracking-wide flex items-center justify-center gap-1 whitespace-nowrap active:scale-95 transition-all cursor-pointer touch-manipulation"
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-black text-[11px] uppercase tracking-wide flex items-center justify-center gap-1 whitespace-nowrap active:scale-95 transition-all cursor-pointer touch-manipulation"
                 >
                   <ImagePlus size={12} className="text-[#D5FF40] shrink-0" />
-                  <span>Ref</span>
+                  <span>Use Ref</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => onZoomImage(turn.resultUrl)}
-                  title="Open lightbox to edit, draw or upscale"
-                  className="flex-1 min-w-0 py-1.5 sm:py-2 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-black text-[10px] sm:text-[11px] uppercase tracking-wide flex items-center justify-center gap-1 whitespace-nowrap active:scale-95 transition-all cursor-pointer touch-manipulation"
+                  title="Edit, brush, or upscale to 2K / 4K"
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-black text-[11px] uppercase tracking-wide flex items-center justify-center gap-1 whitespace-nowrap active:scale-95 transition-all cursor-pointer touch-manipulation"
                 >
                   <Pencil size={12} className="text-[#D5FF40] shrink-0" />
-                  <span>Edit</span>
+                  <span>Edit / Upscale</span>
                 </button>
 
                 <button
@@ -272,7 +281,7 @@ export function ImageTemplateTurnCard({
                   onClick={() => onDeleteTurn(turn.id)}
                   title="Delete generation"
                   aria-label="Delete generation"
-                  className="p-1.5 sm:p-2 rounded-xl bg-white/8 hover:bg-red-500/20 text-[#C0C2B8] hover:text-red-300 border border-white/10 hover:border-red-500/35 flex items-center justify-center active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
+                  className="h-8 w-8 rounded-xl bg-white/8 hover:bg-red-500/20 text-[#C0C2B8] hover:text-red-300 border border-white/10 hover:border-red-500/35 flex items-center justify-center active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
                 >
                   <Trash2 size={12} />
                 </button>

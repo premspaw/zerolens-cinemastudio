@@ -84,14 +84,35 @@ export function InpaintEditor({
   const [instruction, setInstruction] = React.useState('');
   const [pins, setPins] = React.useState<PinpointMarker[]>([]);
   const [showMobileOptions, setShowMobileOptions] = React.useState(false);
+  const [viewportBox, setViewportBox] = React.useState<{ top: number; height: number } | null>(null);
+
+  // Lock editor strictly inside the visible mobile viewport so keyboard never pushes UI out of frame
+  React.useEffect(() => {
+    if (!isOpen || typeof window === 'undefined' || !window.visualViewport) return undefined;
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      setViewportBox({
+        top: Math.max(0, Math.round(vv.offsetTop || 0)),
+        height: Math.max(240, Math.round(vv.height || window.innerHeight)),
+      });
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+      setViewportBox(null);
+    };
+  }, [isOpen]);
 
   const models = BRUSH_EDIT_MODELS;
   const [model, setModel] = React.useState<string>(() => {
     const def = preferNano3 ? NANO_3.id : models[0].id;
     return !isPaidPlan && !canUseImageModelForPlan(def, userProfile, isAdmin) ? NANO_3.id : def;
   });
-  // Default to crisp 2K output on Nano Banana 3 (4K one tap away)
-  const [nb3EditSize, setNb3EditSize] = React.useState<'1K' | '2K' | '4K'>('2K');
+  // Default to crisp 1K output (2K / 4K one tap away)
+  const [nb3EditSize, setNb3EditSize] = React.useState<'1K' | '2K' | '4K'>('1K');
 
   React.useEffect(() => {
     if (!isPaidPlan && !canUseImageModelForPlan(model, userProfile, isAdmin)) {
@@ -549,14 +570,19 @@ export function InpaintEditor({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/92 backdrop-blur-md p-0 sm:p-4 font-sans"
+        style={
+          viewportBox
+            ? { top: `${viewportBox.top}px`, height: `${viewportBox.height}px`, bottom: 'auto' }
+            : undefined
+        }
+        className="fixed inset-x-0 top-0 bottom-0 z-[100000] flex items-center justify-center bg-black/92 backdrop-blur-md p-0 sm:p-4 font-sans overflow-hidden"
         onClick={(e) => e.target === e.currentTarget && onClose()}
       >
         <motion.div
           initial={{ scale: 0.97, y: 10 }}
           animate={{ scale: 1, y: 0 }}
           exit={{ scale: 0.97, y: 10 }}
-          className="relative w-full max-w-5xl h-[100dvh] sm:h-[90dvh] bg-[#0B0D13] sm:border border-white/12 sm:rounded-2xl overflow-hidden flex flex-col shadow-2xl"
+          className="relative w-full max-w-5xl h-full sm:h-[90dvh] bg-[#0B0D13] sm:border border-white/12 sm:rounded-2xl overflow-hidden flex flex-col shadow-2xl"
         >
           {/* Header */}
           <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 border-b border-white/10 bg-[#0F121A] flex-none gap-2">
@@ -621,7 +647,7 @@ export function InpaintEditor({
                 </div>
               )}
 
-              <div className="relative inline-block max-w-full">
+              <div className="relative inline-flex max-w-full max-h-full items-center justify-center">
                 <img
                   ref={imgRef}
                   src={safeImgSrc}
@@ -631,7 +657,7 @@ export function InpaintEditor({
                     setErrorMsg('Could not load source image onto the retouch canvas.')
                   }
                   crossOrigin="anonymous"
-                  className="block rounded-xl max-w-full max-h-[46dvh] sm:max-h-[54dvh] md:max-h-[76dvh] object-contain select-none"
+                  className="block rounded-xl max-w-full max-h-full object-contain select-none"
                   draggable={false}
                 />
                 {/* Committed mask canvas */}
@@ -671,7 +697,7 @@ export function InpaintEditor({
             </div>
 
             {/* Right / Bottom Controls */}
-            <div className="w-full md:w-80 flex-none border-t md:border-t-0 md:border-l border-white/10 bg-[#0F121A] flex flex-col min-h-0 max-h-[52dvh] md:max-h-none">
+            <div className="w-full md:w-80 flex-none border-t md:border-t-0 md:border-l border-white/10 bg-[#0F121A] flex flex-col min-h-0 max-h-[58%] md:max-h-none">
               <div className="flex-1 overflow-y-auto custom-scrollbar p-3 sm:p-4 space-y-3">
                 {/* 4-Tool Selector Strip */}
                 <div className="space-y-1.5">
@@ -815,12 +841,12 @@ export function InpaintEditor({
                   </div>
                 </div>
 
-                {/* Quick 2K / 4K chips always visible on mobile when settings are collapsed */}
+                {/* Quick 1K / 2K / 4K chips always visible on mobile when settings are collapsed */}
                 {!showMobileOptions && model === NANO_3.id && (
                   <div className="md:hidden flex items-center justify-between gap-2 text-[11px]">
                     <span className="text-[#8E95A8] font-medium flex items-center gap-1">
                       <Sparkles className="size-3 text-[#D5FF40]" />
-                      Nano 3
+                      Quality
                     </span>
                     <div className="flex items-center gap-1">
                       {(['1K', '2K', '4K'] as const).map((sz) => (
@@ -858,7 +884,7 @@ export function InpaintEditor({
                   }}
                   placeholder="Describe the change (e.g. change fabric to matte silk, swap bottle color to emerald)"
                   rows={2}
-                  className="w-full bg-[#08090D] border border-white/12 rounded-xl px-3 py-2 text-xs text-white placeholder:text-[#5B6275] outline-none focus:border-[#D5FF40] resize-none"
+                  className="w-full bg-[#08090D] border border-white/12 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder:text-[#5B6275] outline-none focus:border-[#D5FF40] resize-none"
                 />
                 <button
                   data-zl-action="generate"

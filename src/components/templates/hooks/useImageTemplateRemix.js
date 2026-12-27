@@ -30,9 +30,9 @@ export const formatElapsed = (sec) => {
   return `${m}:${String(rem).padStart(2, '0')}`;
 };
 
-export const getLoadingPhaseLabel = (sec, isReEdit, modelLabel) => {
-  if (sec < 4) return isReEdit ? 'Sending edit instructions...' : 'Preparing your references...';
-  if (sec < 18) return `Creating with ${modelLabel}...`;
+export const getLoadingPhaseLabel = (sec, isReEdit) => {
+  if (sec < 4) return isReEdit ? 'Sending edit instructions...' : 'Preparing your photo...';
+  if (sec < 18) return isReEdit ? 'Applying your edit...' : 'Creating your image...';
   if (sec < 40) return 'Rendering fine details & lighting...';
   if (sec < 75) return 'Still working (complex render)...';
   return 'Taking longer than usual — you can Cancel & Retry anytime';
@@ -42,7 +42,7 @@ export const getLoadingPhaseLabel = (sec, isReEdit, modelLabel) => {
  * Manages conversation turns, mobile viewport tracking, photo compression,
  * AbortController timeouts/cancellations, retries, and downloads for ImageTemplateRemixModal.
  */
-export function useImageTemplateRemix({ template, onClose }) {
+export function useImageTemplateRemix({ template, hiddenTemplate = null, onClose }) {
   const setShowingAuthModal = useAppStore((s) => s.setShowingAuthModal);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const showToast = useAppStore((s) => s.showToast);
@@ -56,10 +56,7 @@ export function useImageTemplateRemix({ template, onClose }) {
     refreshShorts?.();
   }, [refreshShorts]);
 
-  const [selectedModel, setSelectedModel] = useState(() => {
-    const preferred = getImageModelMeta(template?.default_model).id;
-    return !isPaidPlan && !canUseImageModelForPlan(preferred, userProfile, isAdmin) ? 'gemini-nano-banana-3' : preferred;
-  });
+  const [selectedModel, setSelectedModel] = useState('gemini-nano-banana-3');
 
   useEffect(() => {
     if (!isPaidPlan && !canUseImageModelForPlan(selectedModel, userProfile, isAdmin)) {
@@ -89,6 +86,8 @@ export function useImageTemplateRemix({ template, onClose }) {
   const [showBasePrompt, setShowBasePrompt] = useState(false);
   const [zoomImageUrl, setZoomImageUrl] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
+  const [downloadProgress, setDownloadProgress] = useState(0);
+  const [savedTurnId, setSavedTurnId] = useState(null);
   const [viewportBox, setViewportBox] = useState(null);
 
   const fileInputRef = useRef(null);
@@ -434,6 +433,7 @@ export function useImageTemplateRemix({ template, onClose }) {
         : advancedFields;
 
     let finalPrompt = expandedInput;
+    const activeHiddenTemplate = snap.hiddenTemplate || null;
     if (template) {
       const baseTemplatePrompt =
         template?.prompt?.trim() ||
@@ -453,6 +453,11 @@ export function useImageTemplateRemix({ template, onClose }) {
         finalPrompt = `Using the provided template image as reference: ${baseTemplatePrompt}`;
       }
 
+      if (trimmedInput) {
+        finalPrompt += `\nUser requested changes: ${trimmedInput}`;
+      }
+    } else if (activeHiddenTemplate?.prompt) {
+      finalPrompt = activeHiddenTemplate.prompt.trim();
       if (trimmedInput) {
         finalPrompt += `\nUser requested changes: ${trimmedInput}`;
       }
@@ -500,6 +505,8 @@ export function useImageTemplateRemix({ template, onClose }) {
       snapshot.trimmedInput ||
       (snapshot.reEditTarget
         ? 'Refine generated image'
+        : snapshot.hiddenTemplate
+        ? (snapshot.hiddenTemplate.title || 'Template Remix')
         : template
         ? 'Recreate template with my photo'
         : 'Generate from reference photo');
@@ -510,7 +517,8 @@ export function useImageTemplateRemix({ template, onClose }) {
         ? [{ id: 'reedit', dataUrl: snapshot.reEditTarget.url }, ...(snapshot.userPhotos || [])]
         : [...(snapshot.userPhotos || [])],
       prompt: turnDisplayPrompt,
-      modelLabel: modelMeta.label,
+      hidePromptInLightbox: Boolean(snapshot.hiddenTemplate && !snapshot.trimmedInput),
+      modelLabel: '',
       modelCost: resolvedCost,
       qualityLabel: modelMeta.supportsAdvanced
         ? qualityMeta.shortLabel
@@ -752,12 +760,16 @@ export function useImageTemplateRemix({ template, onClose }) {
 
     if (!currentReEdit && userPhotos.length === 0 && !includeTemplateRef && !trimmedInput) {
       showToast?.(
-        template
-          ? 'Please upload a photo or describe what you want to create.'
+        hiddenTemplate || template
+          ? 'Tap + Image to upload your photo, then tap Generate.'
           : 'Describe the image you want to create or upload a reference photo.',
         'info'
       );
-      chatInputRef.current?.focus();
+      if (hiddenTemplate) {
+        fileInputRef.current?.click();
+      } else {
+        chatInputRef.current?.focus();
+      }
       return;
     }
 
@@ -776,6 +788,7 @@ export function useImageTemplateRemix({ template, onClose }) {
       outputFormat,
       background,
       includeTemplateRef,
+      hiddenTemplate: !currentReEdit && hiddenTemplate ? { ...hiddenTemplate } : null,
       reEditTarget: currentReEdit ? { ...currentReEdit } : null,
     };
 
@@ -789,6 +802,15 @@ export function useImageTemplateRemix({ template, onClose }) {
   const handleDownload = async (rawUrl, turnId, preferredFormat) => {
     if (!rawUrl) return;
     setDownloadingId(turnId);
+    setDownloadProgress(8);
+    setSavedTurnId(null);
+
+    let progressVal = 8;
+    const progressTimer = window.setInterval(() => {
+      progressVal = Math.min(94, progressVal + (progressVal < 50 ? 11 : progressVal < 80 ? 6 : 2));
+      setDownloadProgress(progressVal);
+    }, 180);
+
     const urlLower = String(rawUrl).toLowerCase();
     let ext = preferredFormat || 'png';
     if (urlLower.startsWith('data:image/gif') || urlLower.includes('.gif')) ext = 'gif';
@@ -796,28 +818,38 @@ export function useImageTemplateRemix({ template, onClose }) {
     else if (urlLower.startsWith('data:image/jpeg') || urlLower.includes('.jpg') || urlLower.includes('.jpeg')) ext = 'jpg';
     else if (ext === 'jpeg') ext = 'jpg';
 
-    const filename = `${(template?.title || 'zerolens-image').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.${ext}`;
+    const baseTitle = hiddenTemplate?.title || template?.title || 'zerolens-image';
+    const filename = `${baseTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.${ext}`;
     try {
       const result = await saveMediaToGallery({
         url: rawUrl.startsWith('data:') ? rawUrl : resolveUrl(rawUrl),
         filename,
         kind: 'image',
-        title: template?.title || 'ZeroLens Image',
+        title: baseTitle,
       });
+      window.clearInterval(progressTimer);
+      setDownloadProgress(100);
       if (result.status === 'cancelled') return;
       if (result.status === 'shared' || result.status === 'downloaded') {
-        showToast?.(result.message || 'Image saved!', 'success');
+        setSavedTurnId(turnId);
+        showToast?.(result.message || 'Saved to gallery!', 'success');
+        window.setTimeout(() => {
+          setSavedTurnId((prev) => (prev === turnId ? null : prev));
+        }, 2600);
         return;
       }
       if (result.status === 'needs_tap') {
-        showToast?.(result.message || 'Ready! Tap Download once more to save to Gallery.', 'info');
+        showToast?.(result.message || 'Ready! Tap Save once more to save to Gallery.', 'info');
         return;
       }
       throw new Error(result.message || 'Download failed');
     } catch {
+      window.clearInterval(progressTimer);
       window.open(resolveUrl(rawUrl), '_blank', 'noopener,noreferrer');
     } finally {
+      window.clearInterval(progressTimer);
       setDownloadingId(null);
+      setDownloadProgress(0);
     }
   };
 
@@ -981,6 +1013,8 @@ export function useImageTemplateRemix({ template, onClose }) {
     zoomImageUrl,
     setZoomImageUrl,
     downloadingId,
+    downloadProgress,
+    savedTurnId,
     viewportBox,
     fileInputRef,
     chatInputRef,

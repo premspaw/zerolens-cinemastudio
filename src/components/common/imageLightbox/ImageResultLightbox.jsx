@@ -76,9 +76,9 @@ export function ImageResultLightbox({
   onDelete,
   onCancelBusy,
   isDownloading = false,
+  downloadProgress = 0,
   accent = '#c8f135',
   title = 'Preview',
-  preferNano3 = false,
 }) {
   const userProfile = useAppStore((s) => s.userProfile);
   const isAdmin = useAppStore((s) => s.isAdmin);
@@ -94,14 +94,35 @@ export function ImageResultLightbox({
       setReEditModel(DEFAULT_LIGHTBOX_REEDIT_MODEL);
     }
   }, [isPaidPlan, reEditModel]);
-  const [nb3Resolution, setNb3Resolution] = useState('2K');
+  const [nb3Resolution, setNb3Resolution] = useState('1K');
   const [nb3Aspect, setNb3Aspect] = useState('auto');
-  const [mobileSheet, setMobileSheet] = useState(null); // 'reedit' | null
+  const [mobileSheet, setMobileSheet] = useState(null); // 'reedit' | 'upscale' | null
   const [promptExpanded, setPromptExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [viewportBox, setViewportBox] = useState(null);
   const touchStartRef = useRef(null);
   const filmstripRef = useRef(null);
+
+  // Lock lightbox strictly inside the visible mobile viewport (prevents keyboard from pushing UI out of frame)
+  useEffect(() => {
+    if (!open || typeof window === 'undefined' || !window.visualViewport) return undefined;
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      setViewportBox({
+        top: Math.max(0, Math.round(vv.offsetTop || 0)),
+        height: Math.max(240, Math.round(vv.height || window.innerHeight)),
+      });
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+      setViewportBox(null);
+    };
+  }, [open]);
 
   const { list, index } = useMemo(() => {
     const idx = items.findIndex((it) => it?.url === currentUrl);
@@ -248,31 +269,7 @@ export function ImageResultLightbox({
   const ghostBtn =
     'inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.05] hover:bg-white/[0.1] text-neutral-100 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 touch-manipulation';
 
-  const renderModelChips = (compact = false) => (
-    <div className={cn('flex gap-1.5', compact ? 'overflow-x-auto no-scrollbar' : 'flex-wrap')}>
-      {models.map((m) => {
-        const active = m.id === reEditModel;
-        return (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => setReEditModel(m.id)}
-            title={m.desc}
-            className={cn(
-              'shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation',
-              active ? 'text-neutral-950' : 'border-white/[0.1] bg-white/[0.04] text-neutral-300 hover:bg-white/[0.08]'
-            )}
-            style={active ? { backgroundColor: accent, borderColor: accent } : undefined}
-          >
-            <span>{m.label}</span>
-            <span className={cn('font-mono text-[10px]', active ? 'text-neutral-900/70' : 'text-neutral-500')}>
-              {m.reEditCost}⚡
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
+  const renderModelChips = () => null;
 
   const renderNano3MinorOptions = (compact = false) => {
     if (reEditModel !== NANO_3.id) return null;
@@ -369,8 +366,12 @@ export function ImageResultLightbox({
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          className="fixed inset-0 z-[150] flex flex-col bg-black/95 md:backdrop-blur-md text-neutral-100"
-          style={{ height: '100dvh' }}
+          className="fixed inset-x-0 top-0 bottom-0 z-[150] flex flex-col bg-black/95 md:backdrop-blur-md text-neutral-100 overflow-hidden"
+          style={
+            viewportBox
+              ? { top: `${viewportBox.top}px`, height: `${viewportBox.height}px`, bottom: 'auto' }
+              : { height: '100dvh' }
+          }
         >
           {/* ── Top bar ── */}
           <div className="h-12 sm:h-14 shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 border-b border-white/[0.08] bg-neutral-950/80">
@@ -380,11 +381,20 @@ export function ImageResultLightbox({
                   {index + 1} / {total}
                 </span>
               )}
-              <span className="text-xs font-semibold text-neutral-200 truncate hidden sm:inline">{title}</span>
-              {current.modelLabel && <span className={cn(chipBase, 'truncate max-w-[140px]')}>{current.modelLabel}</span>}
+              <span className="text-xs font-semibold text-neutral-200 truncate">{title}</span>
               {current.aspect && <span className={cn(chipBase, 'hidden sm:inline-flex')}>{current.aspect}</span>}
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
+              {onDelete && !current.readOnly && (
+                <button
+                  type="button"
+                  onClick={() => onDelete(current)}
+                  aria-label="Delete image"
+                  className="md:hidden size-8 rounded-full bg-white/[0.06] hover:bg-red-500/80 border border-white/[0.1] flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
               <a
                 href={resolveUrl(current.url)}
                 target="_blank"
@@ -544,8 +554,8 @@ export function ImageResultLightbox({
                 </div>
               )}
 
-              {/* Mobile docked actions */}
-              <div className="md:hidden shrink-0 border-t border-white/[0.08] bg-neutral-950/95 pb-[env(safe-area-inset-bottom)]">
+              {/* Mobile docked actions — clean 4-button layout that never overflows horizontally */}
+              <div className="md:hidden shrink-0 border-t border-white/[0.08] bg-neutral-950/95 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
                 <AnimatePresence initial={false}>
                   {mobileSheet === 'reedit' && canEdit && (
                     <motion.div
@@ -554,10 +564,9 @@ export function ImageResultLightbox({
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
                       transition={{ duration: 0.16 }}
-                      className="overflow-hidden"
+                      className="overflow-hidden border-b border-white/[0.08]"
                     >
-                      <div className="px-3 pt-3 space-y-2">
-                        {renderModelChips(true)}
+                      <div className="px-3 py-2.5 space-y-2">
                         {renderNano3MinorOptions(true)}
                         <div className="flex items-end gap-2">
                           <textarea
@@ -565,69 +574,116 @@ export function ImageResultLightbox({
                             rows={2}
                             value={reEditText}
                             onChange={(e) => setReEditText(e.target.value)}
-                            placeholder="Describe the change… e.g. make the background golden hour"
-                            className="flex-1 min-w-0 resize-none rounded-xl bg-white/[0.05] border border-white/[0.1] px-3 py-2 text-[13px] text-neutral-100 placeholder:text-neutral-500 outline-none focus:border-white/30"
+                            placeholder="Describe what to change..."
+                            className="flex-1 min-w-0 resize-none rounded-xl bg-white/[0.06] border border-white/[0.14] px-3 py-2 text-[16px] text-neutral-100 placeholder:text-neutral-500 outline-none focus:border-white/35"
                           />
                           <button
                             type="button"
                             onClick={submitReEdit}
                             disabled={!reEditText.trim() || Boolean(currentBusy)}
-                            className="shrink-0 h-10 px-3.5 rounded-xl text-xs font-bold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
+                            className="shrink-0 h-11 px-3.5 rounded-xl text-xs font-black disabled:opacity-40 cursor-pointer inline-flex items-center gap-1 touch-manipulation"
                             style={accentBtnStyle}
                           >
                             <Sparkles className="size-3.5" />
-                            {effectiveReEditCost}⚡
+                            <span>{effectiveReEditCost}⚡</span>
                           </button>
                         </div>
                       </div>
                     </motion.div>
                   )}
+
+                  {mobileSheet === 'upscale' && canEdit && onUpscale && (
+                    <motion.div
+                      key="upscale-sheet"
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.16 }}
+                      className="overflow-hidden border-b border-white/[0.08]"
+                    >
+                      <div className="px-3 py-2.5 grid grid-cols-2 gap-2">
+                        {LIGHTBOX_UPSCALE_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            disabled={Boolean(currentBusy)}
+                            onClick={() => {
+                              setMobileSheet(null);
+                              onUpscale(current, opt.value);
+                            }}
+                            className="flex flex-col items-start gap-0.5 px-3 py-2.5 rounded-xl border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] text-left transition-all cursor-pointer touch-manipulation"
+                          >
+                            <span className="flex items-center gap-1.5 text-xs font-black text-white">
+                              <Zap className="size-3.5 text-amber-400" />
+                              <span>Upscale {opt.label}</span>
+                              <span className="font-mono text-[10px] text-[#D5FF40]">{opt.cost}⚡</span>
+                            </span>
+                            <span className="text-[10px] text-neutral-400">{opt.hint}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
                 </AnimatePresence>
-                <div className="flex items-center gap-2 px-3 py-2.5 overflow-x-auto no-scrollbar">
+
+                <div className="grid grid-cols-4 gap-1.5 px-2.5 pt-2 pb-1">
                   {canEdit && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setMobileSheet((s) => (s === 'reedit' ? null : 'reedit'))}
-                        disabled={Boolean(currentBusy)}
-                        className={cn(ghostBtn, 'shrink-0 px-3 py-2')}
-                        style={mobileSheet === 'reedit' ? { borderColor: accent, color: accent } : undefined}
-                      >
-                        <Pencil className="size-3.5" /> Re-edit
-                      </button>
-                      {onBrushEdit && (
-                        <button
-                          type="button"
-                          onClick={() => onBrushEdit(current)}
-                          disabled={Boolean(currentBusy)}
-                          className={cn(ghostBtn, 'shrink-0 px-3 py-2')}
-                        >
-                          <Brush className="size-3.5" /> Brush
-                        </button>
-                      )}
-                      {onUpscale && renderUpscaleButtons(true)}
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => setMobileSheet((s) => (s === 'reedit' ? null : 'reedit'))}
+                      disabled={Boolean(currentBusy)}
+                      className={cn(ghostBtn, 'h-10 px-2 text-[11px] whitespace-nowrap')}
+                      style={mobileSheet === 'reedit' ? { borderColor: accent, color: accent } : undefined}
+                    >
+                      <Pencil className="size-3.5 shrink-0" />
+                      <span>Re-edit</span>
+                    </button>
+                  )}
+                  {canEdit && onBrushEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileSheet(null);
+                        onBrushEdit(current);
+                      }}
+                      disabled={Boolean(currentBusy)}
+                      className={cn(ghostBtn, 'h-10 px-2 text-[11px] whitespace-nowrap')}
+                    >
+                      <Brush className="size-3.5 shrink-0" />
+                      <span>Brush</span>
+                    </button>
+                  )}
+                  {canEdit && onUpscale && (
+                    <button
+                      type="button"
+                      onClick={() => setMobileSheet((s) => (s === 'upscale' ? null : 'upscale'))}
+                      disabled={Boolean(currentBusy)}
+                      className={cn(ghostBtn, 'h-10 px-2 text-[11px] whitespace-nowrap')}
+                      style={mobileSheet === 'upscale' ? { borderColor: accent, color: accent } : undefined}
+                    >
+                      <Zap className="size-3.5 text-amber-400 shrink-0" />
+                      <span>Upscale</span>
+                    </button>
                   )}
                   {onDownload && (
                     <button
                       type="button"
                       onClick={() => onDownload(current)}
                       disabled={isDownloading}
-                      className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-60 cursor-pointer"
+                      className="h-10 px-2 rounded-xl text-[11px] font-black disabled:opacity-70 cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap touch-manipulation"
                       style={accentBtnStyle}
                     >
-                      {isDownloading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-                      Save
-                    </button>
-                  )}
-                  {onDelete && !current.readOnly && (
-                    <button
-                      type="button"
-                      onClick={() => onDelete(current)}
-                      aria-label="Delete image"
-                      className={cn(ghostBtn, 'shrink-0 px-2.5 py-2 hover:bg-red-500/20 hover:text-red-300')}
-                    >
-                      <Trash2 className="size-3.5" />
+                      {isDownloading ? (
+                        <>
+                          <Loader2 className="size-3.5 animate-spin shrink-0" />
+                          <span className="font-mono tabular-nums">{downloadProgress || 10}%</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="size-3.5 shrink-0" />
+                          <span>Save</span>
+                        </>
+                      )}
                     </button>
                   )}
                 </div>
@@ -695,7 +751,7 @@ export function ImageResultLightbox({
                           style={accentBtnStyle}
                         >
                           <Sparkles className="size-3.5" />
-                          Apply edit with {activeModelMeta.label} · {effectiveReEditCost}⚡
+                          Apply edit · {effectiveReEditCost}⚡
                         </button>
                         <p className="text-[10px] text-neutral-500">Ctrl/⌘ + Enter to apply. Face, pose and composition are preserved.</p>
                       </section>

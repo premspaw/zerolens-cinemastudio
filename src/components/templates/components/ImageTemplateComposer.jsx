@@ -2,13 +2,11 @@ import React, { useState } from 'react';
 import {
   X,
   Plus,
-  Sparkles,
   Send,
   Loader2,
   Check,
   ChevronDown,
   Square,
-  SlidersHorizontal,
   Gauge,
   Slash,
   RotateCcw,
@@ -24,8 +22,6 @@ import {
   IMAGE_TEMPLATE_MODELS,
   IMAGE_ASPECT_RATIOS,
   IMAGE_QUALITIES,
-  IMAGE_OUTPUT_FORMATS,
-  IMAGE_BACKGROUNDS,
   MAX_USER_REFERENCE_IMAGES,
   getImageGenerationCost,
 } from '../templatesConstants';
@@ -80,11 +76,8 @@ export function ImageTemplateComposer({
   onTopUpShorts = null,
   onClearChat = null,
 }) {
-  const supportsAdvanced = Boolean(activeModelMeta?.supportsAdvanced);
   const supportsNano3Options = Boolean(activeModelMeta?.supportsNano3Options);
   const resolvedCost = activeCost ?? activeModelMeta?.cost ?? 1;
-  const isCustomAdvanced =
-    supportsAdvanced && (outputFormat !== 'png' || background !== 'auto');
   const nb3QualityOptions = [
     { value: 'low', label: '1K', shortLabel: '1K', hint: 'Fast 1K output' },
     { value: 'medium', label: '2K', shortLabel: '2K', hint: 'Balanced 2K HD detail' },
@@ -193,32 +186,27 @@ export function ImageTemplateComposer({
         </div>
       )}
 
-      {/* Top Row: Compact Setting Pills + Chat Actions (New Chat, Shorts, Slash Prompts) above the Chat Bar */}
+      {/* Single-Row Mobile-First Control Bar: Engine | Ratio | Quality (1K default) | / | New | Shorts */}
       <div
         ref={composerToolbarRef}
-        className="relative flex flex-wrap items-center gap-1.5 px-0.5"
+        className="relative flex flex-nowrap items-center gap-1 sm:gap-1.5 px-0.5"
       >
-        {/* Model Dropdown Pill */}
-        <div className="relative">
+        {/* Compact Engine Selector Pill (NB3 default, GPT Flare 2.6, GPT Sunburst 2.6) */}
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => setOpenDropdown((prev) => (prev === 'model' ? null : 'model'))}
+            aria-label="Select image engine"
             className={cn(
-              'h-7 px-2 rounded-lg border text-[10.5px] sm:text-xs font-bold flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95',
+              'h-7 px-1.5 sm:px-2 rounded-lg border text-[10.5px] sm:text-xs font-bold flex items-center gap-0.5 sm:gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 whitespace-nowrap',
               openDropdown === 'model'
                 ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
                 : 'bg-[#14161D] border-white/[0.1] hover:border-[#D5FF40]/60 text-white'
             )}
           >
-            <Sparkles size={11} className="text-[#D5FF40] shrink-0" />
-            <span className="truncate max-w-[84px] sm:max-w-[125px]">
+            <span className="truncate max-w-[58px] sm:max-w-[90px]">
               {activeModelMeta.shortLabel}
             </span>
-            {activeModelMeta.badge === '2K' && (
-              <span className="hidden sm:inline-block text-[9px] font-mono font-black px-1 py-0.5 rounded bg-[#D5FF40]/20 text-[#D5FF40] shrink-0">
-                2K
-              </span>
-            )}
             <ChevronDown
               size={10}
               className={cn(
@@ -231,7 +219,7 @@ export function ImageTemplateComposer({
           {openDropdown === 'model' && (
             <div className="absolute bottom-full left-0 mb-2 w-64 sm:w-72 rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-1.5 z-50 space-y-1">
               <div className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
-                Model
+                Engine
               </div>
               {IMAGE_TEMPLATE_MODELS.map((m) => {
                 const active = activeModelMeta.id === m.id;
@@ -244,9 +232,7 @@ export function ImageTemplateComposer({
                     onClick={() => {
                       if (lockedForFree) {
                         useAppStore.getState().showToast?.(
-                          isGpt26ImageModel(m.id)
-                            ? 'You have used your 1 free GPT Image 2.6 trial. Switch to Nano Banana 3 or upgrade to any paid plan.'
-                            : `${m.label} requires a paid plan. On Free plan, please use Nano Banana 3.`,
+                          'Upgrade to any paid plan for unlimited GPT Image 2.6, or use Nano Banana 3.',
                           'info'
                         );
                         setOpenDropdown(null);
@@ -279,24 +265,13 @@ export function ImageTemplateComposer({
                             1 FREE
                           </span>
                         ) : m.badge && (
-                          <span
-                            className={cn(
-                              'text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded',
-                              m.badge === '2K'
-                                ? 'bg-[#D5FF40] text-[#0C0C0E]'
-                                : 'bg-white/10 text-[#D5FF40]'
-                            )}
-                          >
+                          <span className="text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-[#D5FF40]">
                             {m.badge}
                           </span>
                         )}
                       </div>
                       <div className="text-[10px] text-[#C0C2B8]/75 truncate mt-0.5">
-                        {lockedForFree
-                          ? 'Upgrade to any paid plan to unlock'
-                          : isGpt26FreeTrial
-                            ? '1 free GPT 2.6 trial · Upgrade for unlimited'
-                            : m.desc}
+                        {m.desc}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -313,13 +288,13 @@ export function ImageTemplateComposer({
         </div>
 
         {/* Aspect Ratio Dropdown Pill */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => setOpenDropdown((prev) => (prev === 'ratio' ? null : 'ratio'))}
             aria-label="Aspect Ratio"
             className={cn(
-              'h-7 px-2 rounded-lg border text-[10.5px] sm:text-xs font-mono font-bold flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95',
+              'h-7 px-2 rounded-lg border text-[11px] sm:text-xs font-mono font-bold flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 whitespace-nowrap',
               openDropdown === 'ratio'
                 ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
                 : 'bg-[#14161D] border-white/[0.1] hover:border-[#D5FF40]/60 text-white'
@@ -342,7 +317,7 @@ export function ImageTemplateComposer({
           </button>
 
           {openDropdown === 'ratio' && (
-            <div className="absolute bottom-full left-0 mb-2 w-52 rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-1.5 z-50 space-y-1">
+            <div className="absolute bottom-full left-0 mb-2 w-48 rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-1.5 z-50 space-y-1">
               <div className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
                 Aspect Ratio
               </div>
@@ -392,240 +367,136 @@ export function ImageTemplateComposer({
           )}
         </div>
 
-        {/* Quality / Resolution Pill (GPT Image 2.6 or Nano Banana 3) */}
-        {(supportsAdvanced || supportsNano3Options) && (
-          <div className="relative">
+        {/* Quality / Resolution Pill (Default: 1K on NB3, Quality on GPT) */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setOpenDropdown((prev) => (prev === 'quality' ? null : 'quality'))}
+            aria-label="Image Quality"
+            className={cn(
+              'h-7 px-1.5 sm:px-2 rounded-lg border text-[10.5px] sm:text-xs font-bold flex items-center gap-0.5 sm:gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 whitespace-nowrap',
+              openDropdown === 'quality'
+                ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
+                : 'bg-[#14161D] border-white/[0.1] hover:border-[#D5FF40]/60 text-white'
+            )}
+          >
+            <Gauge size={11} className="text-[#D5FF40] shrink-0 hidden min-[390px]:block" />
+            <span>
+              {supportsNano3Options ? activeNb3Quality.shortLabel : (activeQualityMeta?.shortLabel || 'Auto')}
+            </span>
+            <ChevronDown
+              size={10}
+              className={cn(
+                'text-[#C0C2B8] shrink-0 transition-transform duration-150',
+                openDropdown === 'quality' && 'rotate-180 text-[#D5FF40]'
+              )}
+            />
+          </button>
+
+          {openDropdown === 'quality' && (
+            <div className="absolute bottom-full left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 mb-2 w-52 rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-1.5 z-50 space-y-1">
+              <div className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
+                {supportsNano3Options ? 'Resolution' : 'Quality'}
+              </div>
+              {(supportsNano3Options ? nb3QualityOptions : IMAGE_QUALITIES).map((q) => {
+                const active = supportsNano3Options
+                  ? activeNb3Quality.value === q.value
+                  : (quality || 'auto') === q.value;
+                const tierCost = getImageGenerationCost(activeModelMeta.id, q.value);
+                return (
+                  <button
+                    key={q.value}
+                    type="button"
+                    onClick={() => {
+                      setQuality?.(q.value);
+                      setOpenDropdown(null);
+                    }}
+                    className={cn(
+                      'w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer touch-manipulation',
+                      active
+                        ? 'bg-[#D5FF40]/15 border border-[#D5FF40]/50 text-white'
+                        : 'hover:bg-white/[0.06] text-[#C0C2B8] border border-transparent'
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-white leading-tight">
+                        {q.label}
+                      </div>
+                      <div className="text-[10px] text-[#C0C2B8]/75 truncate">
+                        {q.hint}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[10px] font-mono font-bold text-[#D5FF40]">
+                        {tierCost}⚡
+                      </span>
+                      {active && <Check size={13} className="text-[#D5FF40]" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Compact Slash Prompts Icon Button */}
+        {slashScope && (
+          <button
+            type="button"
+            onClick={() => {
+              setOpenDropdown(null);
+              setSlashDismissedValue(null);
+              setSlashManualOpen((prev) => !prev);
+            }}
+            aria-label="Prompt shortcuts"
+            title="Prompt shortcuts (/)"
+            className={cn(
+              'h-7 w-7 sm:w-auto sm:px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0',
+              isSlashMenuOpen
+                ? 'bg-[#D5FF40] border-[#D5FF40] text-[#0A0B0E]'
+                : 'bg-[#14161D] border-[#D5FF40]/30 hover:border-[#D5FF40]/70 text-[#D5FF40]'
+            )}
+          >
+            <Slash size={12} className="stroke-[2.5] shrink-0" />
+            <span className="hidden sm:inline">Prompts</span>
+          </button>
+        )}
+
+        {/* Right-aligned Utility Actions in the same single row (New Chat icon + Shorts balance) */}
+        <div className="ml-auto flex items-center gap-1.5 shrink-0">
+          {onClearChat && (
             <button
               type="button"
-              onClick={() => setOpenDropdown((prev) => (prev === 'quality' ? null : 'quality'))}
-              aria-label="Image Quality"
-              className={cn(
-                'h-7 px-2 rounded-lg border text-[10.5px] sm:text-xs font-bold flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95',
-                openDropdown === 'quality'
-                  ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
-                  : 'bg-[#14161D] border-white/[0.1] hover:border-[#D5FF40]/60 text-white'
-              )}
+              onClick={onClearChat}
+              className="h-7 w-7 sm:w-auto sm:px-2 rounded-lg bg-[#14161D] hover:bg-white/[0.08] border border-white/[0.1] hover:border-white/[0.22] text-[11px] font-semibold text-neutral-200 hover:text-white flex items-center justify-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0"
+              title="New chat"
+              aria-label="New chat"
             >
-              <Gauge size={11} className="text-[#D5FF40] shrink-0" />
-              <span className="whitespace-nowrap">
-                {supportsNano3Options ? activeNb3Quality.shortLabel : (activeQualityMeta?.shortLabel || 'Auto')}
-              </span>
-              <ChevronDown
-                size={10}
-                className={cn(
-                  'text-[#C0C2B8] shrink-0 transition-transform duration-150',
-                  openDropdown === 'quality' && 'rotate-180 text-[#D5FF40]'
-                )}
-              />
+              <RotateCcw size={12} className="shrink-0" />
+              <span className="hidden sm:inline">New</span>
             </button>
+          )}
 
-            {openDropdown === 'quality' && (
-              <div className="absolute bottom-full left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 mb-2 w-52 sm:w-60 rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-1.5 z-50 space-y-1">
-                <div className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
-                  {supportsNano3Options ? 'Resolution' : 'Quality'} · {activeModelMeta.shortLabel}
-                </div>
-                {(supportsNano3Options ? nb3QualityOptions : IMAGE_QUALITIES).map((q) => {
-                  const active = supportsNano3Options
-                    ? activeNb3Quality.value === q.value
-                    : (quality || 'auto') === q.value;
-                  const tierCost = getImageGenerationCost(activeModelMeta.id, q.value);
-                  return (
-                    <button
-                      key={q.value}
-                      type="button"
-                      onClick={() => {
-                        setQuality?.(q.value);
-                        setOpenDropdown(null);
-                      }}
-                      className={cn(
-                        'w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer touch-manipulation',
-                        active
-                          ? 'bg-[#D5FF40]/15 border border-[#D5FF40]/50 text-white'
-                          : 'hover:bg-white/[0.06] text-[#C0C2B8] border border-transparent'
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-black text-white leading-tight">
-                          {q.label}
-                        </div>
-                        <div className="text-[10px] text-[#C0C2B8]/75 truncate">
-                          {q.hint}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[10px] font-mono font-bold text-[#D5FF40]">
-                          {tierCost}⚡
-                        </span>
-                        {active && <Check size={13} className="text-[#D5FF40]" />}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Advanced Format (PNG/GIF/WebP/JPEG) & Background (Auto/Opaque/Transparent) Pill */}
-        {supportsAdvanced && (
-          <div className="relative">
+          {!isSignedIn ? (
             <button
               type="button"
-              onClick={() => setOpenDropdown((prev) => (prev === 'advanced' ? null : 'advanced'))}
-              aria-label="Output Format and Background"
-              className={cn(
-                'h-7 px-2 rounded-lg border text-[10.5px] sm:text-xs font-mono font-bold flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95',
-                openDropdown === 'advanced' || isCustomAdvanced
-                  ? 'bg-[#D5FF40]/15 border-[#D5FF40]/70 text-white'
-                  : 'bg-[#14161D] border-white/[0.1] hover:border-[#D5FF40]/60 text-white'
-              )}
+              onClick={() => redirectToAuthForGeneration({ returnTab: activeTab || 'image', silentToast: true })}
+              className="h-7 px-2 rounded-lg bg-[#D5FF40] hover:bg-[#e2ff66] text-black text-[10.5px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap transition-colors"
+              title="Sign in for 30 Free Coins"
             >
-              <SlidersHorizontal size={11} className="text-[#D5FF40] shrink-0" />
-              <span className="uppercase whitespace-nowrap">
-                {outputFormat || 'png'}
-                {background === 'transparent' ? '·α' : background === 'opaque' ? '·S' : ''}
-              </span>
-              <ChevronDown
-                size={10}
-                className={cn(
-                  'text-[#C0C2B8] shrink-0 transition-transform duration-150',
-                  openDropdown === 'advanced' && 'rotate-180 text-[#D5FF40]'
-                )}
-              />
+              <span>Sign In</span>
             </button>
-
-            {openDropdown === 'advanced' && (
-              <div className="absolute bottom-full right-0 sm:left-0 sm:right-auto mb-2 w-56 sm:w-72 rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-2 z-50 space-y-2.5">
-                <div>
-                  <div className="px-1.5 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
-                    Format
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {IMAGE_OUTPUT_FORMATS.map((fmt) => {
-                      const active = (outputFormat || 'png') === fmt.value;
-                      return (
-                        <button
-                          key={fmt.value}
-                          type="button"
-                          onClick={() => setOutputFormat?.(fmt.value)}
-                          className={cn(
-                            'min-w-0 px-2.5 py-1.5 rounded-xl text-left border transition-colors cursor-pointer touch-manipulation overflow-hidden',
-                            active
-                              ? 'bg-[#D5FF40]/15 border-[#D5FF40]/60 text-white'
-                              : 'bg-black/30 hover:bg-white/[0.06] border-white/10 text-[#C0C2B8]'
-                          )}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-mono font-black text-white">
-                              {fmt.label}
-                            </span>
-                            {active && <Check size={12} className="text-[#D5FF40] shrink-0" />}
-                          </div>
-                          <div className="text-[10px] text-[#C0C2B8]/70 truncate">
-                            {fmt.hint}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="border-t border-white/10 pt-2">
-                  <div className="px-1.5 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
-                    Background
-                  </div>
-                  <div className="space-y-1">
-                    {IMAGE_BACKGROUNDS.map((bg) => {
-                      const active = (background || 'auto') === bg.value;
-                      return (
-                        <button
-                          key={bg.value}
-                          type="button"
-                          onClick={() => setBackground?.(bg.value)}
-                          className={cn(
-                            'w-full px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 transition-colors cursor-pointer touch-manipulation',
-                            active
-                              ? 'bg-[#D5FF40]/15 border-[#D5FF40]/60 text-white'
-                              : 'bg-black/30 hover:bg-white/[0.06] border-white/10 text-[#C0C2B8]'
-                          )}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-xs font-bold text-white">
-                              {bg.label}
-                            </span>
-                            <span className="text-[10px] text-[#C0C2B8]/70 truncate">
-                              {bg.hint}
-                            </span>
-                          </div>
-                          {active && <Check size={12} className="text-[#D5FF40] shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Right-aligned Utility Actions above the Chat Bar (New Chat, Coins balance, / Prompts) */}
-        {(onClearChat || (typeof shorts === 'number' && onTopUpShorts) || slashScope) && (
-          <div className="ml-auto flex items-center gap-1.5 shrink-0">
-            {onClearChat && (
-              <button
-                type="button"
-                onClick={onClearChat}
-                className="h-7 px-2 sm:px-2.5 rounded-lg bg-[#14161D] hover:bg-white/[0.08] border border-white/[0.1] hover:border-white/[0.22] text-[11px] sm:text-xs font-semibold text-neutral-200 hover:text-white flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0"
-                title="Start a new image chat"
-              >
-                <RotateCcw size={11} className="shrink-0" />
-                <span>New Chat</span>
-              </button>
-            )}
-
-            {!isSignedIn ? (
-              <button
-                type="button"
-                onClick={() => redirectToAuthForGeneration({ returnTab: activeTab || 'image', silentToast: true })}
-                className="h-7 px-2.5 rounded-lg bg-[#D5FF40] hover:bg-[#e2ff66] text-black text-[11px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                title="Sign in for 30 Free Coins (3+ free NB2 2.1 images)"
-              >
-                <span>Sign In · 30 Coins Free</span>
-              </button>
-            ) : typeof shorts === 'number' && onTopUpShorts ? (
-              <button
-                type="button"
-                onClick={onTopUpShorts}
-                className="h-7 px-2 sm:px-2.5 rounded-lg bg-[#14161D] hover:border-[#D5FF40]/60 border border-white/[0.1] text-[11px] sm:text-xs font-mono font-bold text-[#D5FF40] flex items-center gap-0.5 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0"
-                title="Coins balance"
-              >
-                <span>{shorts}⚡</span>
-              </button>
-            ) : null}
-
-            {slashScope && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenDropdown(null);
-                  setSlashDismissedValue(null);
-                  setSlashManualOpen((prev) => !prev);
-                }}
-                aria-label="Open prompt shortcuts"
-                title="Browse / prompt shortcuts"
-                className={cn(
-                  'h-7 px-2.5 rounded-lg border text-[11px] sm:text-xs font-bold tracking-tight flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0',
-                  isSlashMenuOpen
-                    ? 'bg-[#D5FF40] border-[#D5FF40] text-[#0A0B0E]'
-                    : 'bg-[#14161D] border-[#D5FF40]/30 hover:border-[#D5FF40]/70 text-[#D5FF40]'
-                )}
-              >
-                <Slash size={11} className="stroke-[2.5] shrink-0" />
-                <span>Prompts</span>
-              </button>
-            )}
-          </div>
-        )}
+          ) : typeof shorts === 'number' && onTopUpShorts ? (
+            <button
+              type="button"
+              onClick={onTopUpShorts}
+              className="h-7 px-2 rounded-lg bg-[#14161D] hover:border-[#D5FF40]/60 border border-white/[0.1] text-[11px] sm:text-xs font-mono font-bold text-[#D5FF40] flex items-center gap-0.5 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0 whitespace-nowrap"
+              title="Coins balance"
+            >
+              <span>{shorts}⚡</span>
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* Bottom Row (stuck above navbar): Single-line Chat Dock (+ Image | Input | Generate CTA) */}
