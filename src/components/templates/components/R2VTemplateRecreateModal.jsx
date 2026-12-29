@@ -32,8 +32,8 @@ function estimateLocalCinemaShorts(engine, durationSec, resolution, includeChara
   const rawRes = String(resolution || '720p').toLowerCase();
   const tier = rawRes === '320p' || rawRes === '360p' ? '320p' : rawRes === 'best' || rawRes === '1080p' ? 'best' : '720p';
   if (tier === '320p') {
-    // 320p (Omni Flash 1.2 360p): strictly 1 Coin per second (10s = 10 Coins)
-    return Math.min(10, Math.max(5, dur));
+    // 320p (Omni Flash 1.2 360p): strictly 0.7 Coins per second (10s = 7 Coins)
+    return Math.max(1, Math.ceil(Math.min(10, Math.max(5, dur)) * 0.7));
   }
   const sheetExtra = includeCharacterSheet ? 3 : 0;
   if (tier === 'best') {
@@ -971,10 +971,10 @@ export function R2VTemplateRecreateModal({ template, onClose }) {
                   )}
                 </div>
 
-                {/* 3. Quality Toggle: 320p (1 Coin/sec = 10 Coins) / 720p (₹60 Muse 2.0) / Best (₹90 HappyWan Prime) */}
+                {/* 3. Quality Toggle: 320p (0.7 Coins/sec = 7 Coins for 10s) / 720p (₹60 Muse 2.0) / Best (₹90 HappyWan Prime) */}
                 <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-black/50 border border-white/[0.07]">
                   {[
-                    { id: '320p', label: '320p', badge: `${Math.min(10, Math.max(5, detectedDuration))}⚡` },
+                    { id: '320p', label: '320p', badge: `${Math.max(1, Math.ceil(Math.min(10, Math.max(5, detectedDuration)) * 0.7))}⚡` },
                     { id: '720p', label: '720p', badge: `₹${price720}` },
                     { id: 'best', label: 'Best', badge: `₹${priceBest}` },
                   ].map((opt) => (

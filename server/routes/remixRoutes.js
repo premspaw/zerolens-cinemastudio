@@ -1783,10 +1783,10 @@ export default function createRouter(deps) {
         let shorts = 43;
         let engineLabel = 'Omni Flash 1.2';
         if (qualityTier === '320p') {
-            // 320p (Omni Flash 1.2 360p): strictly 1 Coin per second (10s = 10 Coins).
+            // 320p (Omni Flash 1.2 360p): strictly 0.7 Coins per second (10s = 7 Coins).
             // First-time users automatically spend their free signup welcome Coins; once consumed, no free bypass.
-            engineLabel = engine === 'omni_flash_1_2' ? 'Omni Flash 1.2' : 'Omni Flash 1.2';
-            shorts = Math.max(1, Math.round(clampedDur));
+            engineLabel = 'Omni Flash 1.2';
+            shorts = Math.max(1, Math.ceil(clampedDur * 0.7));
         } else if (engine === 'muse_video_2') {
             engineLabel = 'Meta Muse 2.0';
             // 10s = 35 Coins + 3 sheet = 38 Coins (fits cleanly inside the 50-Coin ₹60 pass)
