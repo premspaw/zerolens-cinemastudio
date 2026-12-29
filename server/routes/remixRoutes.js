@@ -1782,14 +1782,19 @@ export default function createRouter(deps) {
 
         let shorts = 43;
         let engineLabel = 'Omni Flash 1.2';
-        if (engine === 'muse_video_2') {
+        if (qualityTier === '320p') {
+            // 320p (Omni Flash 1.2 360p): strictly 1 Coin per second (10s = 10 Coins).
+            // First-time users automatically spend their free signup welcome Coins; once consumed, no free bypass.
+            engineLabel = engine === 'omni_flash_1_2' ? 'Omni Flash 1.2' : 'Omni Flash 1.2';
+            shorts = Math.max(1, Math.round(clampedDur));
+        } else if (engine === 'muse_video_2') {
             engineLabel = 'Meta Muse 2.0';
             // 10s = 35 Coins + 3 sheet = 38 Coins (fits cleanly inside the 50-Coin ₹60 pass)
             shorts = Math.max(12, Math.ceil(clampedDur * 3.5)) + sheetExtraShorts;
         } else if (engine === 'omni_flash_1_2') {
             engineLabel = 'Omni Flash 1.2';
             const omniQuote = getOmniFlashQuote({ resolution: providerResolution, duration: clampedDur, aspectRatio: '9:16' });
-            shorts = Number(omniQuote?.credits || (providerResolution === '360p' ? 14 : 40)) + sheetExtraShorts;
+            shorts = Number(omniQuote?.credits || 40) + sheetExtraShorts;
         } else if (engine === 'vivix_film') {
             engineLabel = 'MAYA';
             // Exact Cinema Studio MAYA Film pricing (1 or 2 reference images, 0 motion video seconds)
@@ -1808,14 +1813,12 @@ export default function createRouter(deps) {
             shorts = (Number(quote?.credits) > 0 ? quote.credits : (engine === 'happywan_prime' ? 110 : 80)) + sheetExtraShorts;
         }
 
-        const isFreeTrial = qualityTier === '320p' && Boolean(freeTrialEligible);
-        if (isFreeTrial) {
-            shorts = 0;
-        }
+        // No 0-coin bypass: 320p always consumes 1 Coin/sec from user's welcome/paid Coins balance.
+        const isFreeTrial = false;
 
         const price720 = Math.max(1, parseInt(process.env.R2V_720P_INR_PRICE || '60', 10));
         const priceBest = Math.max(1, parseInt(process.env.R2V_BEST_INR_PRICE || '90', 10));
-        const inrPrice = qualityTier === '320p' ? 0 : qualityTier === 'best' ? priceBest : price720;
+        const inrPrice = qualityTier === 'best' ? priceBest : price720;
 
         const defaultRazorpayLink = String(process.env.RAZORPAY_TEMPLATE_PAYMENT_LINK || '').trim();
         const razorpayBestLink = String(
@@ -1827,9 +1830,7 @@ export default function createRouter(deps) {
         const razorpayPaymentLink =
             qualityTier === 'best'
                 ? razorpayBestLink
-                : qualityTier === '720p'
-                ? razorpay720pLink
-                : '';
+                : razorpay720pLink;
 
         return {
             engine,
@@ -1978,13 +1979,8 @@ export default function createRouter(deps) {
                 publicImageUrl = resolveToPublicUrl(rawImage);
             }
 
-            // Atomically claim free 320p trial if requested and eligible
-            let freeTrialEligible = false;
-            if (wantsFree320p) {
-                const claim = await r2vTemplateQueue.claimFree360pTrial(userId || 'anon', { isAdmin });
-                freeTrialEligible = Boolean(claim.claimed);
-                claimedFreeTrial = freeTrialEligible;
-            }
+            // 320p consumes 1 Coin/sec from the user's welcome/paid Coins (no 0-Coin bypass)
+            const freeTrialEligible = false;
 
             const {
                 engine,

@@ -27,12 +27,13 @@ import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGall
 import { ensureSignedInOrRedirect, redirectToAuthForGeneration } from '../../../utils/authRedirect';
 import { openRazorpayCheckout } from '../../../utils/paymentCheckout';
 
-function estimateLocalCinemaShorts(engine, durationSec, resolution, includeCharacterSheet = false, freeTrialEligible = true) {
+function estimateLocalCinemaShorts(engine, durationSec, resolution, includeCharacterSheet = false) {
   const dur = Math.max(5, Math.min(45, Math.round(Number(durationSec) || 10)));
   const rawRes = String(resolution || '720p').toLowerCase();
   const tier = rawRes === '320p' || rawRes === '360p' ? '320p' : rawRes === 'best' || rawRes === '1080p' ? 'best' : '720p';
-  if (tier === '320p' && freeTrialEligible) {
-    return 0;
+  if (tier === '320p') {
+    // 320p (Omni Flash 1.2 360p): strictly 1 Coin per second (10s = 10 Coins)
+    return Math.min(10, Math.max(5, dur));
   }
   const sheetExtra = includeCharacterSheet ? 3 : 0;
   if (tier === 'best') {
@@ -42,14 +43,13 @@ function estimateLocalCinemaShorts(engine, durationSec, resolution, includeChara
     const sellingInr = (dur * perSecUsd * 95) / (1 - margin);
     return Math.max(10, Math.ceil(sellingInr / 0.8696)) + sheetExtra;
   }
-  if (tier === '320p' || engine === 'omni_flash_1_2') {
-    const providerRes = tier === '320p' ? '360p' : '720p';
+  if (engine === 'omni_flash_1_2') {
     const q = getOmniFlashQuote({
-      resolution: providerRes,
-      duration: tier === '320p' ? Math.min(10, dur) : Math.min(15, dur),
+      resolution: '720p',
+      duration: Math.min(15, dur),
       aspectRatio: '9:16',
     });
-    return Number(q?.credits || (tier === '320p' ? 14 : 40)) + sheetExtra;
+    return Number(q?.credits || 40) + sheetExtra;
   }
   if (engine === 'vivix_film') {
     // Exact Cinema Studio MAYA Film pricing (1 or 2 reference images, 0 motion video)
@@ -488,8 +488,8 @@ export function R2VTemplateRecreateModal({ template, onClose }) {
   const displayShorts = useMemo(
     () =>
       serverQuoteShorts ??
-      estimateLocalCinemaShorts(engine, detectedDuration, resolution, needsSheetGen, freeTrialEligible),
-    [serverQuoteShorts, engine, detectedDuration, resolution, needsSheetGen, freeTrialEligible]
+      estimateLocalCinemaShorts(engine, detectedDuration, resolution, needsSheetGen),
+    [serverQuoteShorts, engine, detectedDuration, resolution, needsSheetGen]
   );
 
   const hasReferenceImage = Boolean(uploadedDataUrl || uploadedRemoteUrl);
@@ -971,10 +971,10 @@ export function R2VTemplateRecreateModal({ template, onClose }) {
                   )}
                 </div>
 
-                {/* 3. Quality Toggle: 320p (Free) / 720p (₹60 Good) / Best (₹100 HappyWan Prime) */}
+                {/* 3. Quality Toggle: 320p (1 Coin/sec = 10 Coins) / 720p (₹60 Muse 2.0) / Best (₹90 HappyWan Prime) */}
                 <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-black/50 border border-white/[0.07]">
                   {[
-                    { id: '320p', label: '320p', badge: freeTrialEligible ? 'FREE' : 'Lite' },
+                    { id: '320p', label: '320p', badge: `${Math.min(10, Math.max(5, detectedDuration))}⚡` },
                     { id: '720p', label: '720p', badge: `₹${price720}` },
                     { id: 'best', label: 'Best', badge: `₹${priceBest}` },
                   ].map((opt) => (
@@ -997,7 +997,7 @@ export function R2VTemplateRecreateModal({ template, onClose }) {
                       <span
                         className={cn(
                           'px-1.5 py-0.5 rounded-md text-[9px] font-extrabold uppercase tracking-wider',
-                          opt.id === '320p' && freeTrialEligible
+                          opt.id === '320p'
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
                             : opt.id === 'best'
                             ? 'bg-amber-400/20 text-amber-200 border border-amber-400/35'
@@ -1078,11 +1078,11 @@ export function R2VTemplateRecreateModal({ template, onClose }) {
                       <Loader2 size={14} className="animate-spin" />
                       <span>Generating...</span>
                     </>
-                  ) : isFree320p || displayShorts === 0 ? (
+                  ) : resolution === '320p' ? (
                     <>
                       <Wand2 size={14} />
-                      <span>Try Free</span>
-                      <span className="opacity-85 font-bold">• 320p Free</span>
+                      <span>Generate 320p</span>
+                      <span className="opacity-85 font-bold">• {displayShorts} Coins</span>
                     </>
                   ) : resolution === 'best' ? (
                     <>
