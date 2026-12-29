@@ -186,7 +186,7 @@ import OpenAI from 'openai';
 
 import { Storage } from '@google-cloud/storage';
 import crypto from 'crypto'; // For Razorpay webhook HMAC-SHA256 verification
-import { sendPaymentSuccessEmail, sendWelcomeEmail } from './server/services/emailService.js';
+import { sendPaymentSuccessEmail, sendWelcomeEmail, sendWorkshopEnrollmentEmail, sendAdminPaymentAlertEmail } from './server/services/emailService.js';
 import { createWelcomeEmailHandler } from './server/services/welcomeEmailHandler.js';
 import { sendMetaCapiEvent } from './server/services/metaCapiService.js';
 import { createMetaCapiRouter } from './server/routes/metaCapiRoutes.js';
@@ -1696,12 +1696,27 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
         }
 
         const payload = JSON.parse(rawBody.toString());
-        if (payload.event === 'payment.captured' || payload.event === 'order.paid') {
-            const payment = payload.payload.payment.entity;
-            const amount_in_rs = payment.amount / 100;
+        if (payload.event === 'payment.captured' || payload.event === 'order.paid' || payload.event === 'payment_link.paid') {
+            const payment = payload.payload?.payment?.entity || payload.payload?.payment_link?.entity || {};
+            const amount_in_rs = Number(payment.amount || payment.amount_paid || 0) / 100;
             let userId = payment.notes?.client_id || payment.notes?.user_id;
-            const customerEmail = String(payment.email || payment.notes?.email || '').trim().toLowerCase();
+            const customerEmail = String(payment.email || payment.customer?.email || payment.notes?.email || '').trim().toLowerCase();
+            const customerPhone = String(payment.contact || payment.customer?.contact || payment.notes?.phone || '').trim();
+            const paymentMethod = String(payment.method || 'upi').trim().toLowerCase();
+            const paymentVpa = String(payment.vpa || '').trim();
             const transaction_id = payment.id || payment.order_id || 'N/A';
+
+            console.log('[RAZORPAY_PAYMENT_LOG]', JSON.stringify({
+                event: payload.event,
+                transaction_id,
+                amount_in_rs,
+                paymentMethod,
+                vpa: paymentVpa || undefined,
+                customerEmail: customerEmail || undefined,
+                customerPhone: customerPhone || undefined,
+                initialUserId: userId || null,
+                at: new Date().toISOString(),
+            }));
 
             if (!userId && customerEmail && supabaseAdmin) {
                 const { data: profileByEmail } = await supabaseAdmin
@@ -1733,6 +1748,14 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
                     creditsToAdd = 650; targetTier = 'CREATOR'; planName = 'Creator Pro (500 + 150 Bonus Coins)'; validityDays = 180;
                 } else if (amount_in_rs === 299 || amount_in_rs === 300 || amount_in_rs === 399 || amount_in_rs === 319) {
                     creditsToAdd = 150; targetTier = 'STARTER'; planName = 'Starter Fuel'; validityDays = 90;
+                } else if (amount_in_rs >= 88 && amount_in_rs <= 105) {
+                    // Single-video Template Best Quality Pass (₹90 / ₹100)
+                    creditsToAdd = 120; planName = 'Template Best Quality Render (₹90)'; validityDays = 90;
+                    await r2vTemplateQueue.grantPaidPass(userId, 'best', transaction_id).catch(() => {});
+                } else if (amount_in_rs >= 55 && amount_in_rs <= 65) {
+                    // Single-video Template 720p HD Pass (₹60)
+                    creditsToAdd = 50; planName = 'Template 720p HD Render (₹60)'; validityDays = 90;
+                    await r2vTemplateQueue.grantPaidPass(userId, '720p', transaction_id).catch(() => {});
                 } else {
                     console.warn(`[RAZORPAY_WEBHOOK] Unrecognized payment amount ₹${amount_in_rs} (tx=${transaction_id}) for user ${userId}. Skipping automatic credit grant.`);
                 }
@@ -1752,9 +1775,11 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
 
                         // Insert billing_history FIRST so the DB unique index on transaction_id
                         // atomically blocks concurrent duplicate deliveries (e.g. payment.captured + order.paid).
+                        const methodTag = paymentMethod ? paymentMethod.toUpperCase() : 'UPI';
+                        const recordedPlanName = `${planName} (${methodTag}${paymentVpa ? ` · ${paymentVpa}` : ''})`;
                         const { error: billErr } = await supabaseAdmin
                             .from('billing_history')
-                            .insert({ user_id: userId, plan_name: planName, amount: amount_in_rs, status: 'SUCCESS', transaction_id });
+                            .insert({ user_id: userId, plan_name: recordedPlanName, amount: amount_in_rs, status: 'SUCCESS', transaction_id });
 
                         if (billErr) {
                             if (billErr.code === '23505' || /duplicate key/i.test(billErr.message || '')) {
@@ -1798,13 +1823,33 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
                             if (resolvedTier) baseUpdate.tier = resolvedTier;
                             await supabaseAdmin.from('profiles').update(baseUpdate).eq('id', userId);
                         }
-                        await supabaseAdmin.from('shorts_transactions').insert({ user_id: userId, amount: creditsToAdd, action_type: 'razorpay_payment', reason: `Purchase: ${planName}` });
+                        await supabaseAdmin.from('shorts_transactions').insert({
+                            user_id: userId,
+                            amount: creditsToAdd,
+                            action_type: 'razorpay_payment',
+                            reason: `Purchase: ${planName} via ${paymentMethod.toUpperCase()}${paymentVpa ? ` (${paymentVpa})` : ''} [tx:${transaction_id}]`,
+                        });
                         return { duplicate: false, profile, new_balance };
                     });
 
                     if (webhookResult?.duplicate) {
                         return res.status(200).json({ success: true, duplicate: true });
                     }
+
+                    // Instant Admin Payment Alert Email so zero payments are ever missed
+                    sendAdminPaymentAlertEmail({
+                        amountPaid: amount_in_rs,
+                        planName,
+                        paymentMethod,
+                        vpa: paymentVpa,
+                        customerEmail: customerEmail || webhookResult?.profile?.email || '',
+                        customerPhone: customerPhone || webhookResult?.profile?.phone || '',
+                        userId,
+                        transactionId: transaction_id,
+                        creditsAdded: creditsToAdd,
+                        newBalance: webhookResult?.new_balance,
+                        matched: true,
+                    }).catch(e => console.error('[RAZORPAY_ADMIN_ALERT] Failed:', e?.message || e));
 
                     // Automated Payment Confirmation Email from support@zerolens.in
                     const recipientEmail = customerEmail || webhookResult?.profile?.email;
@@ -1846,6 +1891,45 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
                 }
             } else {
                 console.warn(`[RAZORPAY_WEBHOOK] Payment received (${transaction_id}) but could not match any user_id or email (${customerEmail})`);
+                // Always alert admin on unmatched payments so we never miss a single rupee
+                sendAdminPaymentAlertEmail({
+                    amountPaid: amount_in_rs,
+                    planName: amount_in_rs >= 88 && amount_in_rs <= 105 ? 'Template Best Quality (₹90)' : amount_in_rs >= 55 && amount_in_rs <= 65 ? 'Template 720p HD (₹60)' : `Unmatched Payment (₹${amount_in_rs})`,
+                    paymentMethod,
+                    vpa: paymentVpa,
+                    customerEmail,
+                    customerPhone,
+                    userId: '',
+                    transactionId: transaction_id,
+                    creditsAdded: 0,
+                    newBalance: null,
+                    matched: false,
+                }).catch(e => console.error('[RAZORPAY_ADMIN_ALERT] Unmatched alert failed:', e?.message || e));
+            }
+
+            // Automated Filmmaking Workshop confirmation email for registered + paid attendees
+            const paidLookupEmail = String(customerEmail || '').trim().toLowerCase();
+            if (paidLookupEmail) {
+                try {
+                    const { data: paidRegs } = await supabaseAdmin
+                        .from('workshop_registrations')
+                        .update({ status: 'paid' })
+                        .eq('email', paidLookupEmail)
+                        .eq('status', 'awaiting_payment')
+                        .select('id, name, email, pack_credits, pack_price, workshop_date');
+                    if (Array.isArray(paidRegs) && paidRegs.length > 0) {
+                        const latestReg = paidRegs[0];
+                        sendWorkshopEnrollmentEmail({
+                            email: latestReg.email,
+                            name: latestReg.name,
+                            workshopDate: latestReg.workshop_date,
+                            packCredits: latestReg.pack_credits,
+                            packPrice: latestReg.pack_price,
+                        }).catch((e) => console.error('[WORKSHOP_PAID_EMAIL] Failed to send:', e?.message || e));
+                    }
+                } catch (wsErr) {
+                    console.warn('[WORKSHOP_PAID_EMAIL] Lookup/update failed:', wsErr?.message || wsErr);
+                }
             }
         }
         res.status(200).json({ success: true });
@@ -1979,6 +2063,7 @@ const deps = {
 import createCreditsRouter from './server/routes/creditsRoutes.js';
 import createImageRouter from './server/routes/imageRoutes.js';
 import createVideoRouter from './server/routes/videoRoutes.js';
+import { r2vTemplateQueue } from './server/queues/r2vTemplateQueue.js';
 import { createOmniService } from './server/routes/omniRoutes.js';
 import { MCP_VIDEO_JOB, processMcpVideoJob } from './server/mcp/videoJobs.js';
 import { renderMcpVideo } from './server/mcp/tools/videoTools.js';
@@ -2003,6 +2088,7 @@ import createRemixRouter from './server/routes/remixRoutes.js';
 import createHybridTemplateRouter from './server/routes/hybridTemplateRoutes.js';
 import createAdsStudioRouter from './server/routes/adsStudioRoutes.js';
 import createMcpRouter from './server/routes/mcpRoutes.js';
+import createDownloadRouter from './server/routes/downloadRoutes.js';
 import createMotionStudioRouter from './server/routes/motionStudioRoutes.js';
 import createMotionTransferRouter from './server/routes/motionTransferRoutes.js';
 import { globalMotionTransferQueue } from './server/services/motionTransferQueue.js';
@@ -2026,6 +2112,7 @@ app.use(createX402PaymentMiddleware());
 const omniService = createOmniService(deps);
 deps.generateMcpOmni = omniService.generateMcpOmni;
 const mcpRouterInstance = createMcpRouter(deps);
+app.use('/api/download', createDownloadRouter(deps));
 app.use('/api/mcp', mcpRouterInstance);
 app.use('/mcp', mcpRouterInstance);
 app.use(['/sse', '/sse/'], (req, res, next) => {
@@ -2293,7 +2380,8 @@ app.get(/^\/(?!api).*/, (req, res) => {
 
     // Only known client-side app routes should receive the SPA shell. Returning the
     // shell for every unknown URL makes nonexistent pages look like successful 200s.
-    if (!APP_ROUTES.has(routePath)) {
+    const isLearnSubpath = routePath.startsWith('/learn/') || routePath.startsWith('/workshop/');
+    if (!APP_ROUTES.has(routePath) && !isLearnSubpath) {
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         res.vary('Accept');
         if (prefersMarkdown(req.headers?.accept)) {
@@ -2306,7 +2394,7 @@ app.get(/^\/(?!api).*/, (req, res) => {
         return res.send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | ZeroLens</title></head><body><main><h1>Page not found</h1><p>The page you requested does not exist.</p><p><a href="/">Go to ZeroLens home</a></p></main></body></html>');
     }
     
-    void sendSpaIndexHtml(res, routePath);
+    void sendSpaIndexHtml(res, isLearnSubpath ? '/learn' : routePath);
 });
 
 // Global Express error handler — cleanly swallows client-aborted uploads/fetches

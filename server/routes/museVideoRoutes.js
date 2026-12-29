@@ -1,14 +1,16 @@
 // server/routes/museVideoRoutes.js
 // Express routes for Meta Muse Video 2 (model: "muse-video-2.0")
-// Docs: POST /v1/videos -> poll GET /v1/videos/{id} -> download GET /v1/videos/{id}/content
-// Supports 4–30s clips, up to 20 reference_images (@Image1..), up to 5 reference_audios (@Audio1..),
-// up to 5 reference_videos (@Video1..), and seamless previous_video continuations.
+// Primary provider: Higgsfield API (POST https://api.higgsfield.ai/meta/muse-video-2.0/reference-to-video
+//   -> poll GET https://api.higgsfield.ai/requests/{request_id}/status -> download video.url)
+// Fallback provider: Meta Direct API (POST /v1/videos) if HF_CREDENTIALS/HF_KEY is not set.
+// Supports 4–30s clips, up to 20 images (@Image1..), up to 5 audios (@Audio1..), up to 5 videos (@Video1..).
 
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import multer from 'multer';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { fileURLToPath } from 'url';
@@ -30,9 +32,18 @@ const ROOT_DIR = path.resolve(__dirname, '../..');
 const GENERATED_DIR = path.join(ROOT_DIR, 'public', 'generated');
 
 const DEFAULT_META_BASE_URL = 'https://api.meta.ai/v1';
+const HIGGSFIELD_BASE_URL = 'https://api.higgsfield.ai';
+const HIGGSFIELD_MUSE_R2V_ENDPOINT = `${HIGGSFIELD_BASE_URL}/meta/muse-video-2.0/reference-to-video`;
+const HIGGSFIELD_MUSE_T2V_ENDPOINT = `${HIGGSFIELD_BASE_URL}/meta/muse-video-2.0/text-to-video`;
+const HIGGSFIELD_MUSE_EDIT_ENDPOINT = `${HIGGSFIELD_BASE_URL}/meta/muse-video-2.0/edit`;
 const MUSE_VIDEO_MODEL = 'muse-video-2.0';
 const ALLOWED_RATIOS = new Set(['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', 'auto']);
+const HIGGSFIELD_ALLOWED_RATIOS = new Set(['16:9', '9:16', '4:3', '3:4', '1:1', '21:9']);
 const ALLOWED_MODERATIONS = new Set(['low', 'auto']);
+
+function getHiggsfieldKey() {
+  return (process.env.HF_CREDENTIALS || process.env.HF_KEY || '').trim();
+}
 
 function getMetaApiKey() {
   return (
@@ -136,6 +147,69 @@ async function prepareReferenceImages(rawImages = []) {
   return out;
 }
 
+/**
+ * Normalize an uploaded voice sample (audio OR video clip like .mp4/.mov/.webm/.m4a/.ogg)
+ * into a clean 16-bit PCM WAV (<= 15s, 24kHz mono) so Meta Muse Video 2's @Audio1
+ * voice cloning never rejects browser recordings or video clips.
+ */
+async function normalizeAudioToWavDataUrl(rawInput) {
+  if (!rawInput || typeof rawInput !== 'string') return null;
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  // Fast-path: already a compact WAV or MP3 data URL (< 6 MB)
+  if (/^data:audio\/(wav|wave|x-wav|mpeg|mp3);base64,/i.test(trimmed) && trimmed.length < 8 * 1024 * 1024) {
+    return trimmed;
+  }
+
+  const tmpId = `muse_aud_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const inPath = path.join(os.tmpdir(), `${tmpId}_in`);
+  const outPath = path.join(os.tmpdir(), `${tmpId}_out.wav`);
+
+  try {
+    let inputBuf = null;
+    if (trimmed.startsWith('data:')) {
+      const b64 = trimmed.split(',')[1] || '';
+      inputBuf = Buffer.from(b64, 'base64');
+    } else if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/generated/')) {
+      const localPath = path.join(ROOT_DIR, 'public', trimmed.replace(/^\/+/, ''));
+      if (fs.existsSync(localPath)) {
+        inputBuf = await fs.promises.readFile(localPath);
+      }
+    } else if (/^https?:\/\//i.test(trimmed)) {
+      const resp = await fetch(trimmed, { signal: AbortSignal.timeout(20000) });
+      if (resp.ok) {
+        inputBuf = Buffer.from(await resp.arrayBuffer());
+      }
+    }
+
+    if (!inputBuf || inputBuf.length === 0) {
+      return await resolveMediaToDataUrl(trimmed, 'audio/wav');
+    }
+
+    await fs.promises.writeFile(inPath, inputBuf);
+    await execFileAsync('ffmpeg', [
+      '-y',
+      '-i', inPath,
+      '-vn',
+      '-t', '15',
+      '-ac', '1',
+      '-ar', '24000',
+      '-c:a', 'pcm_s16le',
+      outPath,
+    ], { timeout: 30000 });
+
+    const outBuf = await fs.promises.readFile(outPath);
+    return `data:audio/wav;base64,${outBuf.toString('base64')}`;
+  } catch (err) {
+    console.warn('[museVideoRoutes] ffmpeg audio normalization fallback:', err?.message);
+    return await resolveMediaToDataUrl(trimmed, 'audio/wav');
+  } finally {
+    await fs.promises.unlink(inPath).catch(() => {});
+    await fs.promises.unlink(outPath).catch(() => {});
+  }
+}
+
 async function prepareReferenceAudios(rawAudios = []) {
   const out = [];
   for (const item of (Array.isArray(rawAudios) ? rawAudios : []).slice(0, 5)) {
@@ -150,7 +224,7 @@ async function prepareReferenceAudios(rawAudios = []) {
       out.push({ file_id: raw });
       continue;
     }
-    const resolved = await resolveMediaToDataUrl(raw, 'audio/wav');
+    const resolved = await normalizeAudioToWavDataUrl(raw);
     if (resolved) {
       out.push({ audio_url: resolved });
     }
@@ -291,9 +365,152 @@ function sanitizePromptTags(prompt, { imageCount = 0, audioCount = 0, videoCount
   return clean.replace(/\s{2,}/g, ' ').trim();
 }
 
+/**
+ * Resolve an image/video/audio input (https:// URL, data: URI, or /uploads/ path) into a
+ * publicly accessible https:// URL required by Higgsfield's API schema.
+ */
+async function resolveMediaToPublicUrl(input, storageService, userId = 'anon', kind = 'image', fallbackMime = 'image/jpeg') {
+  if (!input || typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  if (/^https:\/\//i.test(trimmed)) {
+    return trimmed.replace(/pub-05a4fe33e706492e8d437c36f9a8aa94\.r2\.dev/g, 'cdn.zerolens.in');
+  }
+  if (/^http:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  let buf = null;
+  let mime = fallbackMime;
+  if (trimmed.startsWith('data:')) {
+    const m = trimmed.match(/^data:([^;]+);base64,(.+)$/i);
+    if (m) {
+      mime = m[1].split(';')[0].trim() || fallbackMime;
+      buf = Buffer.from(m[2], 'base64');
+    }
+  } else if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/generated/')) {
+    const localPath = path.join(ROOT_DIR, 'public', trimmed.replace(/^\/+/, ''));
+    if (fs.existsSync(localPath)) {
+      buf = await fs.promises.readFile(localPath);
+      const ext = path.extname(localPath).toLowerCase();
+      mime =
+        ext === '.png' ? 'image/png' :
+        ext === '.webp' ? 'image/webp' :
+        ext === '.wav' ? 'audio/wav' :
+        ext === '.mp3' ? 'audio/mpeg' :
+        ext === '.mp4' ? 'video/mp4' :
+        fallbackMime;
+    }
+  }
+
+  if (!buf || buf.length === 0) return null;
+
+  const ext = (mime.split('/')[1] || (kind === 'video' ? 'mp4' : kind === 'audio' ? 'wav' : 'jpg')).replace(/[^a-z0-9]/gi, '') || 'bin';
+  const safeUser = String(userId || 'anon').replace(/[^a-zA-Z0-9_-]/g, '') || 'anon';
+  const key = `users/${safeUser}/muse-refs/${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+
+  if (typeof storageService?.uploadToR2 === 'function') {
+    return await storageService.uploadToR2(buf, key, mime);
+  }
+  if (typeof storageService?.uploadToGCS === 'function') {
+    return await storageService.uploadToGCS(buf, key, mime);
+  }
+  return null;
+}
+
+async function prepareHiggsfieldImages(rawImages = [], storageService, userId) {
+  const out = [];
+  for (const item of (Array.isArray(rawImages) ? rawImages : []).slice(0, 20)) {
+    if (!item) continue;
+    const raw = typeof item === 'string' ? item : item.image_url || item.url;
+    if (!raw) continue;
+    const pubUrl = await resolveMediaToPublicUrl(raw, storageService, userId, 'image', 'image/jpeg');
+    if (pubUrl && /^https?:\/\//i.test(pubUrl)) out.push(pubUrl);
+  }
+  return out;
+}
+
+async function prepareHiggsfieldVideos(rawVideos = [], storageService, userId) {
+  const out = [];
+  for (const item of (Array.isArray(rawVideos) ? rawVideos : []).slice(0, 5)) {
+    if (!item) continue;
+    const raw = typeof item === 'string' ? item : item.video_url || item.url;
+    if (!raw) continue;
+    const pubUrl = await resolveMediaToPublicUrl(raw, storageService, userId, 'video', 'video/mp4');
+    if (pubUrl && /^https?:\/\//i.test(pubUrl)) out.push(pubUrl);
+  }
+  return out;
+}
+
+async function prepareHiggsfieldAudios(rawAudios = [], storageService, userId) {
+  const out = [];
+  for (const item of (Array.isArray(rawAudios) ? rawAudios : []).slice(0, 5)) {
+    if (!item) continue;
+    const raw = typeof item === 'string' ? item : item.audio_url || item.url;
+    if (!raw) continue;
+    if (/^https?:\/\/.+\.(wav|mp3|m4a|aac|ogg)(\?|$)/i.test(raw)) {
+      out.push(raw.replace(/pub-05a4fe33e706492e8d437c36f9a8aa94\.r2\.dev/g, 'cdn.zerolens.in'));
+      continue;
+    }
+    const normalizedDataUrl = await normalizeAudioToWavDataUrl(raw);
+    const pubUrl = await resolveMediaToPublicUrl(normalizedDataUrl || raw, storageService, userId, 'audio', 'audio/wav');
+    if (pubUrl && /^https?:\/\//i.test(pubUrl)) out.push(pubUrl);
+  }
+  return out;
+}
+
 export default function createMuseVideoRouter(deps = {}) {
   const router = express.Router();
-  const { consumeCredits, refundCredits, uploadVideoToSupabase } = deps;
+  const { consumeCredits, refundCredits, uploadVideoToSupabase, storageService } = deps;
+
+  const voiceExtractUpload = multer({
+    storage: multer.diskStorage({
+      destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+      filename: (_req, file, cb) => {
+        const ext = path.extname(file.originalname || '').slice(0, 10) || '.bin';
+        cb(null, `muse_vext_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`);
+      },
+    }),
+    limits: { fileSize: 150 * 1024 * 1024 },
+  });
+
+  // POST /api/muse-video/extract-voice — strips video and returns ONLY clean 15s 24kHz mono WAV audio
+  router.post('/extract-voice', voiceExtractUpload.single('file'), async (req, res) => {
+    const uploadedPath = req.file?.path;
+    if (!uploadedPath) {
+      return res.status(400).json({ error: 'No audio or video file uploaded.' });
+    }
+    const outPath = `${uploadedPath}_voice.wav`;
+    try {
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-i', uploadedPath,
+        '-vn',
+        '-t', '15',
+        '-ac', '1',
+        '-ar', '24000',
+        '-c:a', 'pcm_s16le',
+        outPath,
+      ], { timeout: 45000 });
+
+      const wavBuf = await fs.promises.readFile(outPath);
+      if (!wavBuf || wavBuf.length < 100) {
+        return res.status(400).json({ error: 'No audible voice track was found in this video.' });
+      }
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Content-Length', String(wavBuf.length));
+      return res.send(wavBuf);
+    } catch (err) {
+      console.error('[museVideoRoutes] /extract-voice error:', err?.message);
+      return res.status(422).json({
+        error: 'Could not extract audio from this video. Make sure the video has a voice track.',
+      });
+    } finally {
+      await fs.promises.unlink(uploadedPath).catch(() => {});
+      await fs.promises.unlink(outPath).catch(() => {});
+    }
+  });
 
   // In-memory tracker for active/recent Muse Video 2 jobs (persisted URL + refund guard)
   const jobStore = new Map();
@@ -306,18 +523,24 @@ export default function createMuseVideoRouter(deps = {}) {
     }
   };
 
-  // POST /api/muse-video/generate
-  router.post('/generate', async (req, res) => {
+  // POST /api/muse-video/generate & /api/muse-video/edit
+  router.post(['/generate', '/edit'], async (req, res) => {
     pruneOldJobs();
+    const hfKey = getHiggsfieldKey();
+    const useHiggsfield = Boolean(hfKey) && process.env.MUSE_USE_DIRECT_META !== '1';
     const apiKey = getMetaApiKey();
-    if (!apiKey) {
+    if (!useHiggsfield && !apiKey) {
       return res.status(503).json({
-        error: 'Meta Muse Video 2 is not configured on this server (missing MODEL_API_KEY).',
+        error: 'Meta Muse Video 2 is not configured on this server (missing HF_CREDENTIALS / MODEL_API_KEY).',
       });
     }
 
     const {
       prompt: rawPrompt = '',
+      mode = '',
+      videoUrl = '',
+      sourceVideo = '',
+      editVideoUrl = '',
       referenceImages = [],
       referenceAudios = [],
       referenceVideos = [],
@@ -333,16 +556,25 @@ export default function createMuseVideoRouter(deps = {}) {
       engineLabel = 'Muse Pro',
     } = req.body || {};
 
+    const rawEditVideo = String(
+      editVideoUrl || videoUrl || (typeof sourceVideo === 'string' ? sourceVideo : sourceVideo?.url || sourceVideo?.videoUrl || '') || ''
+    ).trim();
+    const isEditRequest =
+      req.path === '/edit' ||
+      String(mode || '').trim().toLowerCase() === 'edit' ||
+      Boolean(rawEditVideo);
+
     if (!String(rawPrompt || '').trim()) {
       return res.status(400).json({ error: 'A video prompt is required.' });
     }
 
     const isAutoDuration = String(duration || '').trim().toLowerCase() === 'auto';
     const clampedDuration = isAutoDuration
-      ? 'auto'
+      ? (useHiggsfield ? 10 : 'auto')
       : Math.max(4, Math.min(30, Math.round(Number(duration) || 10)));
     const requestedRatio = String(ratio || aspectRatio || '9:16').trim();
     const safeRatio = ALLOWED_RATIOS.has(requestedRatio) ? requestedRatio : '9:16';
+    const hfRatio = HIGGSFIELD_ALLOWED_RATIOS.has(safeRatio) ? safeRatio : '16:9';
     const requestedModeration = typeof moderation === 'string' ? moderation.trim().toLowerCase() : '';
     const safeModeration = ALLOWED_MODERATIONS.has(requestedModeration) ? requestedModeration : undefined;
     const safeFolder = String(folder || 'ugc').trim() || 'ugc';
@@ -353,6 +585,142 @@ export default function createMuseVideoRouter(deps = {}) {
     const effectiveUserId = req.utilityUser?.id || req.user?.id || userId || null;
 
     try {
+      // ── PATH A: Higgsfield API (Edit: /edit | R2V: /reference-to-video | T2V: /text-to-video) ──
+      if (useHiggsfield) {
+        const hfImages = await prepareHiggsfieldImages(referenceImages, storageService, effectiveUserId);
+        const hfAudios = isEditRequest ? [] : await prepareHiggsfieldAudios(referenceAudios, storageService, effectiveUserId);
+        const rawVideosWithPrev = [...(Array.isArray(referenceVideos) ? referenceVideos : [])];
+        if (rawEditVideo && !rawVideosWithPrev.includes(rawEditVideo)) {
+          rawVideosWithPrev.unshift(rawEditVideo);
+        }
+        if (previousVideo && rawVideosWithPrev.length < 5) {
+          const prevUrl = typeof previousVideo === 'string' ? previousVideo : previousVideo?.video_url || previousVideo?.url;
+          if (prevUrl && /^https?:\/\//i.test(prevUrl)) rawVideosWithPrev.push(prevUrl);
+        }
+        const hfVideos = await prepareHiggsfieldVideos(rawVideosWithPrev, storageService, effectiveUserId);
+
+        const resolvedEditVideoUrl = isEditRequest ? (hfVideos[0] || '') : '';
+        if (isEditRequest && !resolvedEditVideoUrl) {
+          return res.status(400).json({
+            error: 'Muse Video 2.0 Edit requires a valid source video URL.',
+          });
+        }
+
+        const hasAnyReference = hfImages.length > 0 || hfVideos.length > 0 || hfAudios.length > 0;
+        const targetEndpoint = isEditRequest
+          ? HIGGSFIELD_MUSE_EDIT_ENDPOINT
+          : hasAnyReference
+          ? HIGGSFIELD_MUSE_R2V_ENDPOINT
+          : HIGGSFIELD_MUSE_T2V_ENDPOINT;
+
+        const safePrompt = sanitizePromptTags(rawPrompt, {
+          imageCount: hfImages.length,
+          audioCount: hfAudios.length,
+          videoCount: hfVideos.length,
+          hasPreviousVideo: false,
+        }).slice(0, 32000);
+
+        const requestedCredits = Math.max(0, Math.round(Number(creditCost) || 0));
+        if (requestedCredits > 0 && effectiveUserId && typeof consumeCredits === 'function') {
+          const creditRes = await consumeCredits(effectiveUserId, requestedCredits, isEditRequest ? 'muse_video_2_edit' : 'muse_video_2_generation');
+          if (creditRes && creditRes.ok === false) {
+            return res.status(402).json({ error: creditRes.error || 'Insufficient credits.' });
+          }
+          chargedAmount = requestedCredits;
+        }
+
+        // Strict schema match (additionalProperties: false on /edit, /reference-to-video, and /text-to-video)
+        const hfPayload = isEditRequest
+          ? {
+              prompt: safePrompt,
+              duration: clampedDuration,
+              video_url: resolvedEditVideoUrl,
+              resolution: '720p',
+              aspect_ratio: hfRatio,
+              ...(hfImages.length > 0 ? { image_urls: hfImages.slice(0, 20) } : {}),
+            }
+          : hasAnyReference
+          ? {
+              prompt: safePrompt,
+              duration: clampedDuration,
+              resolution: '720p',
+              aspect_ratio: hfRatio,
+              video_urls: hfVideos,
+              ...(hfImages.length > 0 ? { image_urls: hfImages } : {}),
+              ...(hfAudios.length > 0 ? { audio_urls: hfAudios } : {}),
+            }
+          : {
+              prompt: safePrompt,
+              duration: clampedDuration,
+              resolution: '720p',
+              aspect_ratio: hfRatio,
+            };
+
+        console.log('[museVideoRoutes] Submitting to Higgsfield Muse 2.0:', {
+          mode: isEditRequest ? 'edit' : hasAnyReference ? 'reference-to-video' : 'text-to-video',
+          endpoint: targetEndpoint,
+          duration: hfPayload.duration,
+          aspect_ratio: hfPayload.aspect_ratio,
+          images: hfImages.length,
+          videos: hfVideos.length,
+          audios: hfAudios.length,
+        });
+
+        const hfResp = await fetch(targetEndpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Key ${hfKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(hfPayload),
+        });
+
+        const hfData = await hfResp.json().catch(() => ({}));
+        if (!hfResp.ok || !hfData?.request_id) {
+          if (chargedAmount > 0 && effectiveUserId && typeof refundCredits === 'function') {
+            await refundCredits(effectiveUserId, chargedAmount, 'muse_video_2_submit_failed').catch(() => {});
+          }
+          const errMsg =
+            hfData?.detail ||
+            hfData?.error?.message ||
+            hfData?.message ||
+            `Higgsfield Muse Video 2.0 rejected the request (${hfResp.status}).`;
+          return res.status(hfResp.status >= 400 && hfResp.status < 500 ? hfResp.status : 502).json({
+            error: typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg),
+            details: hfData,
+          });
+        }
+
+        const jobId = hfData.request_id;
+        jobStore.set(jobId, {
+          createdAt: Date.now(),
+          provider: 'higgsfield',
+          statusUrl: hfData.status_url || `${HIGGSFIELD_BASE_URL}/requests/${encodeURIComponent(jobId)}/status`,
+          userId: effectiveUserId,
+          aspectRatio: hfRatio,
+          prompt: safePrompt.slice(0, 1000),
+          folder: safeFolder,
+          projectId: safeProjectId,
+          engineLabel: safeEngineLabel,
+          chargedAmount,
+          refunded: false,
+          persistedUrl: null,
+          downloading: null,
+        });
+
+        return res.json({
+          ok: true,
+          jobId,
+          metaVideoId: jobId,
+          provider: 'higgsfield',
+          model: MUSE_VIDEO_MODEL,
+          status: hfData.status || 'queued',
+          progress: 10,
+          seconds: String(clampedDuration),
+        });
+      }
+
+      // ── PATH B: Meta Direct API fallback (when HF_CREDENTIALS is not configured) ──
       const baseUrl = getMetaBaseUrl();
       const preparedImages = await prepareReferenceImages(referenceImages);
       const preparedAudios = await prepareReferenceAudios(referenceAudios);
@@ -470,10 +838,8 @@ export default function createMuseVideoRouter(deps = {}) {
 
   // GET /api/muse-video/status/:jobId
   router.get('/status/:jobId', async (req, res) => {
+    const hfKey = getHiggsfieldKey();
     const apiKey = getMetaApiKey();
-    if (!apiKey) {
-      return res.status(503).json({ error: 'Meta Muse Video 2 is not configured.' });
-    }
 
     const jobId = String(req.params.jobId || '').trim();
     if (!jobId) {
@@ -482,6 +848,7 @@ export default function createMuseVideoRouter(deps = {}) {
 
     const tracked = jobStore.get(jobId) || {
       createdAt: Date.now(),
+      provider: (hfKey && !jobId.startsWith('video_')) ? 'higgsfield' : 'meta',
       userId: null,
       chargedAmount: 0,
       refunded: false,
@@ -497,6 +864,121 @@ export default function createMuseVideoRouter(deps = {}) {
         url: tracked.persistedUrl,
         metaVideoId: jobId,
       });
+    }
+
+    // ── Poll Higgsfield API ────────────────────────────────────────────────────
+    if (tracked.provider === 'higgsfield' || (hfKey && !jobId.startsWith('video_'))) {
+      if (!hfKey) {
+        return res.status(503).json({ error: 'Higgsfield credentials are not configured.' });
+      }
+      try {
+        const statusUrl = tracked.statusUrl || `${HIGGSFIELD_BASE_URL}/requests/${encodeURIComponent(jobId)}/status`;
+        const pollResp = await fetch(statusUrl, {
+          headers: { Authorization: `Key ${hfKey}` },
+        });
+        const pollData = await pollResp.json().catch(() => ({}));
+        if (!pollResp.ok) {
+          return res.status(pollResp.status).json({
+            error: pollData?.error || pollData?.detail || `Failed to check Higgsfield Muse status (${pollResp.status})`,
+          });
+        }
+
+        const st = String(pollData.status || '').toLowerCase();
+        if (st === 'failed' || st === 'nsfw' || st === 'canceled') {
+          if (tracked.chargedAmount > 0 && !tracked.refunded && tracked.userId && typeof refundCredits === 'function') {
+            tracked.refunded = true;
+            await refundCredits(tracked.userId, tracked.chargedAmount, 'muse_video_2_failed').catch(() => {});
+          }
+          return res.json({
+            status: 'failed',
+            error:
+              pollData?.error ||
+              (st === 'nsfw'
+                ? 'Video generation was blocked by safety moderation (NSFW).'
+                : st === 'canceled'
+                  ? 'Video generation was canceled.'
+                  : 'Higgsfield Muse Video 2.0 generation failed.'),
+          });
+        }
+
+        if (st === 'completed') {
+          const remoteVideoUrl = pollData?.video?.url || pollData?.url;
+          if (!remoteVideoUrl) {
+            return res.status(502).json({ error: 'Higgsfield Muse Video 2.0 completed without video.url.' });
+          }
+
+          if (!tracked.downloading) {
+            tracked.downloading = (async () => {
+              const contentResp = await fetch(remoteVideoUrl);
+              if (!contentResp.ok) {
+                throw new Error(`Failed to download completed Higgsfield Muse MP4 (${contentResp.status})`);
+              }
+              const arrBuf = await contentResp.arrayBuffer();
+              const videoBuf = Buffer.from(arrBuf);
+              const filename = `muse-video-${jobId.replace(/[^a-zA-Z0-9_-]/g, '')}-${Date.now()}.mp4`;
+
+              if (typeof uploadVideoToSupabase === 'function') {
+                try {
+                  const uploadedUrl = await uploadVideoToSupabase(
+                    videoBuf,
+                    tracked.userId || 'anon',
+                    tracked.aspectRatio || '9:16',
+                    tracked.folder || 'ugc',
+                    tracked.prompt || '',
+                    tracked.engineLabel || 'Muse Pro',
+                    {
+                      projectId: tracked.projectId || 'ugc-studio',
+                      metaVideoId: jobId,
+                      provider: 'higgsfield',
+                    }
+                  );
+                  if (uploadedUrl && typeof uploadedUrl === 'string' && !uploadedUrl.startsWith('data:')) {
+                    return uploadedUrl;
+                  }
+                } catch (upErr) {
+                  console.warn('[museVideoRoutes] Supabase video upload fallback:', upErr?.message);
+                }
+              }
+
+              await fs.promises.mkdir(GENERATED_DIR, { recursive: true });
+              const localPath = path.join(GENERATED_DIR, filename);
+              await fs.promises.writeFile(localPath, videoBuf);
+              return `/generated/${filename}`;
+            })();
+            jobStore.set(jobId, tracked);
+          }
+
+          const persistedUrl = await tracked.downloading;
+          tracked.persistedUrl = persistedUrl;
+          tracked.downloading = null;
+          jobStore.set(jobId, tracked);
+
+          return res.json({
+            status: 'completed',
+            progress: 100,
+            provider: 'higgsfield',
+            videoUrl: persistedUrl,
+            url: persistedUrl,
+            metaVideoId: jobId,
+          });
+        }
+
+        return res.json({
+          status: st === 'in_progress' ? 'in_progress' : 'queued',
+          progress: st === 'in_progress' ? 55 : 15,
+          provider: 'higgsfield',
+          metaVideoId: jobId,
+        });
+      } catch (err) {
+        console.error('[museVideoRoutes] Higgsfield /status error:', err);
+        return res.status(500).json({
+          error: err?.message || 'Failed to poll Higgsfield Muse Video 2.0 job.',
+        });
+      }
+    }
+
+    if (!apiKey) {
+      return res.status(503).json({ error: 'Meta Muse Video 2 is not configured.' });
     }
 
     try {

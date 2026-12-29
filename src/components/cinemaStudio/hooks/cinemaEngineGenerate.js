@@ -1,6 +1,6 @@
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { isVivixVideoModel, VIVIX_MAX_MOTION_BYTES } from '../../../config/vivixVideo';
-import { buildCinemaVideoRequest, cinemaVideoEngineLabel, isCinemaVideoEngine, isHappyWanVideoModel, isMuseVideoModel } from '../../../config/cinemaVideoEngines';
+import { buildCinemaVideoRequest, cinemaVideoEngineLabel, isCinemaVideoEngine, isHappyWanVideoModel, isKling45PreviewModel, isMuseVideoModel } from '../../../config/cinemaVideoEngines';
 import { useAppStore } from '../../../store';
 import { resolveBlobToBase64 } from '../SeedanceEngine';
 
@@ -62,13 +62,15 @@ export async function generateCinemaEngine(ctx, engine, prompt, options) {
   if (!isCinemaVideoEngine(engine)) return;
   const vivix = isVivixVideoModel(engine);
   const muse = isMuseVideoModel(engine);
+  const kling45 = isKling45PreviewModel(engine);
   const label = cinemaVideoEngineLabel(engine);
   const projectId = !ctx.activeProjectId || ctx.activeProjectId === 'all' ? 'default' : ctx.activeProjectId;
   const id = crypto.randomUUID();
-  const { resolution, duration, aspectRatio, generateAudio, generateMusic, firstFrame, lastFrame, image_urls, video_urls, audio_urls, seed, inputVideoDuration, previousVideo } = options;
+  const { resolution, duration, aspectRatio, generateAudio, generateMusic, firstFrame, lastFrame, image_urls, video_urls, audio_urls, seed, inputVideoDuration, previousVideo, mode, editVideoUrl } = options;
   const effectiveGenerateMusic = generateMusic !== undefined ? Boolean(generateMusic) : Boolean(ctx.generateMusic);
+  const isEditMode = mode === 'edit' && Boolean(editVideoUrl);
   const hasKeyframes = Boolean(firstFrame);
-  const hasReferences = [image_urls, video_urls, audio_urls].some((sources) => sources?.length);
+  const hasReferences = [image_urls, video_urls, audio_urls].some((sources) => sources?.length) || isEditMode;
   if (!prompt && !hasReferences && !hasKeyframes) {
     useAppStore.getState().showToast?.('Enter a scene prompt or attach a reference.', 'error');
     return;
@@ -83,8 +85,8 @@ export async function generateCinemaEngine(ctx, engine, prompt, options) {
     ? 'Smooth cinematic transition from the opening frame to the closing frame with natural motion and continuous camera movement.'
     : 'Animate the supplied references as one coherent cinematic shot.');
   const item = {
-    id, type: 'video', loading: true, status: 'generating', prompt: activePrompt, engine: label, engineId: engine,
-    provider: vivix ? 'vivix' : muse ? 'meta' : 'tein', mode: hasKeyframes ? 'keyframe_transition' : hasReferences ? 'multi_reference' : 'text_to_video',
+    id, type: 'video', loading: true, status: 'generating', prompt: activePrompt, engine: isEditMode ? `${label} Edit` : label, engineId: engine,
+    provider: vivix ? 'vivix' : muse ? 'meta' : 'tein', mode: isEditMode ? 'edit' : hasKeyframes ? 'keyframe_transition' : hasReferences ? 'multi_reference' : 'text_to_video',
     aspect: aspectRatio, resolution, duration, ts: Date.now(), projectId,
   };
 
@@ -100,9 +102,14 @@ export async function generateCinemaEngine(ctx, engine, prompt, options) {
     const settings = {
       sceneId: id, duration, resolution, aspectRatio, generateAudio, generateMusic: effectiveGenerateMusic,
       seed, projectId, inputVideoDuration, previousVideo,
+      ...(isEditMode ? { mode: 'edit' } : {}),
       userId: ctx.userId,
       creditCost: options.creditCost,
     };
+    if (isEditMode) {
+      const stagedEdit = await stageVivixReferences([editVideoUrl], 'video', label);
+      settings.editVideoUrl = stagedEdit[0];
+    }
     // Frames are staged for every engine — Magic 2, HappyWan Prime and Muse 2 accept
     // first/last frame images, and HappyWan/Muse 2 may combine them with references.
     if (hasKeyframes) {
@@ -113,7 +120,7 @@ export async function generateCinemaEngine(ctx, engine, prompt, options) {
     if (hasReferences) {
       // MAYA, HappyWan Prime and Muse 2 upload references as HTTPS URLs (Muse 2 accepts up to 20
       // images and HappyWan up to 50, which would be too large to inline). Magic 2 keeps base64.
-      if (vivix || isHappyWanVideoModel(engine) || muse) {
+      if (vivix || isHappyWanVideoModel(engine) || muse || kling45) {
         settings.images = await stageVivixReferences(image_urls, 'image', label);
         const stagedVideos = await stageVivixReferences(video_urls, 'video', label);
         // HappyWan bills reference SECONDS, so the clip length has to travel with its staged

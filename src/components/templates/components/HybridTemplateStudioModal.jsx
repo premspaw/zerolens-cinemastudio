@@ -21,7 +21,9 @@ import {
   Pause,
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
+import { useAppStore } from '../../../store';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { ensureSignedInOrRedirect, redirectToAuthForGeneration } from '../../../utils/authRedirect';
 import {
   HYBRID_EDIT_PRESETS_CLIENT,
   COLOR_GRADE_OPTIONS,
@@ -142,7 +144,8 @@ export function HybridTemplateStudioModal({ template, onClose }) {
   const [isResultPlaying, setIsResultPlaying] = useState(true);
 
   // Auth state + Download-time Google Sign-Up popup (preserves rendered video across OAuth redirect!)
-  const [isSignedIn, setIsSignedIn] = useState(false);
+  const storeUserId = useAppStore((s) => s.userProfile?.id || null);
+  const [isSignedIn, setIsSignedIn] = useState(Boolean(storeUserId));
   const [showSignupGate, setShowSignupGate] = useState(false);
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
 
@@ -220,11 +223,12 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   useEffect(() => {
     let active = true;
+    if (storeUserId) setIsSignedIn(true);
     supabase?.auth?.getSession().then(({ data }) => {
-      if (active) setIsSignedIn(Boolean(data?.session?.user));
+      if (active) setIsSignedIn(Boolean(data?.session?.user || storeUserId));
     }).catch(() => {});
     return () => { active = false; };
-  }, [template?.id]);
+  }, [template?.id, storeUserId]);
 
   const handleGoogleSignUp = async () => {
     if (!supabase || googleAuthLoading) return;
@@ -338,14 +342,15 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
     const filename = `${safeName || 'zerolens-edit'}.${ext}`;
+    const resolvedOutputUrl = resolveUrl(result.outputUrl);
     const proxyUrl = getApiUrl(
-      `/api/hybrid-templates/download?url=${encodeURIComponent(result.outputUrl)}&filename=${encodeURIComponent(filename)}`
+      `/api/hybrid-templates/download?url=${encodeURIComponent(resolvedOutputUrl)}&filename=${encodeURIComponent(filename)}`
     );
 
     const p = (async () => {
       try {
         let resp = await fetch(proxyUrl, { cache: 'no-store' });
-        if (!resp.ok) resp = await fetch(result.outputUrl, { cache: 'no-store' });
+        if (!resp.ok) resp = await fetch(resolvedOutputUrl, { cache: 'no-store' });
         if (!resp.ok || cancelled) return null;
         const blob = await resp.blob();
         if (cancelled) return null;
@@ -521,6 +526,15 @@ export function HybridTemplateStudioModal({ template, onClose }) {
 
   const handleRender = async () => {
     if (!canRender) return;
+    const signedIn = ensureSignedInOrRedirect({
+      returnTab: 'templates',
+      message: 'Please sign in first to generate this template.',
+      reason: 'template_generate',
+    });
+    if (!signedIn) {
+      onClose?.();
+      return;
+    }
     stopPolling();
     setOpenDropdown(null);
     setShowSignupGate(false);
@@ -577,6 +591,25 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       });
       uploadAbortRef.current = null;
 
+      if (res.status === 401) {
+        setIsRendering(false);
+        onClose?.();
+        redirectToAuthForGeneration({
+          returnTab: 'templates',
+          message: 'Please sign in first to generate this template.',
+          reason: 'template_generate',
+        });
+        return;
+      }
+      if (res.status === 402) {
+        const json402 = await res.json().catch(() => ({}));
+        setIsRendering(false);
+        const store = useAppStore.getState();
+        store.showToast?.(json402?.error || 'Insufficient Coins. Please top up to continue.', 'info');
+        onClose?.();
+        store.setActiveTab?.('pricing');
+        return;
+      }
       if (res.status === 413) {
         throw new Error('Selected photos exceed upload size limit. Please try fewer or smaller photos.');
       }
@@ -614,10 +647,11 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
     const filename = `${safeName || 'zerolens-edit'}.${ext}`;
+    const resolvedOutputUrl = resolveUrl(result?.outputUrl || '');
     const proxyUrl = getApiUrl(
-      `/api/hybrid-templates/download?url=${encodeURIComponent(result?.outputUrl || '')}&filename=${encodeURIComponent(filename)}`
+      `/api/hybrid-templates/download?url=${encodeURIComponent(resolvedOutputUrl)}&filename=${encodeURIComponent(filename)}`
     );
-    return { ext, mime, filename, proxyUrl };
+    return { ext, mime, filename, proxyUrl, resolvedOutputUrl };
   };
 
   const triggerDirectDownload = (fileObj, filename, proxyUrl) => {
@@ -650,7 +684,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       return;
     }
 
-    const { mime, filename, proxyUrl } = buildDownloadMeta();
+    const { mime, filename, proxyUrl, resolvedOutputUrl } = buildDownloadMeta();
     const actionLabel = result.mediaType === 'image' ? 'Save Image' : 'Save Video';
     const supportsNativeShare =
       isMobileDevice &&
@@ -706,7 +740,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
       if (!readyFile) {
         try {
           let resp = await fetch(proxyUrl, { cache: 'no-store' });
-          if (!resp.ok) resp = await fetch(result.outputUrl, { cache: 'no-store' });
+          if (!resp.ok) resp = await fetch(resolvedOutputUrl, { cache: 'no-store' });
           if (resp.ok) {
             const blob = await resp.blob();
             const typedBlob = new Blob([blob], { type: mime });
@@ -1389,7 +1423,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
           </div>
 
           {/* ── FIXED STICKY BOTTOM BAR (Always visible on Mobile & Desktop) ── */}
-          <div className="shrink-0 border-t border-white/[0.08] bg-[#0A0B0E]/95 backdrop-blur-md px-4 sm:px-6 py-3.5 space-y-2.5">
+          <div className="shrink-0 border-t border-white/[0.08] bg-[#0A0B0E]/95 backdrop-blur-md px-4 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] space-y-2.5">
             {isRendering && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
@@ -1425,7 +1459,7 @@ export function HybridTemplateStudioModal({ template, onClose }) {
                   data-zl-action="generate"
                   disabled={isSaving}
                   onClick={handleDownload}
-                  className="flex-1 py-3 px-5 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-3 px-5 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer touch-manipulation"
                 >
                   {isSaving || (isMobileDevice && isPreparingGallery && !prefetchedFileRef.current) ? (
                     <Loader2 size={15} className="animate-spin" />

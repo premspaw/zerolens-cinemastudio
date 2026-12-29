@@ -423,8 +423,262 @@ export async function sendPaymentSuccessEmail({
   return sendEmail({ to: email, subject, html, text });
 }
 
+/**
+ * Send Automated Filmmaking Workshop Enrollment Confirmation Email
+ * Sent from: ZeroLens AI <support@zerolens.in>
+ */
+export async function sendWorkshopEnrollmentEmail({
+  email,
+  name,
+  workshopDate,
+  packCredits,
+  packPrice,
+  whatsappUrl,
+}) {
+  const firstName = escapeEmailText(
+    String(name || 'Creator').trim().split(/\s+/)[0] || 'Creator'
+  );
+  const safeDate = escapeEmailText(workshopDate || '6 January');
+  const creditsNum = Number(packCredits || 0);
+  const priceNum = Number(packPrice || 0);
+  const packLine =
+    creditsNum > 0 && priceNum > 0
+      ? `${creditsNum.toLocaleString('en-IN')} Credits (₹${priceNum.toLocaleString('en-IN')})`
+      : 'Free Live Workshop';
+  const rawWhatsapp = String(
+    whatsappUrl ||
+      process.env.WORKSHOP_WHATSAPP_CHANNEL_URL ||
+      `https://wa.me/${String(process.env.WORKSHOP_WHATSAPP_NUMBER || '918123133382').replace(/\D/g, '')}?text=${encodeURIComponent(
+        `Hi, I enrolled for the ZeroLens Live AI Filmmaking Workshop on ${workshopDate || '6 January'}! Please share the joining link.`
+      )}`
+  ).trim();
+  const safeWhatsapp = escapeEmailText(rawWhatsapp);
+
+  const subject = `You're In! ZeroLens Live AI Filmmaking Workshop — ${workshopDate || '6 January'}`;
+
+  const text = `Hi ${String(name || 'Creator').trim().split(/\s+/)[0] || 'Creator'},
+
+Your seat for the ZeroLens Live AI Filmmaking Workshop is reserved!
+
+Session Details:
+- Date: ${workshopDate || '6 January'}
+- Time: 12:00 PM IST (Live Online)
+- Selected Pack: ${packLine}
+
+What we'll build live:
+1. Shape an idea into a cinematic scene & shot plan.
+2. Generate consistent visuals, sound effects, and motion live in ZeroLens.
+3. Live Q&A so you leave with your own movie moment.
+
+Join our WhatsApp Channel to get the live joining link & workshop prompts before class:
+${rawWhatsapp}
+
+Open ZeroLens Studio: ${APP_URL}
+
+Have a question? Just reply to this email (support@zerolens.in).
+
+See you live,
+Team ZeroLens AI Studio`;
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZeroLens Live Filmmaking Workshop</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #07080d; background-image: radial-gradient(circle at 50% 0%, #243412 0%, #101526 42%, #07080d 100%); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f5f7fa;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #07080d; background-image: radial-gradient(circle at 50% 0%, #243412 0%, #101526 42%, #07080d 100%); padding: 36px 14px;">
+    <tr>
+      <td align="center">
+        <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 580px; background-color: #0e111a; background-image: linear-gradient(165deg, #171f14 0%, #0f1320 38%, #0b0d15 100%); border: 1px solid #2e3b25; border-radius: 20px; overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), 0 0 42px rgba(200, 241, 53, 0.14);">
+          <!-- Shining Multi-Stop Accent Ribbon -->
+          <tr>
+            <td style="height: 4px; background-color: #c8f135; background-image: linear-gradient(90deg, #00ff87 0%, #d5ff40 50%, #38bdf8 100%); font-size: 0; line-height: 0;">&nbsp;</td>
+          </tr>
+
+          <!-- Luminous Branded Header with Real ZeroLens Logo -->
+          <tr>
+            <td style="padding: 28px 32px 22px 32px; background-image: radial-gradient(ellipse at 18% 0%, rgba(200, 241, 53, 0.24) 0%, rgba(0, 255, 135, 0.08) 45%, rgba(14, 17, 26, 0) 75%); border-bottom: 1px solid rgba(255, 255, 255, 0.09); text-align: left;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td valign="middle">
+                    <table cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td width="48" valign="middle" style="padding-right: 13px;">
+                          <a href="${APP_URL}" style="text-decoration: none;">
+                            <img src="${LOGO_URL}" width="44" height="44" alt="ZeroLens" style="display: block; width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(200, 241, 53, 0.5); background-color: #0d120a; box-shadow: 0 0 18px rgba(200, 241, 53, 0.3);" />
+                          </a>
+                        </td>
+                        <td valign="middle">
+                          <div style="font-size: 21px; font-weight: 900; letter-spacing: 2.5px; text-transform: uppercase; color: #ffffff; line-height: 1.1;">
+                            ZERO<span style="color: #d5ff40;">LENS</span>
+                          </div>
+                          <div style="margin-top: 3px; font-size: 10px; font-family: 'Courier New', Courier, monospace; color: #9fb0c8; text-transform: uppercase; letter-spacing: 1.3px;">
+                            LIVE AI FILMMAKING WORKSHOP
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                  <td align="right" valign="middle">
+                    <span style="display: inline-block; padding: 5px 12px; border-radius: 999px; background-color: #1b2810; background-image: linear-gradient(135deg, rgba(213, 255, 64, 0.24), rgba(0, 255, 135, 0.14)); border: 1px solid rgba(213, 255, 64, 0.45); color: #e2ff75; font-size: 10px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; font-family: 'Courier New', Courier, monospace;">
+                      &#10022; SEAT RESERVED
+                    </span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Body -->
+          <tr>
+            <td style="padding: 30px 32px 26px 32px;">
+              <h1 style="margin: 0 0 10px 0; font-size: 25px; font-weight: 900; color: #ffffff; letter-spacing: -0.4px;">
+                Welcome aboard, ${firstName}! 🎬
+              </h1>
+              <p style="margin: 0 0 22px 0; font-size: 14.5px; line-height: 1.65; color: #c4ccdf;">
+                Your spot for the <strong style="color: #ffffff;">ZeroLens Live AI Filmmaking Workshop</strong> is saved. Get ready to turn one idea into a cinematic scene live with us.
+              </p>
+
+              <!-- Shining Gradient Session Details Card -->
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #131826; background-image: linear-gradient(145deg, #1b2336 0%, #121624 58%, #151e14 100%); border: 1px solid rgba(213, 255, 64, 0.24); border-radius: 14px; margin-bottom: 20px;">
+                <tr>
+                  <td style="padding: 13px 18px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); color: #9aa5be; font-size: 12.5px;">Live Session Date</td>
+                  <td style="padding: 13px 18px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); color: #d5ff40; font-weight: 800; text-align: right; font-size: 13.5px;">${safeDate}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 13px 18px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); color: #9aa5be; font-size: 12.5px;">Time</td>
+                  <td style="padding: 13px 18px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); color: #ffffff; font-weight: 700; text-align: right; font-size: 13px;">12:00 PM IST &middot; Live Online</td>
+                </tr>
+                <tr>
+                  <td style="padding: 13px 18px; color: #9aa5be; font-size: 12.5px;">Selected Pack</td>
+                  <td style="padding: 13px 18px; color: #ffd15c; font-weight: 800; font-family: 'Courier New', Courier, monospace; text-align: right; font-size: 13px;">${escapeEmailText(packLine)}</td>
+                </tr>
+              </table>
+
+              <!-- Glowing Gradient What to Expect Box -->
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #111822; background-image: linear-gradient(135deg, rgba(213, 255, 64, 0.11) 0%, rgba(0, 255, 135, 0.06) 50%, rgba(56, 189, 248, 0.10) 100%); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 16px 18px;">
+                    <div style="font-size: 11px; font-weight: 800; letter-spacing: 1.3px; text-transform: uppercase; color: #d5ff40; margin-bottom: 10px;">
+                      &#10022; What We&rsquo;ll Create Together
+                    </div>
+                    <div style="font-size: 13px; color: #e2e8f5; line-height: 1.75;">
+                      <span style="color: #00ff87; font-weight: 900;">&#10003;</span>&nbsp; <strong>Shape the story:</strong> Turn a simple idea into a cinematic shot plan.<br/>
+                      <span style="color: #d5ff40; font-weight: 900;">&#10003;</span>&nbsp; <strong>Direct live with AI:</strong> Build scenes, camera motion &amp; sound live.<br/>
+                      <span style="color: #38bdf8; font-weight: 900;">&#10003;</span>&nbsp; <strong>Live Q&amp;A:</strong> Ask anything while creating your own movie moment.
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Shining Gradient CTA Button -->
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 16px;">
+                <tr>
+                  <td align="center">
+                    <table cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td align="center" bgcolor="#c8f135" style="border-radius: 12px; background-color: #c8f135; background-image: linear-gradient(135deg, #edff8a 0%, #d5ff40 48%, #00ff87 100%); box-shadow: 0 10px 28px rgba(200, 241, 53, 0.35);">
+                          <a href="${safeWhatsapp}" style="display: inline-block; padding: 14px 32px; font-size: 13px; font-weight: 900; color: #070a09; text-decoration: none; text-transform: uppercase; letter-spacing: 0.9px;">
+                            Get Live Link on WhatsApp &rarr;
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 14px 0 0 0; font-size: 12px; color: #8c96b0; line-height: 1.6; text-align: center;">
+                Need help or haven&rsquo;t completed your credit pack checkout yet? Just reply to <a href="mailto:support@zerolens.in" style="color: #d5ff40; text-decoration: none; font-weight: 700;">support@zerolens.in</a>.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding: 18px 32px; background-color: #090b12; background-image: linear-gradient(90deg, rgba(213, 255, 64, 0.05), rgba(56, 189, 248, 0.05)); border-top: 1px solid rgba(255, 255, 255, 0.08); text-align: center; font-size: 11px; color: #6f7891; line-height: 1.6;">
+              <span style="font-weight: 800; color: #a7b1c9;">ZEROLENS AI STUDIO</span> &middot; Bangalore, India<br/>
+              <a href="mailto:support@zerolens.in" style="color: #9ba5be; text-decoration: none;">support@zerolens.in</a> &middot; <a href="${APP_URL}" style="color: #9ba5be; text-decoration: none;">zerolens.in</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+  `;
+
+  return sendEmail({ to: email, subject, html, text });
+}
+
+/**
+ * Instant Admin Payment Alert Email — notifies founder/support on EVERY Razorpay payment
+ * (including payment method, UPI VPA, phone, email, userId, txId, and unmatched warnings)
+ * so zero payments are ever missed.
+ */
+export async function sendAdminPaymentAlertEmail({
+  amountPaid,
+  planName,
+  paymentMethod = 'unknown',
+  vpa = '',
+  customerEmail = '',
+  customerPhone = '',
+  userId = '',
+  transactionId = 'N/A',
+  creditsAdded = 0,
+  newBalance = null,
+  matched = true,
+} = {}) {
+  const adminTo = String(process.env.ADMIN_ALERT_EMAIL || 'premspaw@gmail.com').trim();
+  const methodLabel = String(paymentMethod || 'unknown').toUpperCase();
+  const istTime = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  const statusTag = matched ? 'PAID' : 'UNMATCHED PAYMENT (ACTION NEEDED)';
+  const subject = `[ZeroLens ${statusTag}] ₹${amountPaid} via ${methodLabel} — ${customerEmail || customerPhone || transactionId}`;
+
+  const text = [
+    `Status: ${statusTag}`,
+    `Amount: ₹${amountPaid}`,
+    `Plan / Pass: ${planName || 'Unknown'}`,
+    `Payment Method: ${methodLabel}${vpa ? ` (${vpa})` : ''}`,
+    `Customer Email: ${customerEmail || 'N/A'}`,
+    `Customer Phone: ${customerPhone || 'N/A'}`,
+    `User ID: ${userId || 'UNMATCHED'}`,
+    `Transaction ID: ${transactionId}`,
+    `Credits Added: ${creditsAdded}`,
+    `New Balance: ${newBalance !== null && newBalance !== undefined ? newBalance : 'N/A'}`,
+    `Time (IST): ${istTime}`,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#0b0d14; color:#eef2ff; padding:24px; border-radius:14px; max-width:560px;">
+      <div style="font-size:12px; font-weight:800; letter-spacing:1px; text-transform:uppercase; color:${matched ? '#d5ff40' : '#fb7185'}; margin-bottom:8px;">
+        ${escapeEmailText(statusTag)}
+      </div>
+      <h2 style="margin:0 0 16px; font-size:22px; color:#ffffff;">₹${escapeEmailText(amountPaid)} received via ${escapeEmailText(methodLabel)}</h2>
+      <table style="width:100%; border-collapse:collapse; font-size:13px;">
+        <tr><td style="padding:6px 0; color:#94a3b8;">Plan / Pass</td><td style="padding:6px 0; font-weight:700; color:#fff;">${escapeEmailText(planName || 'Unknown')}</td></tr>
+        <tr><td style="padding:6px 0; color:#94a3b8;">Payment Method</td><td style="padding:6px 0; color:#fff;">${escapeEmailText(methodLabel)}${vpa ? ` (${escapeEmailText(vpa)})` : ''}</td></tr>
+        <tr><td style="padding:6px 0; color:#94a3b8;">Customer Email</td><td style="padding:6px 0; color:#fff;">${escapeEmailText(customerEmail || 'N/A')}</td></tr>
+        <tr><td style="padding:6px 0; color:#94a3b8;">Customer Phone</td><td style="padding:6px 0; color:#fff;">${escapeEmailText(customerPhone || 'N/A')}</td></tr>
+        <tr><td style="padding:6px 0; color:#94a3b8;">User ID</td><td style="padding:6px 0; color:${matched ? '#d5ff40' : '#fb7185'}; font-family:monospace;">${escapeEmailText(userId || 'UNMATCHED — CHECK MANUALLY')}</td></tr>
+        <tr><td style="padding:6px 0; color:#94a3b8;">Razorpay Tx ID</td><td style="padding:6px 0; color:#fff; font-family:monospace;">${escapeEmailText(transactionId)}</td></tr>
+        <tr><td style="padding:6px 0; color:#94a3b8;">Credits Added</td><td style="padding:6px 0; color:#fff;">${escapeEmailText(creditsAdded)}${newBalance !== null && newBalance !== undefined ? ` (New balance: ${escapeEmailText(newBalance)})` : ''}</td></tr>
+        <tr><td style="padding:6px 0; color:#94a3b8;">Time (IST)</td><td style="padding:6px 0; color:#cbd5e1;">${escapeEmailText(istTime)}</td></tr>
+      </table>
+    </div>
+  `;
+
+  return sendEmail({ to: adminTo, subject, html, text });
+}
+
 export default {
   sendEmail,
   sendWelcomeEmail,
-  sendPaymentSuccessEmail
+  sendPaymentSuccessEmail,
+  sendWorkshopEnrollmentEmail,
+  sendAdminPaymentAlertEmail,
 };

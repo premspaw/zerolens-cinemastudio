@@ -967,7 +967,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
       !isAdmin &&
       !isGlobalAdmin &&
       hasFreeVideoAvailable(currentUserId, ctxRef.current.userProfile) &&
-      !isExternalUgcVideoEngine(thEngine);
+      thEngine === 'omni-flash-1.2';
     if (!isAdmin && !isGlobalAdmin) {
       if (isFreeVideoEligible) {
         consumeFreeVideo(currentUserId);

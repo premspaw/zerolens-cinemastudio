@@ -94,7 +94,7 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
       !isAdmin &&
       !isGlobalAdmin &&
       hasFreeVideoAvailable(currentUserId, ctxRef.current.userProfile) &&
-      (videoGenMode === 'muse-video-2' || videoGenMode === 'omni-flash-1.2');
+      videoGenMode === 'omni-flash-1.2';
     if (!isAdmin && !isGlobalAdmin) {
       if (isFreeVideoEligible) {
         consumeFreeVideo(currentUserId);
@@ -155,9 +155,17 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
         ''
       ).trim();
 
-      const dialogueText = splitScenes.length > 0
-        ? splitScenes[activeSplitTab]?.dialog
-        : scenes[activeSceneIndex]?.text;
+      const rawScriptFallback = (script || '')
+        .replace(/\[\d+:\d+\s*[-–]\s*\d+:\d+\]/g, '')
+        .replace(/\b(HOOK|PAYOFF|CTA|SCENE\s*\d*)\s*:/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const dialogueText = (
+        splitScenes.length > 0
+          ? splitScenes[activeSplitTab]?.dialog
+          : scenes[activeSceneIndex]?.text
+      )?.trim() || rawScriptFallback;
 
       const explicitSilentPrompt = /no speech,\s*no voiceover|zero spoken words|zero speech|mouth closed whenever|silent.*foley only/i.test(rawCandidatePrompt);
       const isSilentBrollOrAsmr =
@@ -455,6 +463,7 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
           referenceImageRoles: orderedImageRoles,
           referenceAudios: audioToSend ? [audioToSend] : [],
           referenceVideos: refVideoToSend ? [refVideoToSend] : [],
+          spokenScript: !isSilentBrollOrAsmr ? dialogueText : '',
           language,
           duration: motionMatchedDuration,
           aspectRatio: resolvedAspectRatio,

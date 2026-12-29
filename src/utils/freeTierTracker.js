@@ -146,6 +146,29 @@ export const canUseImageModelForPlan = (model, userProfile, isAdmin = false) => 
   return false;
 };
 
+export const isFreeVideoModelAllowed = (model) => {
+  if (!model) return false;
+  const m = String(model).trim().toLowerCase();
+  if (
+    m.includes('muse') ||
+    m.includes('happywan') ||
+    m.includes('magi') ||
+    m.includes('magic') ||
+    m.includes('vivix') ||
+    m.includes('maya') ||
+    m.includes('kling') ||
+    m.includes('seedance')
+  ) {
+    return false;
+  }
+  return m.includes('omni');
+};
+
+export const canUseVideoModelForPlan = (model, userProfile, isAdmin = false) => {
+  if (isPaidPlanUser(userProfile, isAdmin)) return true;
+  return isFreeVideoModelAllowed(model);
+};
+
 export const isFreeImageModelAllowed = (model) => {
   if (!model) return false;
   const m = String(model).trim().toLowerCase();

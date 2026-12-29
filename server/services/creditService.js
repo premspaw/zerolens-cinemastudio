@@ -364,6 +364,17 @@ export function createCreditService(deps = {}) {
           }
           updatedBrandVoice.free_image_credits = Math.max(0, Number((currentImgCredits - numericCost).toFixed(2)));
         } else if (isVideoSpend) {
+          // Free-tier video credits are strictly limited to Omni Flash 1.2 — never Muse 2.0, HappyWan, Magic 2, MAYA, Kling, or Seedance.
+          const isPaidOnlyVideoModel =
+            /\b(muse|happywan|magi2|magi|magic|vivix|maya|kling|seedance|sora|hailuo|minimax|runway|luma)\b/i.test(reasonLower) ||
+            reasonLower.includes('muse_video') ||
+            reasonLower.includes('happywan');
+          if (isPaidOnlyVideoModel) {
+            const err = new Error('Free video credits are only available for Omni Flash 1.2. Please top up Coins to use Meta Muse 2.0 or other pro video models.');
+            err.status = 402;
+            err.balance = currentBalance;
+            throw err;
+          }
           const currentVidCredits = typeof brandVoice.free_video_credits === 'number'
             ? brandVoice.free_video_credits
             : Math.min(25, currentBalance);

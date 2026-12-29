@@ -18,6 +18,7 @@ export function isMuseEngine(engine) {
 export function getMuseMcpConfig() {
   const mcpUrl = String(process.env.MUSE_MCP_URL || '').trim().replace(/\/+$/, '');
   const apiBaseUrl = String(process.env.META_API_BASE_URL || process.env.MUSE_API_BASE_URL || 'https://api.meta.ai/v1').trim().replace(/\/+$/, '');
+  const hfKey = String(process.env.HF_CREDENTIALS || process.env.HF_KEY || '').trim();
   const apiKey = String(
     process.env.MUSE_MCP_API_KEY ||
     process.env.MUSE_API_KEY ||
@@ -30,10 +31,12 @@ export function getMuseMcpConfig() {
   return {
     mcpUrl,
     apiBaseUrl,
+    hfKey,
     apiKey,
     toolName,
     usesMcpEndpoint: Boolean(mcpUrl),
-    configured: Boolean(mcpUrl || apiKey),
+    usesHiggsfield: Boolean(!mcpUrl && hfKey && process.env.MUSE_USE_DIRECT_META !== '1'),
+    configured: Boolean(mcpUrl || hfKey || apiKey),
   };
 }
 
@@ -80,7 +83,7 @@ export function mapToMuseMcpInput(jobPayload = {}) {
     jobPayload.lastFrame || jobPayload.last_frame_url,
   ]
     .map((u) => String(u || '').trim())
-    .filter((u) => /^https?:\/\//i.test(u));
+    .filter((u) => /^https?:\/\//i.test(u) || /^data:/i.test(u));
 
   const uniqueImages = [...new Set(imageUrls)].slice(0, 20);
   const referenceVideos = (
@@ -90,7 +93,7 @@ export function mapToMuseMcpInput(jobPayload = {}) {
         ? jobPayload.reference_video_urls
         : []
   )
-    .map((v) => (typeof v === 'string' ? v.trim() : v))
+    .map((v) => (typeof v === 'string' ? (v.trim() ? { video_url: v.trim() } : null) : v))
     .filter(Boolean);
 
   const referenceAudios = (
@@ -100,7 +103,13 @@ export function mapToMuseMcpInput(jobPayload = {}) {
         ? jobPayload.reference_audio_urls
         : []
   )
-    .map((a) => (typeof a === 'string' ? a.trim() : a))
+    .map((a) => {
+      if (typeof a === 'string') {
+        const trimmed = a.trim();
+        return trimmed ? { audio_url: trimmed } : null;
+      }
+      return a && typeof a === 'object' ? a : null;
+    })
     .filter(Boolean);
 
   return {
@@ -228,7 +237,90 @@ export async function executeMuseMcpVideo(jobPayload, { fetchImpl = fetch, pollI
     throw new Error('MuseMCP video generation timed out.');
   }
 
-  // Path B: Direct Meta Muse Video 2 REST API (https://api.meta.ai/v1/videos)
+  // Path B: Higgsfield API (https://api.higgsfield.ai/meta/muse-video-2.0/reference-to-video)
+  if (cfg.usesHiggsfield) {
+    const hfHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Key ${cfg.hfKey}`,
+    };
+    const imageUrls = (mappedInput.reference_images || [])
+      .map((item) => (typeof item === 'string' ? item : item?.image_url || item?.url))
+      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+    const videoUrls = (mappedInput.reference_videos || [])
+      .map((item) => (typeof item === 'string' ? item : item?.video_url || item?.url))
+      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+    const audioUrls = (mappedInput.reference_audios || [])
+      .map((item) => (typeof item === 'string' ? item : item?.audio_url || item?.url))
+      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+
+    const isEditMode = String(job?.mode || job?.task || '').trim().toLowerCase() === 'edit' && videoUrls.length > 0;
+    const hasAnyReference = imageUrls.length > 0 || videoUrls.length > 0 || audioUrls.length > 0;
+    const hfEndpoint = isEditMode
+      ? 'https://api.higgsfield.ai/meta/muse-video-2.0/edit'
+      : hasAnyReference
+      ? 'https://api.higgsfield.ai/meta/muse-video-2.0/reference-to-video'
+      : 'https://api.higgsfield.ai/meta/muse-video-2.0/text-to-video';
+
+    const hfBody = isEditMode
+      ? {
+          prompt: mappedInput.prompt,
+          duration: mappedInput.duration,
+          video_url: videoUrls[0],
+          resolution: '720p',
+          aspect_ratio: mappedInput.ratio,
+          ...(imageUrls.length > 0 ? { image_urls: imageUrls.slice(0, 20) } : {}),
+        }
+      : hasAnyReference
+      ? {
+          prompt: mappedInput.prompt,
+          duration: mappedInput.duration,
+          resolution: '720p',
+          aspect_ratio: mappedInput.ratio,
+          video_urls: videoUrls,
+          ...(imageUrls.length > 0 ? { image_urls: imageUrls } : {}),
+          ...(audioUrls.length > 0 ? { audio_urls: audioUrls } : {}),
+        }
+      : {
+          prompt: mappedInput.prompt,
+          duration: mappedInput.duration,
+          resolution: '720p',
+          aspect_ratio: mappedInput.ratio,
+        };
+
+    const createRes = await fetchImpl(hfEndpoint, {
+      method: 'POST',
+      headers: hfHeaders,
+      body: JSON.stringify(hfBody),
+    });
+    if (!createRes.ok) {
+      const errText = await createRes.text().catch(() => '');
+      throw new Error(`Higgsfield Muse Video 2.0 request failed (${createRes.status}): ${errText.slice(0, 240)}`);
+    }
+    const created = await createRes.json();
+    const requestId = created?.request_id;
+    if (!requestId) throw new Error('Higgsfield Muse Video 2.0 did not return a request_id.');
+    const statusUrl = created?.status_url || `https://api.higgsfield.ai/requests/${encodeURIComponent(requestId)}/status`;
+
+    for (let i = 0; i < maxPolls; i++) {
+      await new Promise((r) => setTimeout(r, pollIntervalMs));
+      const statusRes = await fetchImpl(statusUrl, {
+        method: 'GET',
+        headers: { Authorization: `Key ${cfg.hfKey}` },
+      });
+      if (!statusRes.ok) continue;
+      const pollData = await statusRes.json().catch(() => null);
+      const st = String(pollData?.status || '').toLowerCase();
+      if (st === 'completed' && (pollData?.video?.url || pollData?.url)) {
+        return pollData.video?.url || pollData.url;
+      }
+      if (['failed', 'nsfw', 'canceled'].includes(st)) {
+        throw new Error(pollData?.error || `Higgsfield Muse Video 2.0 failed (${st}).`);
+      }
+    }
+    throw new Error('Higgsfield Muse Video 2.0 generation timed out.');
+  }
+
+  // Path C: Direct Meta Muse Video 2 REST API (https://api.meta.ai/v1/videos)
   const createRes = await fetchImpl(`${cfg.apiBaseUrl}/videos`, {
     method: 'POST',
     headers: authHeaders,

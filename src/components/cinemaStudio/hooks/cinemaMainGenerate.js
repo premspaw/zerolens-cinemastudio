@@ -1,6 +1,6 @@
 import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { isVivixVideoModel } from '../../../config/vivixVideo';
-import { getFilmSettings, getHappyWanSettings, getMagicSettings, getMuseSettings, isCinemaVideoEngine, isHappyWanVideoModel, isMuseVideoModel } from '../../../config/cinemaVideoEngines';
+import { getFilmSettings, getHappyWanSettings, getKling45Settings, getMagicSettings, getMuseSettings, isCinemaVideoEngine, isHappyWanVideoModel, isKling45PreviewModel, isMuseVideoModel } from '../../../config/cinemaVideoEngines';
 import { resolveEffectiveGenerateAudio } from '../../../config/cinemaAudioPrompt';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
@@ -50,19 +50,41 @@ export function createCinemaMainGenerator(ctxRef) {
       };
       const resolvedGenerateAudio = overrideOptions.generateAudio !== undefined ? Boolean(overrideOptions.generateAudio) : Boolean(generateAudio);
       const resolvedGenerateMusic = overrideOptions.generateMusic !== undefined ? Boolean(overrideOptions.generateMusic) : Boolean(generateMusic);
-      const settings = isMuseVideoModel(resolvedEngine)
-        ? { ...getMuseSettings(requestedSettings), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic }
-        : isVivixVideoModel(resolvedEngine)
-          ? { ...getFilmSettings({ ...ctxRef.current.filmSettings, ...overrideOptions }), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic }
-          : isHappyWanVideoModel(resolvedEngine)
-            ? { ...getHappyWanSettings(requestedSettings), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic }
-            : { ...getMagicSettings(requestedSettings), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic };
+      const settings = isKling45PreviewModel(resolvedEngine)
+        ? { ...getKling45Settings(requestedSettings), generateAudio: true, generateMusic: resolvedGenerateMusic }
+        : isMuseVideoModel(resolvedEngine)
+          ? { ...getMuseSettings(requestedSettings), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic }
+          : isVivixVideoModel(resolvedEngine)
+            ? { ...getFilmSettings({ ...ctxRef.current.filmSettings, ...overrideOptions }), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic }
+            : isHappyWanVideoModel(resolvedEngine)
+              ? { ...getHappyWanSettings(requestedSettings), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic }
+              : { ...getMagicSettings(requestedSettings), generateAudio: resolvedGenerateAudio, generateMusic: resolvedGenerateMusic };
       return generateCinemaEngine(ctxRef.current, resolvedEngine, prompt, {
         ...settings, creditCost: ctxRef.current.getRequiredCredits(resolvedEngine), ...overrideOptions,
       });
     }
 
     if (overrideOptions?.task === 'edit' || panelTab === 'remix') {
+      if (isMuseVideoModel(resolvedEngine)) {
+        const targetSource = overrideOptions?.sourceVideo || motionRefVideo || motionRefVideoPreview;
+        const editVideoUrl = typeof targetSource === 'string'
+          ? targetSource
+          : (targetSource?.url || targetSource?.videoUrl || targetSource?.data || '');
+        const editPrompt = (overrideOptions?.prompt ?? overridePrompt ?? textareaRef?.current?.value ?? promptText ?? '').trim();
+        const museSettings = getMuseSettings({
+          duration: overrideOptions?.duration ?? duration,
+          resolution: '720p',
+          aspectRatio: overrideOptions?.aspectRatio ?? aspectRatio,
+        });
+        console.log('[CinematicStudio] Muse 2.0 Edit detected — routing to /api/muse-video/edit (Higgsfield meta/muse-video-2.0/edit)');
+        return generateCinemaEngine(ctxRef.current, resolvedEngine, editPrompt, {
+          ...museSettings,
+          mode: 'edit',
+          editVideoUrl,
+          image_urls: (overrideOptions?.images || []).filter(Boolean),
+          creditCost: ctxRef.current.getRequiredCredits(resolvedEngine),
+        });
+      }
       console.log('[CinematicStudio] Video edit task detected — delegating generation to handleOmniEditGenerate');
       return handleOmniEditGenerate(overrideOptions);
     }

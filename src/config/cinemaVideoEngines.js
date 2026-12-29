@@ -357,7 +357,7 @@ export function buildCinemaVideoRequest(engine, prompt, {
   sceneId, duration, resolution, aspectRatio, generateAudio, generateMusic = false, seed, projectId,
   firstFrame, lastFrame,
   images = [], videos = [], audios = [], inputVideoDuration,
-  previousVideo, userId, creditCost,
+  previousVideo, userId, creditCost, mode: requestedMode, editVideoUrl,
 }) {
   if (!isCinemaVideoEngine(engine)) throw new Error('Select a supported Cinema engine.');
   const hasReferences = images.length > 0 || videos.length > 0 || audios.length > 0;
@@ -415,10 +415,12 @@ export function buildCinemaVideoRequest(engine, prompt, {
     if (lastFrame) {
       normalizedPrompt = normalizedPrompt.replace(/<END_FRAME>/gi, frameImages.length > 1 ? '@Image2' : '@Image1');
     }
+    const isEditMode = requestedMode === 'edit' && Boolean(editVideoUrl || videos[0]);
     return {
-      path: '/api/muse-video/generate',
+      path: isEditMode ? '/api/muse-video/edit' : '/api/muse-video/generate',
       body: {
         model: 'muse-video-2.0',
+        ...(isEditMode ? { mode: 'edit', videoUrl: editVideoUrl || videos[0] } : {}),
         prompt: applyAudioPrompt(normalizedPrompt),
         duration: muse.duration,
         ratio: muse.aspectRatio,
@@ -426,13 +428,13 @@ export function buildCinemaVideoRequest(engine, prompt, {
         resolution: '720p',
         folder: 'cinema',
         projectId: projectId || 'default',
-        engineLabel: 'Muse',
+        engineLabel: isEditMode ? 'Muse Edit' : 'Muse',
         ...(userId ? { userId } : {}),
         ...(Number.isFinite(Number(creditCost)) && Number(creditCost) > 0 ? { creditCost: Math.round(Number(creditCost)) } : {}),
         ...(referenceImages.length ? { referenceImages } : {}),
-        ...(videos.length ? { referenceVideos: videos.slice(0, MUSE_REFERENCE_LIMITS.videos) } : {}),
-        ...(audios.length ? { referenceAudios: audios.slice(0, MUSE_REFERENCE_LIMITS.audios) } : {}),
-        ...(previousVideo ? { previousVideo } : {}),
+        ...(!isEditMode && videos.length ? { referenceVideos: videos.slice(0, MUSE_REFERENCE_LIMITS.videos) } : {}),
+        ...(!isEditMode && audios.length ? { referenceAudios: audios.slice(0, MUSE_REFERENCE_LIMITS.audios) } : {}),
+        ...(!isEditMode && previousVideo ? { previousVideo } : {}),
       },
     };
   }
