@@ -14,7 +14,7 @@ export function TemplateCard({
 }) {
   const isImageTemplate =
     template.media_type === 'image' ||
-    (!template.video_url && Boolean(template.image_url || template.thumbnail_url));
+    (template.media_type !== 'video' && !template.video_url && Boolean(template.image_url || template.thumbnail_url));
   const engineMode = template.engine_mode || 'ai';
   const isHybridOrNonAi = engineMode === 'non_ai' || engineMode === 'hybrid';
   const hasExternalMedia = Boolean(template.video_url || template.image_url || template.thumbnail_url);
@@ -280,10 +280,11 @@ export function TemplateCard({
                 ref={videoRef}
                 src={cleanVideoUrl}
                 poster={cleanImageUrl || undefined}
+                autoPlay={isVisibleInViewport}
                 loop
                 muted
                 playsInline
-                preload={isVisibleInViewport ? 'auto' : 'metadata'}
+                preload={isVisibleInViewport ? 'auto' : 'none'}
                 onLoadedData={handleCanPlay}
                 onCanPlay={handleCanPlay}
                 onError={() => {

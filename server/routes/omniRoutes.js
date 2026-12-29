@@ -564,12 +564,14 @@ export function createOmniService(deps) {
         const quote = getOmniFlashQuote(job, true);
         const body = {
             prompt: job.prompt, model: OMNI_MODEL, image: job.firstFrame, lastFrame: job.lastFrame,
-            ref_images: job.referenceImages, generateAudio: job.generateAudio, projectId: job.projectId
+            ref_images: job.referenceImages, ref_videos: job.referenceVideos,
+            multiReferenceMode: !job.firstFrame && Boolean(job.referenceImages?.length || job.referenceVideos?.length),
+            generateAudio: job.generateAudio, projectId: job.projectId
         };
-        return renderOmni({ body, headers: {} }, identity, quote, null, job.jobId);
+        return renderOmni({ body, headers: {} }, identity, quote, null, job.jobId, job.tourGuide);
     }
 
-    async function renderOmni(req, { user, isAdmin }, quote, requestedTask, mcpJobId) {
+    async function renderOmni(req, { user, isAdmin }, quote, requestedTask, mcpJobId, tourGuide) {
             const { image, audio, motionPrompt, prompt, nodeId, generateAudio, model } = req.body;
             const { duration: validDuration, resolution: validResolution, aspectRatio: validAspectRatio } = quote;
             const isLandingQuickVideo = req.body.landingQuickVideo === true;
@@ -630,7 +632,7 @@ export function createOmniService(deps) {
             async function uploadVideoReference(base64Data, mimeType) {
                 let buffer = Buffer.from(base64Data, 'base64');
                 try {
-                    buffer = await trimVideoBufferToMaxDuration(buffer, 10);
+                    buffer = await trimVideoBufferToMaxDuration(buffer, requestedTask === 'edit' ? validDuration : 10);
                 } catch (trimErr) {
                     console.warn(`[OMNI-I2V] Reference video trim check failed:`, trimErr.message);
                 }
@@ -951,7 +953,10 @@ export function createOmniService(deps) {
                 // Skip if this image is identical to the primary Start Frame already added
                 if (primaryImageResolved && imgUrl === inputImage) continue;
 
-                const resolved = await resolveMediaToBase64(imgUrl);
+                const resolved = await resolveMediaToBase64(imgUrl, deps.fetchAllowedProxyResource);
+                if (mcpJobId && (!resolved?.data || !resolved.mimeType?.startsWith('image/'))) {
+                    throw new Error('Unable to read an Omni reference image. Reattach the original image.');
+                }
                 if (resolved && resolved.data) {
                     const isVid = resolved.mimeType && resolved.mimeType.startsWith('video/');
                     if (isVid) {
@@ -1002,7 +1007,10 @@ export function createOmniService(deps) {
                 }
 
                 try {
-                    const resolved = await resolveMediaToBase64(url);
+                    const resolved = await resolveMediaToBase64(url, deps.fetchAllowedProxyResource);
+                    if (mcpJobId && (!resolved?.data || !resolved.mimeType?.startsWith('video/'))) {
+                        throw new Error('Unable to read an Omni reference video.');
+                    }
                     if (resolved && resolved.data) {
                         const videoRef = await uploadVideoReference(
                             resolved.data,
@@ -1025,6 +1033,7 @@ export function createOmniService(deps) {
                         console.log(`[OMNI-I2V] ✅ Added <VIDEO_REF_${slot}> for slot ${slot + 1} (${slotVidPart.uri || 'inline-base64'})`);
                     }
                 } catch (fileApiErr) {
+                    if (mcpJobId) throw new Error('Unable to prepare an Omni reference video. Reattach the original clip.');
                     console.warn(`[OMNI-I2V] Upload failed for reference video slot ${slot + 1}: ${fileApiErr.message}`);
                 }
             }
@@ -1089,15 +1098,15 @@ export function createOmniService(deps) {
             if (finalTaskType === 'text_to_video' && (finalImageCount > 0 || finalVideoCount > 0 || finalAudioCount > 0)) {
                 if (finalVideoCount > 0 && finalImageCount === 0 && finalAudioCount === 0) {
                     finalTaskType = 'edit';
-                } else if (finalImageCount === 1 && finalVideoCount === 0 && finalAudioCount === 0) {
+                } else if (finalImageCount === 1 && finalVideoCount === 0 && finalAudioCount === 0 && !req.body.multiReferenceMode) {
                     finalTaskType = 'image_to_video';
                 } else {
                     finalTaskType = 'reference_to_video';
                 }
-                console.log(`[OMNI-I2V] text_to_video request upgraded to '${finalTaskType}' for attached media (images:${finalImageCount}, videos:${finalVideoCount}, audio:${finalAudioCount})`);
-            } else if (finalTaskType === 'image_to_video' && finalAudioCount > 0) {
+                console.log(`[OMNI-I2V] text_to_video request upgraded to '${finalTaskType}' for attached media (images:${finalImageCount}, videos:${finalVideoCount}, audio:${finalAudioCount}, multiRef:${Boolean(req.body.multiReferenceMode)})`);
+            } else if (finalTaskType === 'image_to_video' && (finalAudioCount > 0 || (req.body.multiReferenceMode && !image))) {
                 finalTaskType = 'reference_to_video';
-                console.log(`[OMNI-I2V] image_to_video request upgraded to 'reference_to_video' for attached audio (images:${finalImageCount}, audio:${finalAudioCount})`);
+                console.log(`[OMNI-I2V] image_to_video request upgraded to 'reference_to_video' (multiRef:${Boolean(req.body.multiReferenceMode)}, audio:${finalAudioCount})`);
             }
 
             // When multiple images are provided (e.g. Start Frame + End Frame, or multi-reference images),
@@ -1131,6 +1140,15 @@ export function createOmniService(deps) {
 
             // Enforce Google Gemini Omni Flash 1.2 as the active model per official Gemini cookbook
             // Legacy 1.1 and retired preview identifiers from older clients are transparently routed to 1.2.
+            // A prepaid floor plan film supplies a local silent MP4 for each edit.
+            // Keep the entire camera move and save only the assembled film.
+            if (Buffer.isBuffer(tourGuide)) {
+                finalTaskType = 'edit';
+                finalInput = [
+                    { type: 'text', text: prompt },
+                    { type: 'video', mime_type: 'video/mp4', data: tourGuide.toString('base64') },
+                ];
+            }
             const modelName = OMNI_MODEL;
 
             const responseFormat = {
@@ -1374,6 +1392,7 @@ export function createOmniService(deps) {
                 }
             }
 
+            if (Buffer.isBuffer(tourGuide)) return videoBuffer;
             const isPipelineC = String(req.body.nodeId || '').startsWith('pipeline_c_');
             const publicUrl = await uploadVideoToSupabase(
                 videoBuffer,

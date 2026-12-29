@@ -17,6 +17,9 @@ const TEMPLATE_MANIFEST_ALIASES = {
   'midnight-2027-v1': 'walk-into-2027',
   'seed-walk-into-2027': 'walk-into-2027',
   'walk-into-2027': 'walk-into-2027',
+  'fashion-week-front-row-v1': 'fashion-week-wink',
+  'seed-fashion-week-wink': 'fashion-week-wink',
+  'fashion-week-wink': 'fashion-week-wink',
 };
 
 const VERTEX_SAFETY_SETTINGS = [
