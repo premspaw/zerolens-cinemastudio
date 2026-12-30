@@ -116,6 +116,7 @@ function DropUpSelect({
     }
 
     const handleOutsidePointer = (e) => {
+      if (Date.now() - openedAtRef.current < 250) return;
       if (
         triggerRef.current && !triggerRef.current.contains(e.target) &&
         menuRef.current && !menuRef.current.contains(e.target)
@@ -137,7 +138,12 @@ function DropUpSelect({
     };
 
     const handleResize = () => {
-      setIsOpen(false);
+      // Mobile browser address-bar show/hide triggers resize right as a user taps a pill — reposition instead of closing!
+      if (Date.now() - openedAtRef.current < 500) {
+        updatePosition();
+        return;
+      }
+      updatePosition();
     };
     const handleEscape = (event) => {
       if (event.key === 'Escape') {

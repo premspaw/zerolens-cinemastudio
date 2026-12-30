@@ -510,16 +510,24 @@ export function R2VTemplateRecreateModal({ template, onClose }) {
     }
   };
 
-  const handlePickFromProjectBox = () => {
+  const handlePickFromProjectBox = (e) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
     if (!openProjectVault) return;
     setErrorMessage('');
     openProjectVault(getVaultCategory(slotType), (item) => {
-      if (!item?.url) return;
-      setUploadedPreview(resolveUrl(item.url));
-      setUploadedRemoteUrl(item.url);
+      const pickedUrl =
+        typeof item === 'string'
+          ? item
+          : item?.url || item?.imageUrl || item?.media_url || item?.public_url || '';
+      if (!pickedUrl) return;
+      setUploadedPreview(resolveUrl(pickedUrl));
+      setUploadedRemoteUrl(pickedUrl);
       setUploadedDataUrl('');
       // Auto-select "Sheet" mode if the picked Project Box asset is already a character sheet
-      const metaText = `${item.name || ''} ${item.title || ''} ${item.type || ''} ${item.category || ''} ${item.url || ''}`;
+      const metaText = typeof item === 'object' && item
+        ? `${item.name || ''} ${item.title || ''} ${item.type || ''} ${item.category || ''} ${pickedUrl}`
+        : pickedUrl;
       if (/sheet|turnaround|character[_-\s]?sheet|4-view/i.test(metaText)) {
         setInputMode('sheet');
       }
@@ -863,55 +871,71 @@ export function R2VTemplateRecreateModal({ template, onClose }) {
                   className="hidden"
                 />
 
-                {/* 2. Compact Single Placeholder + Selfie/Sheet Toggle + Project Box */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 px-0.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-white/75 truncate">
+                {/* 2. Mobile-Friendly Selfie/Sheet Toggle + Project Box + Upload Placeholder */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-white/75">
                       {inputMode === 'sheet' ? 'Character Sheet' : slotLabel}
                     </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {useCharacterSheet && (
-                        <div
-                          className="inline-flex items-center p-0.5 rounded-full bg-white/[0.06] border border-white/[0.09]"
-                          title="Choose Selfie to auto-build a 4-view sheet, or Sheet if you already have a character sheet"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setInputMode('selfie')}
-                            className={cn(
-                              'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer',
-                              inputMode === 'selfie'
-                                ? 'bg-white/[0.18] text-white'
-                                : 'text-white/50 hover:text-white/80'
-                            )}
-                          >
-                            <User size={10} />
-                            <span>Selfie</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setInputMode('sheet')}
-                            className={cn(
-                              'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer',
-                              inputMode === 'sheet'
-                                ? 'bg-[#D5FF40]/20 text-[#D5FF40]'
-                                : 'text-white/50 hover:text-white/80'
-                            )}
-                          >
-                            <LayoutGrid size={10} />
-                            <span>Sheet</span>
-                          </button>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handlePickFromProjectBox}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-[11px] font-semibold text-white/85 hover:text-white transition cursor-pointer"
+                    {useCharacterSheet && (
+                      <span className="text-[10px] text-white/45">
+                        {inputMode === 'sheet' ? 'Skips 4-view rebuild' : 'Auto 4-view lock'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Dedicated spacious touch row so mobile taps NEVER miss onto the file picker below */}
+                  <div className={cn('grid gap-2', useCharacterSheet ? 'grid-cols-2' : 'grid-cols-1')}>
+                    {useCharacterSheet && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="grid grid-cols-2 p-1 rounded-xl bg-white/[0.06] border border-white/[0.1] min-h-[40px]"
+                        title="Choose Selfie to auto-build a 4-view sheet, or Sheet if you already have a character sheet"
                       >
-                        <FolderOpen size={12} className="text-[#D5FF40]" />
-                        <span>Project Box</span>
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setInputMode('selfie');
+                          }}
+                          className={cn(
+                            'inline-flex items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer touch-manipulation select-none',
+                            inputMode === 'selfie'
+                              ? 'bg-white/[0.18] text-white shadow-sm'
+                              : 'text-white/55 hover:text-white/85'
+                          )}
+                        >
+                          <User size={12} />
+                          <span>Selfie</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setInputMode('sheet');
+                          }}
+                          className={cn(
+                            'inline-flex items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer touch-manipulation select-none',
+                            inputMode === 'sheet'
+                              ? 'bg-[#D5FF40]/20 text-[#D5FF40] shadow-sm'
+                              : 'text-white/55 hover:text-white/85'
+                          )}
+                        >
+                          <LayoutGrid size={12} />
+                          <span>Sheet</span>
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handlePickFromProjectBox}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] active:bg-white/[0.18] border border-white/[0.12] text-[11.5px] font-bold text-white/90 hover:text-white transition cursor-pointer touch-manipulation select-none flex items-center justify-center gap-2"
+                    >
+                      <FolderOpen size={14} className="text-[#D5FF40] shrink-0" />
+                      <span>Project Box</span>
+                    </button>
                   </div>
 
                   {uploadedPreview ? (

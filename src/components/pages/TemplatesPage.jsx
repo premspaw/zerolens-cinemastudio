@@ -115,6 +115,7 @@ export default function TemplatesPage() {
         {/* 1. Header with Video/Image tabs, search and admin upload */}
         <TemplatesHeader
           isAdmin={isAdmin}
+          isLoading={isLoading}
           activeMediaTab={activeMediaTab}
           setActiveMediaTab={setActiveMediaTab}
           videoCount={videoCount}
@@ -124,12 +125,13 @@ export default function TemplatesPage() {
           onOpenAdminUpload={openAdminUpload}
         />
 
-        {/* 2. Category Chips Bar — sticky above the video grid so cards never cover or push it away */}
-        <div className="sticky top-0 z-40 -mx-2.5 sm:-mx-6 lg:-mx-8 px-2.5 sm:px-6 lg:px-8 py-1.5 bg-[#0C0C0E]/95 backdrop-blur-md border-b border-[#1E2230]/70">
+        {/* 2. Category Chips Bar (scrolls naturally under the sticky Video/Image tab header) */}
+        <div className="-mx-2.5 sm:-mx-6 lg:-mx-8 px-2.5 sm:px-6 lg:px-8 py-1 border-b border-[#1E2230]/60">
           <CategoryChipsBar
             selectedCategory={selectedCategory}
             setSelectedCategory={setSelectedCategory}
             templates={scopedTemplates}
+            isLoading={isLoading}
           />
         </div>
 
